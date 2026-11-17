@@ -29,6 +29,7 @@ This folder holds the **authoritative, maintained PRD for every UniOps module**.
 | Order Bridge (migration from Zoho) | [ORDER-BRIDGE.md](ORDER-BRIDGE.md) | 1.0 | Proposed: in team review |
 | CMMS — maintenance management | [CMMS.md](CMMS.md) | 2.1 | Proposed: not started |
 | Staff — employee master & ADP roster import | [EMPLOYEES.md](EMPLOYEES.md) | 0.7 | In production; 0.7 (hire date, pay type, Manager) not yet released |
+| Performance Review (HR) | [PERFORMANCE-REVIEW.md](PERFORMANCE-REVIEW.md) | 0.3 | Proposed: HR rounds 1–2 answered, forms received, round 3 questions open |
 
 ## Where shared behaviour is specified
 
