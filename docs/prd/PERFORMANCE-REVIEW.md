@@ -1,8 +1,8 @@
 # Performance Review (HR) — Product Requirements Document
 
-**Version**: 0.5
+**Version**: 0.6
 **Date**: 2026-11-18
-**Status**: Proposed. All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. No code, branch or schedule exists.
+**Status**: In development (P1, slice 1: probation reviews). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
 - review cycles (probation at 4, 10 and 16 weeks; semi-annual; annual) on HR's own forms, each with its own rating scale;
@@ -13,6 +13,10 @@
 
 **What changed in this version**
 
+- 0.6 (2026-11-18): Implementation started.
+  - Performance Review is the first feature of a new **HR module**, a top-level module beside EPMS and OA with its own app. Staff and Org Chart move into the HR module later.
+  - The HR permission is named `hr.performance.admin` (was `perf.hr`), held through a new additional role, HR — Performance.
+  - P1 ships HR's four forms built in, with editable texts; the full form builder comes later. Probation reviews are built first.
 - 0.5 (2026-11-18): HR round 4 (Sana, 3 comments). All HR questions are now answered.
   - **KPIs for one employee**: only the department manager may adjust them, with a reason; HR sees every change (PR-GOAL-04).
   - **Who is a manager**: HR ticks **Manager** on the employee in Staff, loaded once from HR's list; the manager form follows the tick (PR-CFG-06, §11.3).
@@ -92,7 +96,7 @@ The products below were reviewed to find the common pattern and the options that
 | **Employee (reviewee)** | Any employee on the Staff list who is included in a cycle. With or without a UniOps sign-in. | **With a sign-in**: sees their KPIs and, once shared, their result; adds employee comments; acknowledges in the system. **Without a sign-in**: nothing in the system; writes comments on and signs the printed review, and the signed copy is uploaded (§5.6). No self-assessment for now. |
 | **Supervisor (reviewer)** | The nearest person above the employee on the Org Chart who is not a lead hand (PR-ORG-02) | Records progress, writes the assessment, holds the review conversation, collects the signature on paper reviews, starts a PIP. |
 | **Department manager** | The head of the employee's department on the Org Chart | Sets and maintains the KPIs for the positions in their department (HR reviews them, §5.2). Sees every review in their department (PR-ROL-02). May also be the supervisor of some employees. |
-| **HR (full access)** | HR Generalist **Sana Shah** and HR Manager **RJ Noftall** (permission `perf.hr`) | Configures forms, scales, competencies and score bands. Reviews department KPIs. Creates, launches and closes cycles, and sees and manages all reviews. Runs calibration, reassigns reviewers, reopens reviews, grants viewer access and exports. Completes reviews on behalf of supervisors who have no sign-in (§5.6). |
+| **HR (full access)** | HR Generalist **Sana Shah** and HR Manager **RJ Noftall** (permission `hr.performance.admin`) | Configures forms, scales, competencies and score bands. Reviews department KPIs. Creates, launches and closes cycles, and sees and manages all reviews. Runs calibration, reassigns reviewers, reopens reviews, grants viewer access and exports. Completes reviews on behalf of supervisors who have no sign-in (§5.6). |
 | **Viewer (granted by HR)** | Anyone HR chooses, e.g. an executive | Read-only access to the closed results of the departments or employees HR granted, until HR removes the access or it expires. |
 | **Calibration participant** | Supervisors and department managers invited by HR to a calibration session | See and discuss the employees in that session only, while it is open. |
 | *Second-level manager* | Not used | The form option exists but is off (PR-RQ-02). |
@@ -103,7 +107,7 @@ Rules:
 - PR-ROL-01: An employee never sees another employee's review, and nobody sees their own review except through the employee view.
 - PR-ROL-02: **Department scope** (PR-RQ-01 answer C, PR-RQ-12): a department manager sees all reviews of employees in their department, past and present, except their own. A supervisor sees only the reviews they write or wrote, not their peers' teams.
 - PR-ROL-03: Nobody else (executives, other managers, IT) sees review content unless HR grants it. Every grant is recorded: who granted, to whom, the scope (departments or named employees), whether PIPs are included, and an optional end date.
-- PR-ROL-04: Holding the platform `system_admin` role does **not** grant access to review content. `perf.hr` is granted separately in the Access Control matrix.
+- PR-ROL-04: Holding the platform `system_admin` role does **not** grant access to review content. `hr.performance.admin` is granted separately in the Access Control matrix.
 - PR-ROL-05: Permissions follow the platform Access Control matrix and data-scope rules (PORTAL.md §4).
 
 ---
@@ -327,7 +331,7 @@ HR's probation form is the **Employee Progress Review (4/10/16 weeks)**. It is u
 | ID | Requirement |
 |---|---|
 | PR-PRV-01 | Access is per review and per field according to §2 and §5. The server enforces every rule; hiding a field in the screen is not enough. |
-| PR-PRV-02 | System administrators, IT staff and other modules have no access to review content unless granted `perf.hr` or a viewer grant by HR. Database-level support access is outside this module but should be logged by IT. |
+| PR-PRV-02 | System administrators, IT staff and other modules have no access to review content unless granted `hr.performance.admin` or a viewer grant by HR. Database-level support access is outside this module but should be logged by IT. |
 | PR-PRV-03 | Viewing a review by anyone other than the employee, their supervisor and their department manager is logged (who, when). Every export, print and grant is logged. |
 | PR-PRV-04 | (Not used) Peer feedback. |
 | PR-PRV-05 | The AI Assistant and the AI Financial Analysis module do **not** index or answer questions about performance reviews. Any future AI-assisted writing (e.g. drafting a summary from progress notes) is opt-in per user, uses only the content the user can already see, and follows the platform rule that application AI calls use the Haiku model. |
@@ -441,7 +445,7 @@ What this means for the system:
 | **P2 — KPIs and calibration** | Department KPI sets with HR review and Excel import, KPI readiness view, weighted form with calculated score, KPI tracking (actuals during the period), department KPI view. Calibration sessions, disagreement and reopen, employee history page, reports. Automatic probation once the hire date comes from Staff, and automatic form assignment from the Manager tick in Staff (PR-CFG-06). | Matches HR's plan: the weighted form starts as department KPIs arrive. |
 | **P3 — Improve and grow** | PIP, development goals carried forward across forms, check-ins, and the options switched off today: self-assessment, second-level review, peer feedback. | Depends on HR's process maturing. |
 
-Each phase would also need: the module's own app in the Portal navigation, the `perf.hr` permission in the Access Control matrix, and guide-layer entries for the AI Assistant's module guide. The guide entries cover navigation help only, never review data (PR-PRV-05). The UI is English only, consistent with the other modules. P2's automatic probation needs the Staff import change (§11.3).
+Each phase would also need: the module's own app in the Portal navigation, the `hr.performance.admin` permission in the Access Control matrix, and guide-layer entries for the AI Assistant's module guide. The guide entries cover navigation help only, never review data (PR-PRV-05). The UI is English only, consistent with the other modules. P2's automatic probation needs the Staff import change (§11.3).
 
 ---
 
@@ -550,7 +554,8 @@ Answered by Sana, 2026-11-18.
 | 0.2 | 2026-11-17 | HR round 1 built in; round 2 questions added (§16.1). |
 | 0.3 | 2026-11-17 | HR round 2 and HR's four forms built in; round 3 questions added (§16.2). |
 | 0.4 | 2026-11-17 | HR round 3 built in; round 4 questions added (§16.3). |
-| 0.5 | 2026-11-18 | HR round 4 built in (see the summary at the top). All HR questions answered. |
+| 0.5 | 2026-11-18 | HR round 4 built in. All HR questions answered. |
+| 0.6 | 2026-11-18 | Implementation started as the first feature of the HR module (see the summary at the top). |
 
 ## 19. Open Items
 
