@@ -1,8 +1,8 @@
 # Performance Review (HR) — Product Requirements Document
 
-**Version**: 0.4
-**Date**: 2026-11-17
-**Status**: Proposed. HR rounds 1 to 3 are built in, and HR's four current forms have been received and analysed (§13.1). The round 4 questions in §16.3 are open. No code, branch or schedule exists.
+**Version**: 0.5
+**Date**: 2026-11-18
+**Status**: Proposed. All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. No code, branch or schedule exists.
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
 - review cycles (probation at 4, 10 and 16 weeks; semi-annual; annual) on HR's own forms, each with its own rating scale;
@@ -13,6 +13,10 @@
 
 **What changed in this version**
 
+- 0.5 (2026-11-18): HR round 4 (Sana, 3 comments). All HR questions are now answered.
+  - **KPIs for one employee**: only the department manager may adjust them, with a reason; HR sees every change (PR-GOAL-04).
+  - **Who is a manager**: HR ticks **Manager** on the employee in Staff, loaded once from HR's list; the manager form follows the tick (PR-CFG-06, §11.3).
+  - **Probation text sections** (strengths, areas for improvement, development goals): optional at 4 weeks, required at 10 and 16 weeks (PR-PRB-04).
 - 0.4 (2026-11-17): HR round 3 (Sana, 7 comments).
   - **Weighted form maths as printed**: Results / Job Performance **60%**, Core Competencies **40%** (replaces the 70 / 30 of round 1). The Results score is **weighted by the KPI weights** (the form's example gives 3.85) (PR-RES-04, PR-CFG-04).
   - **Each form keeps its own scale** until HR changes the form (PR-RQ-10).
@@ -198,7 +202,7 @@ HR is asking each department for its KPIs; positions move to the weighted form a
 | PR-GOAL-01 | The **department manager** maintains a **KPI set for each position** (job title) in their department: KPI / responsibility name, target or expected standard, unit (optional) and weight. Weights total 100%. For positions without measurable KPIs, the items are key job responsibilities or deliverables, as the weighted form allows. |
 | PR-GOAL-02 | The department manager submits a KPI set to HR. **HR reviews it** and approves it, or returns it with a comment (PR-RQ-04). Only an approved set can be used in reviews. |
 | PR-GOAL-03 | Each KPI has a **target / expected standard** field, with guidance text on how to write a measurable target. |
-| PR-GOAL-04 | When a weighted review starts, the position's approved KPI set is copied into the employee's review. The supervisor confirms it. Whether the KPIs or weights may be adjusted for one employee is question PR-RQ-14 (round 4). Until it is answered, the review uses the position's KPI set unchanged. |
+| PR-GOAL-04 | When a weighted review starts, the position's approved KPI set is copied into the employee's review. The supervisor confirms it. **Adjusting it for one employee** (PR-RQ-14), for example a different target or weight: only the **department manager** may, and must give a reason. The change applies to that employee's review only, the position's KPI set is unchanged, and the old and new values are kept in the review history. HR sees every such change on the HR dashboard, and the KPI weights must still total 100%. |
 | PR-GOAL-05 | A KPI set is versioned. Changing an approved set needs HR approval again and applies to reviews started after the change. Open reviews keep their copy unless HR applies the new version to them. |
 | PR-GOAL-06 | HR sees which positions in each department have an approved KPI set, which are waiting for review, and which have none. This is the readiness view for moving positions to the weighted form. |
 
@@ -311,7 +315,7 @@ HR's probation form is the **Employee Progress Review (4/10/16 weeks)**. It is u
 | PR-PRB-01 | A probation review is **one review with three checkpoints**: 4, 10 and 16 weeks after the start date. The start date is the hire date for new employees, or the date of the transfer or promotion. Each checkpoint has its own due date, task and stage. |
 | PR-PRB-02 | **Automatic creation**: when Staff receives a new employee with a hire date (§11.3), a probation review is created, unless HR has switched this off for a pay type or job title. When an employee's job title or department changes in Staff, HR gets a task: "start a progress review for this transfer / promotion?", with yes or no. |
 | PR-PRB-03 | **At each checkpoint** the supervisor rates each competency on the form's 3-level scale (Needs Improvement / Meets Expectations / Exceeds Expectations) in that checkpoint's column. Earlier checkpoints' ratings are shown read-only. |
-| PR-PRB-04 | **At every checkpoint** (4, 10 and 16 weeks) the supervisor also gives an **overall rating**, and the supervisor and employee sign (PR-RQ-11). The form therefore shows an overall rating and signature lines per checkpoint. Strengths and accomplishments, areas for improvement and development goals are required at 16 weeks; whether they are also filled in at 4 and 10 weeks is question PR-RQ-16 (proposed: optional). |
+| PR-PRB-04 | **At every checkpoint** (4, 10 and 16 weeks) the supervisor also gives an **overall rating**, and the supervisor and employee sign (PR-RQ-11). The form therefore shows an overall rating and signature lines per checkpoint. Strengths and accomplishments, areas for improvement and development goals are **optional at 4 weeks and required at 10 and 16 weeks** (PR-RQ-16). |
 | PR-PRB-05 | Each checkpoint is shared and acknowledged like any review (in system or on paper, §5.6). Calibration does not apply to probation. |
 | PR-PRB-06 | **Outcome** after the 16-week checkpoint (optional, form-controlled): **Confirm**, **Extend** (new end date; HR approval) or **Do not confirm** (HR approval). |
 | PR-PRB-07 | Until hire dates arrive from the ADP export, HR starts each probation review by hand, entering the start date. |
@@ -342,6 +346,7 @@ HR's probation form is the **Employee Progress Review (4/10/16 weeks)**. It is u
 |---|---|---|
 | Employee, employee number, name, job title, department, status (active / on leave / left) | **Staff** (employee master, kept up to date from the ADP roster HR uploads every two weeks; Non-ADP staff entered by hand) | Reviews belong to the Staff employee, not to a user account. |
 | Hire date, pay type | **Staff**, once the ADP export includes them (§11.3) | Hire date drives probation and the forms' "Length of Service". Pay type is used for filters and reports; it no longer decides the form, since hourly and salaried staff use the same form today (PR-CFG-06). |
+| Manager | **Staff**: a **Manager** tick set by HR (§11.3, PR-RQ-15) | Decides who gets the manager form (PR-CFG-06). |
 | UniOps sign-in | The user account linked to the Staff employee (by employee number) | No linked active account → paper review (§5.6). |
 | Supervisor (reviewer) | **Org Chart**: the nearest person above the employee who is not a lead hand (PR-ORG-02) | The user account's supervisor field is **not** used. It is deliberately left empty for most users so purchasing approvals stay simple. |
 | Department manager | **Org Chart**: the head of the employee's department | |
@@ -359,9 +364,11 @@ HR's probation form is the **Employee Progress Review (4/10/16 weeks)**. It is u
 | PR-ORG-06 | **Reviewer is inactive or absent**: HR can reassign any step to another user, or take it over (PR-PAP-08), with a reason. |
 | PR-ORG-07 | **Job change**: a change of job title or department in Staff offers HR a transfer / promotion progress review (PR-PRB-02). A change of position also moves future reviews to the new position's form and KPI set. |
 
-### 11.3 Hire date and pay type from the ADP export
+### 11.3 Hire date, pay type and the Manager tick in Staff
 
-HR uploads the ADP roster to Staff every two weeks. Today the export has six columns, and none of them is hire date or pay type. **HR has confirmed it can add both** (PR-RQ-06). This needs a change to the Staff import (EMPLOYEES.md), outside this module: two optional columns, **Hire Date** and **Pay Type**, are stored on the employee and shown in Staff. Once they are there, probation reviews start automatically and forms are assigned by pay type. Until then, HR enters the start date by hand (PR-PRB-07) and assigns forms by job title.
+HR uploads the ADP roster to Staff every two weeks. Today the export has six columns, and none of them is hire date or pay type. **HR has confirmed it can add both** (PR-RQ-06). This needs a change to the Staff import (EMPLOYEES.md), outside this module: two optional columns, **Hire Date** and **Pay Type**, are stored on the employee and shown in Staff. Once they are there, probation reviews start automatically. Until then, HR enters the start date by hand (PR-PRB-07).
+
+The same Staff change adds a **Manager** tick on the employee (PR-RQ-15). It is not in the ADP export: HR sets it, first from HR's list of all managers (PR-OI-09) and then whenever someone becomes or stops being a manager. The Org Chart shows it. The manager form follows the tick (PR-CFG-06). Until the Staff change exists, HR picks the form per employee.
 
 ---
 
@@ -402,7 +409,7 @@ HR uses its own forms (§13.1). The system must reproduce them, not force HR int
 | PR-CFG-03 | **Form builder**: header fields (date, supervisor name and title, employee name and title, hire date and length of service, review period, review date, all filled from Staff and the Org Chart); sections in HR's order. Section types: KPIs / responsibilities, competencies, comments, development goals, overall rating, employee comments, acknowledgement text, signature lines. Columns per section where the form has them (e.g. the probation form's 4 / 10 / 16-week columns). Optional steps on or off: self-assessment (off), second-level review (off), calibration (on for cycles). There is a preview as supervisor and as employee, and a print preview. Forms are versioned on launch. |
 | PR-CFG-04 | **Scoring rules** (forms with a calculated score): section weights, how a section score is computed (average of ratings, or weighted by item weights), the total, the rounding, and the **score bands** that map a total to a performance level. For forms without a calculated score, the overall rating is picked from the form's scale, or the form has no overall rating. |
 | PR-CFG-05 | **Loading HR's forms**: the four current forms (§13.1) are set up once with the form builder, and HR checks the printed output against the Word / PDF originals before go-live. Department KPI sets can also be imported from an Excel sheet (department, job title, KPI, target, weight), with a preview and validation (weights total 100% per position). |
-| PR-CFG-06 | **Form assignment rules**: which form applies, by manager status, job title and department. More specific rules win over general ones, and HR can override the form for one employee. Default rules today (PR-RQ-13): probation → probation form; managers (HR's list, reflected on the Org Chart) → manager form; everyone else, **salaried and hourly** → salaried form. When a position gets an approved KPI set, HR can switch it to the weighted form (PR-GOAL-06). How the system knows who is a manager is question PR-RQ-15. |
+| PR-CFG-06 | **Form assignment rules**: which form applies, by manager status, job title and department. More specific rules win over general ones, and HR can override the form for one employee. Default rules today (PR-RQ-13): probation → probation form; employees with the **Manager** tick in Staff (PR-RQ-15, §11.3) → manager form; everyone else, **salaried and hourly** → salaried form. When a position gets an approved KPI set, HR can switch it to the weighted form (PR-GOAL-06). |
 | PR-CFG-07 | **Target distribution** (optional): percentage per level of a form's scale, shown in calibration as guidance only, never enforced. |
 | PR-CFG-08 | **Standard texts and settings**: acknowledgement wording, form header and footer (e.g. the company address line), PIP consequence wording, reminder settings, inactivity threshold, and the "does not review" job title list (PR-ORG-02). |
 | PR-CFG-09 | **Viewer grants** (PR-ROL-03): grant, list and remove read access by person, scope and end date. |
@@ -420,9 +427,9 @@ What this means for the system:
 
 - **Four forms with three different scales.** The answer "5 levels" (PR-D02) applies to the weighted form. The other forms keep their own scales until HR changes them (PR-RQ-10).
 - **Hourly employees' semi-annual and annual reviews** use the salaried form until the weighted form replaces it (PR-RQ-13).
-- **Manager form vs. salaried form**: managers are the people on HR's list, reflected on the Org Chart (PR-RQ-13, PR-CFG-06). How the system reads that list is question PR-RQ-15.
+- **Manager form vs. salaried form**: managers are the employees HR ticks as Manager in Staff, loaded first from HR's list (PR-RQ-13, PR-RQ-15, PR-CFG-06).
 - **The weighted form's maths** is as printed: 60% results / 40% competencies, and the results score weighted by the KPI weights (PR-RQ-08, PR-RQ-09, PR-RES-04). The form's "Rating is average" means the weighted average. The 70 / 30 of round 1 (PR-D13) is replaced.
-- **Probation form**: an overall rating and signatures at each of the three checkpoints (PR-RQ-11, PR-PRB-04); the printed layout gets one overall rating and signature line per checkpoint.
+- **Probation form**: an overall rating and signatures at each of the three checkpoints (PR-RQ-11, PR-PRB-04); the printed layout gets one overall rating and signature line per checkpoint. The text sections are optional at 4 weeks and required at 10 and 16 weeks (PR-RQ-16).
 
 ---
 
@@ -431,7 +438,7 @@ What this means for the system:
 | Phase | Content | Why first |
 |---|---|---|
 | **P1 — HR's forms and the core cycle** | Rating scales, competencies, form builder with scoring rules and print layout, and HR's four forms loaded. Probation reviews with 4/10/16-week checkpoints (start date entered by HR). Semi-annual and annual cycles, population from Staff, reviewer from the Org Chart (with the lead hand rule). Assessment, share, acknowledgement in the system **and on paper**, HR entry for supervisors without a sign-in, close, PDF. HR dashboard, probation tracker, review list, supervisor, department manager and employee views. Task Inbox tasks and reminders, access rules, viewer grants, private notes, audit log. | Gives HR its current forms in the system, every employee covered, and progress tracking from the next probation and semi-annual review. |
-| **P2 — KPIs and calibration** | Department KPI sets with HR review and Excel import, KPI readiness view, weighted form with calculated score, KPI tracking (actuals during the period), department KPI view. Calibration sessions, disagreement and reopen, employee history page, reports. Automatic probation once the hire date comes from Staff, and automatic form assignment from HR's manager list (PR-CFG-06). | Matches HR's plan: the weighted form starts as department KPIs arrive. |
+| **P2 — KPIs and calibration** | Department KPI sets with HR review and Excel import, KPI readiness view, weighted form with calculated score, KPI tracking (actuals during the period), department KPI view. Calibration sessions, disagreement and reopen, employee history page, reports. Automatic probation once the hire date comes from Staff, and automatic form assignment from the Manager tick in Staff (PR-CFG-06). | Matches HR's plan: the weighted form starts as department KPIs arrive. |
 | **P3 — Improve and grow** | PIP, development goals carried forward across forms, check-ins, and the options switched off today: self-assessment, second-level review, peer feedback. | Depends on HR's process maturing. |
 
 Each phase would also need: the module's own app in the Portal navigation, the `perf.hr` permission in the Access Control matrix, and guide-layer entries for the AI Assistant's module guide. The guide entries cover navigation help only, never review data (PR-PRV-05). The UI is English only, consistent with the other modules. P2's automatic probation needs the Staff import change (§11.3).
@@ -502,20 +509,20 @@ Answered by Sana, 2026-11-17.
 
 ### 16.3 Round 4 questions
 
-Please answer with type **Decision** and pick the number under **About**.
+Answered by Sana, 2026-11-18.
 
-| # | Question | Options / proposal |
-|---|---|---|
-| PR-RQ-14 | **KPIs for one employee** (carried over from round 3): the department manager sets KPIs per position. Can they be adjusted for one employee (for example a different target or weight), and by whom? | **Proposed**: only the department manager, with a reason, and HR sees every such change. **Alternative**: no adjustments; a different target means a separate position KPI set. |
-| PR-RQ-15 | **How the system knows who is a manager**: you will send a list of all managers and it will be reflected in the Org Chart. Which should the system read? | **A (proposed)**: HR ticks "Manager" on the employee in Staff (or on their Org Chart position), loaded once from your list; the manager form follows the tick. **B**: a list of job titles that count as managers. **C**: anyone who heads a department or unit on the Org Chart. |
-| PR-RQ-16 | **Probation, 4 and 10 weeks**: besides the ratings, overall rating and signatures, are strengths, areas for improvement and development goals also written at 4 and 10 weeks? | **Proposed**: optional at 4 and 10 weeks, required at 16 weeks. |
+| # | Question | HR answer | Built in as |
+|---|---|---|---|
+| PR-RQ-14 | Can KPIs be adjusted for one employee, and by whom? (Proposed: only the department manager, with a reason, and HR sees every change.) | **Agree with the proposal.** | PR-GOAL-04 |
+| PR-RQ-15 | How does the system know who is a manager? (Proposed A: HR ticks "Manager" in Staff, loaded once from HR's list.) | **Agree with the proposal.** | PR-CFG-06, §11.1, §11.3, PR-OI-09 |
+| PR-RQ-16 | Probation: are strengths, areas for improvement and development goals also written at 4 and 10 weeks? | **Optional at 4 weeks, required at 10 and 16 weeks.** | PR-PRB-04, §13.1 |
 
 ---
 
 ## 17. Related Documents
 
 - PORTAL.md — sign-in, roles, Access Control matrix, Task Inbox, notification outbox, Data Maintenance.
-- EMPLOYEES.md — Staff employee master, ADP roster import, Org Chart (the source of employees, supervisors and department managers for this module). The hire date and pay type columns (§11.3) are a change there.
+- EMPLOYEES.md — Staff employee master, ADP roster import, Org Chart (the source of employees, supervisors and department managers for this module). The hire date and pay type columns and the Manager tick (§11.3) are a change there.
 - EPMS.md §3.7, §3.9 — Task Inbox and notification behaviour shared by all modules; §3.19–3.20 AI Assistant and UI conventions.
 - SAFETY.md — the other HR-owned module (training records may later feed development goals).
 
@@ -542,19 +549,20 @@ Please answer with type **Decision** and pick the number under **About**.
 | 0.1 | 2026-10-23 | First draft for discussion. |
 | 0.2 | 2026-11-17 | HR round 1 built in; round 2 questions added (§16.1). |
 | 0.3 | 2026-11-17 | HR round 2 and HR's four forms built in; round 3 questions added (§16.2). |
-| 0.4 | 2026-11-17 | HR round 3 built in (see the summary at the top); round 4 questions added (§16.3). |
+| 0.4 | 2026-11-17 | HR round 3 built in; round 4 questions added (§16.3). |
+| 0.5 | 2026-11-18 | HR round 4 built in (see the summary at the top). All HR questions answered. |
 
 ## 19. Open Items
 
 | # | Item | Status |
 |---|---|---|
 | PR-OI-01 | HR decisions PR-D01 … PR-D14 | Answered 2026-11-12; built in |
-| PR-OI-02 | Hire date and pay type columns in the ADP export and the Staff import (§11.3) | HR confirmed it can export them; the Staff import change is not started |
+| PR-OI-02 | Staff change (§11.3): hire date and pay type columns in the ADP export and the Staff import, and the Manager tick | HR confirmed it can export the columns; the Staff change is not started |
 | PR-OI-03 | Every employee to be reviewed needs a position on the Org Chart with a suitable reviewer above them (PR-ORG-02). Gaps, and reviews HR will have to enter for supervisors without a sign-in, are to be counted before the first launch. | Open |
 | PR-OI-04 | Legal review of acknowledgement wording, PIP wording, private notes, the "refused to sign" handling and retention (Ontario) | Open |
 | PR-OI-05 | HR's forms | Received 2026-11-17 (§13.1); printed output to be checked by HR against the originals before go-live (PR-CFG-05) |
 | PR-OI-06 | Round 2 questions PR-RQ-01 … PR-RQ-07 | Answered 2026-11-17; built in |
-| PR-OI-07 | Round 3 questions PR-RQ-08 … PR-RQ-14 | Answered 2026-11-17 and built in, except PR-RQ-14 (carried to round 4) |
+| PR-OI-07 | Round 3 questions PR-RQ-08 … PR-RQ-14 | Answered 2026-11-17 and built in; PR-RQ-14 answered in round 4 |
 | PR-OI-08 | Department KPI sets: HR is collecting them from each department | Open (HR) |
-| PR-OI-09 | List of all managers (PR-RQ-13), to load for the manager form | Open (HR will send) |
-| PR-OI-10 | Round 4 questions PR-RQ-14 … PR-RQ-16 | Open |
+| PR-OI-09 | List of all managers (PR-RQ-13), to set the Manager tick in Staff (PR-RQ-15) | Open (HR will send) |
+| PR-OI-10 | Round 4 questions PR-RQ-14 … PR-RQ-16 | Answered 2026-11-18; built in |
