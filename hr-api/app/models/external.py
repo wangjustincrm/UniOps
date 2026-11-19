@@ -78,6 +78,8 @@ class Task(ExternalBase):               # epms-api (Task Inbox)
     # Template variables for the e-mail; epms's notifier reads, never writes them.
     # hr-api also keeps the review round here ({"hr_round": n}).
     notify_vars: Mapped[dict | None] = mapped_column(JSONB)
+    # NULL = epms's notifier sends (again): how a reminder re-sends a task e-mail.
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

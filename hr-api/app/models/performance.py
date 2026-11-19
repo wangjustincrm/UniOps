@@ -163,3 +163,30 @@ class HrReviewFile(UUIDPrimaryKey, Base):
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     uploaded_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class HrViewerGrant(UUIDPrimaryKey, Base):
+    """PR-ROL-03 / PR-CFG-09: read access to closed results, granted by HR."""
+    __tablename__ = "hr_viewer_grants"
+
+    grantee_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    grantee_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    department_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    employee_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    include_pips: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)   # for P3 (PIPs)
+    ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    granted_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    granted_by_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class HrReminder(Base):
+    """Which reminder a task has had, so each is sent once (PRD §12)."""
+    __tablename__ = "hr_reminders"
+
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)   # before | overdue | week:2027-W03 | manual:<ts>
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

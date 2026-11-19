@@ -1,0 +1,186 @@
+"""Viewer grants, employee history, reminders (PRD PR-ROL-03, PR-TRK-08, §12)."""
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+import sqlalchemy as sa
+
+from app.models.external import Task
+from app.services import reminders
+
+pytestmark = pytest.mark.asyncio
+P = "/api/v1/performance"
+
+
+@pytest.fixture
+async def people(world):
+    gm = await world.employee("000001", "Gina Manager", "General Manager")
+    sup = await world.employee("000010", "Sam Supervisor", "Production Supervisor", parent=gm)
+    op = await world.employee("000030", "Ola Operator", "Machine Operator", parent=sup)
+    exec_ = await world.employee("000050", "Eve Executive", "Plant Director")
+    other = await world.employee("000060", "Otto Other", "Clerk")
+    hr = await world.employee("000099", "Sana Shah", "HR Generalist", parent=gm)
+    await world.grant(hr, "hr_performance")
+    admin = await world.employee("000098", "Ada Admin", "IT", role="system_admin")
+    await world.head(gm)
+    return {"gm": gm, "sup": sup, "op": op, "exec": exec_, "other": other, "hr": hr, "admin": admin, "dept": world.dept}
+
+
+ANSWERS = {"ratings": {k: 2 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+           "overall": 2, "comments": {"strengths": "s", "improvement": "i", "goals": "g"}}
+
+
+async def closed_probation(hr, sup, op, people):
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                       "start_date": "2026-11-02", "reason": "new_hire"})
+    rid = r.json()["id"]
+    await sup.post(f"{P}/reviews/{rid}/notes", json={"body": "private thing", "shared": False})
+    for seq in (1, 2, 3):
+        await sup.put(f"{P}/reviews/{rid}/rounds/{seq}/answers", json={"answers": ANSWERS})
+        await sup.post(f"{P}/reviews/{rid}/rounds/{seq}/submit")
+        await sup.post(f"{P}/reviews/{rid}/rounds/{seq}/share", json={"meeting_date": "2027-01-11", "mode": "system"})
+        await op.post(f"{P}/reviews/{rid}/rounds/{seq}/acknowledge", json={})
+    return rid
+
+
+# ── Viewer grants ────────────────────────────────────────────────────────────
+
+async def test_viewer_sees_closed_results_in_scope_only(as_user, people):
+    hr, sup, op, ex = [await as_user(people[w]) for w in ("hr", "sup", "op", "exec")]
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                       "start_date": "2026-11-02", "reason": "new_hire"})
+    open_id = r.json()["id"]
+    g = await hr.post(f"{P}/grants", json={"grantee_user_id": str(people["exec"]["id"]), "department_ids": [str(people["dept"])]})
+    assert g.status_code == 201
+    assert (await ex.get(f"{P}/reviews/{open_id}")).status_code == 404            # open: not a result yet
+    assert (await ex.get(f"{P}/me")).json()["has_grants"] is True
+
+    await hr.post(f"{P}/reviews/{open_id}/withdraw", json={"reason": "restart"})
+    rid = await closed_probation(hr, sup, op, people)
+    await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
+    d = (await ex.get(f"{P}/reviews/{rid}")).json()
+    assert d["my_roles"] == ["viewer"] and d["can_assess"] is False
+    assert d["rounds"][2]["answers"]["overall"] == 2
+    assert d["notes"] == [] and d["events"] == [] and d["files"] == []            # results only
+    assert [i["id"] for i in (await ex.get(f"{P}/shared")).json()["items"]] == [rid]
+    assert (await ex.put(f"{P}/reviews/{rid}/rounds/1/answers", json={"answers": {}})).status_code == 403
+    events = (await hr.get(f"{P}/reviews/{rid}")).json()["events"]
+    assert any(e["action"] == "viewed" and e["actor"] == "Eve Executive" for e in events)   # PR-PRV-03
+
+    gid = g.json()["id"]
+    assert (await hr.post(f"{P}/grants/{gid}/revoke")).status_code == 200
+    assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 404
+
+
+async def test_grants_are_hr_only_and_need_a_scope(as_user, people, world):
+    hr, ex, admin = [await as_user(people[w]) for w in ("hr", "exec", "admin")]
+    body = {"grantee_user_id": str(people["exec"]["id"]), "department_ids": [str(people["dept"])]}
+    assert (await ex.post(f"{P}/grants", json=body)).status_code == 403
+    assert (await admin.post(f"{P}/grants", json=body)).status_code == 403
+    assert (await hr.post(f"{P}/grants", json={"grantee_user_id": str(people["exec"]["id"])})).status_code == 422
+    past = (date.today() - timedelta(days=1)).isoformat()
+    assert (await hr.post(f"{P}/grants", json=body | {"ends_on": past})).status_code == 422
+
+
+async def test_an_expired_grant_opens_nothing(as_user, people, world):
+    hr, sup, op, ex = [await as_user(people[w]) for w in ("hr", "sup", "op", "exec")]
+    rid = await closed_probation(hr, sup, op, people)
+    await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
+    await hr.post(f"{P}/grants", json={"grantee_user_id": str(people["exec"]["id"]), "employee_ids": [str(people["op"]["employee_id"])],
+                                       "ends_on": date.today().isoformat()})
+    assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 200
+    await world.run("update hr_viewer_grants set ends_on = current_date - 1")
+    assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 404
+
+
+# ── Employee history ─────────────────────────────────────────────────────────
+
+async def test_history_for_hr_and_the_current_reviewer_only(as_user, people):
+    hr, sup, op, other, admin = [await as_user(people[w]) for w in ("hr", "sup", "op", "other", "admin")]
+    rid = await closed_probation(hr, sup, op, people)
+    await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
+    url = f"{P}/employees/{people['op']['employee_id']}/history"
+    h = (await hr.get(url)).json()
+    assert h["employee"]["name"] == "Ola Operator"
+    assert h["items"][0]["result"] == {"label": "Meets Expectations", "score": 2, "checkpoint": "16 weeks"}
+    assert (await sup.get(url)).status_code == 200
+    for c in (op, other, admin):                                                    # self, outsider, plain admin
+        assert (await c.get(url)).status_code == 404
+
+
+# ── Reminders ────────────────────────────────────────────────────────────────
+
+async def _age_tasks(world, hours=24):
+    await world.db.flush()                      # a raw UPDATE does not flush pending rows itself
+    await world.run("update tasks set created_at = now() - make_interval(hours => :h), notified_at = now()", h=hours)
+
+
+async def _notified(world):
+    await world.db.flush()
+    rows = (await world.db.execute(sa.select(Task.type, Task.notified_at).where(Task.is_completed.is_(False))
+                                   .execution_options(populate_existing=True))).all()
+    return {t: n for t, n in rows}
+
+
+async def test_reminders_before_due_on_overdue_and_weekly_each_once(as_user, people, world):
+    hr = await as_user(people["hr"])
+    today = date.today()
+    start = (today - timedelta(weeks=4) + timedelta(days=2)).isoformat()        # 4-week checkpoint due in 2 days
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                       "start_date": start, "reason": "new_hire"})
+    assert r.status_code == 201, r.text
+    await _age_tasks(world)
+    sent = await reminders.run(world.db, today)
+    assert sent["before"] == 1 and (await _notified(world))["complete_hr_review"] is None
+    await world.run("update tasks set notified_at = now()")
+    assert (await reminders.run(world.db, today))["before"] == 0                 # once only
+
+    overdue_day = today + timedelta(days=3)
+    sent = await reminders.run(world.db, overdue_day)
+    assert sent["overdue"] == 1 and sent["overdue_reviews"] == 1
+    hr_task = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue"))).scalar_one()
+    assert hr_task.title == "Overdue performance reviews: 1" and hr_task.assigned_role == "hr_performance"
+
+    await world.run("update tasks set notified_at = now()")
+    monday = overdue_day + timedelta(days=(7 - overdue_day.weekday()) % 7 or 7)
+    sent = await reminders.run(world.db, monday)
+    assert sent["weekly"] == 1
+    assert (await reminders.run(world.db, monday))["weekly"] == 0                # once a week
+
+
+async def test_fresh_tasks_are_not_reminded_and_overdue_task_closes(as_user, people, world):
+    hr = await as_user(people["hr"])
+    today = date.today()
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                       "start_date": (today - timedelta(weeks=5)).isoformat(), "reason": "new_hire"})
+    assert (await reminders.run(world.db, today))["overdue"] == 0                # just created: already e-mailed
+    assert (await reminders.run(world.db, today))["overdue_reviews"] == 1
+    await hr.post(f"{P}/reviews/{r.json()['id']}/withdraw", json={"reason": "x"})
+    assert (await reminders.run(world.db, today))["overdue_reviews"] == 0
+    assert not (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue",
+                                                             Task.is_completed.is_(False)))).first()
+
+
+async def test_hr_remind_resends_the_review_and_cycle_tasks(as_user, people, world):
+    hr = await as_user(people["hr"])
+    start = (date.today() - timedelta(weeks=6)).isoformat()                       # 4-week checkpoint overdue
+    rid = (await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                          "start_date": start, "reason": "new_hire"})).json()["id"]
+    await _age_tasks(world)
+    sup = await as_user(people["sup"])
+    assert (await sup.post(f"{P}/remind", json={"review_ids": [rid]})).status_code == 403
+    r = await hr.post(f"{P}/remind", json={"review_ids": [rid]})
+    assert r.json() == {"tasks": 1, "reviews": 1}
+    assert (await _notified(world))["complete_hr_review"] is None
+    overdue = (await hr.get(f"{P}/overdue")).json()["items"]
+    assert [i["id"] for i in overdue] == [rid]
+
+
+async def test_team_marks_what_i_review_and_what_is_my_department(as_user, people):
+    hr, gm = await as_user(people["hr"]), await as_user(people["gm"])
+    await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["sup"]["employee_id"]),
+                                                   "start_date": "2026-11-02", "reason": "promotion"})
+    await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                   "start_date": "2026-11-02", "reason": "new_hire"})
+    items = {i["employee_name"]: i for i in (await gm.get(f"{P}/team")).json()["items"]}
+    assert items["Sam Supervisor"]["as_reviewer"] and items["Sam Supervisor"]["as_dept_manager"]
+    assert not items["Ola Operator"]["as_reviewer"] and items["Ola Operator"]["as_dept_manager"]

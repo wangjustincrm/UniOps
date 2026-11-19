@@ -47,7 +47,7 @@ create table users (id uuid primary key, email varchar(255) not null, full_name 
 create table tasks (id uuid primary key, type varchar(40) not null, priority varchar(10) not null default 'normal',
   document_type varchar(10) not null, document_id uuid not null, document_number varchar(40) not null,
   assigned_role varchar(50) not null, assigned_user_id uuid, title varchar(255) not null, description text,
-  due_date date, notify_vars jsonb, is_completed boolean not null default false, completed_at timestamptz,
+  due_date date, notify_vars jsonb, notified_at timestamptz, is_completed boolean not null default false, completed_at timestamptz,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now());
 create table role_defs (code varchar(50) primary key, is_active boolean not null default true);
 create table permission_defs (key varchar(100) primary key);

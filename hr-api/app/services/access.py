@@ -9,16 +9,28 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from uniops_authz import effective_permissions
 
 from app.models.external import User
-from app.models.performance import HrReview
+from app.models.performance import HrReview, HrViewerGrant
 
 HR_PERMISSION = "hr.performance.admin"
 HR_ROLE = "hr_performance"
+
+
+@dataclass
+class Grant:
+    department_ids: set[str]
+    employee_ids: set[str]
+
+    def covers(self, review: HrReview) -> bool:
+        return (str(review.department_id) in self.department_ids if review.department_id else False) \
+            or str(review.employee_id) in self.employee_ids
 
 
 @dataclass
@@ -27,6 +39,18 @@ class Viewer:
     name: str
     employee_number: str | None
     is_hr: bool
+    grants: list[Grant] = field(default_factory=list)
+
+
+def today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+async def active_grants(db: AsyncSession, user_id: uuid.UUID) -> list[Grant]:
+    rows = (await db.execute(select(HrViewerGrant).where(
+        HrViewerGrant.grantee_user_id == user_id, HrViewerGrant.revoked_at.is_(None),
+        or_(HrViewerGrant.ends_on.is_(None), HrViewerGrant.ends_on >= today())))).scalars().all()
+    return [Grant(set(g.department_ids or []), set(g.employee_ids or [])) for g in rows]
 
 
 async def viewer(db: AsyncSession, payload: dict) -> Viewer:
@@ -36,7 +60,7 @@ async def viewer(db: AsyncSession, payload: dict) -> Viewer:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your account is not active")
     perms = await effective_permissions(db, user_id, payload.get("role", ""))
     return Viewer(user_id=user_id, name=user.full_name, employee_number=user.erp_person_code,
-                  is_hr=bool(perms.get(HR_PERMISSION)))
+                  is_hr=bool(perms.get(HR_PERMISSION)), grants=await active_grants(db, user_id))
 
 
 def require_hr(v: Viewer) -> None:
@@ -46,7 +70,7 @@ def require_hr(v: Viewer) -> None:
 
 @dataclass
 class Access:
-    roles: set[str] = field(default_factory=set)   # employee | reviewer | dept_manager | hr
+    roles: set[str] = field(default_factory=set)   # employee | reviewer | dept_manager | hr | viewer
 
     @property
     def as_employee(self) -> bool:
@@ -81,7 +105,13 @@ def access_for(v: Viewer, review: HrReview) -> Access:
         a.roles.add("dept_manager")
     if v.is_hr:
         a.roles.add("hr")
+    # PR-ROL-03: a viewer grant opens the CLOSED results it covers, read-only.
+    if review.status in CLOSED and any(g.covers(review) for g in v.grants):
+        a.roles.add("viewer")
     return a
+
+
+CLOSED = ("closed", "closed_incomplete")
 
 
 def logged_view(a: Access) -> bool:

@@ -26,7 +26,9 @@ async def run_once(db) -> dict:
     from app.services import tasks
     for cycle_id in (await db.execute(select(HrCycle.id).where(HrCycle.status == "launched"))).scalars():
         await tasks.sync_cycle(db, cycle_id)
-    return {"withdrawn": withdrawn, "resynced": len(open_reviews)}
+    from app.services import reminders
+    sent = await reminders.run(db)
+    return {"withdrawn": withdrawn, "resynced": len(open_reviews), "reminders": sent}
 
 
 async def run_in_steps() -> dict:
@@ -47,7 +49,10 @@ async def run_in_steps() -> dict:
         for cycle_id in (await db.execute(select(HrCycle.id).where(HrCycle.status == "launched"))).scalars().all():
             await tasks.sync_cycle(db, cycle_id)
             await db.commit()
-    return {"withdrawn": withdrawn, "resynced": len(ids)}
+        from app.services import reminders
+        sent = await reminders.run(db)
+        await db.commit()
+    return {"withdrawn": withdrawn, "resynced": len(ids), "reminders": sent}
 
 
 async def loop() -> None:

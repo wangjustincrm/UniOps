@@ -81,7 +81,8 @@ async def _rows(db, reviews_: list[HrReview], a: access.Access | None = None) ->
 @router.get("/me")
 async def me(db: Db, payload: Payload):
     v = await access.viewer(db, payload)
-    return {"user_id": str(v.user_id), "name": v.name, "is_hr": v.is_hr, "employee_number": v.employee_number}
+    return {"user_id": str(v.user_id), "name": v.name, "is_hr": v.is_hr, "employee_number": v.employee_number,
+            "has_grants": bool(v.grants)}
 
 
 @router.get("/todo")
@@ -120,7 +121,12 @@ async def team(db: Db, payload: Payload):
     rows = (await db.execute(select(HrReview).where(
         or_(HrReview.reviewer_user_id == v.user_id, HrReview.dept_manager_user_id == v.user_id),
         HrReview.employee_number != (v.employee_number or "")).order_by(HrReview.start_date.desc()))).scalars().all()
-    return {"items": await _rows(db, list(rows))}
+    items = await _rows(db, list(rows))
+    # PR-TRK-05: which list each belongs to on the page (I review / my department).
+    for row, r in zip(items, rows):
+        row["as_reviewer"] = r.reviewer_user_id == v.user_id
+        row["as_dept_manager"] = r.dept_manager_user_id == v.user_id
+    return {"items": items}
 
 
 # ── HR lists ─────────────────────────────────────────────────────────────────
