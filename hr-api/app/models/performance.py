@@ -35,6 +35,30 @@ class HrSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class HrCycle(UUIDPrimaryKey, TimestampMixin, Base):
+    """A semi-annual / annual / ad hoc review cycle (PRD §4)."""
+    __tablename__ = "hr_cycles"
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    type: Mapped[str] = mapped_column(String(15), nullable=False)          # semi_annual | annual | ad_hoc
+    period_start: Mapped[date] = mapped_column(Date, nullable=False)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    # Phase due dates (PR-CYC-04). KPI confirmation and calibration come with P2.
+    assessment_due: Mapped[date] = mapped_column(Date, nullable=False)
+    share_due: Mapped[date] = mapped_column(Date, nullable=False)
+    ack_due: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(15), nullable=False, default="draft", index=True)  # draft | launched | closed | cancelled
+    # PR-CYC-02: {department_ids, pay_types, sources, job_titles, include_ids, exclude_ids}
+    population: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    # PR-CFG-06: one employee's form chosen by hand {employee_id: form_code}
+    form_overrides: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    copied_from: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    launched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)   # cancel / force-close reason
+
+
 class HrReview(UUIDPrimaryKey, TimestampMixin, Base):
     __tablename__ = "hr_reviews"
 
@@ -42,6 +66,8 @@ class HrReview(UUIDPrimaryKey, TimestampMixin, Base):
     type: Mapped[str] = mapped_column(String(15), nullable=False, index=True)     # probation | semi_annual | annual | ad_hoc
     reason: Mapped[str | None] = mapped_column(String(15), nullable=True)         # probation: new_hire | transfer | promotion
     form_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("hr_forms.id"), nullable=False)
+    cycle_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("hr_cycles.id"), nullable=True, index=True)
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
 
     employee_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)

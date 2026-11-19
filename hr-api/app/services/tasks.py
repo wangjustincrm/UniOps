@@ -53,7 +53,7 @@ def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> 
                  "title": f"Approve a probation outcome ({who})"}]
     live = open_rounds(rounds)
     if not live:
-        if current_round(rounds) is not None:
+        if current_round(rounds) is not None or review.type != "probation":
             return []
         role, user = _assessor(review)
         return [{"type": "record_probation_outcome", "role": role, "user": user, "due": None,

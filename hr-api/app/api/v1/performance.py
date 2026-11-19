@@ -195,7 +195,25 @@ async def get_review(review_id: uuid.UUID, db: Db, payload: Payload):
                               .where(HrReviewFile.review_id == review.id))).all()
     if access.logged_view(a):
         reviews.log(db, review, v, "viewed")
-    return views.detail(review, rounds, await reviews.form_of(db, review), a, list(notes), list(events), list(files))
+    out = views.detail(review, rounds, await reviews.form_of(db, review), a, list(notes), list(events), list(files))
+    out["semi_annual"] = await _semi_annual(db, review, a)
+    return out
+
+
+async def _semi_annual(db, review: HrReview, a: access.Access) -> dict | None:
+    """PR-CYC-07: the annual review shows the same year's semi-annual one, read-only."""
+    if review.type != "annual" or review.period_end is None:
+        return None
+    prev = (await db.execute(select(HrReview).where(
+        HrReview.employee_id == review.employee_id, HrReview.type == "semi_annual",
+        HrReview.period_end.is_not(None), HrReview.status != "withdrawn",
+        HrReview.period_end <= review.period_end, HrReview.period_end > review.start_date)
+        .order_by(HrReview.period_end.desc()).limit(1))).scalar_one_or_none()
+    if prev is None:
+        return None
+    rounds = await reviews.rounds_of(db, prev)
+    d = views.detail(prev, rounds, await reviews.form_of(db, prev), a, [], [], [])
+    return {"id": d["id"], "number": d["number"], "status": d["status"], "form": d["form"], "rounds": d["rounds"]}
 
 
 # ── Round actions ────────────────────────────────────────────────────────────
@@ -313,6 +331,20 @@ async def review_pdf(review_id: uuid.UUID, db: Db, payload: Payload, blank: bool
 
 
 # ── Review actions ───────────────────────────────────────────────────────────
+
+class NotAcknowledged(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/reviews/{review_id}/rounds/{seq}/not-acknowledged")
+async def close_not_acknowledged(review_id: uuid.UUID, seq: int, body: NotAcknowledged, db: Db, payload: Payload):
+    """PR-RES-09 (HR)."""
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
+    if "hr" not in a.roles:
+        raise _forbidden()
+    await reviews.close_not_acknowledged(db, v, review, await _round(db, review, seq), body.note)
+    return {"ok": True}
+
 
 class Outcome(BaseModel):
     outcome: Literal["confirm", "extend", "not_confirmed"]

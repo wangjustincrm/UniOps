@@ -40,6 +40,8 @@ def summary(review: HrReview, rounds: list[HrReviewRound], a: Access | None = No
         "employee_name": review.employee_name, "job_title": review.job_title,
         "department_name": review.department_name, "reviewer_name": review.reviewer_name,
         "entered_by_hr": review.entered_by_hr, "start_date": review.start_date.isoformat(),
+        "cycle_id": review.cycle_id and str(review.cycle_id),
+        "period_end": review.period_end and review.period_end.isoformat(),
         # PR-PRB-06: an Extend / Do not confirm waiting for HR is not the employee's to see yet.
         "status": "open" if hidden_outcome(review, a) else review.status,
         "outcome": None if hidden_outcome(review, a) else review.outcome,

@@ -21,6 +21,7 @@ class Employee(ExternalBase):           # mdm-api (Staff)
     __tablename__ = "employees"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     employee_number: Mapped[str] = mapped_column(String(6))
+    source: Mapped[str] = mapped_column(String(10))           # adp | non_adp
     display_name: Mapped[str] = mapped_column(String(255))
     job_title: Mapped[str | None] = mapped_column(String(255))
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

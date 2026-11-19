@@ -1,3 +1,3 @@
 from app.models.performance import (  # noqa: F401
-    HrForm, HrReview, HrReviewEvent, HrReviewFile, HrReviewNote, HrReviewRound, HrSetting,
+    HrCycle, HrForm, HrReview, HrReviewEvent, HrReviewFile, HrReviewNote, HrReviewRound, HrSetting,
 )

@@ -172,8 +172,10 @@ async def submit(db: AsyncSession, v: Viewer, review: HrReview, rnd: HrReviewRou
     if problems:
         raise invalid("; ".join(problems))
     rnd.submitted_at, rnd.submitted_by = _now(), v.user_id
-    # Probation has no calibration (PR-PRB-05): straight to Ready to share.
+    # Probation has no calibration (PR-PRB-05), and cycles get it with P2: for
+    # now straight to Ready to share.
     rnd.stage = "ready_to_share"
+    await _follow_cycle_due(db, review, rnd)
     log(db, review, v, "submitted", rnd, overall=(rnd.answers or {}).get("overall"),
         entered_for=review.reviewer_name if review.entered_by_hr else None)
     await refresh_tasks(db, review)
@@ -190,6 +192,7 @@ async def share(db: AsyncSession, v: Viewer, review: HrReview, rnd: HrReviewRoun
         raise conflict(f"{review.employee_name} has no UniOps sign-in: print the review for signature instead")
     rnd.meeting_date, rnd.shared_at, rnd.ack_mode = meeting_date, _now(), mode
     rnd.stage = "acknowledgement"
+    await _follow_cycle_due(db, review, rnd)
     await _open_next(db, review, rnd)
     log(db, review, v, "shared" if mode == "system" else "printed_for_signature", rnd,
         meeting_date=meeting_date.isoformat())
@@ -205,9 +208,25 @@ async def _open_next(db: AsyncSession, review: HrReview, rnd: HrReviewRound) -> 
         following.stage = "assessment"
 
 
+async def _follow_cycle_due(db: AsyncSession, review: HrReview, rnd: HrReviewRound) -> None:
+    """A cycle review's due date is the cycle's date for the stage it is in."""
+    if review.cycle_id is None:
+        return
+    from app.models.performance import HrCycle
+    cycle = await db.get(HrCycle, review.cycle_id)
+    due = {"assessment": cycle.assessment_due, "ready_to_share": cycle.share_due,
+           "acknowledgement": cycle.ack_due}.get(rnd.stage)
+    if due:
+        rnd.due_date = due
+
+
 async def _close_round(db: AsyncSession, review: HrReview, rnd: HrReviewRound, how: str) -> None:
     rnd.stage, rnd.closed_how = "closed", how
     await _open_next(db, review, rnd)
+    # A cycle review has one round: acknowledging it closes the review. A
+    # probation review closes with its outcome instead (PR-PRB-06).
+    if review.type != "probation" and tasks.current_round(await rounds_of(db, review)) is None:
+        review.status, review.closed_at = "closed", _now()
 
 
 async def acknowledge(db: AsyncSession, v: Viewer, review: HrReview, rnd: HrReviewRound, *,
@@ -252,6 +271,17 @@ async def record_paper(db: AsyncSession, v: Viewer, review: HrReview, rnd: HrRev
 
 # ── The review ───────────────────────────────────────────────────────────────
 
+async def close_not_acknowledged(db: AsyncSession, v: Viewer, review: HrReview, rnd: HrReviewRound, note: str) -> None:
+    """PR-RES-09: HR closes a checkpoint the employee did not acknowledge, with a note."""
+    _open(review)
+    _stage(rnd, "acknowledgement")
+    if not (note or "").strip():
+        raise invalid("Write what happened, e.g. the employee refused to sign")
+    await _close_round(db, review, rnd, "not_acknowledged")
+    log(db, review, v, "closed_not_acknowledged", rnd, note=note.strip())
+    await refresh_tasks(db, review)
+
+
 async def record_outcome(db: AsyncSession, v: Viewer, review: HrReview, *, outcome: str, note: str | None,
                          extended_to: date | None = None) -> None:
     """PR-PRB-06: Confirm closes the review; Extend and Do not confirm go to HR."""
@@ -290,8 +320,8 @@ async def decide_outcome(db: AsyncSession, v: Viewer, review: HrReview, *, appro
 
 async def withdraw(db: AsyncSession, v: Viewer | None, review: HrReview, reason: str) -> None:
     """PR-CYC-20 / PR-ORG-05: content is kept; open rounds stop."""
-    if review.status in ("closed", "withdrawn"):
-        raise conflict(f"This review is already {review.status}")
+    if review.status in ("closed", "withdrawn", "closed_incomplete"):
+        raise conflict(f"This review is already {review.status.replace('_', ' ')}")
     if not (reason or "").strip():
         raise invalid("Give the reason")
     for rnd in await rounds_of(db, review):

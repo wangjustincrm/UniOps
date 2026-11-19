@@ -36,7 +36,7 @@ SYNC_URL = f"postgresql+psycopg2://{TEST_USER}:{TEST_PASSWORD}@{TEST_HOST}:{TEST
 EXTERNAL = """
 create table departments (id uuid primary key, code varchar(20), name varchar(255) not null);
 create table employees (id uuid primary key, employee_number varchar(6) not null unique,
-  display_name varchar(255) not null, job_title varchar(255), department_id uuid,
+  display_name varchar(255) not null, job_title varchar(255), department_id uuid, source varchar(10) not null default 'adp',
   status varchar(10) not null default 'active', hire_date date, pay_type varchar(10),
   is_manager boolean not null default false);
 create table org_nodes (id uuid primary key, employee_id uuid unique, name varchar(255), title varchar(255),

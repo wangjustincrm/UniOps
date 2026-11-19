@@ -1,0 +1,177 @@
+"""Semi-annual / annual cycles (PRD §4, §6; design §9 slice 2)."""
+import uuid
+
+import sqlalchemy as sa
+import pytest
+
+from app.models.external import Task
+
+pytestmark = pytest.mark.asyncio
+P = "/api/v1/performance"
+
+
+@pytest.fixture
+async def people(world):
+    gm = await world.employee("000001", "Gina Manager", "General Manager")
+    sup = await world.employee("000010", "Sam Supervisor", "Production Supervisor", parent=gm)
+    lead = await world.employee("000020", "Lee Lead", "Production Lead Hand", parent=sup)
+    op = await world.employee("000030", "Ola Operator", "Machine Operator", parent=lead)
+    paper = await world.employee("000031", "Pat Paper", "Machine Operator", parent=lead, user=False)
+    orphan = await world.employee("000040", "Oscar Orphan", "Clerk")            # nobody above
+    hr = await world.employee("000099", "Sana Shah", "HR Generalist", parent=gm)
+    await world.grant(hr, "hr_performance")
+    await world.run("update employees set is_manager=true where id=:i", i=sup["employee_id"])
+    await world.run("update employees set pay_type='hourly' where id in (:a, :b)", a=op["employee_id"], b=paper["employee_id"])
+    await world.head(gm)
+    return {"gm": gm, "sup": sup, "op": op, "paper": paper, "orphan": orphan, "hr": hr}
+
+
+def cycle_body(**kw):
+    body = {"name": "2027 Semi-annual", "type": "semi_annual", "period_start": "2027-01-01", "period_end": "2027-06-30",
+            "assessment_due": "2027-07-15", "share_due": "2027-07-31", "ack_due": "2027-08-15", "population": {}}
+    return body | kw
+
+
+async def make(hr, **kw):
+    r = await hr.post(f"{P}/cycles", json=cycle_body(**kw))
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_cycles_are_hr_only(as_user, people):
+    op = await as_user(people["op"])
+    assert (await op.get(f"{P}/cycles")).status_code == 403
+    assert (await op.post(f"{P}/cycles", json=cycle_body())).status_code == 403
+
+
+async def test_dates_must_be_in_order(as_user, people):
+    hr = await as_user(people["hr"])
+    r = await hr.post(f"{P}/cycles", json=cycle_body(share_due="2027-07-01"))
+    assert r.status_code == 422
+
+
+async def test_preview_assigns_forms_and_flags_blocks_and_warnings(as_user, people):
+    hr = await as_user(people["hr"])
+    cid = await make(hr)
+    p = (await hr.get(f"{P}/cycles/{cid}")).json()["preview"]
+    rows = {r["employee_number"]: r for r in p["items"]}
+    assert rows["000010"]["form"] == "manager" and rows["000030"]["form"] == "salaried"      # Manager tick
+    assert rows["000030"]["reviewer"] == "Sam Supervisor"                                   # lead hand skipped
+    assert rows["000031"]["paper"] is True
+    assert rows["000040"]["blocks"] and rows["000001"]["blocks"]                            # nobody above either
+    assert p["counts"]["blocked"] == 2 and p["counts"]["paper"] == 1
+
+
+async def test_launch_is_refused_while_anyone_is_blocked_then_creates_reviews(as_user, people, world):
+    hr = await as_user(people["hr"])
+    cid = await make(hr)
+    r = await hr.post(f"{P}/cycles/{cid}/launch")
+    assert r.status_code == 409 and "Oscar Orphan" in r.json()["detail"]
+    # Exclude the orphan; only hourly operators.
+    body = cycle_body(population={"exclude_ids": [str(people["orphan"]["employee_id"])], "pay_types": ["hourly"]})
+    assert (await hr.put(f"{P}/cycles/{cid}", json=body)).status_code == 200
+    assert (await hr.post(f"{P}/cycles/{cid}/launch")).json() == {"reviews": 2}
+    c = (await hr.get(f"{P}/cycles/{cid}")).json()
+    assert c["status"] == "launched" and c["dashboard"]["total"] == 2
+    assert (await hr.put(f"{P}/cycles/{cid}", json=body)).status_code == 409                 # no longer a draft
+    tasks = (await world.db.execute(sa.select(Task).where(Task.is_completed.is_(False)))).scalars().all()
+    assert {t.assigned_user_id for t in tasks} == {people["sup"]["id"]}
+
+
+async def test_cycle_review_flow_closes_on_acknowledgement(as_user, people, world):
+    hr, sup, op = await as_user(people["hr"]), await as_user(people["sup"]), await as_user(people["op"])
+    cid = await make(hr, population={"include_ids": [str(people["op"]["employee_id"])], "pay_types": ["salaried"]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    [row] = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    rid = row["id"]
+    assert row["form"] == "salaried" and row["due_date"] == "2027-07-15"
+    answers = {"ratings": {k: 3 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+               "comments": {"strengths": "Reliable", "growth": "Training"}}
+    assert (await sup.put(f"{P}/reviews/{rid}/rounds/1/answers", json={"answers": answers})).json()["missing"] == []
+    assert (await sup.post(f"{P}/reviews/{rid}/rounds/1/submit")).status_code == 200
+    assert (await hr.get(f"{P}/reviews/{rid}")).json()["due_date"] == "2027-07-31"            # share due
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "system"})
+    assert (await op.post(f"{P}/reviews/{rid}/rounds/1/acknowledge", json={"comments": "ok"})).status_code == 200
+    r = (await hr.get(f"{P}/reviews/{rid}")).json()
+    assert r["status"] == "closed" and r["outcome"] is None
+    assert not (await world.db.execute(sa.select(Task).where(Task.document_id == r["id"], Task.is_completed.is_(False)))).first()
+    assert (await hr.post(f"{P}/cycles/{cid}/close", json={})).json() == {"closed_incomplete": 0}
+
+
+async def test_force_close_and_not_acknowledged(as_user, people):
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    rows = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    paper = next(r for r in rows if r["employee_number"] == "000031")
+    answers = {"ratings": {k: 3 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+               "comments": {"strengths": "a", "growth": "b"}}
+    await sup.put(f"{P}/reviews/{paper['id']}/rounds/1/answers", json={"answers": answers})
+    await sup.post(f"{P}/reviews/{paper['id']}/rounds/1/submit")
+    await sup.post(f"{P}/reviews/{paper['id']}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "paper"})
+    assert (await sup.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "x"})).status_code == 403
+    r = await hr.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "Refused to sign"})
+    assert r.status_code == 200
+    assert (await hr.get(f"{P}/reviews/{paper['id']}")).json()["rounds"][0]["closed_how"] == "not_acknowledged"
+    r = await hr.post(f"{P}/cycles/{cid}/close", json={})
+    assert r.status_code == 409
+    assert (await hr.post(f"{P}/cycles/{cid}/close", json={"force": True})).status_code == 422
+    assert (await hr.post(f"{P}/cycles/{cid}/close", json={"force": True, "reason": "Year end"})).json() == {"closed_incomplete": 1}
+    other = next(r for r in rows if r["employee_number"] == "000030")
+    assert (await hr.get(f"{P}/reviews/{other['id']}")).json()["status"] == "closed_incomplete"
+
+
+async def test_add_employee_extend_and_cancel(as_user, people, world):
+    hr = await as_user(people["hr"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    r = await hr.post(f"{P}/cycles/{cid}/employees", json={"employee_id": str(people["sup"]["employee_id"]), "form": "salaried"})
+    assert r.status_code == 201
+    assert (await hr.post(f"{P}/cycles/{cid}/employees", json={"employee_id": str(people["sup"]["employee_id"])})).status_code == 409
+    assert (await hr.post(f"{P}/cycles/{cid}/extend", json={"assessment_due": "2027-07-25"})).status_code == 200
+    items = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    assert {i["due_date"] for i in items} == {"2027-07-25"} and len(items) == 3
+    assert (await hr.post(f"{P}/cycles/{cid}/cancel", json={"reason": "Wrong period"})).status_code == 200
+    items = (await hr.get(f"{P}/reviews?cycle_id={cid}&status=")).json()["items"]
+    assert {i["status"] for i in items} == {"withdrawn"}
+    assert not (await world.db.execute(sa.select(Task).where(Task.is_completed.is_(False)))).first()
+
+
+async def test_copy_shifts_dates_by_one_period(as_user, people):
+    hr = await as_user(people["hr"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})
+    new = (await hr.post(f"{P}/cycles/{cid}/copy")).json()["id"]
+    c = (await hr.get(f"{P}/cycles/{new}")).json()
+    assert (c["period_start"], c["period_end"], c["ack_due"]) == ("2027-07-01", "2027-12-31", "2028-02-15")
+    assert c["population"] == {"pay_types": ["hourly"]} and c["status"] == "draft"
+
+
+async def test_annual_shows_the_semi_annual_of_the_same_year(as_user, people):
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    pop = {"include_ids": [str(people["op"]["employee_id"])], "department_ids": [str(uuid.uuid4())]}
+    semi = await make(hr, population=pop)
+    await hr.post(f"{P}/cycles/{semi}/launch")
+    [s] = (await hr.get(f"{P}/reviews?cycle_id={semi}")).json()["items"]
+    answers = {"ratings": {k: 4 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+               "comments": {"strengths": "Great", "growth": "More"}}
+    await sup.put(f"{P}/reviews/{s['id']}/rounds/1/answers", json={"answers": answers})
+    annual = await make(hr, name="2027 Annual", type="annual", period_start="2027-01-01", period_end="2027-12-31",
+                        assessment_due="2028-01-15", share_due="2028-01-31", ack_due="2028-02-15", population=pop)
+    await hr.post(f"{P}/cycles/{annual}/launch")
+    [a] = (await hr.get(f"{P}/reviews?cycle_id={annual}")).json()["items"]
+    d = (await hr.get(f"{P}/reviews/{a['id']}")).json()
+    assert d["semi_annual"]["number"] == s["number"]
+    assert d["semi_annual"]["rounds"][0]["answers"]["ratings"]["safety"] == 4
+
+
+async def test_review_list_filters_and_export(as_user, people):
+    hr = await as_user(people["hr"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    assert [r["employee_number"] for r in (await hr.get(f"{P}/reviews?cycle_id={cid}&paper=true")).json()["items"]] == ["000031"]
+    assert len((await hr.get(f"{P}/reviews?cycle_id={cid}&stage=assessment")).json()["items"]) == 2
+    assert len((await hr.get(f"{P}/reviews?cycle_id={cid}&form=manager")).json()["items"]) == 0
+    x = await hr.get(f"{P}/reviews-export?cycle_id={cid}")
+    assert x.status_code == 200 and x.content[:2] == b"PK"
+    d = (await hr.get(f"{P}/cycles/{cid}")).json()["dashboard"]
+    assert d["stages"] == {"assessment": 2} and d["completion"] == 0
