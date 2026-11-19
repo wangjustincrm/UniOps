@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { FileText, Printer } from 'lucide-react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { FileText, History, Printer } from 'lucide-react'
 import {
   Alert, Badge, Button, Card, Checkbox, ConfirmDialog, DescriptionList, FileInput, FormField, Input, LoadingState, Modal,
   PageHeader, Radio, Section, Segmented, Select, Textarea,
@@ -77,6 +77,7 @@ export default function ReviewPage() {
 // ── Header ───────────────────────────────────────────────────────────────────
 
 function HeaderActions({ r }: { r: ReviewDetail }) {
+  const navigate = useNavigate()
   const action = useReviewAction()
   const [withdrawing, setWithdrawing] = useState(false)
   const [reassigning, setReassigning] = useState(false)
@@ -86,6 +87,11 @@ function HeaderActions({ r }: { r: ReviewDetail }) {
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" size="md" disabled={action.isPending}
         onClick={() => action.mutate(() => perfApi.pdf(r.id))}><Printer className="h-4 w-4" />PDF</Button>
+      {!r.my_roles.includes('employee') && (
+        <Button variant="secondary" size="md" onClick={() => navigate(`/performance/employees/${r.employee_id}`)}>
+          <History className="h-4 w-4" />History
+        </Button>
+      )}
       {r.entered_by_hr && isHr && open && (
         <Button variant="secondary" size="md" disabled={action.isPending}
           onClick={() => action.mutate(() => perfApi.pdf(r.id, true))}><FileText className="h-4 w-4" />Blank form for the reviewer</Button>

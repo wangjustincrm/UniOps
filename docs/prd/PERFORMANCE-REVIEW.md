@@ -1,8 +1,8 @@
 # Performance Review (HR) — Product Requirements Document
 
-**Version**: 0.7
+**Version**: 0.8
 **Date**: 2026-11-18
-**Status**: In development (P1: slice 1 probation reviews and slice 2 review cycles built). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
+**Status**: In development (P1: probation reviews, review cycles, and viewer access, reminders and oversight built). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
 - review cycles (probation at 4, 10 and 16 weeks; semi-annual; annual) on HR's own forms, each with its own rating scale;
@@ -13,6 +13,10 @@
 
 **What changed in this version**
 
+- 0.8 (2026-11-19): Slice 3 built. Decisions taken while building:
+  - **Viewer grants** (PR-ROL-03) open only **closed** results, read-only: the ratings, comments and outcome, never private notes, signed copies or the activity log; every view is logged. The grantee sees them under *Shared with me*.
+  - **Reminders** (§12) re-send the task's own e-mail through the platform outbox: N days before the due date (default 3), on the first overdue day, and every Monday while overdue, each once; not for a task created in the last 12 hours. HR has one task counting the overdue reviews, re-sent on Mondays, and an **Overdue** view (PR-TRK-03) grouped by the person each review waits on, to remind chosen reviews now. The weekly summary for department managers is not built: their *My team* page shows their department's reviews instead.
+  - **Employee history** (PR-TRK-08) is open to HR, the reviewer and department manager of the employee's latest review, and viewers whose grant covers the employee; it shows each review's result.
 - 0.7 (2026-11-18): Review cycles built (slice 2). Decisions taken while building:
   - **Tasks as PR-CYC-12 says (confirmed by the user, 2026-11-19)**: a reviewer gets **one** task per cycle and step, counting their employees ("Complete performance reviews: 2027 Semi-annual (12)"; likewise for sharing and for uploading signed copies). It opens their To do list, its count goes down as reviews move on, and it closes with the last one. Only the employee's own acknowledgement is a task per review. Probation reviews stay one task per review.
   - Until calibration and the weighted form arrive (P2), a cycle review goes from Assessment straight to Ready to share, and the weighted form cannot be launched (no position has an approved KPI set yet).
@@ -562,7 +566,8 @@ Answered by Sana, 2026-11-18.
 | 0.4 | 2026-11-17 | HR round 3 built in; round 4 questions added (§16.3). |
 | 0.5 | 2026-11-18 | HR round 4 built in. All HR questions answered. |
 | 0.6 | 2026-11-18 | Implementation started as the first feature of the HR module. |
-| 0.7 | 2026-11-18 | Review cycles built (see the summary at the top). |
+| 0.7 | 2026-11-18 | Review cycles built. |
+| 0.8 | 2026-11-19 | Viewer grants, reminders, the Overdue view, employee history and the split My team built (see the summary at the top). |
 
 ## 19. Open Items
 

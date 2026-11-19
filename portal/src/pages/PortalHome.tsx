@@ -323,6 +323,7 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   upload_signed_hr_review: 'Upload Signed Review',
   record_probation_outcome: 'Record Probation Outcome',
   decide_probation_outcome: 'Decide Probation Outcome',
+  chase_overdue_hr_reviews: 'Overdue Performance Reviews',
   // Standing finance-api tasks whose subject is a set of NC rows, not a
   // document: services/jv_validation_tasks.py and ap_duplicate_invoice_tasks.py.
   resolve_jv_validation: 'Resolve JV Validation Findings',
@@ -645,6 +646,10 @@ export default function PortalHome() {
         // A review cycle's one task per reviewer (PR-CYC-12): their To do list.
         module = 'HR'; base = HR_URL
         path = '/performance/todo'
+      } else if (t.document_type === 'hr_overdue') {
+        // HR's weekly count of overdue reviews: the Overdue view.
+        module = 'HR'; base = HR_URL
+        path = '/performance/overdue'
       } else if (isVms) {
         module = 'VMS'; base = VMS_URL
         path = vmsDeeplinkPath(t.document_type, t.document_id)
@@ -683,7 +688,7 @@ export default function PortalHome() {
       // An HR review can have two tasks open at once under one number (one
       // checkpoint waiting for the employee, the next being assessed): key on
       // the task, like VMS.
-      const dedupKey = isVms || t.document_type === 'hr_review' || t.document_type === 'hr_cycle'
+      const dedupKey = isVms || t.document_type.startsWith('hr_')
         ? `${t.document_type}:${t.id}`
         : t.document_type.toLowerCase() === 'budget_plan'
         ? `budget_plan:${t.document_id}`

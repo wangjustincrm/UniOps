@@ -66,6 +66,8 @@ def _task_link(document_type: str, document_id: Any, task_type: str | None = Non
         "hr_review":   (settings.HR_URL,      "/performance/reviews/{id}"),
         # A review cycle's per-reviewer task (PR-CYC-12) opens the reviewer's To do.
         "hr_cycle":    (settings.HR_URL,      "/performance/todo"),
+        # HR's weekly count of overdue reviews opens the Overdue view.
+        "hr_overdue":  (settings.HR_URL,      "/performance/overdue"),
     }
     base, path = routes.get(dt, (settings.OA_URL, "/expenses/{id}"))  # default: OA expense claim
     return f"{base}{path.format(id=document_id)}"

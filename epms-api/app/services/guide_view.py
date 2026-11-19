@@ -92,6 +92,7 @@ TASK_TYPE_LABELS: dict[str, str] = {
     "upload_signed_hr_review": "Upload Signed Review",
     "record_probation_outcome": "Record Probation Outcome",
     "decide_probation_outcome": "Decide Probation Outcome",
+    "chase_overdue_hr_reviews": "Overdue Performance Reviews",
     "resolve_jv_validation": "Resolve JV Validation Findings",
     "resolve_ap_duplicate_invoice": "Resolve Duplicate NC Invoices",
 }

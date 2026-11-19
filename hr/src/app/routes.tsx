@@ -7,6 +7,10 @@ import ReviewPage from '@/pages/performance/ReviewPage'
 import FormsPage from '@/pages/performance/FormsPage'
 import CyclesPage from '@/pages/performance/CyclesPage'
 import CyclePage from '@/pages/performance/CyclePage'
+import OverduePage from '@/pages/performance/OverduePage'
+import GrantsPage from '@/pages/performance/GrantsPage'
+import SharedPage from '@/pages/performance/SharedPage'
+import HistoryPage from '@/pages/performance/HistoryPage'
 
 // HR module routes. Performance Review is the first feature; Staff and Org
 // Chart move in later (design D2), each as its own /<feature>/… group.
@@ -19,6 +23,13 @@ export const hrRoutes: RouteDef[] = [
   {
     path: '/performance/cycles/:id', element: <CyclePage />,
     tab: { title: 'Cycle', icon: 'CalendarRange', keyStrategy: 'param', paramName: 'id' },
+  },
+  { path: '/performance/overdue', element: <OverduePage />, tab: { title: 'Overdue', icon: 'AlarmClock', keyStrategy: 'static' } },
+  { path: '/performance/access', element: <GrantsPage />, tab: { title: 'Viewer access', icon: 'KeyRound', keyStrategy: 'static' } },
+  { path: '/performance/shared', element: <SharedPage />, tab: { title: 'Shared with me', icon: 'Eye', keyStrategy: 'static' } },
+  {
+    path: '/performance/employees/:id', element: <HistoryPage />,
+    tab: { title: 'History', icon: 'History', keyStrategy: 'param', paramName: 'id' },
   },
   { path: '/performance/forms', element: <FormsPage />, tab: { title: 'Forms', icon: 'FileText', keyStrategy: 'static' } },
   {

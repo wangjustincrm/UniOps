@@ -4,7 +4,7 @@ import {
   Button, Sidebar as ShellSidebar, TabBar, TabHost, TabRouterSync, TabStoreProvider, Topbar, UserMenu, useSidebarCollapsed,
 } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
-import { CalendarClock, CalendarRange, FileText, ListTodo, User, Users } from 'lucide-react'
+import { AlarmClock, CalendarClock, CalendarRange, Eye, FileText, KeyRound, ListTodo, User, Users } from 'lucide-react'
 import { hrRoutes } from '@/app/routes'
 import { PORTAL_URL } from '@/lib/api'
 import { signOut } from '@/lib/signOut'
@@ -33,11 +33,14 @@ const EVERYONE = [
 const HR_ONLY = [
   { label: 'Cycles', href: '/performance/cycles', icon: CalendarRange },
   { label: 'Probation', href: '/performance/probation', icon: CalendarClock },
+  { label: 'Overdue', href: '/performance/overdue', icon: AlarmClock },
+  { label: 'Viewer access', href: '/performance/access', icon: KeyRound },
   { label: 'Forms', href: '/performance/forms', icon: FileText },
 ]
+const SHARED = [{ label: 'Shared with me', href: '/performance/shared', icon: Eye }]
 const HR_PATHS = HR_ONLY.map((x) => x.href)
 
-function Sidebar({ mobileOpen, onClose, isHr }: { mobileOpen: boolean; onClose: () => void; isHr: boolean }) {
+function Sidebar({ mobileOpen, onClose, isHr, hasGrants }: { mobileOpen: boolean; onClose: () => void; isHr: boolean; hasGrants: boolean }) {
   const [collapsed, toggleCollapsed] = useSidebarCollapsed('hr.sidebar.collapsed')
   const { data: branding } = useBranding()
   const items = (list: typeof EVERYONE) => list.map(({ label, href, icon: Icon }) => ({ label, href, icon: <Icon className="h-4 w-4" /> }))
@@ -45,7 +48,7 @@ function Sidebar({ mobileOpen, onClose, isHr }: { mobileOpen: boolean; onClose: 
     <ShellSidebar
       brand={{ name: branding?.name || 'UniOps', tagline: branding?.tagline || 'HR', logoUrl: branding?.logo_data_url || null }}
       sections={[
-        { title: 'Performance', items: items(EVERYONE) },
+        { title: 'Performance', items: items(hasGrants ? [...EVERYONE, ...SHARED] : EVERYONE) },
         ...(isHr ? [{ title: 'Performance — HR', items: items(HR_ONLY) }] : []),
       ]}
       collapsed={collapsed}
@@ -126,7 +129,7 @@ export default function AppLayout() {
   return (
     <TabStoreProvider options={{ initialTabs: INITIAL_TABS, userId: user?.id }}>
       <div className="relative flex h-screen overflow-hidden bg-canvas">
-        <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} isHr={isHr} />
+        <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} isHr={isHr} hasGrants={!!me.data?.has_grants} />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Header onMobileMenuToggle={() => setMobileOpen((v) => !v)} />
           <TabRouterSync routes={hrRoutes} />

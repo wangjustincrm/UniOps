@@ -109,7 +109,7 @@ export interface ReviewDetail extends Omit<ReviewRow, 'rounds'> {
   semi_annual: { id: string; number: string; status: string; form: FormDefinition; rounds: RoundDetail[] } | null
 }
 
-export interface Me { user_id: string; name: string; is_hr: boolean; employee_number: string | null }
+export interface Me { user_id: string; name: string; is_hr: boolean; employee_number: string | null; has_grants: boolean }
 export interface EmployeeHit { id: string; employee_number: string; name: string; job_title: string | null; department: string | null; hire_date: string | null }
 export interface PersonPreview { employee_id: string | null; name: string; title: string | null; has_sign_in: boolean }
 export interface ReviewerPreview { reviewer: PersonPreview | null; dept_manager: PersonPreview | null; problem: string | null; hire_date: string | null }
@@ -145,7 +145,7 @@ const P = '/performance'
 export const useMe = () => useQuery<Me>({ queryKey: ['hr-me'], queryFn: () => api.get(`${P}/me`), staleTime: 60_000 })
 export const useTodo = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'todo'], queryFn: () => api.get(`${P}/todo`) })
 export const useMine = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'mine'], queryFn: () => api.get(`${P}/mine`) })
-export const useTeam = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'team'], queryFn: () => api.get(`${P}/team`) })
+export const useTeam = () => useQuery<{ items: (ReviewRow & { as_reviewer: boolean; as_dept_manager: boolean })[] }>({ queryKey: ['perf', 'team'], queryFn: () => api.get(`${P}/team`) })
 export const useProbation = (status: string, search: string) => useQuery<{ items: ReviewRow[] }>({
   queryKey: ['perf', 'probation', status, search],
   queryFn: () => api.get(`${P}/probation?${new URLSearchParams({ status, ...(search ? { search } : {}) })}`),
@@ -306,4 +306,44 @@ export const cycleApi = {
   exportReviews: (qs: string) => api.open(`${P}/reviews-export?${qs}`),
   notAcknowledged: (reviewId: string, seq: number, note: string) =>
     api.post(`${P}/reviews/${reviewId}/rounds/${seq}/not-acknowledged`, { note }),
+}
+
+
+// ── Slice 3: viewer grants, overdue and reminders, employee history ──────────
+
+export interface Grant {
+  id: string
+  grantee_user_id: string
+  grantee_name: string
+  department_ids: string[]
+  employee_ids: string[]
+  ends_on: string | null
+  note: string | null
+  granted_by_name: string
+  created_at: string
+  revoked_at: string | null
+  revoked_by_name: string | null
+  active: boolean
+}
+export interface UserHit { id: string; name: string; email: string }
+export interface HistoryRow extends ReviewRow { result: { label: string | null; score: number | null; checkpoint: string | null } | null }
+export interface History {
+  employee: { id: string; name: string; employee_number: string; job_title: string | null; hire_date: string | null; status: string }
+  items: HistoryRow[]
+}
+
+export const useGrants = () => useQuery<{ items: Grant[] }>({ queryKey: ['perf', 'grants'], queryFn: () => api.get(`${P}/grants`) })
+export const useShared = () => useQuery<{ items: ReviewRow[]; has_grants: boolean }>({ queryKey: ['perf', 'shared'], queryFn: () => api.get(`${P}/shared`) })
+export const useOverdue = () => useQuery<{ items: HrReviewRow[] }>({ queryKey: ['perf', 'overdue'], queryFn: () => api.get(`${P}/overdue`) })
+export const useHistory = (employeeId: string | undefined) => useQuery<History>({
+  queryKey: ['perf', 'history', employeeId], queryFn: () => api.get(`${P}/employees/${employeeId}/history`), enabled: !!employeeId,
+})
+export function searchUsers(search: string) {
+  return api.get<{ items: UserHit[] }>(`${P}/users?${new URLSearchParams({ search })}`)
+}
+export const oversightApi = {
+  grant: (body: { grantee_user_id: string; department_ids: string[]; employee_ids: string[]; ends_on: string | null; note: string | null }) =>
+    api.post<{ id: string }>(`${P}/grants`, body),
+  revoke: (id: string) => api.post(`${P}/grants/${id}/revoke`),
+  remind: (review_ids: string[]) => api.post<{ tasks: number; reviews: number }>(`${P}/remind`, { review_ids }),
 }

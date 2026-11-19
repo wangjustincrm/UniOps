@@ -361,6 +361,7 @@ _TASK_NO_STATUS_INVARIANT: dict[str, str] = {
     "upload_signed_hr_review": "同 complete_hr_review。",
     "record_probation_outcome": "同 complete_hr_review。",
     "decide_probation_outcome": "同 complete_hr_review。",
+    "chase_overdue_hr_reviews": "hr-api 的 services/reminders.py sync_overdue_task 收口(无逾期即关)。",
 }
 
 # ★覆盖边界:上表只能覆盖 EPMS 自己有 model 的表(pr/po/pa/agr/invoice/gr)。
@@ -727,7 +728,7 @@ async def get_for_role(
         # when it is theirs, personally or through a role they hold.
         admin_roles = await _all_roles_for_user(db, role, user_id)
         q = q.where(or_(
-            Task.document_type.not_in(("hr_review", "hr_cycle")),
+            Task.document_type.not_in(("hr_review", "hr_cycle", "hr_overdue")),
             Task.assigned_user_id == user_id,
             and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(admin_roles))))
     else:
