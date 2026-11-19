@@ -41,6 +41,13 @@ def _assessor(review: HrReview) -> tuple[str, object]:
     return PERSONAL_ROLE, review.reviewer_user_id
 
 
+def needs_upload(ack_mode: str | None, employee_has_sign_in: bool) -> bool:
+    """A shared checkpoint waits for a signed copy when it was printed, or when the
+    employee has no active sign-in any more (they cannot acknowledge in UniOps).
+    One rule for the per-review tasks and the cycle's per-reviewer ones."""
+    return ack_mode != "system" or not employee_has_sign_in
+
+
 def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> list[dict]:
     if review.status not in ("open", "awaiting_hr"):
         return []
@@ -69,7 +76,7 @@ def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> 
             out.append({"type": "share_hr_review", "role": role, "user": user, "due": rnd.due_date,
                         "title": f"Share a {kind} with the employee ({who}{label})", "seq": rnd.seq})
         elif rnd.stage == "acknowledgement":
-            if rnd.ack_mode == "system" and employee_user_id:
+            if not needs_upload(rnd.ack_mode, bool(employee_user_id)):
                 out.append({"type": "acknowledge_hr_review", "role": PERSONAL_ROLE, "user": employee_user_id,
                             "due": None, "title": f"Acknowledge your {kind} ({who}{label})", "seq": rnd.seq})
             else:
@@ -144,23 +151,30 @@ _CYCLE_TITLES = {
 async def sync_cycle(db: AsyncSession, cycle_id) -> None:
     """One task per reviewer and step for a cycle (PR-CYC-12), from one query.
     It closes by itself when the last of that reviewer's reviews moves on."""
+    from app.models.external import User
     from app.models.performance import HrCycle
-    cycle = await db.get(HrCycle, cycle_id)
+    await db.flush()
+    # The cycle row is locked first, so two recomputes of one cycle (a reviewer's
+    # request and the sweep, or two reviewers) run one after the other; the rows
+    # read below then include what the previous one committed (READ COMMITTED).
+    # Without it both could insert the same task, or write back an old count.
+    cycle = (await db.execute(select(HrCycle).where(HrCycle.id == cycle_id).with_for_update())).scalar_one_or_none()
     if cycle is None:
         return
-    await db.flush()
+    has_sign_in = select(User.id).where(User.erp_person_code == HrReview.employee_number,
+                                        User.is_active.is_(True)).exists()
     rows = (await db.execute(
         select(HrReview.entered_by_hr, HrReview.reviewer_user_id, HrReviewRound.stage, HrReviewRound.ack_mode,
-               HrReviewRound.due_date)
+               HrReviewRound.due_date, has_sign_in)
         .join(HrReviewRound, HrReviewRound.review_id == HrReview.id)
         .where(HrReview.cycle_id == cycle_id, HrReview.status == "open"))).all()
     groups: dict[tuple, dict] = {}
-    for entered_by_hr, reviewer, stage, ack_mode, due in rows:
+    for entered_by_hr, reviewer, stage, ack_mode, due, employee_has_sign_in in rows:
         if stage == "assessment":
             kind = "complete_hr_review"
         elif stage == "ready_to_share":
             kind = "share_hr_review"
-        elif stage == "acknowledgement" and ack_mode != "system":
+        elif stage == "acknowledgement" and needs_upload(ack_mode, employee_has_sign_in):
             kind = "upload_signed_hr_review"
         else:
             continue

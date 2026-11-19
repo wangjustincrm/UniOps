@@ -228,3 +228,62 @@ async def test_one_task_per_reviewer_and_step_for_a_cycle(as_user, people, world
 
     await hr.post(f"{P}/cycles/{cid}/close", json={"force": True, "reason": "done"})
     assert [t.type for t in await open_tasks()] == []
+
+
+async def test_two_recomputes_of_one_cycle_do_not_duplicate_a_task(as_user, people, world):
+    """Review round 8: a reviewer's request and the sweep recompute the same cycle
+    at once. The cycle lock makes the second wait and then see the first's
+    committed task, so there is one share task, not two."""
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.services import tasks
+    from tests.conftest import ASYNC_URL
+    hr = await as_user(people["hr"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    rows = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    await world.db.commit()                                   # other connections must see the cycle
+
+    engine = create_async_engine(ASYNC_URL, connect_args={"ssl": False})
+    Session = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with Session() as s1, Session() as s2:
+            # s1 = the reviewer's submit: moves Ola's round on and recomputes, not committed yet.
+            await s1.execute(sa.text("update hr_review_rounds set stage='ready_to_share' where review_id=:r"),
+                             {"r": rows[0]["id"]})
+            await tasks.sync_cycle(s1, uuid.UUID(cid))
+            # s2 = the sweep, starting before s1 commits.
+            sweep = asyncio.create_task(tasks.sync_cycle(s2, uuid.UUID(cid)))
+            await asyncio.sleep(0.5)
+            assert not sweep.done()                           # waits on the cycle lock
+            await s1.commit()
+            await sweep
+            await s2.commit()
+        async with Session() as s3:
+            share = (await s3.execute(sa.text(
+                "select count(*) from tasks where type='share_hr_review' and not is_completed"))).scalar()
+            assert share == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_employee_who_lost_their_sign_in_after_sharing_gets_an_upload_task(as_user, people, world):
+    """Review round 8: shared in the system, then the employee's account is
+    deactivated. Nobody can acknowledge it in UniOps, so the reviewer must get
+    the upload task instead of nobody getting anything."""
+    from app.services import sweep
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    cid = await make(hr, population={"include_ids": [str(people["op"]["employee_id"])], "department_ids": [str(uuid.uuid4())]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    [r] = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    answers = {"ratings": {k: 3 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+               "comments": {"strengths": "a", "growth": "b"}}
+    await sup.put(f"{P}/reviews/{r['id']}/rounds/1/answers", json={"answers": answers})
+    await sup.post(f"{P}/reviews/{r['id']}/rounds/1/submit")
+    await sup.post(f"{P}/reviews/{r['id']}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "system"})
+    await world.run("update users set is_active=false where id=:u", u=people["op"]["id"])
+    await sweep.run_once(world.db)
+    await world.db.flush()
+    open_ = (await world.db.execute(sa.select(Task.type, Task.document_type, Task.assigned_user_id)
+                                    .where(Task.is_completed.is_(False)))).all()
+    assert open_ == [("upload_signed_hr_review", "hr_cycle", people["sup"]["id"])]

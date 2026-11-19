@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.deps import Db, Payload
 from app.forms import builtin
 from app.models.external import Department, Employee
-from app.models.performance import HrForm, HrReview, HrReviewEvent, HrReviewFile, HrReviewNote, HrReviewRound, HrSetting
+from app.models.performance import HrCycle, HrForm, HrReview, HrReviewEvent, HrReviewFile, HrReviewNote, HrReviewRound, HrSetting
 from app.services import access, org, pdf, reviews, views
 from app.services.access import Viewer
 
@@ -36,6 +36,13 @@ async def _with_access(db, payload, review_id, *, lock: bool = False) -> tuple[V
     after the other, and the second finds the stage already moved on."""
     v = await access.viewer(db, payload)
     if lock:
+        # Lock order everywhere: the cycle, then the review. Cycle-wide actions
+        # lock the cycle and then change its reviews, and a review's change ends
+        # by recomputing the cycle's tasks under the cycle lock: taking the
+        # cycle first here keeps the two from waiting on each other.
+        cycle_id = (await db.execute(select(HrReview.cycle_id).where(HrReview.id == review_id))).scalar_one_or_none()
+        if cycle_id is not None:
+            await db.execute(select(HrCycle.id).where(HrCycle.id == cycle_id).with_for_update())
         review = (await db.execute(select(HrReview).where(HrReview.id == review_id).with_for_update())).scalar_one_or_none()
         if review is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Review not found")
