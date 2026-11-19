@@ -48,7 +48,12 @@ async def test_defaults_match_the_replaced_role_sets(db_session):
 # (company-wide), and granting the department-scoped key as well would claim
 # the admin is limited to their own department. uniops_authz short-circuits
 # system_admin on every key regardless.
-_NOT_GATE_KEYS = frozenset({"finance.budget.view_dept"})
+_NOT_GATE_KEYS = frozenset({"finance.budget.view_dept", "hr.performance.admin"})
+# hr.performance.admin is not a retired gate either, and more: holding
+# system_admin must NOT open performance reviews (PERFORMANCE-REVIEW.md
+# PR-ROL-04). hr-api reads it with effective_permissions(), which has no
+# system_admin shortcut, so a grant here would undo the rule.
+_NEVER_SYSTEM_ADMIN = frozenset({"hr.performance.admin"})
 
 
 async def test_system_admin_granted_on_every_phase2_key(db_session):
@@ -67,3 +72,13 @@ async def test_seed_is_idempotent(db_session):
     await seed_phase2_keys(db_session)
     counts = await seed_phase2_keys(db_session)
     assert counts["granted"] == 0
+
+
+async def test_system_admin_is_never_granted_hr_performance(db_session):
+    await seed_phase2_keys(db_session)
+    for key in _NEVER_SYSTEM_ADMIN:
+        n = (await db_session.execute(sa.text(
+            "SELECT count(*) FROM role_permissions "
+            "WHERE permission_key = :k AND role_code = 'system_admin'"),
+            {"k": key})).scalar_one()
+        assert n == 0, f"{key} must not go to system_admin"

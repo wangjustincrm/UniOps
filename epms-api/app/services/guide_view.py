@@ -86,6 +86,12 @@ TASK_TYPE_LABELS: dict[str, str] = {
     "import_erp_vendor": "Import ERP Vendor",
     "resolve_nc_sync_error": "Resolve NC Sync Error",
     "resolve_nc_person_todos": "NC Person Updates",
+    "complete_hr_review": "Complete Performance Review",
+    "share_hr_review": "Share Performance Review",
+    "acknowledge_hr_review": "Acknowledge Your Review",
+    "upload_signed_hr_review": "Upload Signed Review",
+    "record_probation_outcome": "Record Probation Outcome",
+    "decide_probation_outcome": "Decide Probation Outcome",
     "resolve_jv_validation": "Resolve JV Validation Findings",
     "resolve_ap_duplicate_invoice": "Resolve Duplicate NC Invoices",
 }

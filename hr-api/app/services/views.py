@@ -27,7 +27,11 @@ def waiting_on(review: HrReview, rnd: HrReviewRound | None) -> str | None:
     return None
 
 
-def summary(review: HrReview, rounds: list[HrReviewRound]) -> dict:
+def hidden_outcome(review: HrReview, a: Access | None) -> bool:
+    return bool(a and a.as_employee and review.status != "closed")
+
+
+def summary(review: HrReview, rounds: list[HrReviewRound], a: Access | None = None) -> dict:
     """A list row: no content, only where the review stands (PR-WF-01)."""
     rnd = current_round(rounds)
     return {
@@ -36,7 +40,9 @@ def summary(review: HrReview, rounds: list[HrReviewRound]) -> dict:
         "employee_name": review.employee_name, "job_title": review.job_title,
         "department_name": review.department_name, "reviewer_name": review.reviewer_name,
         "entered_by_hr": review.entered_by_hr, "start_date": review.start_date.isoformat(),
-        "status": review.status, "outcome": review.outcome,
+        # PR-PRB-06: an Extend / Do not confirm waiting for HR is not the employee's to see yet.
+        "status": "open" if hidden_outcome(review, a) else review.status,
+        "outcome": None if hidden_outcome(review, a) else review.outcome,
         "current_round": rnd.label if rnd else None,
         "stage": rnd.stage if rnd else None, "stage_label": STAGE_LABEL.get(rnd.stage) if rnd else None,
         "due_date": rnd.due_date.isoformat() if rnd else None,
@@ -70,11 +76,11 @@ def _round(r: HrReviewRound, definition: dict, a: Access) -> dict:
 
 def detail(review: HrReview, rounds: list[HrReviewRound], definition: dict, a: Access,
            notes: list[HrReviewNote], events: list, files: list) -> dict:
-    out = summary(review, rounds)
+    out = summary(review, rounds, a)
     out |= {
         "form": definition, "hire_date": review.hire_date and review.hire_date.isoformat(),
         "reviewer_title": review.reviewer_title, "outcome_note": review.outcome_note if a.full else None,
-        "extended_to": review.extended_to and review.extended_to.isoformat(),
+        "extended_to": None if hidden_outcome(review, a) else (review.extended_to and review.extended_to.isoformat()),
         "withdrawn_reason": review.withdrawn_reason, "my_roles": sorted(a.roles),
         "can_assess": a.can_assess(review),
         "rounds": [_round(r, definition, a) for r in rounds],

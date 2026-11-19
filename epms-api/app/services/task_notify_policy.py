@@ -37,6 +37,11 @@ DEFAULT_IMMEDIATE: frozenset[str] = frozenset({
     "sign_po", "revise_po_signoff",
     "acknowledge_gr", "collect_goods", "confirm_service_gr", "gr_damage_report",
     "match_invoice", "review_match", "resolve_exception", "confirm_receipt",
+    # HR module, Performance Review (design §5): reviewers on the plant floor
+    # rarely open the Task Inbox, so these e-mail by default. The e-mail carries
+    # the title (no names) and the link only (PR-PRV-08).
+    "complete_hr_review", "share_hr_review", "acknowledge_hr_review", "upload_signed_hr_review",
+    "record_probation_outcome", "decide_probation_outcome",
 })
 
 # Types whose creator already sends a dedicated email of its own and stamps the
@@ -60,6 +65,7 @@ _MODULE_BY_TOKEN = (
     ({"exp", "mil", "trv", "cfm", "expense"}, "OA"),
     ({"budget"}, "Budget"),
     ({"jv", "nc", "duplicate", "erp"}, "Finance"),
+    ({"hr", "probation"}, "HR"),
 )
 
 

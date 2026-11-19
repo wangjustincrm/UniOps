@@ -53,6 +53,8 @@ PHASE2_KEYS: dict[str, tuple[str, str, int]] = {
     "employee.edit":          ("mdm", "Edit Staff & Department Mapping",       151),
     "employee.import":        ("mdm", "Import ADP Roster",                     152),
     "employee.nc_todo":       ("mdm", "Work NC To-dos",                        153),
+    # identity 0026_hr_performance — HR module, Performance Review.
+    "hr.performance.admin":   ("hr", "Performance Review: HR full access",     160),
     "budget.catalog.write":  ("budget",  "Edit Budget Catalog",     120),
     "budget.plan.write":     ("budget",  "Edit Budget Plans",       121),
     "budget.opening.write":  ("budget",  "Edit Opening Balances",   122),
@@ -96,6 +98,9 @@ PHASE2_DEFAULTS: dict[str, tuple[str, ...]] = {
     "employee.edit":          ("system_admin",),
     "employee.import":        ("system_admin",),
     "employee.nc_todo":       ("system_admin",),
+    # ★ Nobody here, and never system_admin (PR-ROL-04): 0026_hr_performance
+    # grants it to hr_performance, a role this script does not seed.
+    "hr.performance.admin":   (),
     # The two halves of 0010_budget_view_scope_perms' grants. That migration
     # seeds view_dept with a NOT IN over role_defs, so it also covers
     # admin-created custom roles AND payment_officer (added later, by migration

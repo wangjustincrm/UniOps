@@ -155,11 +155,17 @@ async def test_full_probation_in_the_system(as_user, people, world):
     assert (await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "extend", "note": "More time",
                                                                "extended_to": "2027-04-01"})).status_code == 200
     [t] = await open_tasks(world.db, rid)
-    assert t.type == "approve_probation_outcome" and t.assigned_role == "hr_performance"
+    assert t.type == "decide_probation_outcome" and t.assigned_role == "hr_performance"
+    # The employee does not see an outcome HR has not decided (PR-PRB-06).
+    mine = (await op.get(f"{P}/reviews/{rid}")).json()
+    assert mine["outcome"] is None and mine["extended_to"] is None and mine["status"] == "open"
+    assert (await op.get(f"{P}/mine")).json()["items"][0]["outcome"] is None
+    assert (await sup.get(f"{P}/reviews/{rid}")).json()["outcome"] == "extend"
     assert (await sup.post(f"{P}/reviews/{rid}/outcome/decision", json={"approve": True})).status_code == 403
     assert (await hr.post(f"{P}/reviews/{rid}/outcome/decision", json={"approve": True})).status_code == 200
     r = (await hr.get(f"{P}/reviews/{rid}")).json()
     assert r["status"] == "closed" and r["extended_to"] == "2027-04-01" and not await open_tasks(world.db, rid)
+    assert (await op.get(f"{P}/reviews/{rid}")).json()["outcome"] == "extend"   # decided: now shown
     assert [e["action"] for e in r["events"]].count("acknowledged") == 3
 
 
@@ -266,3 +272,19 @@ async def test_form_text_edit_makes_a_new_version_for_new_reviews_only(as_user, 
     rid2 = await start(hr, people, who="paper")
     assert (await hr.get(f"{P}/reviews/{rid2}")).json()["form"]["title"] == "Progress Review v2"
     assert (await hr.get(f"{P}/forms/weighted/preview.pdf")).content.startswith(b"%PDF")
+
+
+async def test_rewording_a_title_updates_tasks_in_place(as_user, people, world):
+    """A task is matched without its title, so a new wording does not close and
+    re-create it (which would e-mail the person again)."""
+    from app.models.performance import HrReview
+    from app.services import reviews
+    hr = await as_user(people["hr"])
+    rid = await start(hr, people)
+    [before] = await open_tasks(world.db, rid)
+    before.title = "old wording"                # as if an older release had worded it so
+    await world.db.flush()
+    review = await world.db.get(HrReview, before.document_id)
+    await reviews.refresh_tasks(world.db, review)
+    [after] = await open_tasks(world.db, rid)
+    assert after.id == before.id and after.title.startswith("Complete a probation review")

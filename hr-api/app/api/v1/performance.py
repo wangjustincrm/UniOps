@@ -31,9 +31,16 @@ async def _review(db, review_id: uuid.UUID) -> HrReview:
     return review
 
 
-async def _with_access(db, payload, review_id) -> tuple[Viewer, HrReview, access.Access]:
+async def _with_access(db, payload, review_id, *, lock: bool = False) -> tuple[Viewer, HrReview, access.Access]:
+    """`lock` takes the review row FOR UPDATE: two clicks on one action run one
+    after the other, and the second finds the stage already moved on."""
     v = await access.viewer(db, payload)
-    review = await _review(db, review_id)
+    if lock:
+        review = (await db.execute(select(HrReview).where(HrReview.id == review_id).with_for_update())).scalar_one_or_none()
+        if review is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Review not found")
+    else:
+        review = await _review(db, review_id)
     a = access.access_for(v, review)
     if not a.any:
         # Same answer as a missing review: no hint that it exists.
@@ -53,10 +60,10 @@ def _forbidden(message="You cannot do this on this review"):
     return HTTPException(status.HTTP_403_FORBIDDEN, message)
 
 
-async def _rows(db, reviews_: list[HrReview]) -> list[dict]:
+async def _rows(db, reviews_: list[HrReview], a: access.Access | None = None) -> list[dict]:
     out = []
     for r in reviews_:
-        out.append(views.summary(r, await reviews.rounds_of(db, r)))
+        out.append(views.summary(r, await reviews.rounds_of(db, r), a))
     return out
 
 
@@ -94,7 +101,7 @@ async def mine(db: Db, payload: Payload):
         return {"items": []}
     rows = (await db.execute(select(HrReview).where(
         HrReview.employee_number == v.employee_number).order_by(HrReview.start_date.desc()))).scalars().all()
-    return {"items": await _rows(db, list(rows))}
+    return {"items": await _rows(db, list(rows), access.Access(roles={"employee"}))}
 
 
 @router.get("/team")
@@ -199,7 +206,7 @@ class Draft(BaseModel):
 
 @router.put("/reviews/{review_id}/rounds/{seq}/answers")
 async def save_answers(review_id: uuid.UUID, seq: int, body: Draft, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.can_assess(review):
         raise _forbidden()
     rnd = await _round(db, review, seq)
@@ -211,7 +218,7 @@ async def save_answers(review_id: uuid.UUID, seq: int, body: Draft, db: Db, payl
 
 @router.post("/reviews/{review_id}/rounds/{seq}/submit")
 async def submit(review_id: uuid.UUID, seq: int, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.can_assess(review):
         raise _forbidden()
     await reviews.submit(db, v, review, await _round(db, review, seq))
@@ -225,7 +232,7 @@ class Share(BaseModel):
 
 @router.post("/reviews/{review_id}/rounds/{seq}/share")
 async def share(review_id: uuid.UUID, seq: int, body: Share, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.can_assess(review):
         raise _forbidden()
     await reviews.share(db, v, review, await _round(db, review, seq), meeting_date=body.meeting_date, mode=body.mode)
@@ -239,7 +246,7 @@ class Acknowledge(BaseModel):
 
 @router.post("/reviews/{review_id}/rounds/{seq}/acknowledge")
 async def acknowledge(review_id: uuid.UUID, seq: int, body: Acknowledge, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.as_employee:
         raise _forbidden("Only the employee acknowledges their review")
     await reviews.acknowledge(db, v, review, await _round(db, review, seq),
@@ -253,7 +260,7 @@ async def record_paper(review_id: uuid.UUID, seq: int, db: Db, payload: Payload,
                        comments: str | None = Form(default=None), disagree: bool = Form(default=False),
                        refused: bool = Form(default=False), witness: str | None = Form(default=None)):
     """PR-PAP-03 / 04: upload the signed copy (several pages allowed), or record a refusal."""
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.can_assess(review):
         raise _forbidden()
     rnd = await _round(db, review, seq)
@@ -315,7 +322,7 @@ class Outcome(BaseModel):
 
 @router.post("/reviews/{review_id}/outcome")
 async def record_outcome(review_id: uuid.UUID, body: Outcome, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.can_assess(review):
         raise _forbidden()
     await reviews.record_outcome(db, v, review, outcome=body.outcome, note=body.note, extended_to=body.extended_to)
@@ -329,7 +336,7 @@ class Decision(BaseModel):
 
 @router.post("/reviews/{review_id}/outcome/decision")
 async def decide_outcome(review_id: uuid.UUID, body: Decision, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if "hr" not in a.roles:
         raise _forbidden()
     await reviews.decide_outcome(db, v, review, approve=body.approve, note=body.note)
@@ -342,7 +349,7 @@ class Reason(BaseModel):
 
 @router.post("/reviews/{review_id}/withdraw")
 async def withdraw(review_id: uuid.UUID, body: Reason, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if "hr" not in a.roles:
         raise _forbidden()
     await reviews.withdraw(db, v, review, body.reason)
@@ -356,7 +363,7 @@ class Reassign(BaseModel):
 
 @router.post("/reviews/{review_id}/reviewer")
 async def reassign(review_id: uuid.UUID, body: Reassign, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if "hr" not in a.roles:
         raise _forbidden()
     await reviews.reassign(db, v, review, body.reviewer_employee_id, body.reason)
@@ -370,7 +377,7 @@ class NoteIn(BaseModel):
 
 @router.post("/reviews/{review_id}/notes", status_code=status.HTTP_201_CREATED)
 async def add_note(review_id: uuid.UUID, body: NoteIn, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id)
+    v, review, a = await _with_access(db, payload, review_id, lock=True)
     if not a.full or not (a.roles & {"reviewer", "hr"}):
         raise _forbidden()
     note = await reviews.add_note(db, v, review, body.body, body.shared)

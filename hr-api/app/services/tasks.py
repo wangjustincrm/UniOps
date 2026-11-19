@@ -3,6 +3,8 @@ recomputes them from the review's state after every change, so a task closes
 itself as soon as its reason goes away (and the sweep re-runs it)."""
 from __future__ import annotations
 
+import re
+
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -17,7 +19,7 @@ DOC_TYPE = "hr_review"
 # task can never turn into a broadcast.
 PERSONAL_ROLE = "hr_review_person"
 TYPES = ("complete_hr_review", "share_hr_review", "acknowledge_hr_review", "upload_signed_hr_review",
-         "record_probation_outcome", "approve_probation_outcome")
+         "record_probation_outcome", "decide_probation_outcome")
 
 
 def current_round(rounds: list[HrReviewRound]) -> HrReviewRound | None:
@@ -48,7 +50,7 @@ def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> 
     who = review.number
     kind = "probation review" if review.type == "probation" else "performance review"
     if review.status == "awaiting_hr":
-        return [{"type": "approve_probation_outcome", "role": HR_ROLE, "user": None, "due": None,
+        return [{"type": "decide_probation_outcome", "role": HR_ROLE, "user": None, "due": None,
                  "title": f"Approve a probation outcome ({who})"}]
     live = open_rounds(rounds)
     if not live:
@@ -77,18 +79,37 @@ def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> 
     return out
 
 
+_SEQ = re.compile(r"checkpoint (\d+) of")
+
+
+def _seq(task: Task) -> int | None:
+    """The round a task is about, read back from its description (the tasks
+    table has no column for it)."""
+    m = _SEQ.search(task.description or "")
+    return int(m.group(1)) if m else None
+
+
+def _description(seq: int | None) -> str:
+    if seq:
+        return f"Open checkpoint {seq} of the review in HR → Performance."
+    return "Open the review in HR → Performance."
+
+
 async def sync(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> None:
-    want = {(d["type"], d["role"], str(d["user"]) if d["user"] else None, d["title"]): d
+    # Matched without the title, so rewording a title updates tasks in place
+    # instead of closing and re-creating them (which would e-mail everyone again).
+    want = {(d["type"], d["role"], str(d["user"]) if d["user"] else None, d.get("seq")): d
             for d in desired(review, rounds, employee_user_id)}
     existing = (await db.execute(select(Task).where(
         Task.document_type == DOC_TYPE, Task.document_id == review.id, Task.is_completed.is_(False)))).scalars().all()
     now = datetime.now(timezone.utc)
     have = set()
     for task in existing:
-        key = (task.type, task.assigned_role, str(task.assigned_user_id) if task.assigned_user_id else None, task.title)
+        key = (task.type, task.assigned_role, str(task.assigned_user_id) if task.assigned_user_id else None,
+               _seq(task))
         if key in want and key not in have:
             d = want[key]
-            task.due_date = d["due"]
+            task.title, task.due_date = d["title"][:255], d["due"]
             have.add(key)
         else:
             task.is_completed, task.completed_at = True, now
@@ -97,4 +118,4 @@ async def sync(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound], 
             db.add(Task(type=d["type"], document_type=DOC_TYPE, document_id=review.id,
                         document_number=review.number, assigned_role=d["role"], assigned_user_id=d["user"],
                         title=d["title"][:255], due_date=d["due"],
-                        description="Open the review in HR → Performance."))
+                        description=_description(d.get("seq"))))

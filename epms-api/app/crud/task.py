@@ -353,6 +353,14 @@ _TASK_NO_STATUS_INVARIANT: dict[str, str] = {
     "import_erp_vendor": "NC 同步每趟自己对账(services/nc_purchase_sync/error_tasks.py)。",
     "resolve_nc_sync_error": "同 import_erp_vendor。",
     "resolve_nc_person_todos": "mdm-api 的 services/nc_readback.py sync_task 收口。",
+    # HR module, Performance Review: hr_reviews 归 hr-api,epms-api 没有该 model。
+    # hr-api 每次改状态都按状态重算任务(services/tasks.py sync),外加后台 sweep。
+    "complete_hr_review": "hr-api 的 services/tasks.py sync 收口。",
+    "share_hr_review": "同 complete_hr_review。",
+    "acknowledge_hr_review": "同 complete_hr_review。",
+    "upload_signed_hr_review": "同 complete_hr_review。",
+    "record_probation_outcome": "同 complete_hr_review。",
+    "decide_probation_outcome": "同 complete_hr_review。",
 }
 
 # ★覆盖边界:上表只能覆盖 EPMS 自己有 model 的表(pr/po/pa/agr/invoice/gr)。
@@ -713,7 +721,16 @@ async def get_for_role(
     await attach_receipts_task.sweep(db)
 
     q = select(Task)
-    if role != "system_admin":
+    if role == "system_admin":
+        # HR performance reviews are not the administrator's business
+        # (PERFORMANCE-REVIEW.md PR-ROL-04): an admin sees an hr_review task only
+        # when it is theirs, personally or through a role they hold.
+        admin_roles = await _all_roles_for_user(db, role, user_id)
+        q = q.where(or_(
+            Task.document_type != "hr_review",
+            Task.assigned_user_id == user_id,
+            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(admin_roles))))
+    else:
         all_roles = await _all_roles_for_user(db, role, user_id)
         broadcast_roles = all_roles - _PERSONAL_APPROVAL_ROLES
         from app.core.delegation import active_delegator_ids, delegated_broadcast_roles

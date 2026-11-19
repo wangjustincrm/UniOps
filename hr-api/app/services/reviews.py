@@ -68,6 +68,10 @@ async def current_form(db: AsyncSession, code: str) -> HrForm:
 
 
 async def _next_number(db: AsyncSession, year: int) -> str:
+    """Serialised per transaction, so two HR users starting at once never get the
+    same number (the unique index would otherwise turn it into an error)."""
+    from sqlalchemy import text
+    await db.execute(text("select pg_advisory_xact_lock(hashtext('hr_review_number'))"))
     prefix = f"PRV-{year}-"
     last = (await db.execute(select(func.max(HrReview.number)).where(HrReview.number.like(f"{prefix}%")))).scalar()
     seq = int(last.rsplit("-", 1)[1]) + 1 if last else 1
