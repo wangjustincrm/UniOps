@@ -8,9 +8,9 @@
  * (PortalHome / navConfig) — this file is words and icons only.
  */
 import type { LucideIcon } from 'lucide-react'
-import { Briefcase, CalendarClock, Landmark, Network, Receipt, UserCheck, Warehouse } from 'lucide-react'
+import { Briefcase, CalendarClock, Landmark, Network, Receipt, UserCheck, UsersRound, Warehouse } from 'lucide-react'
 
-export type ModuleKey = 'epms' | 'oa' | 'finance' | 'vms' | 'booking' | 'mrp' | 'inventory'
+export type ModuleKey = 'epms' | 'oa' | 'hr' | 'finance' | 'vms' | 'booking' | 'mrp' | 'inventory'
 
 export interface ModuleInfo {
   key: ModuleKey
@@ -30,6 +30,11 @@ export const MODULES: readonly ModuleInfo[] = [
     // Vendor payments left OA (PRD OA §15) — expenses, mileage and travel only.
     description: 'Expense reimbursements, mileage and travel',
     summary: 'Expenses, mileage and travel' },
+  // HR (docs/design/HR-MODULE-DESIGN.md): Performance Review first; Staff and
+  // Org Chart move in later.
+  { key: 'hr', label: 'HR', icon: UsersRound,
+    description: 'Performance reviews: probation, semi-annual and annual',
+    summary: 'Performance reviews' },
   { key: 'finance', label: 'Finance', icon: Landmark,
     description: 'AP/AR, general ledger, payments, bank rec, budgets, tax',
     summary: 'AP, ledger, payments, bank reconciliation' },

@@ -112,7 +112,7 @@ at build time).
 
   | Subdomain (`.canadaroyalmilk.com`) | → container        |
   |------------------------------------|--------------------|
-  | `portal`/`epms`/`oa`/`vms`/`finance`/`mrp`/`inventory` | the web images |
+  | `portal`/`epms`/`oa`/`vms`/`finance`/`mrp`/`inventory`/`hr` | the web images |
   | `epms-api`                         | epms-api `8000`    |
   | `oa-api`                           | expense-api `8006` |
   | `vms-api`                          | vms-api `8008`     |
@@ -121,6 +121,7 @@ at build time).
   | `mdm-api`                          | mdm-api `8002`     |
   | `mrp-api`                          | mrp-api `8011`     |
   | `inventory-api`                    | inventory-api `8013` |
+  | `hr-api`                           | hr-api `8015`      |
   | `files`                            | File server `10.10.50.66:8005` |
 
   (`booking`/`booking-api` also route through the same edge — see "Booking
@@ -153,7 +154,7 @@ at build time).
   reach the edge too (or use split-DNS — see DNS below).
 - **DNS** A records (→ `66.102.68.69`): `portal`, `epms`, `oa`, `vms`, `finance`,
   `mrp`, `epms-api`, `oa-api`, `vms-api`, `finance-api`, `budget-api`, `mdm-api`,
-  `mrp-api`, `inventory`, `inventory-api`, `files` — each `.canadaroyalmilk.com`. (Use specific records, **not**
+  `mrp-api`, `inventory`, `inventory-api`, `hr`, `hr-api`, `files` — each `.canadaroyalmilk.com`. (Use specific records, **not**
   a wildcard on the company apex.) Internal: rely on firewall hairpin, or add the
   same names in the internal DNS pointing at `10.10.50.65` (split-DNS). (`booking`/
   `booking-api` need their own A records too — see "Booking Module Release
@@ -526,6 +527,39 @@ build/push/deploy pattern as the other services (the release goes from 17 to
    `ALLOWED_ORIGINS` in the server `.env` must include
    `https://inventory.canadaroyalmilk.com`, and `.env` needs `INVENTORY_URL` /
    `INVENTORY_API_URL` before the web images are built (they are baked in).
+
+---
+
+## HR Module Release Steps
+
+`hr-api` (`:8015`, image `uniops-hr-api`) and the `hr` frontend (`:5183`,
+image `uniops-hr-web`) follow the same build/push/deploy pattern as the other
+services (the release goes from 19 to **21 images** — both must be in the
+build/retag/push list). Design: `docs/design/HR-MODULE-DESIGN.md` §10. One-time
+steps for the first HR release:
+
+1. **DNS + Caddy first** — `hr.canadaroyalmilk.com` and
+   `hr-api.canadaroyalmilk.com` are in the `Caddyfile`. Their public A records
+   (→ `66.102.68.69`) and internal split-DNS entries (→ `10.10.50.65`) must
+   exist **before** the edge is restarted with the new Caddyfile; otherwise
+   Caddy cannot get the certificates and the Portal HR tile opens on a
+   certificate error.
+2. **Server `.env`** — add `HR_URL=https://hr.canadaroyalmilk.com`,
+   `HR_API_URL=https://hr-api.canadaroyalmilk.com`, and
+   `https://hr.canadaroyalmilk.com` to `ALLOWED_ORIGINS`, **before** the web
+   images are built (they are baked in). `epms-api` (e-mail links) and
+   `portal-web` (tile, Task Inbox) must be rebuilt, not retagged.
+3. **Migrations, in this order, before the containers start** — identity-api
+   `0026_hr_performance` (the `hr.performance.admin` key and the `hr_performance`
+   role; ★ never granted to `system_admin`), then hr-api `alembic upgrade head`
+   (its own `alembic_version_hr`; seeds HR's four forms). Both are in
+   `migrate-prod.sh`. ★ Other branches also carry an identity `0026_*` on top of
+   `0025_hr_role` (Safety, Sales): whichever ships second needs an identity
+   merge revision, or `upgrade head` fails with multiple heads.
+4. **Grant access** — Portal → Admin → Access Control: give the additional role
+   **HR — Performance** to the HR Generalist and the HR Manager. Until then
+   nobody has HR access to Performance Review (everyone still sees their own
+   reviews and the ones they write).
 
 ---
 

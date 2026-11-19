@@ -13,7 +13,7 @@
  */
 import {
   Home, ShoppingCart, Wallet, UserCheck, Settings, Database, Landmark, CalendarClock, ShieldCheck, GitBranch,
-  Network, Repeat, Warehouse, Layers, IdCard, Users, Building2,
+  Network, Repeat, Warehouse, Layers, IdCard, Users, Building2, UsersRound,
 } from 'lucide-react'
 
 // MRP has no single landing tile like the other modules — Portal links
@@ -23,7 +23,7 @@ import {
 // PortalSidebar/PortalPageLayout/PortalHome) and re-exported here so existing
 // importers keep working; lib/api is where every module origin now lives, so
 // the returnUrl allow-list sees this one too.
-import { MRP_URL, INVENTORY_URL } from '@/lib/api'
+import { MRP_URL, INVENTORY_URL, HR_URL } from '@/lib/api'
 export { MRP_URL }
 
 export interface NavItemDef {
@@ -78,6 +78,9 @@ export const PORTAL_NAV_SECTIONS: NavSectionDef[] = [
     items: [
       { label: 'Procurement', icon: ShoppingCart, href: 'epms' },
       { label: 'OA',          icon: Wallet,       href: 'oa' },
+      // HR: everyone signed in has their own reviews (and those they write),
+      // so it is ungated like OA; HR's own pages are gated inside the module.
+      { label: 'HR',          icon: UsersRound,   href: 'hr' },
       { label: 'VMS',         icon: UserCheck,    href: 'vms' },
       { label: 'Finance',     icon: Landmark,     href: 'finance', anyPermission: FINANCE_ACCESS_PERMS },
       { label: 'Meeting Rooms', icon: CalendarClock, href: 'booking', anyPermission: BOOKING_ACCESS_PERMS },
@@ -185,6 +188,7 @@ export function resolveNavHref(key: string, ctx: HrefContext): string {
   // still needed because MRP is a separate origin.
   if (key === 'mrp') return ctx.session ? `${MRP_URL}/#__session=${ctx.session}` : MRP_URL
   if (key === 'inventory') return ctx.session ? `${INVENTORY_URL}/#__session=${ctx.session}` : INVENTORY_URL
+  if (key === 'hr') return ctx.session ? `${HR_URL}/#__session=${ctx.session}` : HR_URL
   if (key === 'admin') return '/admin'
   if (key.startsWith('portal:')) return key.slice('portal:'.length)
   if (key.startsWith('epms:')) {

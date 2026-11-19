@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import {
   UserCheck,
   ArrowRight, CheckCircle2, AlertCircle,
-  Briefcase, CreditCard, Activity, Cloud,
+  Briefcase, CreditCard, Activity, Cloud, UsersRound,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
-import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, encodeSession } from '@/lib/api'
+import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, HR_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { MODULE, type ModuleKey } from '@/lib/modules'
@@ -50,7 +50,7 @@ interface OaTask {
 
 interface UnifiedTask {
   id: string
-  module: 'EPMS' | 'EXPENSE' | 'VMS'
+  module: 'EPMS' | 'EXPENSE' | 'VMS' | 'HR'
   title: string
   docNumber: string
   /** Identity used to merge the same task echoed across feeds. Defaults to
@@ -276,12 +276,13 @@ const MODULE_STYLE: Record<string, { border: string; badge: string; label: strin
   EPMS:    { border: 'border-l-primary-500',  badge: 'text-primary-600',  label: 'EPMS' },
   EXPENSE: { border: 'border-l-warning-400',    badge: 'text-warning-fg',    label: 'Expense' },
   VMS:     { border: 'border-l-success-solid',  badge: 'text-success-fg',  label: 'Visitor' },
+  HR:      { border: 'border-l-info-solid',     badge: 'text-info-fg',     label: 'HR' },
 }
 
-const MODULE_ORDER: UnifiedTask['module'][] = ['EPMS', 'EXPENSE', 'VMS']
+const MODULE_ORDER: UnifiedTask['module'][] = ['EPMS', 'EXPENSE', 'VMS', 'HR']
 
 const MODULE_HEADING: Record<UnifiedTask['module'], string> = {
-  EPMS: 'EPMS', EXPENSE: 'Expense', VMS: 'Visitor',
+  EPMS: 'EPMS', EXPENSE: 'Expense', VMS: 'Visitor', HR: 'HR',
 }
 
 // EPMS engine task types → display labels (inlined; portal has no taskTypes.ts).
@@ -315,6 +316,13 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   resolve_nc_sync_error: 'Resolve NC Sync Error',
   // mdm-api services/nc_readback.py: one standing task for the whole NC To-do list.
   resolve_nc_person_todos: 'NC Person Updates',
+  // HR module, Performance Review (hr-api).
+  complete_hr_review: 'Complete Performance Review',
+  share_hr_review: 'Share Performance Review',
+  acknowledge_hr_review: 'Acknowledge Your Review',
+  upload_signed_hr_review: 'Upload Signed Review',
+  record_probation_outcome: 'Record Probation Outcome',
+  decide_probation_outcome: 'Decide Probation Outcome',
   // Standing finance-api tasks whose subject is a set of NC rows, not a
   // document: services/jv_validation_tasks.py and ap_duplicate_invoice_tasks.py.
   resolve_jv_validation: 'Resolve JV Validation Findings',
@@ -387,6 +395,7 @@ function TaskRow({ task }: { task: UnifiedTask }) {
         {task.module === 'EPMS' && <Briefcase className="h-4 w-4 text-primary-500" />}
         {task.module === 'EXPENSE' && <CreditCard className="h-4 w-4 text-warning-fg" />}
         {task.module === 'VMS' && <UserCheck className="h-4 w-4 text-success-fg" />}
+        {task.module === 'HR' && <UsersRound className="h-4 w-4 text-info-fg" />}
       </div>
 
       {/* Content */}
@@ -583,6 +592,7 @@ export default function PortalHome() {
   // resolveNavHref('mrp'), separate origin so the session fragment rides along.
   const mrpHref = session ? `${MRP_URL}/#__session=${session}` : MRP_URL
   const inventoryHref = session ? `${INVENTORY_URL}/#__session=${session}` : INVENTORY_URL
+  const hrHref = session ? `${HR_URL}/#__session=${session}` : HR_URL
 
   const allTasks = useMemo<UnifiedTask[]>(() => {
     const withSession = (url: string) => (session ? `${url}#__session=${session}` : url)
@@ -627,6 +637,10 @@ export default function PortalHome() {
       } else if (t.document_type === 'nc_person') {
         path = ''
         selfHref = '/mdm/staff/nc-todo'
+      } else if (t.document_type === 'hr_review') {
+        // HR module: the review opens in the HR app (hr-api decides who may see it).
+        module = 'HR'; base = HR_URL
+        path = `/performance/reviews/${t.document_id}`
       } else if (isVms) {
         module = 'VMS'; base = VMS_URL
         path = vmsDeeplinkPath(t.document_type, t.document_id)
@@ -662,8 +676,11 @@ export default function PortalHome() {
       // (a visitor's training and PPE tasks share one; two visits by the same
       // visitor share one) — keying on the number hid real tasks. Key on the
       // task itself.
-      const dedupKey = isVms
-        ? `vms:${t.id}`
+      // An HR review can have two tasks open at once under one number (one
+      // checkpoint waiting for the employee, the next being assessed): key on
+      // the task, like VMS.
+      const dedupKey = isVms || t.document_type === 'hr_review'
+        ? `${t.document_type}:${t.id}`
         : t.document_type.toLowerCase() === 'budget_plan'
         ? `budget_plan:${t.document_id}`
         : t.document_number
@@ -765,6 +782,13 @@ export default function PortalHome() {
       healthy: undefined,
       loading: false,
     }] : []),
+    // HR: every signed-in user has reviews of their own or reviews to write.
+    {
+      ...moduleCard('hr'),
+      href: hrHref,
+      healthy: undefined,
+      loading: false,
+    },
     ...(hasInventoryAccess ? [{
       ...moduleCard('inventory'),
       href: inventoryHref,

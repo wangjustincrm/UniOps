@@ -1,0 +1,191 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '@/lib/api'
+
+// ── Types (hr-api app/services/views.py) ─────────────────────────────────────
+
+export interface ScaleLevel { value: number; label: string; description: string }
+export interface FormItem { key: string; name: string; description: string }
+export interface FormSection {
+  key: string
+  type: 'competencies' | 'kpis' | 'comment' | 'goals' | 'overall' | 'employee_comments'
+  title: string
+  prompt?: string
+  group?: string
+  items?: FormItem[]
+  item_comment?: boolean
+  required?: boolean
+  text_section?: boolean
+  mode?: 'pick' | 'calculated'
+  weight?: number
+  max_items?: number
+}
+export interface FormRound { key: string; label: string; weeks: number; text_required: boolean }
+export interface FormDefinition {
+  code: string
+  name: string
+  title: string
+  intro: string
+  scale: ScaleLevel[]
+  rounds?: FormRound[]
+  sections: FormSection[]
+  signatures: string[]
+  acknowledgement: string
+  footer: string
+}
+
+export interface Answers {
+  ratings?: Record<string, number>
+  item_comments?: Record<string, string>
+  comments?: Record<string, string>
+  overall?: number | null
+}
+
+export type Stage = 'waiting' | 'assessment' | 'ready_to_share' | 'acknowledgement' | 'closed' | 'withdrawn'
+
+export interface RoundSummary { seq: number; label: string; due_date: string; stage: Stage; closed_how: string | null }
+
+export interface ReviewRow {
+  id: string
+  number: string
+  type: string
+  reason: string | null
+  employee_id: string
+  employee_number: string
+  employee_name: string
+  job_title: string | null
+  department_name: string | null
+  reviewer_name: string | null
+  entered_by_hr: boolean
+  start_date: string
+  status: 'open' | 'awaiting_hr' | 'closed' | 'withdrawn'
+  outcome: string | null
+  current_round: string | null
+  stage: Stage | null
+  stage_label: string | null
+  due_date: string | null
+  waiting_on: string | null
+  rounds: RoundSummary[]
+}
+
+export interface RoundDetail {
+  seq: number
+  key: string | null
+  label: string
+  due_date: string
+  stage: Stage
+  stage_label: string
+  closed_how: string | null
+  meeting_date: string | null
+  shared_at: string | null
+  ack_mode: 'system' | 'paper' | null
+  acknowledged_at: string | null
+  signed_on: string | null
+  refused: boolean
+  witness: string | null
+  submitted_at: string | null
+  employee_comments: string | null
+  disagree: boolean
+  answers: Answers | null
+  overall_label?: string | null
+  missing?: string[]
+}
+
+export interface ReviewDetail extends Omit<ReviewRow, 'rounds'> {
+  form: FormDefinition
+  hire_date: string | null
+  reviewer_title: string | null
+  outcome_note: string | null
+  extended_to: string | null
+  withdrawn_reason: string | null
+  my_roles: string[]
+  can_assess: boolean
+  rounds: RoundDetail[]
+  notes: { id: string; author: string; shared: boolean; body: string; created_at: string }[]
+  files: { id: string; round_seq: number; file_name: string; size: number; uploaded_at: string }[]
+  events: { action: string; round_seq: number | null; actor: string | null; detail: Record<string, unknown>; at: string }[]
+}
+
+export interface Me { user_id: string; name: string; is_hr: boolean; employee_number: string | null }
+export interface EmployeeHit { id: string; employee_number: string; name: string; job_title: string | null; department: string | null; hire_date: string | null }
+export interface PersonPreview { employee_id: string | null; name: string; title: string | null; has_sign_in: boolean }
+export interface ReviewerPreview { reviewer: PersonPreview | null; dept_manager: PersonPreview | null; problem: string | null; hire_date: string | null }
+export interface FormVersion { id: string; code: string; version: number; definition: FormDefinition; created_at: string }
+
+// ── Labels ───────────────────────────────────────────────────────────────────
+
+export const REASON_LABEL: Record<string, string> = { new_hire: 'New hire', transfer: 'Transfer', promotion: 'Promotion' }
+export const OUTCOME_LABEL: Record<string, string> = { confirm: 'Confirmed', extend: 'Extended', not_confirmed: 'Not confirmed' }
+export const STATUS_LABEL: Record<string, string> = {
+  open: 'Open', awaiting_hr: 'Waiting for HR', closed: 'Closed', withdrawn: 'Withdrawn',
+}
+export const CLOSED_HOW_LABEL: Record<string, string> = {
+  acknowledged: 'Acknowledged in UniOps', paper: 'Signed on paper', refused: 'Refused to sign', withdrawn: 'Withdrawn',
+}
+export const EVENT_LABEL: Record<string, string> = {
+  started: 'Review started', submitted: 'Assessment submitted', shared: 'Shared with the employee',
+  printed_for_signature: 'Printed for signature', acknowledged: 'Acknowledged by the employee',
+  signed_copy_uploaded: 'Signed copy uploaded', refused_to_sign: 'Employee refused to sign',
+  outcome_recorded: 'Outcome recorded', outcome_approved: 'Outcome approved by HR', outcome_returned: 'Outcome returned by HR',
+  withdrawn: 'Withdrawn', reviewer_changed: 'Reviewer changed', note_added: 'Note added', viewed: 'Viewed',
+  printed: 'Printed', file_downloaded: 'Signed copy downloaded',
+}
+
+// ── Queries ──────────────────────────────────────────────────────────────────
+
+const P = '/performance'
+
+export const useMe = () => useQuery<Me>({ queryKey: ['hr-me'], queryFn: () => api.get(`${P}/me`), staleTime: 60_000 })
+export const useTodo = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'todo'], queryFn: () => api.get(`${P}/todo`) })
+export const useMine = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'mine'], queryFn: () => api.get(`${P}/mine`) })
+export const useTeam = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'team'], queryFn: () => api.get(`${P}/team`) })
+export const useProbation = (status: string, search: string) => useQuery<{ items: ReviewRow[] }>({
+  queryKey: ['perf', 'probation', status, search],
+  queryFn: () => api.get(`${P}/probation?${new URLSearchParams({ status, ...(search ? { search } : {}) })}`),
+  placeholderData: (prev) => prev,
+})
+export const useReview = (id: string | undefined) => useQuery<ReviewDetail>({
+  queryKey: ['perf', 'review', id], queryFn: () => api.get(`${P}/reviews/${id}`), enabled: !!id,
+})
+export const useForms = () => useQuery<{ items: FormVersion[] }>({ queryKey: ['perf', 'forms'], queryFn: () => api.get(`${P}/forms`) })
+export const useSettings = () => useQuery<{ no_review_titles?: string[] }>({ queryKey: ['perf', 'settings'], queryFn: () => api.get(`${P}/settings`) })
+
+export function searchEmployees(search: string) {
+  return api.get<{ items: EmployeeHit[] }>(`${P}/employees?${new URLSearchParams({ search })}`)
+}
+export function previewReviewer(employeeId: string) {
+  return api.get<ReviewerPreview>(`${P}/employees/${employeeId}/reviewer`)
+}
+
+/** Every write: one mutation, the review refetched afterwards. */
+export function useReviewAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (fn: () => Promise<unknown>) => fn(),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['perf'] }),
+  })
+}
+
+export const perfApi = {
+  start: (body: { employee_id: string; start_date: string; reason: string; reviewer_employee_id?: string | null }) =>
+    api.post<{ id: string; number: string }>(`${P}/reviews/probation`, body),
+  saveAnswers: (id: string, seq: number, answers: Answers) =>
+    api.put<{ missing: string[] }>(`${P}/reviews/${id}/rounds/${seq}/answers`, { answers }),
+  submit: (id: string, seq: number) => api.post(`${P}/reviews/${id}/rounds/${seq}/submit`),
+  share: (id: string, seq: number, meeting_date: string, mode: 'system' | 'paper') =>
+    api.post(`${P}/reviews/${id}/rounds/${seq}/share`, { meeting_date, mode }),
+  acknowledge: (id: string, seq: number, comments: string, disagree: boolean) =>
+    api.post(`${P}/reviews/${id}/rounds/${seq}/acknowledge`, { comments, disagree }),
+  paper: (id: string, seq: number, form: FormData) => api.form(`${P}/reviews/${id}/rounds/${seq}/paper`, form),
+  outcome: (id: string, outcome: string, note: string, extended_to: string | null) =>
+    api.post(`${P}/reviews/${id}/outcome`, { outcome, note, extended_to }),
+  decide: (id: string, approve: boolean, note: string) => api.post(`${P}/reviews/${id}/outcome/decision`, { approve, note }),
+  withdraw: (id: string, reason: string) => api.post(`${P}/reviews/${id}/withdraw`, { reason }),
+  reassign: (id: string, reviewer_employee_id: string, reason: string) =>
+    api.post(`${P}/reviews/${id}/reviewer`, { reviewer_employee_id, reason }),
+  note: (id: string, body: string, shared: boolean) => api.post(`${P}/reviews/${id}/notes`, { body, shared }),
+  pdf: (id: string, blank = false) => api.open(`${P}/reviews/${id}/pdf${blank ? '?blank=true' : ''}`),
+  file: (id: string, fileId: string) => api.open(`${P}/reviews/${id}/files/${fileId}`),
+  formPreview: (code: string) => api.open(`${P}/forms/${code}/preview.pdf`),
+  editForm: (code: string, edits: unknown) => api.put<{ version: number; changed: boolean }>(`${P}/forms/${code}`, edits),
+  saveSettings: (no_review_titles: string[]) => api.put(`${P}/settings`, { no_review_titles }),
+}
