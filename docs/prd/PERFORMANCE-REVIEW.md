@@ -1,8 +1,8 @@
 # Performance Review (HR) — Product Requirements Document
 
-**Version**: 0.6
+**Version**: 0.7
 **Date**: 2026-11-18
-**Status**: In development (P1, slice 1: probation reviews). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
+**Status**: In development (P1: slice 1 probation reviews and slice 2 review cycles built). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
 - review cycles (probation at 4, 10 and 16 weeks; semi-annual; annual) on HR's own forms, each with its own rating scale;
@@ -13,6 +13,12 @@
 
 **What changed in this version**
 
+- 0.7 (2026-11-18): Review cycles built (slice 2). Decisions taken while building:
+  - **One Task Inbox task per review**, not one per reviewer listing their employees (PR-CYC-12): each task then closes by itself as soon as that review moves on.
+  - Until calibration and the weighted form arrive (P2), a cycle review goes from Assessment straight to Ready to share, and the weighted form cannot be launched (no position has an approved KPI set yet).
+  - A cycle review's due date follows the cycle's date for the stage it is in (assessment, sharing, acknowledgement).
+  - A cycle with no range set takes everyone active or on leave in Staff; the draft says so prominently, and launching 25 people or more needs an extra confirmation, since every reviewer gets a task and an e-mail.
+  - The review list export keeps text that looks like a formula (e.g. a job title starting with "=") as text.
 - 0.6 (2026-11-18): Implementation started.
   - Performance Review is the first feature of a new **HR module**, a top-level module beside EPMS and OA with its own app. Staff and Org Chart move into the HR module later.
   - The HR permission is named `hr.performance.admin` (was `perf.hr`), held through a new additional role, HR — Performance.
@@ -555,7 +561,8 @@ Answered by Sana, 2026-11-18.
 | 0.3 | 2026-11-17 | HR round 2 and HR's four forms built in; round 3 questions added (§16.2). |
 | 0.4 | 2026-11-17 | HR round 3 built in; round 4 questions added (§16.3). |
 | 0.5 | 2026-11-18 | HR round 4 built in. All HR questions answered. |
-| 0.6 | 2026-11-18 | Implementation started as the first feature of the HR module (see the summary at the top). |
+| 0.6 | 2026-11-18 | Implementation started as the first feature of the HR module. |
+| 0.7 | 2026-11-18 | Review cycles built (see the summary at the top). |
 
 ## 19. Open Items
 

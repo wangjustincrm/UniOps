@@ -104,7 +104,7 @@ The four forms of PRD §13.1 are seeded as `hr_forms` version 1 from a Python de
 | Slice | Content |
 |---|---|
 | **1 (now)** | Module skeleton (service, app, Portal tile, permission and role, compose/Caddy), built-in forms, probation reviews end to end, tasks, PDF, paper flow, notes, activity log. |
-| 2 | Semi-annual / annual cycles: population, eligibility check, launch, review list and dashboard (PR-CYC, PR-TRK-01/02/03). |
+| **2 (built)** | Semi-annual / annual / ad hoc cycles (`hr_cycles`, migration 0002): population rules from Staff with include / exclude and a form per employee by hand; the eligibility check (blocks and warnings, PR-CYC-03); launch (one single-round review per employee, one task per review); add employee, change due dates (open reviews follow their stage's date), close or force-close (Closed — incomplete), cancel, copy to the next period (month ends kept); cycle dashboard and HR review list with filters and an Excel export (formula-like text kept as text, export logged); close as not acknowledged (PR-RES-09); the annual review shows the same year's semi-annual one (PR-CYC-07). |
 | 3 | Viewer grants, reminders and weekly summary, department manager view, employee history. |
 | P2 / P3 | As in the PRD (KPIs, weighted form in use, calibration; PIP, check-ins). Staff and Org Chart move in when scheduled. |
 

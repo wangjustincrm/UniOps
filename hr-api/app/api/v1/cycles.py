@@ -10,11 +10,11 @@ from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import Response
 from openpyxl import Workbook
 from pydantic import BaseModel, Field
-from sqlalchemy import distinct, or_, select
+from sqlalchemy import distinct, insert, or_, select
 
 from app.core.deps import Db, Payload
 from app.models.external import Department, Employee
-from app.models.performance import HrCycle, HrForm, HrReview
+from app.models.performance import HrCycle, HrForm, HrReview, HrReviewEvent
 from app.services import access, cycles, reviews, views
 
 router = APIRouter(prefix="/performance", tags=["performance-cycles"])
@@ -45,6 +45,17 @@ def _cycle_view(c: HrCycle) -> dict:
         "form_overrides": c.form_overrides or {}, "launched_at": c.launched_at, "closed_at": c.closed_at,
         "status_reason": c.status_reason, "created_at": c.created_at,
     }
+
+
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _text_only(cells) -> None:
+    """Names, titles and departments come from ADP and the Org Chart, typed by
+    people: a value starting like a formula must stay text in Excel, never run."""
+    for cell in cells:
+        if isinstance(cell.value, str) and cell.value.startswith(_FORMULA_START):
+            cell.data_type = "s"
 
 
 def _today() -> date:
@@ -288,9 +299,12 @@ async def export_reviews(db: Db, payload: Payload, cycle_id: uuid.UUID | None = 
         ws.append([r["number"], r["employee_name"], r["employee_number"], r["department_name"], r["job_title"],
                    r["form"], r["reviewer_name"], "Yes" if r["paper"] else "No", r["status"], r["stage_label"],
                    r["waiting_on"], date.fromisoformat(r["due_date"]) if r["due_date"] else None, r["overdue_days"] or None])
-    for r in rows:
-        review = await db.get(HrReview, uuid.UUID(r["id"]))
-        reviews.log(db, review, v, "exported")
+        _text_only(ws[ws.max_row])
+    # One insert for the whole export (PR-PRV-03), not a query per row.
+    if rows:
+        await db.execute(insert(HrReviewEvent), [
+            {"id": uuid.uuid4(), "review_id": uuid.UUID(r["id"]), "actor_user_id": v.user_id, "actor_name": v.name,
+             "action": "exported", "detail": {}} for r in rows])
     buf = io.BytesIO()
     wb.save(buf)
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

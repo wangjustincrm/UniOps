@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { FileText, Printer } from 'lucide-react'
 import {
-  Alert, Badge, Button, Card, Checkbox, DescriptionList, FileInput, FormField, Input, LoadingState, Modal,
+  Alert, Badge, Button, Card, Checkbox, ConfirmDialog, DescriptionList, FileInput, FormField, Input, LoadingState, Modal,
   PageHeader, Radio, Section, Segmented, Select, Textarea,
 } from '@uniops/shell'
 import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import {
   type Answers, CLOSED_HOW_LABEL, EVENT_LABEL, type EmployeeHit, type FormDefinition, OUTCOME_LABEL, REASON_LABEL,
-  type ReviewDetail, type RoundDetail, perfApi, useReview, useReviewAction,
+  type ReviewDetail, type RoundDetail, cycleApi, perfApi, useReview, useReviewAction,
 } from '@/lib/performance'
+import { useQueryClient } from '@tanstack/react-query'
 import { ReviewStatus, StageBadge } from './components/StageBadge'
 import { EmployeePicker } from './components/EmployeePicker'
 
@@ -58,6 +59,8 @@ export default function ReviewPage() {
           </span>
         </div>
       )}
+
+      {r.semi_annual && <SemiAnnual r={r} />}
 
       <RoundPanel key={`${r.id}-${shown.seq}`} r={r} rnd={shown} />
 
@@ -160,6 +163,7 @@ function RoundPanel({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
       {rnd.stage === 'acknowledgement' && !asEmployee && rnd.ack_mode === 'system' && (
         <Alert tone="info" className="mt-4">Shared on {formatDateTime(rnd.shared_at!)}. Waiting for {r.employee_name} to acknowledge it in UniOps.</Alert>
       )}
+      {rnd.stage === 'acknowledgement' && r.my_roles.includes('hr') && r.status === 'open' && <NotAcknowledged r={r} rnd={rnd} />}
       <AckRecord r={r} rnd={rnd} />
     </Card>
   )
@@ -240,16 +244,16 @@ function Editor({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
         if (s.type === 'comment') {
           const req = s.text_section ? required : !!s.required
           return (
-            <FormField key={s.key} label={s.title} required={req}
+            <FormField key={s.key} label={s.title} required={req} htmlFor={`r${rnd.seq}-${s.key}`}
               hint={s.text_section && !required ? `${s.prompt ?? ''} Optional at this checkpoint.` : s.prompt}>
-              <Textarea className="w-full" rows={3} value={answers.comments?.[s.key] ?? ''}
+              <Textarea id={`r${rnd.seq}-${s.key}`} className="w-full" rows={3} value={answers.comments?.[s.key] ?? ''}
                 onChange={(e) => set({ comments: { ...answers.comments, [s.key]: e.target.value } })} />
             </FormField>
           )
         }
         if (s.type === 'overall' && s.mode === 'pick') return (
-          <FormField key={s.key} label={s.title} required>
-            <Select className="w-72" value={answers.overall ?? ''} onChange={(e) => set({ overall: e.target.value ? Number(e.target.value) : null })}>
+          <FormField key={s.key} label={s.title} required htmlFor={`r${rnd.seq}-overall`}>
+            <Select id={`r${rnd.seq}-overall`} className="w-72" value={answers.overall ?? ''} onChange={(e) => set({ overall: e.target.value ? Number(e.target.value) : null })}>
               <option value="">Choose…</option>
               {scale.map((lvl) => <option key={lvl.value} value={lvl.value}>{lvl.value} – {lvl.label}</option>)}
             </Select>
@@ -446,6 +450,41 @@ function AckRecord({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** PR-RES-09: HR closes a checkpoint the employee did not acknowledge. */
+function NotAcknowledged({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const qc = useQueryClient()
+  return (
+    <div className="mt-3">
+      <Button variant="link" className="text-sm" onClick={() => setOpen(true)}>Close as not acknowledged…</Button>
+      {open && (
+        <ConfirmDialog title="Close as not acknowledged" confirmLabel="Close it" onClose={() => setOpen(false)}
+          message={`For when ${r.employee_name} does not acknowledge the review, e.g. refuses to sign. The note is kept on the record.`}
+          confirmDisabled={!note.trim()}
+          onConfirm={async () => { await cycleApi.notAcknowledged(r.id, rnd.seq, note); setOpen(false); qc.invalidateQueries({ queryKey: ['perf'] }) }}>
+          <FormField label="What happened" required><Textarea className="w-full" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></FormField>
+        </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
+function SemiAnnual({ r }: { r: ReviewDetail }) {
+  const s = r.semi_annual!
+  const rnd = s.rounds[0]
+  return (
+    <Card className="mb-4 p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-base font-semibold text-fg">Semi-annual review of this year</h2>
+        <span className="font-mono text-xs text-fg-muted">{s.number}</span>
+        {rnd && <StageBadge stage={rnd.stage} />}
+      </div>
+      {rnd?.answers ? <ReadOnly form={s.form} rnd={rnd} /> : <p className="text-sm text-fg-muted">Not shared yet.</p>}
+    </Card>
   )
 }
 

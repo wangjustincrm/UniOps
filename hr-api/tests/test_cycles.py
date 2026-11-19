@@ -175,3 +175,20 @@ async def test_review_list_filters_and_export(as_user, people):
     assert x.status_code == 200 and x.content[:2] == b"PK"
     d = (await hr.get(f"{P}/cycles/{cid}")).json()["dashboard"]
     assert d["stages"] == {"assessment": 2} and d["completion"] == 0
+
+
+async def test_export_keeps_formula_like_text_as_text(as_user, people, world):
+    """A job title from ADP like =HYPERLINK(...) must not become a formula."""
+    import io
+    from openpyxl import load_workbook
+    hr = await as_user(people["hr"])
+    await world.run("update employees set job_title='=HYPERLINK(\"http://x\",\"y\")', display_name='+Ola' where id=:i",
+                    i=people["op"]["employee_id"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})
+    await hr.post(f"{P}/cycles/{cid}/launch")
+    x = await hr.get(f"{P}/reviews-export?cycle_id={cid}")
+    ws = load_workbook(io.BytesIO(x.content)).active
+    cells = [c for row in ws.iter_rows(min_row=2) for c in row if isinstance(c.value, str) and c.value[:1] in "=+"]
+    assert cells and all(c.data_type == "s" for c in cells)
+    events = (await hr.get(f"{P}/reviews/{(await hr.get(f'{P}/reviews?cycle_id={cid}')).json()['items'][0]['id']}")).json()["events"]
+    assert any(e["action"] == "exported" for e in events)

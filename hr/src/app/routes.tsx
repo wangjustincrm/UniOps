@@ -5,6 +5,8 @@ import TeamPage from '@/pages/performance/TeamPage'
 import ProbationPage from '@/pages/performance/ProbationPage'
 import ReviewPage from '@/pages/performance/ReviewPage'
 import FormsPage from '@/pages/performance/FormsPage'
+import CyclesPage from '@/pages/performance/CyclesPage'
+import CyclePage from '@/pages/performance/CyclePage'
 
 // HR module routes. Performance Review is the first feature; Staff and Org
 // Chart move in later (design D2), each as its own /<feature>/… group.
@@ -13,6 +15,11 @@ export const hrRoutes: RouteDef[] = [
   { path: '/performance/mine', element: <MyReviewsPage />, tab: { title: 'My reviews', icon: 'User', keyStrategy: 'static' } },
   { path: '/performance/team', element: <TeamPage />, tab: { title: 'My team', icon: 'Users', keyStrategy: 'static' } },
   { path: '/performance/probation', element: <ProbationPage />, tab: { title: 'Probation', icon: 'CalendarClock', keyStrategy: 'static' } },
+  { path: '/performance/cycles', element: <CyclesPage />, tab: { title: 'Cycles', icon: 'CalendarRange', keyStrategy: 'static' } },
+  {
+    path: '/performance/cycles/:id', element: <CyclePage />,
+    tab: { title: 'Cycle', icon: 'CalendarRange', keyStrategy: 'param', paramName: 'id' },
+  },
   { path: '/performance/forms', element: <FormsPage />, tab: { title: 'Forms', icon: 'FileText', keyStrategy: 'static' } },
   {
     path: '/performance/reviews/:id', element: <ReviewPage />,

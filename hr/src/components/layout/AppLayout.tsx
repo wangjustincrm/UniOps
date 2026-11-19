@@ -4,7 +4,7 @@ import {
   Button, Sidebar as ShellSidebar, TabBar, TabHost, TabRouterSync, TabStoreProvider, Topbar, UserMenu, useSidebarCollapsed,
 } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
-import { CalendarClock, FileText, ListTodo, User, Users } from 'lucide-react'
+import { CalendarClock, CalendarRange, FileText, ListTodo, User, Users } from 'lucide-react'
 import { hrRoutes } from '@/app/routes'
 import { PORTAL_URL } from '@/lib/api'
 import { signOut } from '@/lib/signOut'
@@ -31,6 +31,7 @@ const EVERYONE = [
   { label: 'My team', href: '/performance/team', icon: Users },
 ]
 const HR_ONLY = [
+  { label: 'Cycles', href: '/performance/cycles', icon: CalendarRange },
   { label: 'Probation', href: '/performance/probation', icon: CalendarClock },
   { label: 'Forms', href: '/performance/forms', icon: FileText },
 ]

@@ -57,7 +57,7 @@ export interface ReviewRow {
   reviewer_name: string | null
   entered_by_hr: boolean
   start_date: string
-  status: 'open' | 'awaiting_hr' | 'closed' | 'withdrawn'
+  status: 'open' | 'awaiting_hr' | 'closed' | 'withdrawn' | 'closed_incomplete'
   outcome: string | null
   current_round: string | null
   stage: Stage | null
@@ -65,6 +65,8 @@ export interface ReviewRow {
   due_date: string | null
   waiting_on: string | null
   rounds: RoundSummary[]
+  cycle_id: string | null
+  period_end: string | null
 }
 
 export interface RoundDetail {
@@ -103,6 +105,8 @@ export interface ReviewDetail extends Omit<ReviewRow, 'rounds'> {
   notes: { id: string; author: string; shared: boolean; body: string; created_at: string }[]
   files: { id: string; round_seq: number; file_name: string; size: number; uploaded_at: string }[]
   events: { action: string; round_seq: number | null; actor: string | null; detail: Record<string, unknown>; at: string }[]
+  /** PR-CYC-07: on an annual review, the same year's semi-annual one, read-only. */
+  semi_annual: { id: string; number: string; status: string; form: FormDefinition; rounds: RoundDetail[] } | null
 }
 
 export interface Me { user_id: string; name: string; is_hr: boolean; employee_number: string | null }
@@ -117,9 +121,11 @@ export const REASON_LABEL: Record<string, string> = { new_hire: 'New hire', tran
 export const OUTCOME_LABEL: Record<string, string> = { confirm: 'Confirmed', extend: 'Extended', not_confirmed: 'Not confirmed' }
 export const STATUS_LABEL: Record<string, string> = {
   open: 'Open', awaiting_hr: 'Waiting for HR', closed: 'Closed', withdrawn: 'Withdrawn',
+  closed_incomplete: 'Closed — incomplete',
 }
 export const CLOSED_HOW_LABEL: Record<string, string> = {
   acknowledged: 'Acknowledged in UniOps', paper: 'Signed on paper', refused: 'Refused to sign', withdrawn: 'Withdrawn',
+  not_acknowledged: 'Closed — not acknowledged', incomplete: 'Closed — incomplete',
 }
 export const EVENT_LABEL: Record<string, string> = {
   started: 'Review started', submitted: 'Assessment submitted', shared: 'Shared with the employee',
@@ -128,6 +134,8 @@ export const EVENT_LABEL: Record<string, string> = {
   outcome_recorded: 'Outcome recorded', outcome_approved: 'Outcome approved by HR', outcome_returned: 'Outcome returned by HR',
   withdrawn: 'Withdrawn', reviewer_changed: 'Reviewer changed', note_added: 'Note added', viewed: 'Viewed',
   printed: 'Printed', file_downloaded: 'Signed copy downloaded',
+  closed_not_acknowledged: 'Closed — not acknowledged', closed_incomplete: 'Closed — incomplete (cycle closed)',
+  due_dates_changed: 'Due dates changed', exported: 'Exported',
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────
@@ -188,4 +196,114 @@ export const perfApi = {
   formPreview: (code: string) => api.open(`${P}/forms/${code}/preview.pdf`),
   editForm: (code: string, edits: unknown) => api.put<{ version: number; changed: boolean }>(`${P}/forms/${code}`, edits),
   saveSettings: (no_review_titles: string[]) => api.put(`${P}/settings`, { no_review_titles }),
+}
+
+// ── Cycles (slice 2) ─────────────────────────────────────────────────────────
+
+export const CYCLE_TYPE_LABEL: Record<string, string> = { semi_annual: 'Semi-annual', annual: 'Annual', ad_hoc: 'Ad hoc' }
+export const CYCLE_STATUS_LABEL: Record<string, string> = { draft: 'Draft', launched: 'Launched', closed: 'Closed', cancelled: 'Cancelled' }
+export const FORM_LABEL: Record<string, string> = { manager: 'Manager', salaried: 'Salaried', weighted: 'Weighted', probation: 'Probation' }
+
+export interface PopulationRules {
+  department_ids?: string[]
+  pay_types?: string[]
+  sources?: string[]
+  job_titles?: string[]
+  include_ids?: string[]
+  exclude_ids?: string[]
+}
+
+export interface CycleBase {
+  id: string
+  name: string
+  type: 'semi_annual' | 'annual' | 'ad_hoc'
+  status: 'draft' | 'launched' | 'closed' | 'cancelled'
+  period_start: string
+  period_end: string
+  assessment_due: string
+  share_due: string
+  ack_due: string
+  population: PopulationRules
+  form_overrides: Record<string, string>
+  launched_at: string | null
+  closed_at: string | null
+  status_reason: string | null
+}
+export interface CycleRow extends CycleBase { reviews?: number; completion?: number; overdue?: number }
+
+export interface Candidate {
+  employee_id: string
+  employee_number: string
+  name: string
+  job_title: string | null
+  department: string | null
+  status: string
+  pay_type: string | null
+  is_manager: boolean
+  form: string
+  reviewer: string | null
+  reviewer_has_sign_in: boolean
+  paper: boolean
+  blocks: string[]
+  warnings: string[]
+}
+
+export interface Dashboard {
+  total: number
+  stages: Record<string, number>
+  overdue: number
+  paper_waiting: number
+  entered_by_hr: number
+  done: number
+  completion: number
+  by_department: { department: string; total: number; done: number; completion: number }[]
+}
+
+export interface CycleDetail extends CycleBase {
+  preview?: { items: Candidate[]; counts: { total: number; by_form: Record<string, number>; in_system: number; paper: number; entered_by_hr: number; blocked: number; warnings: number } }
+  dashboard?: Dashboard
+}
+
+export interface HrReviewRow extends ReviewRow { form: string; overdue_days: number; paper: boolean; last_activity: string }
+
+export type CycleInput = Pick<CycleBase, 'name' | 'type' | 'period_start' | 'period_end' | 'assessment_due' | 'share_due' | 'ack_due' | 'population' | 'form_overrides'>
+
+export const useCycles = () => useQuery<{ items: CycleRow[] }>({ queryKey: ['perf', 'cycles'], queryFn: () => api.get(`${P}/cycles`) })
+export const useCycle = (id: string | undefined) => useQuery<CycleDetail>({
+  queryKey: ['perf', 'cycle', id], queryFn: () => api.get(`${P}/cycles/${id}`), enabled: !!id,
+})
+export const useDepartments = () => useQuery<{ items: { id: string; name: string }[] }>({
+  queryKey: ['perf', 'departments'], queryFn: () => api.get(`${P}/departments`), staleTime: 300_000,
+})
+export const useJobTitles = () => useQuery<{ items: string[] }>({
+  queryKey: ['perf', 'job-titles'], queryFn: () => api.get(`${P}/job-titles`), staleTime: 300_000,
+})
+
+export function reviewListQuery(filters: Record<string, string | boolean | undefined>): string {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(filters)) {
+    if (v === undefined || v === '' || v === false) continue
+    q.set(k, String(v))
+  }
+  if (!('status' in filters)) q.set('status', 'active')
+  return q.toString()
+}
+export const useHrReviews = (qs: string) => useQuery<{ items: HrReviewRow[] }>({
+  queryKey: ['perf', 'hr-reviews', qs], queryFn: () => api.get(`${P}/reviews?${qs}`), placeholderData: (prev) => prev,
+})
+
+export const cycleApi = {
+  create: (body: CycleInput) => api.post<{ id: string }>(`${P}/cycles`, body),
+  update: (id: string, body: CycleInput) => api.put(`${P}/cycles/${id}`, body),
+  launch: (id: string) => api.post<{ reviews: number }>(`${P}/cycles/${id}/launch`),
+  copy: (id: string) => api.post<{ id: string }>(`${P}/cycles/${id}/copy`),
+  addEmployee: (id: string, employee_id: string, form: string | null) =>
+    api.post(`${P}/cycles/${id}/employees`, { employee_id, form }),
+  extend: (id: string, body: { assessment_due?: string; share_due?: string; ack_due?: string }) =>
+    api.post(`${P}/cycles/${id}/extend`, body),
+  close: (id: string, force: boolean, reason: string) => api.post<{ closed_incomplete: number }>(`${P}/cycles/${id}/close`, { force, reason }),
+  cancel: (id: string, reason: string) => api.post(`${P}/cycles/${id}/cancel`, { reason }),
+  exportReviews: (qs: string) => api.open(`${P}/reviews-export?${qs}`),
+  notAcknowledged: (reviewId: string, seq: number, note: string) =>
+    api.post(`${P}/reviews/${reviewId}/rounds/${seq}/not-acknowledged`, { note }),
 }
