@@ -362,8 +362,17 @@ async def add_note(db: AsyncSession, v: Viewer, review: HrReview, body: str, sha
 
 async def withdraw_leavers(db: AsyncSession) -> int:
     """PR-ORG-05: open reviews of employees marked Left are withdrawn."""
-    rows = (await db.execute(select(HrReview).join(Employee, Employee.id == HrReview.employee_id).where(
-        HrReview.status.in_(("open", "awaiting_hr")), Employee.status == "left"))).scalars().all()
-    for review in rows:
-        await withdraw(db, None, review, "Left the company")
-    return len(rows)
+    from app.models.performance import HrCycle
+    rows = (await db.execute(select(HrReview.id, HrReview.cycle_id).join(Employee, Employee.id == HrReview.employee_id)
+                             .where(HrReview.status.in_(("open", "awaiting_hr")), Employee.status == "left"))).all()
+    done = 0
+    for review_id, cycle_id in rows:
+        # Same lock order as the endpoints: the cycle, then the review. The
+        # status is checked again under the lock: HR may just have withdrawn it.
+        if cycle_id is not None:
+            await db.execute(select(HrCycle.id).where(HrCycle.id == cycle_id).with_for_update())
+        review = (await db.execute(select(HrReview).where(HrReview.id == review_id).with_for_update())).scalar_one()
+        if review.status in ("open", "awaiting_hr"):
+            await withdraw(db, None, review, "Left the company")
+            done += 1
+    return done

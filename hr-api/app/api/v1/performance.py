@@ -31,7 +31,7 @@ async def _review(db, review_id: uuid.UUID) -> HrReview:
     return review
 
 
-async def _with_access(db, payload, review_id, *, lock: bool = False) -> tuple[Viewer, HrReview, access.Access]:
+async def _with_access(db, payload, review_id, *, lock: bool | str = False) -> tuple[Viewer, HrReview, access.Access]:
     """`lock` takes the review row FOR UPDATE: two clicks on one action run one
     after the other, and the second finds the stage already moved on."""
     v = await access.viewer(db, payload)
@@ -40,8 +40,10 @@ async def _with_access(db, payload, review_id, *, lock: bool = False) -> tuple[V
         # lock the cycle and then change its reviews, and a review's change ends
         # by recomputing the cycle's tasks under the cycle lock: taking the
         # cycle first here keeps the two from waiting on each other.
+        # lock="review": a draft save, which never recomputes the cycle's tasks,
+        # so it does not queue on the cycle row behind a cycle-wide change.
         cycle_id = (await db.execute(select(HrReview.cycle_id).where(HrReview.id == review_id))).scalar_one_or_none()
-        if cycle_id is not None:
+        if cycle_id is not None and lock != "review":
             await db.execute(select(HrCycle.id).where(HrCycle.id == cycle_id).with_for_update())
         review = (await db.execute(select(HrReview).where(HrReview.id == review_id).with_for_update())).scalar_one_or_none()
         if review is None:
@@ -231,7 +233,7 @@ class Draft(BaseModel):
 
 @router.put("/reviews/{review_id}/rounds/{seq}/answers")
 async def save_answers(review_id: uuid.UUID, seq: int, body: Draft, db: Db, payload: Payload):
-    v, review, a = await _with_access(db, payload, review_id, lock=True)
+    v, review, a = await _with_access(db, payload, review_id, lock="review")
     if not a.can_assess(review):
         raise _forbidden()
     rnd = await _round(db, review, seq)
