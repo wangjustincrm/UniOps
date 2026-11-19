@@ -28,7 +28,7 @@ COMPOSE="docker compose -f docker-compose.prod.yml"
 # migration down_revision=None). It runs after identity-api only so the
 # release reads in order: identity adds the inventory.* permission keys, then
 # the inventory tables appear.
-SERVICES="finance-api mdm-api epms-api identity-api approval-api budget-api expense-api vms-api booking-api mrp-api inventory-api"
+SERVICES="finance-api mdm-api epms-api identity-api approval-api budget-api expense-api vms-api booking-api mrp-api inventory-api hr-api"
 
 for svc in $SERVICES; do
   echo ">> alembic upgrade head: ${svc}"

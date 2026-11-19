@@ -288,3 +288,22 @@ async def test_rewording_a_title_updates_tasks_in_place(as_user, people, world):
     await reviews.refresh_tasks(world.db, review)
     [after] = await open_tasks(world.db, rid)
     assert after.id == before.id and after.title.startswith("Complete a probation review")
+
+
+async def test_task_round_lives_in_notify_vars_not_in_the_text(as_user, people, world):
+    """Rewording the description must not change which task is which."""
+    from app.models.performance import HrReview
+    from app.services import reviews, tasks
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    rid = await start(hr, people)
+    await sup.put(f"{P}/reviews/{rid}/rounds/1/answers", json={"answers": probation_answers(text=False)})
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/submit")
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/share", json={"meeting_date": "2026-11-30", "mode": "system"})
+    before = {t.id: t.notify_vars for t in await open_tasks(world.db, rid)}
+    assert sorted(v["hr_round"] for v in before.values()) == [1, 2]
+    for t in await open_tasks(world.db, rid):
+        t.description = "reworded"
+    await world.db.flush()
+    await reviews.refresh_tasks(world.db, await world.db.get(HrReview, next(iter(await open_tasks(world.db, rid))).document_id))
+    assert {t.id for t in await open_tasks(world.db, rid)} == set(before)
+    assert tasks._description(2) == "Open checkpoint 2 of the review in HR → Performance."

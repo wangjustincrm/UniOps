@@ -70,6 +70,7 @@ services:
       FINANCE_URL: ${FINANCE_URL}
       BOOKING_URL: ${BOOKING_URL}
       PORTAL_URL: ${PORTAL_URL}
+      HR_URL: ${HR_URL}
       ACCESS_TOKEN_EXPIRE_MINUTES: "480"
       REFRESH_TOKEN_EXPIRE_DAYS: "7"
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
@@ -357,6 +358,29 @@ services:
       retries: 5
       start_period: 20s
 
+  # HR module (docs/design/HR-MODULE-DESIGN.md): Performance Review first.
+  hr-api:
+    <<: *api-common
+    image: ${REGISTRY}/uniops-hr-api:${TAG:-latest}
+    build: { context: ., dockerfile: hr-api/Dockerfile }
+    environment:
+      <<: *db-env
+      APP_NAME: UniOps HR API
+      APP_VERSION: 0.1.0
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      DEBUG: "false"
+      ENVIRONMENT: production
+      API_V1_PREFIX: /api/v1
+      HR_URL: ${HR_URL}
+    ports: ["8015:8015"]
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8015
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8015/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   vms-api:
     <<: *api-common
     image: ${REGISTRY}/uniops-vms-api:${TAG:-latest}
@@ -455,6 +479,7 @@ services:
         VITE_BOOKING_URL: ${BOOKING_URL}
         VITE_MRP_URL: ${MRP_URL}
         VITE_INVENTORY_URL: ${INVENTORY_URL}
+        VITE_HR_URL: ${HR_URL}
         VITE_EPMS_API_URL: ${EPMS_API_URL}
         VITE_OA_API_URL: ${OA_API_URL}
         VITE_VMS_API_URL: ${VMS_API_URL}
@@ -589,6 +614,24 @@ services:
         VITE_PORTAL_URL: ${PORTAL_URL}
         VITE_EPMS_API_URL: ${EPMS_API_URL}
     ports: ["5181:80"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  hr-web:
+    <<: *api-common
+    image: ${REGISTRY}/uniops-hr-web:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: hr/Dockerfile
+      args:
+        VITE_API_URL: ${HR_API_URL}
+        VITE_PORTAL_URL: ${PORTAL_URL}
+        VITE_EPMS_API_URL: ${EPMS_API_URL}
+    ports: ["5183:80"]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost/"]
       interval: 30s

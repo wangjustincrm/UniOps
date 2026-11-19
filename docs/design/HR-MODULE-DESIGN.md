@@ -105,3 +105,11 @@ The four forms of PRD §13.1 are seeded as `hr_forms` version 1 from a Python de
 | 2 | Semi-annual / annual cycles: population, eligibility check, launch, review list and dashboard (PR-CYC, PR-TRK-01/02/03). |
 | 3 | Viewer grants, reminders and weekly summary, department manager view, employee history. |
 | P2 / P3 | As in the PRD (KPIs, weighted form in use, calibration; PIP, check-ins). Staff and Org Chart move in when scheduled. |
+
+## 10. Release notes (first release of the HR module)
+
+- **Migrations, in this order, before the new containers start** (an identity migration missing at start-up locks everyone out): identity `0026_hr_performance`, then hr-api `0001_performance_probation` (`migrate-prod.sh` includes hr-api).
+- **identity has several 0026 revisions on different branches** (this one, the Safety branch's `0026_merge_main_and_ehs`, the Sales branch's `0026_merge_sales_hr`), all children of `0025_hr_role`. Whichever is merged second needs an identity **merge revision**, or `alembic upgrade head` fails with multiple heads.
+- **Server `.env`**: add `HR_URL`, `HR_API_URL`, and `https://hr.canadaroyalmilk.com` to `ALLOWED_ORIGINS` (see `.env.prod.example`). Build images `hr-api` and `hr-web`; `epms-api` and `portal-web` must be rebuilt (new HR_URL, Portal tile).
+- **After release**: in Access Control give the role **HR — Performance** to Sana Shah and RJ Noftall. Nobody holds it until then.
+

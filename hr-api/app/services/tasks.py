@@ -3,7 +3,6 @@ recomputes them from the review's state after every change, so a task closes
 itself as soon as its reason goes away (and the sweep re-runs it)."""
 from __future__ import annotations
 
-import re
 
 from datetime import datetime, timezone
 
@@ -79,14 +78,10 @@ def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> 
     return out
 
 
-_SEQ = re.compile(r"checkpoint (\d+) of")
-
-
 def _seq(task: Task) -> int | None:
-    """The round a task is about, read back from its description (the tasks
-    table has no column for it)."""
-    m = _SEQ.search(task.description or "")
-    return int(m.group(1)) if m else None
+    """The round a task is about. Kept in notify_vars, not parsed from text, so
+    rewording a description never re-creates tasks."""
+    return (task.notify_vars or {}).get("hr_round")
 
 
 def _description(seq: int | None) -> str:
@@ -118,4 +113,5 @@ async def sync(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound], 
             db.add(Task(type=d["type"], document_type=DOC_TYPE, document_id=review.id,
                         document_number=review.number, assigned_role=d["role"], assigned_user_id=d["user"],
                         title=d["title"][:255], due_date=d["due"],
-                        description=_description(d.get("seq"))))
+                        description=_description(d.get("seq")),
+                        notify_vars={"hr_round": d["seq"]} if d.get("seq") else None))

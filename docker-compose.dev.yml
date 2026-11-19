@@ -108,7 +108,7 @@ services:
       APP_NAME: EPMS API
       APP_VERSION: 0.1.0
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       # 测试/开发栈: 所有外发邮件进 MailHog, 绝不外发
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
@@ -121,6 +121,7 @@ services:
       FINANCE_URL: http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}
       BOOKING_URL: http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}
       PORTAL_URL: http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}
+      HR_URL: http://${LAN_HOST:-localhost}:${HR_PORT:-5183}
       ACCESS_TOKEN_EXPIRE_MINUTES: "480"
       REFRESH_TOKEN_EXPIRE_DAYS: "7"
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
@@ -171,7 +172,7 @@ services:
       JWT_ALGORITHM: HS256
       SERVICE_NAME: approval-engine
       PORT: "8003"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
     command: uvicorn app.main:app --host 0.0.0.0 --port 8003 --reload
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
@@ -199,7 +200,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       SERVICE_NAME: mdm-stub
       PORT: "8002"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       ERP_BASE_URL: http://10.10.95.66
       ERP_TIMEOUT_SECONDS: "60"
       # NC65 read-only connection for the BOM raw mirror sync (values live in the
@@ -251,7 +252,7 @@ services:
       # specific person, so they would otherwise stay with the previous
       # holder). Missing/wrong value = silent "failed:" in the response.
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       # 测试/开发栈: 所有外发邮件进 MailHog, 绝不外发
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
@@ -290,7 +291,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       SERVICE_NAME: finance-core
       PORT: "8004"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       EPMS_API_URL: http://epms-api:8000/api/v1
       BUDGET_API_URL: http://budget-api:8007
       # Where the client reads QBO creds inside the container (see the volume above).
@@ -339,7 +340,7 @@ services:
       SERVICE_NAME: file-server
       PORT: "8005"
       STORAGE_ROOT: /file-storage
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
     command: uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload
     healthcheck:
       # Router is mounted under /files/v1 (app/main.py) — health lives there, not at /health.
@@ -371,7 +372,7 @@ services:
       JWT_ALGORITHM: HS256
       SERVICE_NAME: expense-api
       PORT: "8006"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       DEBUG: "true"
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
       FILE_SERVER_URL: http://file-api:8005/files/v1
@@ -409,7 +410,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       APPROVAL_API_URL: http://approval-api:8003/approval/v1
       EPMS_API_URL: http://epms-api:8000
       FINANCE_API_URL: http://finance-api:8004
@@ -443,7 +444,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       APPROVAL_API_URL: http://approval-api:8003/approval/v1
       EPMS_API_URL: http://epms-api:8000
       # Server-to-server mdm-api URL (container DNS name), NOT the
@@ -505,7 +506,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       # NC65 read-only connection for the NC mirrors (values live in the
       # gitignored root .env as NC65_*; missing values = Refresh returns 503).
       NC_HOST: ${NC65_HOST:-}
@@ -528,6 +529,36 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8013 --reload
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8013/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # HR module (docs/design/HR-MODULE-DESIGN.md): Performance Review first.
+  hr-api:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: hr-api/Dockerfile
+    container_name: ${STACK_PREFIX:-uniops}_hr_api
+    ports:
+      - "${HR_API_PORT:-8015}:8015"
+    volumes:
+      - ./hr-api:/app
+      - ./packages/authz:/packages/authz
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: HS256
+      APP_NAME: UniOps HR API
+      DEBUG: "true"
+      ENVIRONMENT: development
+      HR_URL: http://${LAN_HOST:-localhost}:${HR_PORT:-5183}
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8015 --reload
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8015/health').status==200 else 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -558,7 +589,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       EPMS_API_URL: http://epms-api:8000/api/v1
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
       FILE_SERVER_URL: http://file-api:8005/files/v1
@@ -600,7 +631,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       EPMS_API_URL: http://epms-api:8000/api/v1
       FILE_SERVER_URL: http://file-api:8005/files/v1
       SCHEDULER_ENABLED: "true"
@@ -678,6 +709,7 @@ services:
       VITE_BOOKING_URL: http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}
       VITE_MRP_URL: http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}
       VITE_INVENTORY_URL: http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}
+      VITE_HR_URL: http://${LAN_HOST:-localhost}:${HR_PORT:-5183}
       VITE_EPMS_API_URL: http://${LAN_HOST:-localhost}:${EPMS_API_PORT:-8000}
       VITE_OA_API_URL: http://${LAN_HOST:-localhost}:${EXPENSE_API_PORT:-8006}
       VITE_VMS_API_URL: http://${LAN_HOST:-localhost}:${VMS_API_PORT:-8008}
@@ -871,6 +903,29 @@ services:
       retries: 5
       start_period: 30s
 
+  hr-frontend:
+    image: node:20-alpine
+    container_name: ${STACK_PREFIX:-uniops}_hr_frontend
+    restart: unless-stopped
+    working_dir: /app
+    ports:
+      - "${HR_PORT:-5183}:5183"
+    volumes:
+      - ./hr:/app
+      - hr_node_modules:/app/node_modules
+      - ./packages/shell:/packages/shell
+    environment:
+      VITE_API_URL: http://${LAN_HOST:-localhost}:${HR_API_PORT:-8015}
+      VITE_EPMS_API_URL: http://${LAN_HOST:-localhost}:${EPMS_API_PORT:-8000}
+      VITE_PORTAL_URL: http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}
+    command: sh -c "npm install --install-links && npm run dev -- --host --port 5183"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5183"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
   # ── MailHog: 拦下所有外发邮件 ──────────────────────────────────────────────
   # dev 栈默认 SMTP_HOST=localhost:1025 且无人覆盖, 所以邮件本来就发不出去 ——
   # 好处是同事测试不会真发给全公司和供应商, 坏处是通知类功能完全测不动。
@@ -896,3 +951,4 @@ volumes:
   booking_node_modules:
   mrp_node_modules:
   inventory_node_modules:
+  hr_node_modules:

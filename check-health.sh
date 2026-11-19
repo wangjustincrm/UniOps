@@ -65,6 +65,7 @@ ok "budget-api    " 8007
 ok "vms-api       " 8008
 ok "mrp-api       " 8011
 ok "inventory-api " 8013
+ok "hr-api        " 8015
 
 echo ""
 echo "── Dependencies (via epms-api) ───────────"
