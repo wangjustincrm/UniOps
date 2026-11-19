@@ -70,6 +70,8 @@ Rounds overlap: once a round is shared or printed, the next one opens, so a sign
 
 Every task closes itself when its reason goes away; hr-api owns these task types and closes them in the same transaction as the state change, plus a periodic sweep (the epms task declaration table lists them under "closed by another service").
 
+**One checkpoint, two editors.** HR and the reviewer can both edit a checkpoint's draft (HR enters for reviewers without a sign-in, PR-PAP-08). The last save wins; in practice only one of them works on a given review, so there is no locking of drafts. Submit, Share and the other steps lock the review row, so a step cannot run twice.
+
 **Tasks carry no names.** A task title names the review number and the checkpoint only ("Complete a probation review (PRV-2026-0001, 4 weeks)"), because approval delegates can see a delegator's task titles. Personal tasks always carry the user; only HR tasks are broadcast, and only to the `hr_performance` role.
 
 **E-mail.** The new task types are e-mailed immediately by default (the platform outbox; Admin can change it per type). E-mails carry the title and the link only (PR-PRV-08). The Task Inbox and e-mail links open the review in the HR app.

@@ -19,9 +19,14 @@ export default function ReviewPage() {
   const [seq, setSeq] = useState<number | null>(null)
   if (isLoading) return <LoadingState />
   if (error || !r) return <Alert tone="danger">{(error as Error)?.message ?? 'Review not found'}</Alert>
-  const current = r.rounds.find((x) => !['closed', 'withdrawn', 'waiting'].includes(x.stage)) ?? r.rounds[r.rounds.length - 1]
-  const shown = r.rounds.find((x) => x.seq === (seq ?? current?.seq)) ?? current
   const asEmployee = r.my_roles.includes('employee')
+  const open = r.rounds.find((x) => !['closed', 'withdrawn', 'waiting'].includes(x.stage))
+  // The employee lands on the latest checkpoint they can see (the one just
+  // shared or acknowledged), not on a later one still being written.
+  const current = asEmployee
+    ? [...r.rounds].reverse().find((x) => x.answers !== null) ?? open ?? r.rounds[0]
+    : open ?? r.rounds[r.rounds.length - 1]
+  const shown = r.rounds.find((x) => x.seq === (seq ?? current?.seq)) ?? current
   return (
     <>
       <PageHeader
@@ -176,15 +181,19 @@ function Editor({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
   const [state, setState] = useState<'saved' | 'saving' | 'dirty' | 'error'>('saved')
   const submit = useReviewAction()
   const first = useRef(true)
+  const submitted = useRef(false)
 
   useEffect(() => {
     if (first.current) { first.current = false; return }
+    if (submitted.current) return
     setState('dirty')
     const t = setTimeout(() => {
       setState('saving')
       perfApi.saveAnswers(r.id, rnd.seq, answers)
         .then((res) => { setMissing(res.missing); setState('saved') })
-        .catch(() => setState('error'))
+        // A save that arrives after Submit is refused (409: the stage moved on).
+        // That is not an error for the person; the submitted answers stand.
+        .catch((e: { status?: number }) => setState(submitted.current || e?.status === 409 ? 'saved' : 'error'))
     }, 700)
     return () => clearTimeout(t)
   }, [answers, r.id, rnd.seq])
@@ -250,7 +259,7 @@ function Editor({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
       })}
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <Button size="md" disabled={submit.isPending || state !== 'saved' || missing.length > 0}
-          onClick={() => submit.mutate(() => perfApi.submit(r.id, rnd.seq))}>
+          onClick={() => { submitted.current = true; submit.mutate(() => perfApi.submit(r.id, rnd.seq), { onError: () => { submitted.current = false } }) }}>
           {submit.isPending ? 'Submitting…' : 'Submit assessment'}
         </Button>
         <span className="text-xs text-fg-muted">

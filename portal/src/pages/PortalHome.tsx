@@ -755,6 +755,13 @@ export default function PortalHome() {
       healthy: oaHealth.data?.ok,
       loading: oaHealth.isLoading,
     },
+    // HR: every signed-in user has reviews of their own or reviews to write.
+    {
+      ...moduleCard('hr'),
+      href: hrHref,
+      healthy: undefined,
+      loading: false,
+    },
     ...(hasFinanceAccess ? [{
       ...moduleCard('finance'),
       href: financeHref,
@@ -782,13 +789,6 @@ export default function PortalHome() {
       healthy: undefined,
       loading: false,
     }] : []),
-    // HR: every signed-in user has reviews of their own or reviews to write.
-    {
-      ...moduleCard('hr'),
-      href: hrHref,
-      healthy: undefined,
-      loading: false,
-    },
     ...(hasInventoryAccess ? [{
       ...moduleCard('inventory'),
       href: inventoryHref,
