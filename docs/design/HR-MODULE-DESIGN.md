@@ -19,7 +19,7 @@
 | Backend | `hr-api/` — FastAPI + SQLAlchemy async + Alembic, same skeleton as `inventory-api`. Port **8015**. Alembic version table `alembic_version_hr`. Tables prefixed `hr_`. |
 | Frontend | `hr/` — Vite + React + `@uniops/shell`, same skeleton as `inventory/`. Dev port **5183**. Portal SSO handoff (`#__session=`). |
 | Database | The shared `epms` database (like every service). hr-api **reads** `employees`, `org_nodes`, `org_units` (mdm-api), `users`, `departments`, and identity's role tables; it **writes** only `hr_*` tables and the shared `tasks` table. |
-| Files | Signed paper scans go through file-api, as every other module's attachments. |
+| Files | Signed paper scans are stored by hr-api itself (`hr_review_files`), **not** in file-api: a file-api download needs only a sign-in, while PR-PRV-09 requires the review's own access. hr-api serves them only to people who may see the review. |
 | PDF | reportlab (already used by epms-api, finance-api, expense-api). |
 | Prod | `docker-compose.prod.yml` services `hr-api`, `hr-web`; Caddy sites `hr.canadaroyalmilk.com`, `hr-api.canadaroyalmilk.com`; `make-stack-env.sh` gets `HR_URL` / `HR_API_URL`. Ports 8014/5182 are taken by the Sales branch, hence 8015/5183. |
 
@@ -36,6 +36,8 @@ The frontend is structured as a module with a feature menu (Performance today; S
 | Department manager | `review.dept_manager_user_id == me`. |
 | Employee | `review.employee_user_id == me` (their linked user: `users.erp_person_code = employee_number`, active). |
 | Viewer | An active row in `hr_viewer_grants` covering the review (slice 3). |
+
+**`hr.performance.admin` is granted to the `hr_performance` role only, never to `system_admin`** (the usual permission migration grants every new key to system_admin; this one must not). An administrator can still tick it for a role in the Access Control matrix: that is outside what code can prevent, so the grant is visible in the matrix and every HR view of a review is in the activity log.
 
 A user may hold several of these at once; the server computes the set per review and filters fields from it (PR-PRV-01). `system_admin` alone sees nothing. Every view by anyone other than the employee, reviewer or department manager is written to the activity log (PR-PRV-03).
 
@@ -64,7 +66,13 @@ Answers are stored as JSON keyed by the form definition's stable item keys, so a
 6. **After round 3**: the outcome (Confirm / Extend / Do not confirm) is recorded; Extend and Do not confirm need HR (PR-PRB-06). The review closes.
 7. **Leaving**: an employee marked Left in Staff has open rounds withdrawn on the next read (PR-ORG-05); hr-api checks on every list and on a background sweep.
 
+Rounds overlap: once a round is shared or printed, the next one opens, so a signed paper copy that takes days to come back never holds up the next checkpoint.
+
 Every task closes itself when its reason goes away; hr-api owns these task types and closes them in the same transaction as the state change, plus a periodic sweep (the epms task declaration table lists them under "closed by another service").
+
+**Tasks carry no names.** A task title names the review number and the checkpoint only ("Complete a probation review (PRV-2026-0001, 4 weeks)"), because approval delegates can see a delegator's task titles. Personal tasks always carry the user; only HR tasks are broadcast, and only to the `hr_performance` role.
+
+**E-mail.** The new task types are e-mailed immediately by default (the platform outbox; Admin can change it per type). E-mails carry the title and the link only (PR-PRV-08). The Task Inbox and e-mail links open the review in the HR app.
 
 ## 6. Reviewer resolution (PR-ORG-02)
 

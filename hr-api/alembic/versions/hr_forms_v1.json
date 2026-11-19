@@ -1,0 +1,475 @@
+{
+ "probation": {
+  "code": "probation",
+  "name": "Employee Progress Review (4/10/16 weeks)",
+  "title": "HR: Employee Progress Review (4/10/16 weeks)",
+  "header_fields": [
+   "date",
+   "supervisor",
+   "employee",
+   "hire_date",
+   "length_of_service"
+  ],
+  "intro": "The Employee Progress Review is designed to provide employees with constructive feedback and direction during their first 4, 10 and 16 weeks of employment. The Progress Review should be used with both new employees and employees who have been transferred or promoted to a new role.",
+  "scale": [
+   {
+    "value": 1,
+    "label": "Needs Improvement",
+    "description": ""
+   },
+   {
+    "value": 2,
+    "label": "Meets Expectations",
+    "description": ""
+   },
+   {
+    "value": 3,
+    "label": "Exceeds Expectations",
+    "description": ""
+   }
+  ],
+  "rounds": [
+   {
+    "key": "w4",
+    "label": "4 weeks",
+    "weeks": 4,
+    "text_required": false
+   },
+   {
+    "key": "w10",
+    "label": "10 weeks",
+    "weeks": 10,
+    "text_required": true
+   },
+   {
+    "key": "w16",
+    "label": "16 weeks",
+    "weeks": 16,
+    "text_required": true
+   }
+  ],
+  "sections": [
+   {
+    "key": "competencies",
+    "type": "competencies",
+    "title": "Competency",
+    "items": [
+     {
+      "key": "safety",
+      "name": "Safety",
+      "description": "Consistently follows safety protocols and encourages others to do the same.\nIdentifies and reports potential hazards promptly and responsibly.\nDemonstrates situational awareness and takes appropriate precautions.\nContributes to a culture of safety through daily actions and communication."
+     },
+     {
+      "key": "continuous_improvement",
+      "name": "Continuous Improvement",
+      "description": "Actively looks for opportunities to streamline tasks and enhance results.\nOpen to feedback and applies it to improve performance and outcomes.\nSuggests practical changes that support team or process efficiency.\nDemonstrates a learning mindset by seeking out new skills or knowledge."
+     },
+     {
+      "key": "initiative",
+      "name": "Initiative",
+      "description": "Takes proactive steps to address issues without waiting for direction.\nRegularly seeks ways to improve processes, efficiency, or outcomes.\nVolunteers for new tasks and contributes beyond assigned duties.\nDemonstrates ownership and follows through on commitments independently."
+     },
+     {
+      "key": "technical_skill",
+      "name": "Technical Skill",
+      "description": "Applies core technical skills accurately and efficiently in daily tasks.\nDemonstrates growing confidence with tools/systems essential to the role.\nSeeks support when needed and shows initiative in building expertise.\nMaintains accuracy and consistency in technical outputs under pressure."
+     }
+    ],
+    "item_comment": false
+   },
+   {
+    "key": "strengths",
+    "type": "comment",
+    "title": "Strengths and Accomplishments",
+    "prompt": "What are the employee's key strengths and achievements during this period?",
+    "text_section": true
+   },
+   {
+    "key": "improvement",
+    "type": "comment",
+    "title": "Areas for Improvement",
+    "prompt": "What areas could the employee improve upon?",
+    "text_section": true
+   },
+   {
+    "key": "goals",
+    "type": "comment",
+    "title": "Development Goals",
+    "prompt": "List specific goals or training for the next review period.",
+    "text_section": true
+   },
+   {
+    "key": "overall",
+    "type": "overall",
+    "title": "Overall Rating",
+    "mode": "pick"
+   }
+  ],
+  "signatures": [
+   "supervisor",
+   "employee"
+  ],
+  "acknowledgement": "Signing this performance review acknowledges that the review has been discussed with the employee. The employee's signature does not necessarily indicate agreement with the assessment.",
+  "footer": "Feihe-Canada Royal Milk ▪ 1680 Venture Drive ▪ Kingston ON ▪ K7P 0E9"
+ },
+ "manager": {
+  "code": "manager",
+  "name": "Employee Progress Review — Annual (manager form)",
+  "title": "HR: Employee Progress Review – Annual",
+  "header_fields": [
+   "date",
+   "supervisor",
+   "employee",
+   "hire_date",
+   "length_of_service"
+  ],
+  "intro": "",
+  "scale": [
+   {
+    "value": 1,
+    "label": "Needs Improvement",
+    "description": ""
+   },
+   {
+    "value": 2,
+    "label": "Meets Expectations",
+    "description": ""
+   },
+   {
+    "value": 3,
+    "label": "Exceeds Expectations",
+    "description": ""
+   }
+  ],
+  "sections": [
+   {
+    "key": "competencies",
+    "type": "competencies",
+    "title": "Competency",
+    "item_comment": true,
+    "items": [
+     {
+      "key": "safety",
+      "name": "Safety",
+      "description": "Consistently promotes and works in a conscientious and safe manner."
+     },
+     {
+      "key": "skill",
+      "name": "Skill",
+      "description": "Work knowledge, Planning, Organizing, Prioritization and Time Management, Analytical Thinking Capability to learn, Effective Interactive Communication"
+     },
+     {
+      "key": "result",
+      "name": "Result",
+      "description": "KPI, Task completion"
+     },
+     {
+      "key": "attitude",
+      "name": "Attitude",
+      "description": "Positive, Initiative, Diligent Commitment to learn, Embrace Change (lead a team through a change process)"
+     },
+     {
+      "key": "teamwork",
+      "name": "Teamwork",
+      "description": "Cooperation, Collaboration, Communication, service."
+     },
+     {
+      "key": "leadership",
+      "name": "Leadership",
+      "description": "Respect Employment Equity and Diversity, Engage People, Develop Team, Support others, Adaptability, Flexibility, Upwards Management, Setting an Example"
+     }
+    ]
+   },
+   {
+    "key": "comments",
+    "type": "comment",
+    "title": "Comments",
+    "required": false
+   },
+   {
+    "key": "employee_comments",
+    "type": "employee_comments",
+    "title": "Employee Comments"
+   }
+  ],
+  "signatures": [
+   "employee",
+   "manager"
+  ],
+  "acknowledgement": "Signing this performance review acknowledges that the review has been discussed with the employee. The employee's signature does not necessarily indicate agreement with the assessment.",
+  "footer": "Feihe-Canada Royal Milk ▪ 1680 Venture Drive ▪ Kingston ON ▪ K7P 0E9"
+ },
+ "salaried": {
+  "code": "salaried",
+  "name": "Employee Progress Review (salaried staff)",
+  "title": "HR: Employee Progress Review",
+  "header_fields": [
+   "date",
+   "supervisor",
+   "employee"
+  ],
+  "intro": "",
+  "scale": [
+   {
+    "value": 1,
+    "label": "Does Not Meet Expectations",
+    "description": "Performance is consistently below the required standard. Immediate improvement is needed in core responsibilities to meet role expectations."
+   },
+   {
+    "value": 2,
+    "label": "Needs Improvement",
+    "description": "Performance shows some ability to meet expectations but lacks consistency. Development is needed to close identified gaps and increase reliability."
+   },
+   {
+    "value": 3,
+    "label": "Meets Expectations",
+    "description": "Consistently performs duties at the expected level. Demonstrates competence, reliability, and a solid understanding of role responsibilities."
+   },
+   {
+    "value": 4,
+    "label": "Exceeds Expectations",
+    "description": "Regularly goes beyond role expectations in quality, consistency, or initiative. Demonstrates strong performance and adds noticeable value to the team or organization."
+   }
+  ],
+  "show_scale_guideline": true,
+  "sections": [
+   {
+    "key": "competencies",
+    "type": "competencies",
+    "title": "Competency",
+    "items": [
+     {
+      "key": "safety",
+      "name": "Safety",
+      "description": "Consistently follows safety protocols and encourages others to do the same.\nIdentifies and reports potential hazards promptly and responsibly.\nDemonstrates situational awareness and takes appropriate precautions.\nContributes to a culture of safety through daily actions and communication."
+     },
+     {
+      "key": "continuous_improvement",
+      "name": "Continuous Improvement",
+      "description": "Actively looks for opportunities to streamline tasks and enhance results.\nOpen to feedback and applies it to improve performance and outcomes.\nSuggests practical changes that support team or process efficiency.\nDemonstrates a learning mindset by seeking out new skills or knowledge."
+     },
+     {
+      "key": "initiative",
+      "name": "Initiative",
+      "description": "Takes proactive steps to address issues without waiting for direction.\nRegularly seeks ways to improve processes, efficiency, or outcomes.\nVolunteers for new tasks and contributes beyond assigned duties.\nDemonstrates ownership and follows through on commitments independently."
+     },
+     {
+      "key": "technical_skill",
+      "name": "Technical Skill",
+      "description": "Applies core technical skills accurately and efficiently in daily tasks.\nDemonstrates growing confidence with tools/systems essential to the role.\nSeeks support when needed and shows initiative in building expertise.\nMaintains accuracy and consistency in technical outputs under pressure."
+     }
+    ],
+    "item_comment": true
+   },
+   {
+    "key": "strengths",
+    "type": "comment",
+    "title": "Key Areas of Strengths",
+    "group": "Supervisor Summary of Evaluation",
+    "required": true
+   },
+   {
+    "key": "growth",
+    "type": "comment",
+    "title": "Areas for Growth and Development",
+    "group": "Supervisor Summary of Evaluation",
+    "required": true
+   },
+   {
+    "key": "supervisor_comments",
+    "type": "comment",
+    "title": "Supervisor Comments",
+    "required": false
+   },
+   {
+    "key": "employee_comments",
+    "type": "employee_comments",
+    "title": "Employee Comments"
+   }
+  ],
+  "signatures": [
+   "supervisor",
+   "employee"
+  ],
+  "acknowledgement": "Signing this performance review acknowledges that the review has been discussed with the employee. The employee's signature does not necessarily indicate agreement with the assessment.",
+  "footer": "Feihe-Canada Royal Milk ▪ 1680 Venture Drive ▪ Kingston ON ▪ K7P 0E9"
+ },
+ "weighted": {
+  "code": "weighted",
+  "name": "Performance Review Form (weighted)",
+  "title": "PERFORMANCE REVIEW FORM",
+  "header_fields": [
+   "employee",
+   "job_title",
+   "department",
+   "supervisor",
+   "review_period",
+   "review_date"
+  ],
+  "intro": "Managers should select whole-number ratings (1–5). Weighted and overall scores are calculated from the individual ratings.",
+  "scale": [
+   {
+    "value": 5,
+    "label": "Exceptional",
+    "description": "Consistently and significantly exceeds the expectations of the position."
+   },
+   {
+    "value": 4,
+    "label": "Exceeds Expectations",
+    "description": "Frequently exceeds the expectations of the position."
+   },
+   {
+    "value": 3,
+    "label": "Meets Expectations",
+    "description": "Consistently meets the established expectations of the position."
+   },
+   {
+    "value": 2,
+    "label": "Needs Improvement",
+    "description": "Partially meets expectations; improvement is required in identified areas."
+   },
+   {
+    "value": 1,
+    "label": "Unsatisfactory",
+    "description": "Does not meet the established expectations of the position."
+   }
+  ],
+  "show_scale_guideline": true,
+  "sections": [
+   {
+    "key": "results",
+    "type": "kpis",
+    "title": "Results / Job Performance",
+    "weight": 60,
+    "max_items": 5,
+    "prompt": "For KPI-based positions: enter the employee's applicable KPIs and targets. For non-KPI positions: enter the employee's key job responsibilities, deliverables, or performance expectations."
+   },
+   {
+    "key": "results_comments",
+    "type": "comment",
+    "title": "Manager Comments / Supporting Evidence",
+    "group": "Results / Job Performance",
+    "required": false
+   },
+   {
+    "key": "competencies",
+    "type": "competencies",
+    "title": "Core Competencies",
+    "weight": 40,
+    "item_comment": false,
+    "items": [
+     {
+      "key": "communication",
+      "name": "Communication",
+      "description": "Communicates clearly and professionally; provides timely information; listens effectively and keeps appropriate stakeholders informed."
+     },
+     {
+      "key": "teamwork",
+      "name": "Teamwork & Collaboration",
+      "description": "Works effectively with colleagues and other departments; contributes to team objectives and maintains professional working relationships."
+     },
+     {
+      "key": "accountability",
+      "name": "Accountability & Reliability and Initiative",
+      "description": "Takes ownership of responsibilities, follows through on commitments and can be relied upon to complete assigned work."
+     },
+     {
+      "key": "problem_solving",
+      "name": "Problem Solving & Judgment and Continuous Improvement",
+      "description": "Identifies issues, considers appropriate solutions and demonstrates sound judgment when making decisions."
+     },
+     {
+      "key": "quality",
+      "name": "Quality",
+      "description": "Produces accurate, complete work and maintains appropriate standards of quality."
+     },
+     {
+      "key": "safety",
+      "name": "Safety",
+      "description": "Follows applicable company policies, procedures, safety requirements and regulatory expectations."
+     }
+    ]
+   },
+   {
+    "key": "competencies_comments",
+    "type": "comment",
+    "title": "Manager Comments / Supporting Evidence",
+    "group": "Core Competencies",
+    "required": false
+   },
+   {
+    "key": "overall",
+    "type": "overall",
+    "title": "Overall Performance Rating",
+    "mode": "calculated"
+   },
+   {
+    "key": "strengths",
+    "type": "comment",
+    "title": "Key Strengths",
+    "group": "Overall Manager Comments",
+    "required": true
+   },
+   {
+    "key": "improvement",
+    "type": "comment",
+    "title": "Areas for Improvement",
+    "group": "Overall Manager Comments",
+    "required": true
+   },
+   {
+    "key": "summary",
+    "type": "comment",
+    "title": "Overall Performance Summary",
+    "group": "Overall Manager Comments",
+    "required": true
+   },
+   {
+    "key": "next_goals",
+    "type": "goals",
+    "title": "Goals for Next Review Period",
+    "max_items": 3
+   },
+   {
+    "key": "employee_comments",
+    "type": "employee_comments",
+    "title": "Employee Comments"
+   }
+  ],
+  "signatures": [
+   "employee",
+   "manager",
+   "hr"
+  ],
+  "scoring": {
+   "sections": {
+    "results": 60,
+    "competencies": 40
+   },
+   "bands": [
+    {
+     "min": 4.5,
+     "label": "Exceptional"
+    },
+    {
+     "min": 3.75,
+     "label": "Exceeds Expectations"
+    },
+    {
+     "min": 3.0,
+     "label": "Meets Expectations"
+    },
+    {
+     "min": 2.0,
+     "label": "Needs Improvement"
+    },
+    {
+     "min": 1.0,
+     "label": "Unsatisfactory"
+    }
+   ]
+  },
+  "acknowledgement": "Signing this performance review acknowledges that the review has been discussed with the employee. The employee's signature does not necessarily indicate agreement with the assessment.",
+  "footer": ""
+ }
+}

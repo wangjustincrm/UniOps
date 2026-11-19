@@ -1,0 +1,89 @@
+"""What each person may see of a review (PR-PRV-01: the server filters, not the screen)."""
+from __future__ import annotations
+
+from app.forms import builtin
+from app.models.performance import HrReview, HrReviewNote, HrReviewRound
+from app.services.access import Access
+from app.services.tasks import current_round
+
+STAGE_LABEL = {
+    "waiting": "Not started", "assessment": "Assessment", "ready_to_share": "Ready to share",
+    "acknowledgement": "Acknowledgement", "closed": "Closed", "withdrawn": "Withdrawn",
+}
+
+
+def waiting_on(review: HrReview, rnd: HrReviewRound | None) -> str | None:
+    if review.status == "awaiting_hr":
+        return "HR"
+    if review.status != "open":
+        return None
+    assessor = "HR" if review.entered_by_hr or review.reviewer_user_id is None else review.reviewer_name
+    if rnd is None:
+        return assessor                         # probation outcome
+    if rnd.stage in ("assessment", "ready_to_share"):
+        return assessor
+    if rnd.stage == "acknowledgement":
+        return review.employee_name if rnd.ack_mode == "system" else assessor
+    return None
+
+
+def summary(review: HrReview, rounds: list[HrReviewRound]) -> dict:
+    """A list row: no content, only where the review stands (PR-WF-01)."""
+    rnd = current_round(rounds)
+    return {
+        "id": str(review.id), "number": review.number, "type": review.type, "reason": review.reason,
+        "employee_id": str(review.employee_id), "employee_number": review.employee_number,
+        "employee_name": review.employee_name, "job_title": review.job_title,
+        "department_name": review.department_name, "reviewer_name": review.reviewer_name,
+        "entered_by_hr": review.entered_by_hr, "start_date": review.start_date.isoformat(),
+        "status": review.status, "outcome": review.outcome,
+        "current_round": rnd.label if rnd else None,
+        "stage": rnd.stage if rnd else None, "stage_label": STAGE_LABEL.get(rnd.stage) if rnd else None,
+        "due_date": rnd.due_date.isoformat() if rnd else None,
+        "waiting_on": waiting_on(review, rnd),
+        "rounds": [{"seq": r.seq, "label": r.label, "due_date": r.due_date.isoformat(), "stage": r.stage,
+                    "closed_how": r.closed_how} for r in rounds],
+    }
+
+
+def _round(r: HrReviewRound, definition: dict, a: Access) -> dict:
+    visible = not a.as_employee or r.stage in ("acknowledgement", "closed")   # PR-WF-02
+    out = {
+        "seq": r.seq, "key": r.key, "label": r.label, "due_date": r.due_date.isoformat(), "stage": r.stage,
+        "stage_label": STAGE_LABEL.get(r.stage), "closed_how": r.closed_how,
+        "meeting_date": r.meeting_date and r.meeting_date.isoformat(), "shared_at": r.shared_at,
+        "ack_mode": r.ack_mode, "acknowledged_at": r.acknowledged_at, "signed_on": r.signed_on and r.signed_on.isoformat(),
+        "refused": r.refused, "witness": r.witness, "submitted_at": r.submitted_at,
+        "employee_comments": r.employee_comments if visible else None, "disagree": r.disagree if visible else False,
+    }
+    if visible:
+        answers = r.answers or {}
+        out["answers"] = answers
+        out["overall_label"] = builtin.scale_label(definition, answers.get("overall"))
+        out["score"] = builtin.score(definition, answers)
+        if not a.as_employee and r.stage == "assessment":
+            out["missing"] = builtin.missing(definition, answers, r.key)
+    else:
+        out["answers"] = None
+    return out
+
+
+def detail(review: HrReview, rounds: list[HrReviewRound], definition: dict, a: Access,
+           notes: list[HrReviewNote], events: list, files: list) -> dict:
+    out = summary(review, rounds)
+    out |= {
+        "form": definition, "hire_date": review.hire_date and review.hire_date.isoformat(),
+        "reviewer_title": review.reviewer_title, "outcome_note": review.outcome_note if a.full else None,
+        "extended_to": review.extended_to and review.extended_to.isoformat(),
+        "withdrawn_reason": review.withdrawn_reason, "my_roles": sorted(a.roles),
+        "can_assess": a.can_assess(review),
+        "rounds": [_round(r, definition, a) for r in rounds],
+        # PR-EXE-04: private notes never reach the employee.
+        "notes": [{"id": str(n.id), "author": n.author_name, "shared": n.shared, "body": n.body,
+                   "created_at": n.created_at} for n in notes if a.full or n.shared],
+        "files": [{"id": str(f.id), "round_seq": f.round_seq, "file_name": f.file_name, "size": f.size,
+                   "uploaded_at": f.uploaded_at} for f in files] if a.full else [],
+        "events": [{"action": e.action, "round_seq": e.round_seq, "actor": e.actor_name, "detail": e.detail,
+                    "at": e.at} for e in events] if a.full else [],
+    }
+    return out
