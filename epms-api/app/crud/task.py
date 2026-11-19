@@ -727,7 +727,7 @@ async def get_for_role(
         # when it is theirs, personally or through a role they hold.
         admin_roles = await _all_roles_for_user(db, role, user_id)
         q = q.where(or_(
-            Task.document_type != "hr_review",
+            Task.document_type.not_in(("hr_review", "hr_cycle")),
             Task.assigned_user_id == user_id,
             and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(admin_roles))))
     else:

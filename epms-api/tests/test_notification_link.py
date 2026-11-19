@@ -30,5 +30,6 @@ def test_task_link_routes_each_module(monkeypatch):
     # HR module: a performance review opens in the HR app, never the OA default
     monkeypatch.setattr(settings, "HR_URL", "https://hr.example.com")
     assert _task_link("hr_review", i) == "https://hr.example.com/performance/reviews/abc123"
+    assert _task_link("hr_cycle", i) == "https://hr.example.com/performance/todo"
     # case-insensitive on document_type
     assert _task_link("PR", i) == "https://epms.example.com/pr/abc123"

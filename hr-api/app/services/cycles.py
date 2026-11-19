@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.external import Employee
 from app.models.performance import HrCycle, HrReview, HrReviewRound
-from app.services import org, reviews
+from app.services import org, reviews, tasks
 from app.services.access import Viewer
 
 TYPES = ("semi_annual", "annual", "ad_hoc")
@@ -162,7 +162,7 @@ async def _create_review(db: AsyncSession, v: Viewer, c: HrCycle, cand: Candidat
                          stage="assessment", answers={}))
     reviews.log(db, review, v, "started", cycle=c.name, form=cand.form, reviewer=cand.reviewer.name,
                 entered_by_hr=review.entered_by_hr)
-    await reviews.refresh_tasks(db, review)
+    await reviews.refresh_tasks(db, review, cycle_too=False)
     return review
 
 
@@ -182,6 +182,7 @@ async def launch(db: AsyncSession, v: Viewer, c: HrCycle) -> int:
     for cand in cands:
         await _create_review(db, v, c, cand)
     c.status, c.launched_at = "launched", _now()
+    await tasks.sync_cycle(db, c.id)
     return len(cands)
 
 
@@ -204,7 +205,9 @@ async def add_employee(db: AsyncSession, v: Viewer, c: HrCycle, employee_id: uui
     cand = await check(db, c, e)
     if cand.blocks:
         raise conflict(f"{e.display_name}: {cand.blocks[0]}")
-    return await _create_review(db, v, c, cand)
+    review = await _create_review(db, v, c, cand)
+    await tasks.sync_cycle(db, c.id)
+    return review
 
 
 async def extend(db: AsyncSession, v: Viewer, c: HrCycle, *, assessment_due: date | None, share_due: date | None,
@@ -225,7 +228,8 @@ async def extend(db: AsyncSession, v: Viewer, c: HrCycle, *, assessment_due: dat
                 rnd.due_date = new
         reviews.log(db, review, v, "due_dates_changed", assessment=c.assessment_due.isoformat(),
                     share=c.share_due.isoformat(), acknowledge=c.ack_due.isoformat())
-        await reviews.refresh_tasks(db, review)
+        await reviews.refresh_tasks(db, review, cycle_too=False)
+    await tasks.sync_cycle(db, c.id)
 
 
 def stage_due(c: HrCycle, stage: str) -> date | None:
@@ -250,8 +254,9 @@ async def close(db: AsyncSession, v: Viewer, c: HrCycle, *, force: bool, reason:
                 rnd.stage, rnd.closed_how = "closed", "incomplete"
         review.status, review.closed_at = "closed_incomplete", _now()
         reviews.log(db, review, v, "closed_incomplete", stage_reached=reached, reason=reason.strip())
-        await reviews.refresh_tasks(db, review)
+        await reviews.refresh_tasks(db, review, cycle_too=False)
     c.status, c.closed_at, c.status_reason = "closed", _now(), (reason or "").strip() or None
+    await tasks.sync_cycle(db, c.id)
     return len(open_)
 
 
@@ -265,6 +270,7 @@ async def cancel(db: AsyncSession, v: Viewer, c: HrCycle, reason: str) -> None:
         if review.status in ("open", "awaiting_hr"):
             await reviews.withdraw(db, v, review, f"Cycle cancelled: {reason.strip()}")
     c.status, c.closed_at, c.status_reason = "cancelled", _now(), reason.strip()
+    await tasks.sync_cycle(db, c.id)
 
 
 def _shift(d: date, months: int) -> date:

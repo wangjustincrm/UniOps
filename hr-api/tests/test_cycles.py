@@ -192,3 +192,39 @@ async def test_export_keeps_formula_like_text_as_text(as_user, people, world):
     assert cells and all(c.data_type == "s" for c in cells)
     events = (await hr.get(f"{P}/reviews/{(await hr.get(f'{P}/reviews?cycle_id={cid}')).json()['items'][0]['id']}")).json()["events"]
     assert any(e["action"] == "exported" for e in events)
+
+
+async def test_one_task_per_reviewer_and_step_for_a_cycle(as_user, people, world):
+    """PR-CYC-12: a reviewer gets one task for the cycle, counting the employees,
+    not one per review; it is updated in place and closes with the last review."""
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    cid = await make(hr, population={"pay_types": ["hourly"]})          # Ola and Pat, both Sam's
+    await hr.post(f"{P}/cycles/{cid}/launch")
+
+    async def open_tasks():
+        await world.db.flush()
+        return list((await world.db.execute(sa.select(Task).where(Task.is_completed.is_(False))
+                                            .execution_options(populate_existing=True))).scalars())
+
+    [t] = await open_tasks()
+    assert (t.document_type, t.type, t.assigned_user_id) == ("hr_cycle", "complete_hr_review", people["sup"]["id"])
+    assert t.title == "Complete performance reviews: 2027 Semi-annual (2)" and t.due_date.isoformat() == "2027-07-15"
+    first_id = t.id
+
+    answers = {"ratings": {k: 3 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+               "comments": {"strengths": "a", "growth": "b"}}
+    rows = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    ola = next(r for r in rows if r["employee_number"] == "000030")
+    await sup.put(f"{P}/reviews/{ola['id']}/rounds/1/answers", json={"answers": answers})
+    await sup.post(f"{P}/reviews/{ola['id']}/rounds/1/submit")
+    tasks_now = {t.type: t for t in await open_tasks()}
+    assert tasks_now["complete_hr_review"].id == first_id                          # updated, not re-created
+    assert tasks_now["complete_hr_review"].title.endswith("(1)")
+    assert tasks_now["share_hr_review"].title == "Share performance reviews with employees: 2027 Semi-annual (1)"
+
+    await sup.post(f"{P}/reviews/{ola['id']}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "system"})
+    by_type = sorted((t.type, t.document_type) for t in await open_tasks())
+    assert by_type == [("acknowledge_hr_review", "hr_review"), ("complete_hr_review", "hr_cycle")]
+
+    await hr.post(f"{P}/cycles/{cid}/close", json={"force": True, "reason": "done"})
+    assert [t.type for t in await open_tasks()] == []

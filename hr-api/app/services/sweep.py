@@ -21,7 +21,11 @@ async def run_once(db) -> dict:
     open_reviews = (await db.execute(select(HrReview).where(
         HrReview.status.in_(("open", "awaiting_hr"))))).scalars().all()
     for review in open_reviews:
-        await reviews.refresh_tasks(db, review)
+        await reviews.refresh_tasks(db, review, cycle_too=False)
+    from app.models.performance import HrCycle
+    from app.services import tasks
+    for cycle_id in (await db.execute(select(HrCycle.id).where(HrCycle.status == "launched"))).scalars():
+        await tasks.sync_cycle(db, cycle_id)
     return {"withdrawn": withdrawn, "resynced": len(open_reviews)}
 
 

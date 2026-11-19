@@ -641,6 +641,10 @@ export default function PortalHome() {
         // HR module: the review opens in the HR app (hr-api decides who may see it).
         module = 'HR'; base = HR_URL
         path = `/performance/reviews/${t.document_id}`
+      } else if (t.document_type === 'hr_cycle') {
+        // A review cycle's one task per reviewer (PR-CYC-12): their To do list.
+        module = 'HR'; base = HR_URL
+        path = '/performance/todo'
       } else if (isVms) {
         module = 'VMS'; base = VMS_URL
         path = vmsDeeplinkPath(t.document_type, t.document_id)
@@ -679,7 +683,7 @@ export default function PortalHome() {
       // An HR review can have two tasks open at once under one number (one
       // checkpoint waiting for the employee, the next being assessed): key on
       // the task, like VMS.
-      const dedupKey = isVms || t.document_type === 'hr_review'
+      const dedupKey = isVms || t.document_type === 'hr_review' || t.document_type === 'hr_cycle'
         ? `${t.document_type}:${t.id}`
         : t.document_type.toLowerCase() === 'budget_plan'
         ? `budget_plan:${t.document_id}`

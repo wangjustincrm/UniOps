@@ -64,6 +64,8 @@ def _task_link(document_type: str, document_id: Any, task_type: str | None = Non
         "vms_ppe":     (settings.VMS_URL,     ""),
         # HR module (hr-api): a performance review opens in the HR app.
         "hr_review":   (settings.HR_URL,      "/performance/reviews/{id}"),
+        # A review cycle's per-reviewer task (PR-CYC-12) opens the reviewer's To do.
+        "hr_cycle":    (settings.HR_URL,      "/performance/todo"),
     }
     base, path = routes.get(dt, (settings.OA_URL, "/expenses/{id}"))  # default: OA expense claim
     return f"{base}{path.format(id=document_id)}"

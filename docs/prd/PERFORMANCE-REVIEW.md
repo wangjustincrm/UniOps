@@ -14,7 +14,7 @@
 **What changed in this version**
 
 - 0.7 (2026-11-18): Review cycles built (slice 2). Decisions taken while building:
-  - **One Task Inbox task per review**, not one per reviewer listing their employees (PR-CYC-12): each task then closes by itself as soon as that review moves on.
+  - **Tasks as PR-CYC-12 says (confirmed by the user, 2026-11-19)**: a reviewer gets **one** task per cycle and step, counting their employees ("Complete performance reviews: 2027 Semi-annual (12)"; likewise for sharing and for uploading signed copies). It opens their To do list, its count goes down as reviews move on, and it closes with the last one. Only the employee's own acknowledgement is a task per review. Probation reviews stay one task per review.
   - Until calibration and the weighted form arrive (P2), a cycle review goes from Assessment straight to Ready to share, and the weighted form cannot be launched (no position has an approved KPI set yet).
   - A cycle review's due date follows the cycle's date for the stage it is in (assessment, sharing, acknowledgement).
   - A cycle with no range set takes everyone active or on leave in Staff; the draft says so prominently, and launching 25 people or more needs an extra confirmation, since every reviewer gets a task and an e-mail.

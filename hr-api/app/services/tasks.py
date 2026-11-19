@@ -90,13 +90,19 @@ def _description(seq: int | None) -> str:
     return "Open the review in HR → Performance."
 
 
-async def sync(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> None:
-    # Matched without the title, so rewording a title updates tasks in place
-    # instead of closing and re-creating them (which would e-mail everyone again).
-    want = {(d["type"], d["role"], str(d["user"]) if d["user"] else None, d.get("seq")): d
-            for d in desired(review, rounds, employee_user_id)}
+CYCLE_DOC_TYPE = "hr_cycle"
+# A cycle review's reviewer steps are one task per reviewer and step for the
+# whole cycle (PR-CYC-12), counting the employees; the employee's own
+# acknowledgement stays one task per review.
+PER_REVIEWER = ("complete_hr_review", "share_hr_review", "upload_signed_hr_review")
+
+
+async def _apply(db: AsyncSession, *, doc_type: str, doc_id, number: str, want: dict) -> None:
+    """Make the open tasks of one document match `want`, keyed without the
+    title: a reworded title or a new count updates the task in place instead
+    of closing and re-creating it (which would e-mail the person again)."""
     existing = (await db.execute(select(Task).where(
-        Task.document_type == DOC_TYPE, Task.document_id == review.id, Task.is_completed.is_(False)))).scalars().all()
+        Task.document_type == doc_type, Task.document_id == doc_id, Task.is_completed.is_(False)))).scalars().all()
     now = datetime.now(timezone.utc)
     have = set()
     for task in existing:
@@ -110,8 +116,65 @@ async def sync(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound], 
             task.is_completed, task.completed_at = True, now
     for key, d in want.items():
         if key not in have:
-            db.add(Task(type=d["type"], document_type=DOC_TYPE, document_id=review.id,
-                        document_number=review.number, assigned_role=d["role"], assigned_user_id=d["user"],
+            db.add(Task(type=d["type"], document_type=doc_type, document_id=doc_id,
+                        document_number=number[:40], assigned_role=d["role"], assigned_user_id=d["user"],
                         title=d["title"][:255], due_date=d["due"],
-                        description=_description(d.get("seq")),
+                        description=d.get("description") or _description(d.get("seq")),
                         notify_vars={"hr_round": d["seq"]} if d.get("seq") else None))
+
+
+async def sync(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound], employee_user_id,
+               *, cycle_too: bool = True) -> None:
+    items = desired(review, rounds, employee_user_id)
+    if review.cycle_id is not None:
+        items = [d for d in items if d["type"] not in PER_REVIEWER]
+    want = {(d["type"], d["role"], str(d["user"]) if d["user"] else None, d.get("seq")): d for d in items}
+    await _apply(db, doc_type=DOC_TYPE, doc_id=review.id, number=review.number, want=want)
+    if review.cycle_id is not None and cycle_too:
+        await sync_cycle(db, review.cycle_id)
+
+
+_CYCLE_TITLES = {
+    "complete_hr_review": "Complete performance reviews: {name} ({n})",
+    "share_hr_review": "Share performance reviews with employees: {name} ({n})",
+    "upload_signed_hr_review": "Upload signed performance reviews: {name} ({n})",
+}
+
+
+async def sync_cycle(db: AsyncSession, cycle_id) -> None:
+    """One task per reviewer and step for a cycle (PR-CYC-12), from one query.
+    It closes by itself when the last of that reviewer's reviews moves on."""
+    from app.models.performance import HrCycle
+    cycle = await db.get(HrCycle, cycle_id)
+    if cycle is None:
+        return
+    await db.flush()
+    rows = (await db.execute(
+        select(HrReview.entered_by_hr, HrReview.reviewer_user_id, HrReviewRound.stage, HrReviewRound.ack_mode,
+               HrReviewRound.due_date)
+        .join(HrReviewRound, HrReviewRound.review_id == HrReview.id)
+        .where(HrReview.cycle_id == cycle_id, HrReview.status == "open"))).all()
+    groups: dict[tuple, dict] = {}
+    for entered_by_hr, reviewer, stage, ack_mode, due in rows:
+        if stage == "assessment":
+            kind = "complete_hr_review"
+        elif stage == "ready_to_share":
+            kind = "share_hr_review"
+        elif stage == "acknowledgement" and ack_mode != "system":
+            kind = "upload_signed_hr_review"
+        else:
+            continue
+        role, user = (HR_ROLE, None) if entered_by_hr or reviewer is None else (PERSONAL_ROLE, reviewer)
+        g = groups.setdefault((kind, role, str(user) if user else None, None),
+                              {"type": kind, "role": role, "user": user, "n": 0, "due": due})
+        g["n"] += 1
+        if kind != "upload_signed_hr_review" and due and (g["due"] is None or due < g["due"]):
+            g["due"] = due
+    for g in groups.values():
+        g["title"] = _CYCLE_TITLES[g["type"]].format(name=cycle.name, n=g["n"])
+        g["description"] = "Open To do in HR → Performance."
+        if g["type"] == "upload_signed_hr_review":
+            g["due"] = None
+    if cycle.status != "launched":
+        groups = {}
+    await _apply(db, doc_type=CYCLE_DOC_TYPE, doc_id=cycle.id, number=cycle.name, want=groups)

@@ -55,9 +55,11 @@ async def employee_user_id(db: AsyncSession, review: HrReview):
     return user.id if user else None
 
 
-async def refresh_tasks(db: AsyncSession, review: HrReview) -> None:
+async def refresh_tasks(db: AsyncSession, review: HrReview, *, cycle_too: bool = True) -> None:
+    """`cycle_too=False` when the caller syncs the cycle's tasks once itself
+    (launch, the sweep, a whole-cycle change)."""
     await db.flush()
-    await tasks.sync(db, review, await rounds_of(db, review), await employee_user_id(db, review))
+    await tasks.sync(db, review, await rounds_of(db, review), await employee_user_id(db, review), cycle_too=cycle_too)
 
 
 async def current_form(db: AsyncSession, code: str) -> HrForm:
