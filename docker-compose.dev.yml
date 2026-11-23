@@ -279,6 +279,7 @@ services:
     volumes:
       - ./finance-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
       # QBO credentials (gitignored, outside the repo). Mounted read-WRITE so the
       # containerized finance-api can read them AND persist the rotated refresh
       # token back (QBO rotates it every ~24-26h). QBO_CONN_ENV below points the
