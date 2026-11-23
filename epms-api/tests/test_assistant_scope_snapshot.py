@@ -5,9 +5,16 @@ on 2026-11-23, plus the cases it has no user for) this module records, per
 user and per document type, exactly which documents the Assistant's query
 endpoint returns, and checks it against two things:
 
-1. **Parity** — the same user's list page (GET /pr, /po, /gr, /invoices, /pa)
-   must show the same documents. The Assistant must never show more or less
-   than the pages do.
+1. **Parity** — the same user's list page (GET /pr, /po, /gr, /invoices, /pa,
+   /agreements, /freight/shipments) must show the same documents. The
+   Assistant must never show more or less than the pages do.
+
+   Recorded as well, with no page to compare against: PR / PO / GR lines,
+   invoice allocations and agreement receipts (by the document they hang off),
+   budget plans, plan lines and ledger entries (by cost centre), and the list
+   of entities the Assistant lets the user query at all (/assistant/schema) —
+   which is what decides Finance, MRP, master-data and settings access, those
+   entities having no row scope of their own.
 2. **Snapshot** — the result must equal the recorded one in
    tests/snapshots/assistant_scope_snapshot.json. Moving the Assistant into its
    own service must not change a single entry. A deliberate scope change
@@ -37,14 +44,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.delegation import local_today
 from app.core.security import create_access_token, hash_password
 from app.main import create_app
+from app.models.agreement import PurchaseAgreement
+from app.models.agreement_receipt import AgreementReceipt
 from app.models.cost_center import CostCenter
 from app.models.department import Department
-from app.models.gr import GoodsReceipt
+from app.models.freight import FreightCarrier, FreightShipment
+from app.models.gr import GoodsReceipt, GrLineItem
 from app.models.invoice import Invoice
+from app.models.invoice_allocation import InvoicePoAllocation
 from app.models.pa import PaymentApplication
 from app.models.pa_po_link import PaPoLink
-from app.models.po import PurchaseOrder
-from app.models.pr import PurchaseRequest
+from app.models.po import PoLineItem, PurchaseOrder
+from app.models.pr import PrLineItem, PurchaseRequest
 from app.models.task import Task
 from app.models.user import User
 from app.models.vendor import Vendor
@@ -59,6 +70,18 @@ DOCS = {
     "gr": ("goods_receipt", "number", "/api/v1/gr"),
     "invoice": ("invoice", "internal_ref", "/api/v1/invoices"),
     "pa": ("payment_application", "pa_number", "/api/v1/pa"),
+    "agreement": ("purchase_agreement", "number", "/api/v1/agreements"),
+    "freight": ("freight_shipment", "tracking_no", "/api/v1/freight/shipments"),
+}
+# Assistant-only entities (no list page of their own): name -> (entity, the
+# field reported, the filter that picks out this module's rows). Each one is
+# reported by the number of the document it hangs off.
+LINES = {
+    "pr_line": ("pr_line", "request.number", "request.number", "pr"),
+    "po_line": ("po_line", "order.number", "order.number", "po"),
+    "gr_line": ("gr_line", "receipt.number", "receipt.number", "gr"),
+    "invoice_allocation": ("invoice_allocation", "invoice.internal_ref", "invoice.internal_ref", "invoice"),
+    "agreement_receipt": ("agreement_receipt", "agreement.number", "agreement.number", "agreement"),
 }
 DENIED = "denied"
 
@@ -116,7 +139,10 @@ KNOWN_PARITY_GAPS: dict[tuple[str, str], str] = {}
 # budget keys, so the snapshot uses the real configuration for the keys these
 # checks depend on. Swapped in only while looking, then restored.
 MATRIX_KEYS = ("view_pr", "view_po", "view_gr", "view_invoice", "view_pa",
-               "finance.budget.view_all", "finance.budget.view_dept")
+               "finance.budget.view_all", "finance.budget.view_dept",
+               "epms.agreement.read", "epms.freight.register", "epms.freight.manage",
+               "epms.freight.admin", "invoice_upload", "view_finance", "mrp.report.view",
+               "view_system_settings")
 _ALL6 = ("view_pr", "view_po", "view_gr", "view_invoice", "view_pa")
 SITE_MATRIX: dict[str, tuple[str, ...]] = {
     "ap_clerk": (*_ALL6, "finance.budget.view_all"),
@@ -142,6 +168,32 @@ SITE_MATRIX: dict[str, tuple[str, ...]] = {
     "warehouse_staff": (*_ALL6, "finance.budget.view_dept"),
     # hr: nothing in these keys.
 }
+# The rest of the keys the assistant's entities gate on, as on the test site.
+_SITE_MORE: dict[str, tuple[str, ...]] = {
+    "ap_clerk": ("epms.agreement.read", "invoice_upload", "view_finance"),
+    "auditor": ("epms.agreement.read",),
+    "cfo": ("epms.agreement.read", "view_finance"),
+    "dept_admin": ("epms.agreement.read",),
+    "dept_manager": ("epms.agreement.read",),
+    "director": ("epms.agreement.read",),
+    "erp_pa_officer": ("epms.agreement.read", "mrp.report.view"),
+    "finance_bp": ("epms.agreement.read", "view_finance"),
+    "finance_director": ("epms.agreement.read", "mrp.report.view", "view_finance"),
+    "finance_manager": ("epms.agreement.read", "mrp.report.view", "view_finance"),
+    "gm": ("epms.agreement.read", "mrp.report.view"),
+    "opm": ("epms.agreement.read", "mrp.report.view"),
+    "payment_officer": ("view_finance",),
+    "procurement_manager": ("epms.agreement.read", "epms.freight.register", "mrp.report.view"),
+    "procurement_officer": ("epms.agreement.read", "epms.freight.admin", "epms.freight.manage",
+                            "epms.freight.register", "invoice_upload"),
+    "requester": ("epms.agreement.read", "invoice_upload"),
+    "system_admin": ("epms.agreement.read", "epms.freight.admin", "epms.freight.manage",
+                     "epms.freight.register", "invoice_upload", "mrp.report.view", "view_finance",
+                     "view_system_settings"),
+    "warehouse_staff": ("invoice_upload",),
+}
+for _r, _keys in _SITE_MORE.items():
+    SITE_MATRIX[_r] = (*SITE_MATRIX.get(_r, ()), *_keys)
 SITE_EXTRA_ROLES = ("erp_pa_officer", "payment_officer", "finance_director", "hr")
 SITE_LOCKS: dict[str, tuple[str, ...]] = {
     "ap_clerk": ("view_invoice", "view_pa"),
@@ -249,6 +301,9 @@ async def _seed(test_engine) -> dict:
                                        created_by=pr_creator, owner_id=owner_id,
                                        department_id=d.id, department_name=d.name,
                                        cost_center_id=cc.id, cost_center_name=cc.name))
+                await db.flush()
+                db.add(PrLineItem(pr_id=pr_id, description=key, qty=Decimal("1"), unit="EA",
+                                  unit_price=Decimal("10"), line_total=Decimal("10")))
                 w["numbers"]["pr"].append(f"PR-SNP-{key}")
             await db.commit()
         async with sf() as db:
@@ -258,6 +313,9 @@ async def _seed(test_engine) -> dict:
                                  vendor_name=vendor.name, pr_id=pr_id,
                                  pr_number=f"PR-SNP-{key}" if with_pr else None,
                                  created_by=po_creator or buyer.id))
+            await db.flush()
+            db.add(PoLineItem(po_id=po_id, description=key, qty=Decimal("1"), unit="EA",
+                              unit_price=Decimal("10"), line_total=Decimal("10")))
             await db.commit()
         async with sf() as db:
             db.add(GoodsReceipt(id=gr_id, number=f"GR-SNP-{key}", title=key, status="confirmed",
@@ -265,6 +323,10 @@ async def _seed(test_engine) -> dict:
                                 pr_number=f"PR-SNP-{key}" if with_pr else None, vendor_id=vendor.id,
                                 vendor_name=vendor.name, gr_type="physical", procurement_type=1,
                                 currency="CAD", created_by=buyer.id))
+            await db.flush()
+            db.add(GrLineItem(gr_id=gr_id, description=key, qty_ordered=Decimal("1"),
+                              qty_received=Decimal("1"), unit="EA", unit_price=Decimal("10"),
+                              line_total=Decimal("10")))
             await db.commit()
         async with sf() as db:
             db.add(Invoice(id=inv_id, internal_ref=f"INV-SNP-{key}", vendor_invoice_number=f"V-{key}",
@@ -273,6 +335,9 @@ async def _seed(test_engine) -> dict:
                            invoice_date=date(2026, 10, 1), due_date=date(2026, 11, 1), status="matched",
                            line_items=[], uploaded_by=inv_uploader or ap.id, po_id=po_id,
                            po_number=f"PO-SNP-{key}", gr_id=gr_id, gr_ids=[str(gr_id)]))
+            await db.flush()
+            db.add(InvoicePoAllocation(invoice_id=inv_id, invoice_line_id=uuid.uuid4(), po_id=po_id,
+                                       allocated_amount=Decimal("10"), allocated_total=Decimal("10")))
             await db.commit()
         async with sf() as db:
             db.add(PaymentApplication(id=pa_id, pa_number=f"PA-SNP-{key}", title=key, po_id=po_id,
@@ -332,12 +397,51 @@ async def _seed(test_engine) -> dict:
             " end_date, created_by, revoked_at, revoked_by) VALUES (:id, :a, :b, :s, :e, :a, now(), :a)"),
             {"id": uuid.uuid4(), "a": d_manager.id, "b": old, "s": today, "e": today})
 
-        # Budget: one current plan per cost centre, A0 being inactive.
+        # Budget: one current plan per cost centre (A0 being inactive), one
+        # monthly line per plan and one ledger entry per cost centre.
         for code, cc in ccs.items():
+            plan_id = uuid.uuid4()
             await db.execute(sa.text(
                 "INSERT INTO budget_plans (id, cost_center_id, fiscal_year, status, version, is_current,"
                 " created_at) VALUES (:id, :cc, :y, 'approved', 1, true, now())"),
-                {"id": uuid.uuid4(), "cc": cc.id, "y": FISCAL_YEAR})
+                {"id": plan_id, "cc": cc.id, "y": FISCAL_YEAR})
+            await db.execute(sa.text(
+                "INSERT INTO budget_plan_lines (id, plan_id, account_id, month, amount, created_at)"
+                " VALUES (:id, :p, :a, 1, 10, now())"),
+                {"id": uuid.uuid4(), "p": plan_id, "a": uuid.uuid4()})
+            await db.execute(sa.text(
+                "INSERT INTO budget_ledger (id, cost_center_id, account_id, fiscal_year, month, amount,"
+                " operation, source_service, source_doc_type, created_at)"
+                " VALUES (:id, :cc, :a, :y, 1, 10, 'commit', 'epms', 'po', now())"),
+                {"id": uuid.uuid4(), "cc": cc.id, "a": uuid.uuid4(), "y": FISCAL_YEAR})
+
+        # Agreements: one per department (raised by its owner) and one in C
+        # owned by the plain requester profile, each with one receipt.
+        agr_rows = [(k, owners[k].id, k, None) for k in "ABCD"]
+        agr_rows.append(("OWNED", owners["C"].id, "C", w["users"]["requester"].id))
+        for key, creator, dkey, owner in agr_rows:
+            agr = PurchaseAgreement(number=f"AGR-SNP-{key}", title=key, agreement_type="house_account",
+                                    vendor_id=vendor.id, vendor_name=vendor.name,
+                                    valid_from=date(2026, 1, 1), valid_to=date(2026, 12, 31),
+                                    status="active", created_by=creator, owner_id=owner,
+                                    department_id=depts[dkey].id, cost_center_id=cc_of[dkey].id)
+            db.add(agr)
+            await db.flush()
+            db.add(AgreementReceipt(agreement_id=agr.id, receipt_date=date(2026, 8, 4),
+                                    receipt_ref=f"SNP-R-{key}", amount=Decimal("10"),
+                                    tax_amount=Decimal("0"), total_amount=Decimal("10"),
+                                    received_by=creator, created_by=creator, status="open"))
+            w["numbers"]["agreement"].append(f"AGR-SNP-{key}")
+
+        # Freight: one shipment registered by the plain requester, one by the buyer.
+        carrier = FreightCarrier(code="SNP-C", name="SNP Carrier", vendor_id=vendor.id)
+        db.add(carrier)
+        await db.flush()
+        for key, creator in (("REQ", w["users"]["requester"].id), ("BUY", buyer.id)):
+            db.add(FreightShipment(carrier_id=carrier.id, tracking_no=f"SNP-T-{key}",
+                                   ship_date=date(2026, 10, 1), created_by=creator,
+                                   department_id=depts["A"].id, cost_center_id=ccs["A1"].id))
+            w["numbers"]["freight"].append(f"SNP-T-{key}")
         await db.commit()
 
     _WORLD.update(w)
@@ -370,18 +474,30 @@ async def _assistant_numbers(c: AsyncClient, entity: str, field: str, wanted: li
     r = await c.post("/api/v1/assistant/query", json={
         "entity": entity, "select": [field], "limit": 100,
         "where": [{"field": field, "op": "in", "value": wanted}]})
-    if r.status_code != 200:
+    if r.status_code != 200 or r.json().get("denied"):
+        return DENIED
+    return sorted({row[field] for row in r.json()["rows"]})
+
+
+async def _assistant_values(c: AsyncClient, entity: str, field: str, where: list):
+    r = await c.post("/api/v1/assistant/query", json={
+        "entity": entity, "select": [field], "limit": 100, "where": where})
+    if r.status_code != 200 or r.json().get("denied"):
         return DENIED
     return sorted({row[field] for row in r.json()["rows"]})
 
 
 async def _assistant_budget(c: AsyncClient):
-    r = await c.post("/api/v1/assistant/query", json={
-        "entity": "budget_plan", "select": ["cost_centre.code"], "limit": 100,
-        "where": [{"field": "fiscal_year", "op": "eq", "value": FISCAL_YEAR}]})
+    return await _assistant_values(c, "budget_plan", "cost_centre.code",
+                                   [{"field": "fiscal_year", "op": "eq", "value": FISCAL_YEAR}])
+
+
+async def _assistant_entities(c: AsyncClient):
+    """Every kind of data the Assistant lets this person query."""
+    r = await c.get("/api/v1/assistant/schema")
     if r.status_code != 200:
         return DENIED
-    return sorted({row["cost_centre.code"] for row in r.json()["rows"]})
+    return sorted(e["name"] for e in r.json()["entities"])
 
 
 _RESULTS: dict[str, dict] = {}
@@ -424,6 +540,15 @@ async def _observe(test_engine, profile: str) -> dict:
                 "INSERT INTO role_defs (code, label, sort, is_active) VALUES (:c, :c, 99, true) "
                 "ON CONFLICT (code) DO NOTHING RETURNING code"), {"c": code})
             added += r.scalars().all()
+        # Likewise permission_defs: the assistant reads only keys it knows, and
+        # conftest's list predates the agreement and freight keys.
+        added_keys = []
+        for i, key in enumerate(MATRIX_KEYS):
+            r = await db.execute(sa.text(
+                "INSERT INTO permission_defs (key, module, label, sort) VALUES (:k, :m, :k, :s) "
+                "ON CONFLICT (key) DO NOTHING RETURNING key"),
+                {"k": key, "m": key.split(".")[0] if "." in key else "epms", "s": 900 + i})
+            added_keys += r.scalars().all()
         old_p, old_l = await _swap_matrix(db, SITE_MATRIX, SITE_LOCKS)
     try:
         for name, user in w["users"].items():
@@ -434,6 +559,16 @@ async def _observe(test_engine, profile: str) -> dict:
                     out["assistant"][t] = await _assistant_numbers(c, entity, field, wanted)
                     out["page"][t] = await _page_numbers(c, url, field, set(wanted))
                 out["assistant"]["budget"] = await _assistant_budget(c)
+                for key, (entity, field, filt, parent) in LINES.items():
+                    out["assistant"][key] = await _assistant_values(
+                        c, entity, field, [{"field": filt, "op": "in", "value": w["numbers"][parent]}])
+                year = [{"field": "fiscal_year", "op": "eq", "value": FISCAL_YEAR}]
+                out["assistant"]["budget_line"] = await _assistant_values(
+                    c, "budget_plan_line", "plan.cost_centre.code",
+                    [{"field": "plan.fiscal_year", "op": "eq", "value": FISCAL_YEAR}])
+                out["assistant"]["budget_ledger"] = await _assistant_values(
+                    c, "budget_ledger_entry", "cost_centre.code", year)
+                out["assistant"]["entities"] = await _assistant_entities(c)
             _RESULTS[name] = out
     finally:
         def _back(rows):
@@ -445,7 +580,10 @@ async def _observe(test_engine, profile: str) -> dict:
             await _swap_matrix(db, _back(old_p), _back(old_l))
             if added:
                 await db.execute(sa.text("DELETE FROM role_defs WHERE code = ANY(:c)"), {"c": added})
-                await db.commit()
+            if added_keys:
+                await db.execute(sa.text("DELETE FROM permission_defs WHERE key = ANY(:k)"),
+                                 {"k": added_keys})
+            await db.commit()
     return _RESULTS[profile]
 
 
