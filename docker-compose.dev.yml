@@ -192,6 +192,7 @@ services:
     volumes:
       - ./mdm-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
