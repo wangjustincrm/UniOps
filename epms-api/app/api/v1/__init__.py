@@ -6,6 +6,7 @@ from app.api.v1.agreement_receipts import all_router as agreement_receipts_all_r
 from app.api.v1.agreement_receipts import router as agreement_receipts_router
 from app.api.v1.agreements import router as agreements_router
 from app.api.v1.assistant_chat import router as assistant_chat_router
+from app.api.v1.assistant_data import router as assistant_data_router
 from app.api.v1.assistant_preflight import router as assistant_preflight_router
 from app.api.v1.assistant_query import router as assistant_query_router
 from app.api.v1.assistant_saved import router as assistant_saved_router
@@ -46,6 +47,7 @@ api_router.include_router(assistant_query_router)
 api_router.include_router(assistant_preflight_router)
 api_router.include_router(assistant_chat_router)
 api_router.include_router(assistant_saved_router)
+api_router.include_router(assistant_data_router)
 api_router.include_router(departments_router)
 api_router.include_router(cost_centers_router)
 api_router.include_router(users_router)

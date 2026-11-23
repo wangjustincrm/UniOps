@@ -10,6 +10,8 @@ moved out of epms-api **unchanged**.
 | `ontology` | Field kinds, entity shapes, the strict YAML loader (`build`), `may_view`, and the registry the engine reads (`install`, `REGISTRY`) | the generic half of `epms-api/app/core/ontology.py` |
 | `doc_numbers` | Document-number formats and normalisation | `epms-api/app/core/doc_numbers.py` |
 | `plant_time` | The plant's time zone (`company_config.timezone`) | `epms-api/app/core/plant_time.py` |
+| `schema` | `describe()`: the entities (fields, metrics, links) a caller may query — what the planner is shown (step 2) | `epms-api/app/api/v1/assistant_query.py` |
+| `router` | `assistant_data_router()`: a module's `GET /assistant-data/schema` and `POST /assistant-data/query`, given the entities it serves (step 2) | new |
 
 ## What stays in each service
 
@@ -23,6 +25,17 @@ install(build(ONTOLOGY_FILES, MODELS, SCOPES))
 ```
 
 Permission rules are never copied into this package.
+
+## Serving the assistant from a module
+
+A module that answers the assistant registers its entities (above) and mounts
+`assistant_data_router(own=..., module=..., session_dep=..., user_dep=...)`.
+`own` is the set of entities it serves itself (`own_entities(dir, files)`);
+entities it registers only so its links can reach them are not served.
+Visibility is the entity's permission keys (`may_view`) and the module's own row
+scopes — the router decides nothing. Endpoints: epms-api, budget-api and mrp-api
+under `/api/v1/assistant-data`, finance-api under `/finance/v1/...`, mdm-api under
+`/mdm/v1/...`.
 
 ## Old import paths
 

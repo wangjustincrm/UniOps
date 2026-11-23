@@ -479,8 +479,9 @@ async def _assistant_numbers(c: AsyncClient, entity: str, field: str, wanted: li
     return sorted({row[field] for row in r.json()["rows"]})
 
 
-async def _assistant_values(c: AsyncClient, entity: str, field: str, where: list):
-    r = await c.post("/api/v1/assistant/query", json={
+async def _assistant_values(c: AsyncClient, entity: str, field: str, where: list,
+                            url: str = "/api/v1/assistant/query"):
+    r = await c.post(url, json={
         "entity": entity, "select": [field], "limit": 100, "where": where})
     if r.status_code != 200 or r.json().get("denied"):
         return DENIED
@@ -569,6 +570,21 @@ async def _observe(test_engine, profile: str) -> dict:
                 out["assistant"]["budget_ledger"] = await _assistant_values(
                     c, "budget_ledger_entry", "cost_centre.code", year)
                 out["assistant"]["entities"] = await _assistant_entities(c)
+                # The same questions through EPMS's /assistant-data (step 2 of
+                # the split): for EPMS's own entities it must answer exactly
+                # what /assistant does.
+                out["data"] = {}
+                for t, (entity, field, _url) in DOCS.items():
+                    out["data"][t] = await _assistant_values(
+                        c, entity, field, [{"field": field, "op": "in", "value": w["numbers"][t]}],
+                        url="/api/v1/assistant-data/query")
+                for key, (entity, field, filt, parent) in LINES.items():
+                    out["data"][key] = await _assistant_values(
+                        c, entity, field, [{"field": filt, "op": "in", "value": w["numbers"][parent]}],
+                        url="/api/v1/assistant-data/query")
+                r = await c.get("/api/v1/assistant-data/schema")
+                out["data"]["entities"] = (sorted(e["name"] for e in r.json()["entities"])
+                                           if r.status_code == 200 else DENIED)
             _RESULTS[name] = out
     finally:
         def _back(rows):
@@ -627,6 +643,31 @@ async def test_assistant_scope_matches_snapshot(test_engine, profile):
         pytest.fail(f"no snapshot recorded for {profile!r}: run with ASSISTANT_SNAPSHOT_PRINT=1, "
                     f"review, and add it to {SNAPSHOT_FILE.name}")
     assert got == snap[profile], f"{profile}: scope changed"
+
+
+@pytest.mark.parametrize("profile", list(PROFILES))
+async def test_assistant_data_answers_what_assistant_answers(test_engine, profile):
+    """EPMS's /assistant-data serves its own entities exactly as /assistant
+    does, and lists exactly /assistant's entities that EPMS owns."""
+    from app.api.v1.assistant_data import OWN_ENTITIES
+    got = await _observe(test_engine, profile)
+    for key, value in got["data"].items():
+        if key == "entities":
+            expected = got["assistant"]["entities"]
+            if expected != DENIED:
+                expected = [e for e in expected if e in OWN_ENTITIES]
+            assert value == expected, f"{profile}: schema differs"
+        else:
+            assert value == got["assistant"][key], f"{profile} / {key}"
+
+
+async def test_assistant_data_refuses_other_modules_entities(admin_client):
+    r = await admin_client.post("/api/v1/assistant-data/query", json={
+        "entity": "budget_plan", "select": ["fiscal_year"]})
+    assert r.status_code == 422 and "not EPMS data" in r.json()["detail"]
+    names = {e["name"] for e in (await admin_client.get("/api/v1/assistant-data/schema")).json()["entities"]}
+    assert "purchase_order" in names and "user" in names
+    assert not names & {"budget_plan", "journal_voucher", "bom", "mrp_mps_line"}
 
 
 def test_every_profile_in_the_snapshot_still_exists():
