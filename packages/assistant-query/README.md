@@ -1,0 +1,37 @@
+# uniops-assistant-query
+
+The AI Assistant's query engine and ontology machinery, shared by every service
+that answers the Assistant. Step 1 of the assistant-api split (2026-11-23):
+moved out of epms-api **unchanged**.
+
+| Module | What it is | Moved from |
+|---|---|---|
+| `engine` | Validates and executes a controlled query (entity, fields, filters, metrics) — the planner never writes SQL | `epms-api/app/services/controlled_query.py` |
+| `ontology` | Field kinds, entity shapes, the strict YAML loader (`build`), `may_view`, and the registry the engine reads (`install`, `REGISTRY`) | the generic half of `epms-api/app/core/ontology.py` |
+| `doc_numbers` | Document-number formats and normalisation | `epms-api/app/core/doc_numbers.py` |
+| `plant_time` | The plant's time zone (`company_config.timezone`) | `epms-api/app/core/plant_time.py` |
+
+## What stays in each service
+
+Only what that service can know: its ORM classes, its **row scopes** (who may
+see which row — the same functions its own list pages use) and the YAML files
+describing its data. A service builds and installs its registry once at import:
+
+```python
+from uniops_assistant_query.ontology import build, install
+install(build(ONTOLOGY_FILES, MODELS, SCOPES))
+```
+
+Permission rules are never copied into this package.
+
+## Old import paths
+
+`app.services.controlled_query`, `app.core.doc_numbers` and `app.core.plant_time`
+in epms-api are aliases of these modules (the same module object, not a copy),
+so existing imports and tests keep working.
+
+## Installing
+
+Like `packages/authz`: each service's Dockerfile copies this directory and
+`pip install`s it. Changing this package means rebuilding every service image
+that installs it.
