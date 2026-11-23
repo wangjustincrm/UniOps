@@ -88,7 +88,10 @@ entities:
       is_default:
         kind: bool
         label: "Is the default version (the one actually in force)"
-        expr: "nc_source_pk IN (SELECT nc_source_pk FROM nc_bom WHERE hbdefault = 'Y')"
+        # Both columns qualified (ISS-0281): bom_line reaches this through a join
+        # to boms, and the real bom_lines table has an nc_source_pk of its own, so
+        # an unqualified name was ambiguous and every bom_line query failed.
+        expr: "boms.nc_source_pk IN (SELECT n.nc_source_pk FROM nc_bom n WHERE n.hbdefault = 'Y')"
       product_material_code: {kind: text, label: "Product material code"}
       # Which stage of manufacture this recipe covers. A product usually has one
       # BOM per stage rather than a single recipe end to end, so "the BOM" for a
