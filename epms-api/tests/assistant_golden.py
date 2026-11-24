@@ -18,11 +18,22 @@ Random values are made repeatable per test (seeded from the test's id), and
 what still differs between runs — uuids made outside uuid.uuid4's module
 attribute, timestamps, today's date — is normalised before comparing. Nothing
 here changes what the application or the tests check.
+
+The whole run happens on one fixed day (CLOCK): a golden recorded on one day is
+good on any other, so "days until expiry" or "the same period last year" do not
+show up as differences tomorrow. The clock is SHIFTED, not stopped — it starts
+at CLOCK and ticks — in both places that tell the time: Python's (time-machine)
+and the test database's now(). Both or neither: the tests seed rows with one
+and read them with the other. A shifted clock on both sides also keeps tokens,
+created_at order and "n days ago" working as they do on a real day.
+Needs: pip install time-machine==2.16.0
 """
 import datetime as _dt
 import difflib
+import functools
 import hashlib
 import inspect
+import itertools
 import json
 import os
 import random
@@ -40,8 +51,50 @@ GOLDEN = Path(os.getenv("ASSISTANT_GOLDEN_FILE",
                         Path(__file__).parent / "snapshots" / "assistant_chat_golden.json"))
 DIFF = GOLDEN.with_suffix(".diff")
 
+# Noon in the plant's zone, so UTC and the plant agree on the date all run long.
+# A Monday in the middle of a month; the day the first golden was recorded.
+CLOCK = _dt.datetime.fromisoformat(os.getenv("ASSISTANT_GOLDEN_CLOCK", "2026-11-23T17:00:00+00:00"))
+
 _events: dict[str, list] = {}
 _current: list | None = None
+
+
+# ── one fixed day ─────────────────────────────────────────────────────────────
+
+_DB_NOW = """
+CREATE OR REPLACE FUNCTION public.now() RETURNS timestamptz LANGUAGE sql STABLE AS $f$
+  SELECT pg_catalog.transaction_timestamp() + make_interval(
+    secs => coalesce(nullif(current_setting('golden.offset_seconds', true), ''), '0')::float8)
+$f$"""
+
+
+def _fix_clock() -> None:
+    import time_machine
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    offset = (CLOCK - _dt.datetime.now(_dt.timezone.utc)).total_seconds()
+    time_machine.travel(CLOCK, tick=True).start()
+
+    @event.listens_for(Engine, "connect")
+    def _shift_db_clock(dbapi_connection, _record):
+        # public.now() shadows pg_catalog's on this connection only (search_path
+        # names pg_catalog last); column defaults created here bind to it. The
+        # offset is a connection setting, so without this plugin it is 0.
+        cur = dbapi_connection.cursor()
+        try:
+            cur.execute("SELECT current_database()")
+            if "test" not in cur.fetchone()[0]:
+                return              # never define anything outside a test database
+            cur.execute("SELECT pg_advisory_xact_lock(815023)")
+            cur.execute("SELECT to_regprocedure('public.now()') IS NULL")
+            if cur.fetchone()[0]:
+                cur.execute(_DB_NOW)
+            cur.execute("SET search_path = public, pg_catalog")
+            cur.execute(f"SET golden.offset_seconds = '{offset:.3f}'")
+            dbapi_connection.commit()
+        finally:
+            cur.close()
 
 
 # ── normalisation ─────────────────────────────────────────────────────────────
@@ -152,7 +205,29 @@ class _RecordingModule(types.ModuleType):
         return logged
 
 
+# ── ties in the task list ─────────────────────────────────────────────────────
+
+def _settle_task_ties() -> None:
+    """The inbox orders by created_at alone, and the backfills make many tasks in
+    one transaction — all with the same created_at — so the database may return
+    those in any order. The guide shows the first 12 tasks, and the cut fell inside
+    such a group: PO-S…A-0000 was in on one run and PO-S…B-0000 on the next.
+    Only neighbours with the very same created_at are put in a fixed order; any
+    other change to the list's order or contents still shows."""
+    from app.crud import task as task_crud
+    real = task_crud.get_for_role
+
+    @functools.wraps(real)      # a test reads its source
+    async def get_for_role(*args, **kwargs):
+        tasks = await real(*args, **kwargs)
+        return [t for _, tied in itertools.groupby(tasks, key=lambda t: t.created_at)
+                for t in sorted(tied, key=lambda t: (t.document_number or "", t.type or "",
+                                                     t.title or ""))]
+    task_crud.get_for_role = get_for_role
+
+
 def _install() -> None:
+    _settle_task_ties()
     httpx.AsyncClient.post = _post
     import app.services.assistant_llm as llm  # noqa: F401 — import before swapping its class
     sys.modules["app.services.assistant_llm"].__class__ = _RecordingModule
@@ -162,6 +237,7 @@ def _install() -> None:
 
 def pytest_configure(config):
     if MODE in ("record", "check"):
+        _fix_clock()
         _install()
 
 

@@ -12660,8 +12660,8 @@
    "args": [
     "anything for me?",
     {
-     "_digest": "c80148b39401400c",
-     "_size": 8877
+     "_digest": "5a1b2b0a9fa1d75a",
+     "_size": 9034
     }
    ],
    "fn": "narrate_guide",
@@ -12683,12 +12683,54 @@
       "assigned_role": "Procurement Officer",
       "assigned_to_me_personally": false,
       "created_at": "<ts>",
+      "description": "PO PO-CHAT-<tag>-mine has been approved. Please place the order with the vendor.",
+      "document_number": "PO-CHAT-<tag>-mine",
+      "document_type": "po",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Place Order: PO-CHAT-<tag>-mine — PO-CHAT-<tag>-mine",
+      "type": "place_order",
+      "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "100.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
+      "description": "PO PO-CHAT-<tag>-theirs has been approved. Please place the order with the vendor.",
+      "document_number": "PO-CHAT-<tag>-theirs",
+      "document_type": "po",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Place Order: PO-CHAT-<tag>-theirs — PO-CHAT-<tag>-theirs",
+      "type": "place_order",
+      "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "100.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
       "description": "PO PO-RC-<tag> has been approved. Please place the order with the vendor.",
       "document_number": "PO-RC-<tag>",
       "document_type": "po",
       "due_date": null,
       "priority": "normal",
       "title": "Place Order: PO-RC-<tag> — PO-RC-<tag>",
+      "type": "place_order",
+      "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "100.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
+      "description": "PO PO-RT-<tag> has been approved. Please place the order with the vendor.",
+      "document_number": "PO-RT-<tag>",
+      "document_type": "po",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Place Order: PO-RT-<tag> — PO-RT-<tag>",
       "type": "place_order",
       "vendor": "Chat Test Vendor"
      },
@@ -12747,48 +12789,6 @@
       "title": "Create PO: PR-N2eb63b — t",
       "type": "create_po",
       "vendor": null
-     },
-     {
-      "amount": "100.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PO PO-CHAT-<tag>-mine has been approved. Please place the order with the vendor.",
-      "document_number": "PO-CHAT-<tag>-mine",
-      "document_type": "po",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Place Order: PO-CHAT-<tag>-mine — PO-CHAT-<tag>-mine",
-      "type": "place_order",
-      "vendor": "Chat Test Vendor"
-     },
-     {
-      "amount": "100.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PO PO-CHAT-<tag>-theirs has been approved. Please place the order with the vendor.",
-      "document_number": "PO-CHAT-<tag>-theirs",
-      "document_type": "po",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Place Order: PO-CHAT-<tag>-theirs — PO-CHAT-<tag>-theirs",
-      "type": "place_order",
-      "vendor": "Chat Test Vendor"
-     },
-     {
-      "amount": "100.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PO PO-RT-<tag> has been approved. Please place the order with the vendor.",
-      "document_number": "PO-RT-<tag>",
-      "document_type": "po",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Place Order: PO-RT-<tag> — PO-RT-<tag>",
-      "type": "place_order",
-      "vendor": "Chat Test Vendor"
      },
      {
       "amount": null,
@@ -14816,8 +14816,8 @@
    "args": [
     "what should I be doing?",
     {
-     "_digest": "cc1d45ae1be28f90",
-     "_size": 9065
+     "_digest": "2f165b674402444c",
+     "_size": 9112
     }
    ],
    "fn": "narrate_guide",
@@ -14839,6 +14839,34 @@
       "assigned_role": "Procurement Officer",
       "assigned_to_me_personally": false,
       "created_at": "<ts>",
+      "description": "PO PO-CHAT-<tag>-mine has been approved. Please place the order with the vendor.",
+      "document_number": "PO-CHAT-<tag>-mine",
+      "document_type": "po",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Place Order: PO-CHAT-<tag>-mine — PO-CHAT-<tag>-mine",
+      "type": "place_order",
+      "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "100.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
+      "description": "PO PO-CHAT-<tag>-theirs has been approved. Please place the order with the vendor.",
+      "document_number": "PO-CHAT-<tag>-theirs",
+      "document_type": "po",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Place Order: PO-CHAT-<tag>-theirs — PO-CHAT-<tag>-theirs",
+      "type": "place_order",
+      "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "100.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
       "description": "PO PO-RC-<tag> has been approved. Please place the order with the vendor.",
       "document_number": "PO-RC-<tag>",
       "document_type": "po",
@@ -14847,6 +14875,34 @@
       "title": "Place Order: PO-RC-<tag> — PO-RC-<tag>",
       "type": "place_order",
       "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "100.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
+      "description": "PO PO-RT-<tag> has been approved. Please place the order with the vendor.",
+      "document_number": "PO-RT-<tag>",
+      "document_type": "po",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Place Order: PO-RT-<tag> — PO-RT-<tag>",
+      "type": "place_order",
+      "vendor": "Chat Test Vendor"
+     },
+     {
+      "amount": "0.00",
+      "assigned_role": "Procurement Officer",
+      "assigned_to_me_personally": false,
+      "created_at": "<ts>",
+      "description": "PR PR-20990971-0001 has been fully approved. Please create a Purchase Order.",
+      "document_number": "PR-20990971-0001",
+      "document_type": "pr",
+      "due_date": null,
+      "priority": "normal",
+      "title": "Create PO: PR-20990971-0001 — t",
+      "type": "create_po",
+      "vendor": null
      },
      {
       "amount": "1.00",
@@ -14887,62 +14943,6 @@
       "due_date": null,
       "priority": "normal",
       "title": "Create PO: PR-N2eb63b — t",
-      "type": "create_po",
-      "vendor": null
-     },
-     {
-      "amount": "100.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PO PO-CHAT-<tag>-mine has been approved. Please place the order with the vendor.",
-      "document_number": "PO-CHAT-<tag>-mine",
-      "document_type": "po",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Place Order: PO-CHAT-<tag>-mine — PO-CHAT-<tag>-mine",
-      "type": "place_order",
-      "vendor": "Chat Test Vendor"
-     },
-     {
-      "amount": "100.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PO PO-CHAT-<tag>-theirs has been approved. Please place the order with the vendor.",
-      "document_number": "PO-CHAT-<tag>-theirs",
-      "document_type": "po",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Place Order: PO-CHAT-<tag>-theirs — PO-CHAT-<tag>-theirs",
-      "type": "place_order",
-      "vendor": "Chat Test Vendor"
-     },
-     {
-      "amount": "100.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PO PO-RT-<tag> has been approved. Please place the order with the vendor.",
-      "document_number": "PO-RT-<tag>",
-      "document_type": "po",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Place Order: PO-RT-<tag> — PO-RT-<tag>",
-      "type": "place_order",
-      "vendor": "Chat Test Vendor"
-     },
-     {
-      "amount": "0.00",
-      "assigned_role": "Procurement Officer",
-      "assigned_to_me_personally": false,
-      "created_at": "<ts>",
-      "description": "PR PR-20990971-0001 has been fully approved. Please create a Purchase Order.",
-      "document_number": "PR-20990971-0001",
-      "document_type": "pr",
-      "due_date": null,
-      "priority": "normal",
-      "title": "Create PO: PR-20990971-0001 — t",
       "type": "create_po",
       "vendor": null
      },
@@ -21101,8 +21101,8 @@
    "args": [
     "what is waiting for me?",
     {
-     "_digest": "6565bb12560c27d5",
-     "_size": 9073
+     "_digest": "05e05a1fb8226986",
+     "_size": 9062
     }
    ],
    "fn": "narrate_guide",
