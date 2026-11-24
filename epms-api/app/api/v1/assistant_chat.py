@@ -37,7 +37,7 @@ from app.core.display_dates import text_date
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.ontology import REGISTRY
 from app.models.pr import PurchaseRequest
-from app.services import assistant_constants
+from app.services import assistant_constants, assistant_port
 from app.services import assistant_llm
 from app.services import reply_language
 from app.services import doc_type_guide, guide_view, plan_view
@@ -113,11 +113,11 @@ async def _execute_in_schema(db, query: dict, scope: dict, schema: list[dict]):
     """
     names = {e["name"] for e in schema}
     if query.get("entity") not in names:
-        raise cq.QueryRejected(
+        raise assistant_port.QueryRejected(
             f"Unknown entity '{query.get('entity')}'. Available: {', '.join(sorted(names))}")
     if (query.get("period") or {}).get("compare_previous_year"):
         return await _compare_with_previous_year(db, query, scope)
-    return await cq.execute(db, query, scope)
+    return await assistant_port.of(db, scope).query(query)
 
 
 async def _compare_with_previous_year(db, query: dict, scope: dict) -> dict:
@@ -130,7 +130,7 @@ async def _compare_with_previous_year(db, query: dict, scope: dict) -> dict:
     """
     period = {k: v for k, v in query["period"].items() if k != "compare_previous_year"}
     if query.get("group_by"):
-        raise cq.QueryRejected(
+        raise assistant_port.QueryRejected(
             "compare_previous_year works on totals: drop group_by and ask for metrics.")
     if period.get("calendar"):
         earlier = {**period, "shift_years": int(period.get("shift_years") or 0) - 1}
@@ -139,10 +139,11 @@ async def _compare_with_previous_year(db, query: dict, scope: dict) -> dict:
                    "from": cq._shift_years(_dt.date.fromisoformat(period["from"]), -1).isoformat(),
                    "to": cq._shift_years(_dt.date.fromisoformat(period["to"]), -1).isoformat()}
     else:
-        raise cq.QueryRejected(
+        raise assistant_port.QueryRejected(
             "compare_previous_year needs period.calendar or from/to dates.")
-    current = await cq.execute(db, {**query, "period": period}, scope)
-    previous = await cq.execute(db, {**query, "period": earlier}, scope)
+    port = assistant_port.of(db, scope)
+    current = await port.query({**query, "period": period})
+    previous = await port.query({**query, "period": earlier})
 
     entity = REGISTRY[query["entity"]]
     split = current.get("currency_split") or previous.get("currency_split")
@@ -175,7 +176,7 @@ async def _timed_out(db, query: dict) -> dict:
     "Failed to fetch", and asking again usually worked because the second run
     found the data cached (ISS-0052). The request's transaction is aborted by
     the cancel, so roll it back before anything else touches the session."""
-    await db.rollback()
+    await assistant_port.of(db).abandon()
     log.warning("assistant | query timed out | %s", query)
     return {
         "_fixed_text": True,
@@ -507,9 +508,9 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
     query, receivable_only = answer_facts.with_receivable_orders_only(query)
     try:
         result = await _execute_in_schema(db, query, scope, schema)
-    except cq.QueryTimedOut:
+    except assistant_port.QueryTimedOut:
         return await _timed_out(db, query)
-    except cq.QueryRejected as exc:
+    except assistant_port.QueryRejected as exc:
         # Hand the rejection back once. It names what IS available, so the
         # second attempt usually lands; a second failure is reported rather
         # than retried forever.
@@ -532,9 +533,9 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
         query, receivable_only = answer_facts.with_receivable_orders_only(query)
         try:
             result = await _execute_in_schema(db, query, scope, schema)
-        except cq.QueryTimedOut:
+        except assistant_port.QueryTimedOut:
             return await _timed_out(db, query)
-        except cq.QueryRejected as exc2:
+        except assistant_port.QueryRejected as exc2:
             log.warning("assistant | plan rejected twice | %s", exc2)
             return {
                 "_fixed_text": True, "answer": "I could not build a valid query for that. "
@@ -1066,9 +1067,9 @@ async def _not_found_facts(db, scope, doc_type: str, asked: str) -> dict:
               "pa": "payment_application"}.get(doc_type)
     stored = doc_numbers.normalize(doc_type.upper(), asked)
     near = []
-    if entity and entity in REGISTRY:
-        near = await cq.near_document_numbers(
-            db, REGISTRY[entity], scope, assistant_constants.WORKFLOW_NUMBER_ATTR[doc_type], stored)
+    if entity:
+        near = await assistant_port.of(db, scope).near_numbers(
+            entity, assistant_constants.WORKFLOW_NUMBER_ATTR[doc_type], stored)
     return {"stored": stored, "near": near}
 
 
@@ -1352,10 +1353,10 @@ async def _vendor_left_out(db, scope, vendor: str, shown: set) -> list[dict]:
         if entity not in shown or not excludes:
             continue
         field, values, _note = excludes
-        res = await cq.execute(db, {
+        res = await assistant_port.of(db, scope).query({
             "entity": entity, "metrics": ["count"], "group_by": [field],
             "where": [{"field": "vendor_name", "op": "eq", "value": vendor},
-                      {"field": field, "op": "in", "value": list(values)}]}, scope)
+                      {"field": field, "op": "in", "value": list(values)}]})
         for row in res.get("rows") or []:
             if int(row.get("count") or 0):
                 out.append({"entity": entity, "status": row.get(field),
@@ -1383,9 +1384,10 @@ def _vendor_left_out_note(left_out: list[dict] | None) -> list:
 async def _vendor_summary_facts(db, scope, asked: str, shown: set) -> dict:
     """Everything with one vendor, per kind of document (ISS-0057), or the
     vendors the name could mean."""
-    found = await cq.execute(db, {"entity": "vendor", "select": ["name"],
-                                  "where": [{"field": "name", "op": "like", "value": asked}],
-                                  "limit": 10}, scope)
+    port = assistant_port.of(db, scope)
+    found = await port.query({"entity": "vendor", "select": ["name"],
+                              "where": [{"field": "name", "op": "like", "value": asked}],
+                              "limit": 10})
     names = [r["name"] for r in found["rows"]]
     exact = [n for n in names if n.lower() == asked.lower()]
     if len(exact) == 1:
@@ -1403,10 +1405,9 @@ async def _vendor_summary_facts(db, scope, asked: str, shown: set) -> dict:
                 continue
             out = {}
             for label, where, metrics, group_by in parts:
-                res = await cq.execute(db, {
+                res = await port.query({
                     "entity": entity, "metrics": metrics, "group_by": group_by,
-                    "where": [{"field": "vendor_name", "op": "eq", "value": vendor}, *where]},
-                    scope)
+                    "where": [{"field": "vendor_name", "op": "eq", "value": vendor}, *where]})
                 out[label] = {"rows": res.get("rows"),
                               **({"assumption": res["assumption"]} if res.get("assumption") else {})}
             sections[section] = out

@@ -47,6 +47,7 @@ from decimal import Decimal
 
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
+from app.services import assistant_port
 from app.services import controlled_query as cq
 
 log = logging.getLogger(__name__)
@@ -222,8 +223,8 @@ async def _numbers(db, scope, query: dict, result: dict, fields: tuple[str, ...]
 
 async def _rows(db, scope, query: dict) -> list[dict]:
     try:
-        out = await cq.execute(db, query, scope)
-    except cq.QueryRejected:  # pragma: no cover — the queries below are fixed
+        out = await assistant_port.of(db, scope).query(query)
+    except assistant_port.QueryRejected:  # pragma: no cover — the queries below are fixed
         log.exception("answer_facts | fixed query rejected | %s", query)
         return []
     return [] if out.get("denied") else out.get("rows") or []

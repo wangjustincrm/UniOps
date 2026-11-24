@@ -52,7 +52,7 @@ from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
 from app.services import controlled_query as cq
 from app.services import (
-    assistant_constants, code_answers, document_chain, question_routes, rule_registry)
+    assistant_constants, assistant_port, code_answers, document_chain, question_routes, rule_registry)
 
 log = logging.getLogger(__name__)
 
@@ -113,8 +113,8 @@ def _local(moment: datetime | None) -> str:
 async def _rows(db, scope, query: dict) -> list[dict] | None:
     """The controlled query's rows, or None when the caller may not see them."""
     try:
-        out = await cq.execute(db, query, scope)
-    except cq.QueryRejected:  # pragma: no cover — the queries here are fixed
+        out = await assistant_port.of(db, scope).query(query)
+    except assistant_port.QueryRejected:  # pragma: no cover — the queries here are fixed
         log.exception("fact_replies | fixed query rejected | %s", query)
         return None
     return None if out.get("denied") else (out.get("rows") or [])
