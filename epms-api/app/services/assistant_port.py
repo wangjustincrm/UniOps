@@ -8,8 +8,9 @@ session. Two ports answer the same calls:
   * HttpPort   — each module's `/assistant-data`, under the caller's own token.
 
 `settings.ASSISTANT_DATA_OVER_HTTP` picks one; it is off until every module
-serves everything. Until then HttpPort sends controlled queries over HTTP and
-asks the rest in process.
+serves everything. Until then HttpPort sends controlled queries and the answers
+EPMS serves remotely (assistant_answers, `remote=True`) over HTTP, and asks the
+rest in process.
 
 Two rules make the two interchangeable:
 
@@ -127,6 +128,9 @@ _AT_ONCE = 8
 _KEEPALIVE_SECONDS = 2
 # Longer than the engine's own limit, so the module's answer decides.
 _TIMEOUT = httpx.Timeout(cq.STATEMENT_TIMEOUT_MS / 1000 + 5, connect=2.0)
+# An answer may take several queries and calls to the approval engine.
+_ANSWER_TIMEOUT = httpx.Timeout(30.0, connect=2.0)
+
 
 def _base(module: str) -> str:
     return {
@@ -161,16 +165,17 @@ def client() -> httpx.AsyncClient:
 
 
 class HttpPort(DirectPort):
-    """Controlled queries from each module's /assistant-data; the rest, for now,
-    from this process."""
+    """Controlled queries from each module's /assistant-data, and the answers EPMS
+    serves remotely; the rest, for now, from this process."""
 
-    async def _post(self, module: str, path: str, body: dict) -> Any:
+    async def _post(self, module: str, path: str, body: dict, timeout=_TIMEOUT) -> Any:
         if not self._token:
             raise DataUnavailable(module)
         for attempt in (1, 2):
             try:
                 r = await client().post(f"{_base(module)}/assistant-data/{path}", json=body,
-                                        headers={"Authorization": f"Bearer {self._token}"})
+                                        headers={"Authorization": f"Bearer {self._token}"},
+                                        timeout=timeout)
                 break
             except httpx.ReadTimeout as exc:
                 raise QueryTimedOut(str(exc)) from exc
@@ -194,6 +199,19 @@ class HttpPort(DirectPort):
         if module is None:
             raise QueryRejected(f"Unknown entity '{request.get('entity')}'.")
         return await self._post(module, "query", plain(request))
+
+    async def ask(self, name: str, /, **args: Any) -> Any:
+        from app.services import assistant_answers
+
+        if not assistant_answers.SERVED[name].remote:
+            return await super().ask(name, **args)
+        try:
+            return await self._post("epms", f"answer/{name}", plain(args), _ANSWER_TIMEOUT)
+        except QueryRejected as exc:
+            # 422 here: the arguments were refused, as LookupError in process.
+            raise LookupError(str(exc)) from exc
+        except QueryTimedOut as exc:
+            raise DataUnavailable("epms") from exc
 
     async def query_many(self, requests: list[dict]) -> list[dict]:
         gate = asyncio.Semaphore(_AT_ONCE)

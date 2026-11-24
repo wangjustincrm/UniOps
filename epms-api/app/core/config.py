@@ -135,6 +135,8 @@ class Settings(BaseSettings):
     #    False: read in this process, as always. True: controlled queries go to
     #    each module's /assistant-data under the caller's own token.
     ASSISTANT_DATA_OVER_HTTP: bool = False
+    #    Whether this service answers POST /assistant-data/answer/{name} at all.
+    ASSISTANT_ANSWERS_ENABLED: bool = False
     EPMS_SELF_URL: str = "http://localhost:8000"
     MRP_API_URL: str = "http://localhost:8011"
 
