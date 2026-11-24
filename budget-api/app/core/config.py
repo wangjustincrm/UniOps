@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     EPMS_API_URL: str = "http://localhost:8000"
     FINANCE_API_URL: str = "http://localhost:8004"
 
+    # ── Assistant ─────────────────────────────────────────────────────────────
+    #    Whether this service answers POST /assistant-data/answer/{name} at all.
+    ASSISTANT_ANSWERS_ENABLED: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
