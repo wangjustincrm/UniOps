@@ -26,32 +26,21 @@ import datetime as _dt
 import uuid as _uuid
 from decimal import Decimal
 
-from sqlalchemy import select
-
-from app.api.v1.assistant_preflight import preflight as run_preflight
-from app.api.v1.assistant_query import assistant_schema
 from app.core import doc_numbers
-from app.core.access_scope import build_scope, is_pr_visible
+from app.core.access_scope import build_scope
 from app.core.plant_time import plant_today as local_today
 from app.core.display_dates import text_date
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.ontology import REGISTRY
-from app.models.pr import PurchaseRequest
 from app.services import assistant_constants, assistant_port
 from app.services import assistant_llm
 from app.services import reply_language
-from app.services import doc_type_guide, guide_view, plan_view
-from app.services import po_action_check, rule_registry, rule_verdicts
-from app.services import producible_view
-from app.services import budget_variance
-from app.services import report_lineage
-from app.services import workflow_view
+from app.services import guide_view
+from app.services import rule_registry, rule_verdicts
 from app.services import controlled_query as cq
 from app.services import next_step, period_words, query_conditions
 from app.services import caller_view
 from app.services import marked_view
-from app.services import page_document
-from app.services import document_chain
 from app.services import code_answers, question_routes
 from app.services import oa_guide
 from app.services import answer_facts
@@ -306,7 +295,7 @@ async def _chat(body: ChatRequest, db, user: dict, token: str,
 async def _route(body: ChatRequest, db, user: dict, token: str,
                  part: dict | None = None) -> dict:
     app = body.context.app if body.context else None
-    schema = (await assistant_schema(db, user))["entities"]
+    schema = (await assistant_port.of(db, user=user).ask("schema"))["entities"]
     # Entities this app's assistant does not use (ISS-0015: Finance's AP copy
     # of the invoices is kept out of EPMS).
     if app:
@@ -334,7 +323,7 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
     context = {**context, "conversation": {"earlier_questions": len(exchanges) // 2,
                                            "shown_questions": len(history) // 2}}
     # Who is asking (ISS-0073).
-    me = await caller_view.describe(db, user)
+    me = await assistant_port.of(db, user=user).ask("caller")
     if me:
         context["caller"] = me
     if part:
@@ -374,7 +363,8 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
                          history, me, exchanges)
     if pinned and isinstance(out.get("answer"), str):
         # A document is named as well: its own answer, under the rule's.
-        lead, _ = await rule_registry.say(pinned, code_answers.lang_of(body.message), db)
+        lead, _ = await assistant_port.of(db).ask(
+            "rule_says", rule_ids=pinned, lang=code_answers.lang_of(body.message))
         if lead:
             out = {**out, "answer": lead + "\n\n" + out["answer"]}
     return out
@@ -382,7 +372,7 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
 
 async def _answer_pinned(db, message: str, rule_ids: list[str]) -> dict | None:
     lang = code_answers.lang_of(message)
-    text, unavailable = await rule_registry.say(rule_ids, lang, db)
+    text, unavailable = await assistant_port.of(db).ask("rule_says", rule_ids=rule_ids, lang=lang)
     if not text:
         return None
     return code_answers.reply(text, lang, pinned_rules=[
@@ -874,48 +864,17 @@ async def _with_document_number(db, scope, context: dict | None) -> dict | None:
     """
     if not context or context.get("doc_number"):
         return context
-    found = await page_document.resolve(db, scope, context.get("doc_type"),
-                                        context.get("doc_id"))
+    found = await assistant_port.of(db, scope).ask(
+        "page_document", doc_type=context.get("doc_type"), doc_id=context.get("doc_id"))
     return {**context, **found} if found else context
-
-
-async def _resolve_pr(db, scope, number: str | None, context: dict | None):
-    """Find the PR the question is about, honouring visibility.
-
-    A document this caller cannot see resolves to nothing — the same answer as a
-    document that does not exist. Telling someone their colleague's PR is
-    blocked on a missing vendor leaks both its existence and its state.
-    """
-    if number:
-        pr = (await db.execute(select(PurchaseRequest).where(
-            PurchaseRequest.number == number.strip()))).scalar_one_or_none()
-    elif context and context.get("doc_type") == "pr" and context.get("doc_id"):
-        try:
-            pr_id = _uuid.UUID(context["doc_id"])
-        except ValueError:
-            return None
-        pr = (await db.execute(select(PurchaseRequest).where(
-            PurchaseRequest.id == pr_id))).scalar_one_or_none()
-    else:
-        return None
-
-    if pr is None or not await is_pr_visible(db, pr.id, scope):
-        return None
-    return pr
 
 
 async def _gate_facts(db, user, token, scope, number: str | None,
                       context: dict | None) -> dict | None:
     """The PR the question is about and what its gates say. None: no such PR
     for this caller."""
-    pr = await _resolve_pr(db, scope, number, context)
-    if pr is None:
-        return None
-    # The same endpoint the UI would call: both halves of the gates, all of them
-    # evaluated rather than stopping at the first.
-    result = await run_preflight(doc_type="pr", doc_id=str(pr.id), db=db, user=user,
-                                 token=token, action="submit")
-    return {"number": pr.number, "result": result}
+    return await assistant_port.of(db, scope, user, token).ask(
+        "gate", number=number, context=context)
 
 
 async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
@@ -968,12 +927,8 @@ async def _workflow_facts(db, scope, token, doc_type: str, number: str | None,
                           ctx_id: str | None, *, number_only: bool) -> dict | None:
     """The document and, unless only its number is wanted, its chain and
     history. None: no such document for this caller."""
-    doc = await workflow_view.resolve(db, scope, doc_type, number, ctx_id)
-    if doc is None:
-        return None
-    if number_only:
-        return {"number": getattr(doc, "pa_number", None) or getattr(doc, "number")}
-    return {"view": await workflow_view.build(db, doc_type, doc, token)}
+    return await assistant_port.of(db, scope, token=token).ask(
+        "workflow", doc_type=doc_type, number=number, ctx_id=ctx_id, number_only=number_only)
 
 
 async def _answer_workflow_question(db, user, token, scope, body, planned) -> dict:
@@ -1083,21 +1038,19 @@ async def _not_found(db, scope, doc_type: str, asked: str) -> str:
     return f"I could not find {stored}."
 
 
-async def _inbox_facts(user, actor) -> dict:
+async def _inbox_facts(db, user) -> dict:
     """The caller's open tasks: what the EPMS Task Inbox lists, by its own
-    filter, and other modules' tasks apart (ISS-0011)."""
-    mine = await guide_view.my_tasks(user.get("role", ""), actor) if actor else []
-    tasks, elsewhere = guide_view.split_epms_inbox(mine)
-    return {"tasks": tasks, "elsewhere": elsewhere}
+    filter, other modules' tasks apart (ISS-0011), and their counts."""
+    return await assistant_port.of(db, user=user).ask("inbox")
 
 
 async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> dict:
     """Their own inbox, explained. No arguments — it is always about the asker."""
-    facts = await _inbox_facts(user, actor)
+    facts = await _inbox_facts(db, user)
     tasks, elsewhere = facts["tasks"], facts["elsewhere"]
     # Counted here, not by the model — see guide_view.task_summary (ISS-0011).
     payload = {"question": body.message, "kind": "tasks",
-               **guide_view.task_summary(tasks, elsewhere)}
+               **facts["summary"]}
     if me:
         # Asked "who am I" and routed here, the reply guessed roles from the
         # tasks (ISS-0073). The roles are given, so nothing is left to guess.
@@ -1125,22 +1078,10 @@ async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> d
 
 
 async def _plan_facts(db, scope, planned) -> dict:
-    """The plan lines asked about, each with its derivation.
-
-    Gated on the same permission as every other MRP entity — this reads plan
-    rows, and reaching them through an explanation rather than a query does not
-    make them less restricted. The gate is checked here rather than inside
-    plan_view so the refusal reads like every other refusal.
-    """
-    if not (scope.get("perms") or {}).get("mrp.report.view", False):
-        return {"denied": True}
-    lines = await plan_view.find_lines(
-        db,
-        material=planned.get("material_code"),
-        month=planned.get("month"),
-        week=planned.get("week_start"),
-    )
-    return {"explained": [plan_view.explain(row) for row in lines]}
+    """The plan lines asked about, each with its derivation; or denied."""
+    return await assistant_port.of(db, scope).ask(
+        "plan", material=planned.get("material_code"), month=planned.get("month"),
+        week=planned.get("week_start"))
 
 
 async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
@@ -1180,22 +1121,8 @@ async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
 
 
 async def _producible_facts(db, scope, product: str, exclude: list) -> dict:
-    """How many of a product the material on hand would support.
-
-    Gated on mrp.report.view — the same permission as every other MRP entity.
-    This reads recipes and warehouse stock, and reaching them through a
-    calculation rather than a query does not make them less restricted.
-    """
-    if not (scope.get("perms") or {}).get("mrp.report.view", False):
-        return {"denied": True}
-    if not product:
-        return {"no_product": True}
-    try:
-        result = await producible_view.how_many_can_we_make(db, product, set(exclude))
-    except producible_view.AmbiguousRecipe as exc:
-        # Refused rather than resolved — see the exception's own docstring.
-        return {"ambiguous": {"product": exc.product, "options": list(exc.options)}}
-    return {"result": result}
+    """How many of a product the material on hand would support; or why not."""
+    return await assistant_port.of(db, scope).ask("producible", product=product, exclude=exclude)
 
 
 async def _answer_producible(db, scope, body, planned, actor) -> dict:
@@ -1258,7 +1185,7 @@ async def _answer_producible(db, scope, body, planned, actor) -> dict:
 async def _answer_modules(db, body, actor) -> dict:
     """What the system is made of. Ungated for the same reason as the types
     below: it describes scope, reads no rows and names no document."""
-    guide = doc_type_guide.modules()
+    guide = await assistant_port.of(db).ask("modules")
     payload = {"question": body.message, "kind": "modules", **guide}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
@@ -1294,11 +1221,7 @@ async def _answer_doc_types(db, body, planned, actor, token: str | None = None) 
             "query": None, "sources": None,
         }
 
-    guide = doc_type_guide.build(doc_type)
-    # Derived rules carry {placeholders} until filled from the live system.
-    guide["rules"], missing = await rule_registry.resolve(guide["rules"], db)
-    if missing:
-        guide["unavailable"] = missing
+    guide = await assistant_port.of(db).ask("doc_types", doc_type=doc_type)
     payload = {"question": body.message, "kind": "document_types", **guide}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
@@ -1443,19 +1366,9 @@ async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dic
                         "complete": True}}
 
 
-async def _receiving_facts(db, scope, frm: _dt.date | None, to: _dt.date | None) -> dict:
-    """The Receiving Report's window totals, from its own crud, and how many
-    lines it lists."""
-    from app.crud import gr_report as gr_report_crud
-
-    _, total, summary, _ = await gr_report_crud.receiving_rows(
-        db, date_from=frm, date_to=to, po_ids_subq=scope["gr_po_subq"],
-        page=1, page_size=1)
-    return {"total": total,
-            "result": {"period": {"from": frm.isoformat() if frm else None,
-                                  "to": to.isoformat() if to else None},
-                       "lines": summary.lines, "receipts": summary.receipts,
-                       "orders": summary.orders, "avg_lead_days": summary.avg_lead_days}}
+async def _receiving_facts(db, scope, frm: str | None, to: str | None) -> dict:
+    """The Receiving Report's window totals and how many lines it lists; or denied."""
+    return await assistant_port.of(db, scope).ask("receiving", date_from=frm, date_to=to)
 
 
 async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
@@ -1464,20 +1377,19 @@ async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
     Asked as a goods_receipt count it gave 101 "lines" (receipt records)
     against the report's 87 lines / 58 receipts / 56 POs / 18 days.
     """
-    if not scope["perms"].get("view_gr", False):
-        return {"_fixed_text": True,
-                "answer": "You do not have permission to view goods receipts.",
-                "kind": "denied", "query": None, "sources": None}
     words = period_words.calendar_words(body.message)
     if len(words) == 1 and not period_words.is_rolling(body.message):
         # The message's own calendar word, whatever the planner chose (ISS-0020).
         planned = {**planned, "calendar": words[0]}
     if planned.get("calendar"):
-        frm, to = cq.calendar_range(planned["calendar"])
+        frm, to = (d.isoformat() for d in cq.calendar_range(planned["calendar"]))
     else:
-        frm = _dt.date.fromisoformat(planned["from"]) if planned.get("from") else None
-        to = _dt.date.fromisoformat(planned["to"]) if planned.get("to") else None
+        frm, to = planned.get("from") or None, planned.get("to") or None
     facts = await _receiving_facts(db, scope, frm, to)
+    if facts.get("denied"):
+        return {"_fixed_text": True,
+                "answer": "You do not have permission to view goods receipts.",
+                "kind": "denied", "query": None, "sources": None}
     total, result = facts["total"], facts["result"]
     payload = {"question": body.message, "kind": "receiving_report", **result}
     try:
@@ -1496,9 +1408,9 @@ async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
 
 async def _answer_account_balance(db, scope, token, body, planned, actor, year) -> dict:
     """One cost centre × account, from the PR budget widget's own source."""
-    result = await budget_variance.account_balance(
-        db, scope, fiscal_year=year, cost_center=planned["cost_center"],
-        account_code=planned["account_code"], token=token)
+    result = await assistant_port.of(db, scope, token=token).ask(
+        "account_balance", fiscal_year=year, cost_center=planned["cost_center"],
+        account_code=planned["account_code"])
     if not result.get("allowed"):
         return {
             "_fixed_text": True, "answer": result.get("why") or "You cannot see budget figures.",
@@ -1533,8 +1445,8 @@ async def _answer_budget_variance(db, scope, token, body, planned, actor) -> dic
     # Unasked, the current year runs to the current month: "至 12 月" in
     # October read as though the year were over (ISS-0014).
     through = planned.get("through_month") or (today.month if year == today.year else 12)
-    result = await budget_variance.build(
-        db, scope, fiscal_year=year, through_month=int(through), token=token)
+    result = await assistant_port.of(db, scope, token=token).ask(
+        "budget_variance", fiscal_year=year, through_month=int(through))
     if not result.get("allowed"):
         return {
             "_fixed_text": True, "answer": result.get("why") or "You cannot see budget figures.",
@@ -1579,7 +1491,7 @@ async def _answer_report_lineage(db, scope, token, body, planned, actor) -> dict
             "query": None, "sources": None,
         }
 
-    guide = await report_lineage.build(db, report, scope.get("perms", {}), token)
+    guide = await assistant_port.of(db, scope, token=token).ask("report_lineage", report=report)
     payload = {"question": body.message, "kind": "report_lineage", **guide}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
@@ -1628,7 +1540,7 @@ async def _answer_process(db, user, token, body, planned, actor) -> dict:
             "query": None, "sources": None,
         }
 
-    process = await guide_view.process_steps(doc_type, token)
+    process = await assistant_port.of(db, token=token).ask("process", doc_type=doc_type)
     payload = {"question": body.message, "kind": "process", **process}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
@@ -1657,7 +1569,7 @@ async def _answer_rules(db, token, body, areas: list[str], actor,
     if oa_guide.AREA in areas:
         # The OA rules are said by code (ISS-0213).
         return await _answer_oa(db, token, body, None)
-    rules = await rule_registry.build(areas, db, token)
+    rules = await assistant_port.of(db, token=token).ask("rules", areas=areas)
     if not rules["areas"]:
         return _no_rule_reply()
     payload = {"question": body.message, "kind": "rules", **rules}
@@ -1720,7 +1632,7 @@ async def _answer_oa(db, token, body, user) -> dict:
                 "sources": {"rules": len(picked), "areas": ["OA"], "oa_rules": ids,
                             "complete": True}}
     # No card answers it: the narrator, over the OA cards only, guarded.
-    rules = await rule_registry.build([oa_guide.AREA], db, token)
+    rules = await assistant_port.of(db, token=token).ask("rules", areas=[oa_guide.AREA])
     payload = {"question": message, "kind": "rules", **rules}
     try:
         told = await assistant_llm.narrate_guide(message, payload)
@@ -1743,7 +1655,7 @@ async def _answer_oa_chains(db, token, body, doc_types: list[str],
     once, OA has no Recall. The engine's general rules are not given here:
     "a requester who is also the first approver must still approve" and
     "the submitter can recall" are EPMS's, and were said of OA (ISS-0213)."""
-    processes = [await guide_view.process_steps(dt, token) for dt in doc_types]
+    processes = [await assistant_port.of(db, token=token).ask("process", doc_type=dt) for dt in doc_types]
     facts = list(oa_guide.CHAIN_FACTS) + [i for i in extra if i not in oa_guide.CHAIN_FACTS]
     picked = await oa_guide.cards(db, facts[:len(oa_guide.CHAIN_FACTS) + 2])
     answer = "\n\n".join([oa_guide.chain_text(p) for p in processes]
@@ -1789,10 +1701,8 @@ async def _refusal(db, token, body, planned, actor) -> dict:
 async def _po_check_facts(db, user, token, scope, number: str | None, ctx_id: str | None,
                           action: str) -> dict | None:
     """The PO and what its checks say. None: no such PO for this caller."""
-    po = await workflow_view.resolve(db, scope, "po", number, ctx_id)
-    if po is None:
-        return None
-    return {"number": po.number, "result": await po_action_check.check(db, user, po, action, token)}
+    return await assistant_port.of(db, scope, user, token).ask(
+        "po_check", number=number, ctx_id=ctx_id, action=action)
 
 
 async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict:
@@ -1828,30 +1738,16 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
     }
 
 
-async def _dashboard_facts(db, user, actor, token: str | None) -> dict:
+async def _dashboard_facts(db, user, token: str | None) -> dict:
     """The asker's own dashboard cards, from the Dashboard page's own code."""
-    from app.crud import dashboard as dash_crud
-
-    board = await dash_crud.build(db, user.get("role", "requester"), actor, user=user, token=token)
-    return {
-        "role": board.role,
-        "kpis": [{"title": k.title, "value": k.value,
-                  **({"subtitle": k.subtitle} if k.subtitle else {})} for k in board.kpis],
-        **({"users_by_role": [{"role": r.role, "count": r.count} for r in board.users_by_role]}
-           if board.users_by_role else {}),
-    }
+    return await assistant_port.of(db, user=user, token=token).ask("dashboard")
 
 
 async def _answer_dashboard(db, user, body, actor, token: str | None = None) -> dict:
     """The asker's own dashboard cards, from the Dashboard page's own code
     (ISS-0022 #2: "my dashboard numbers" was refused as "look at the screen",
     while each card asked singly was answered)."""
-    result = {
-        **await _dashboard_facts(db, user, actor, token),
-        # What some cards really are (a fixed label, always 0, not FY).
-        "rules": rule_registry.static_rules("dashboard") + [
-            r for r in rule_registry.static_rules("tasks") if r["id"] == "tasks_have_no_due_date"],
-    }
+    result = await _dashboard_facts(db, user, token)
     payload = {"question": body.message, "kind": "dashboard", **result}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
@@ -1870,7 +1766,7 @@ async def _answer_marked(db, body: ChatRequest, actor) -> dict:
     Not `_fixed_text`: the questions are quoted in the words they were saved
     in, so only the sentences around them are ever rendered into another
     language."""
-    questions = await marked_view.my_marked(db, actor) if actor else []
+    questions = await assistant_port.of(db).ask("marked", user_id=actor) if actor else []
     language = reply_language.detect(body.message)
     # Same reading as _finish: an unrecognised language is English only when
     # the question is plain ASCII.
@@ -1967,10 +1863,10 @@ def _answer_who_am_i(me: dict | None) -> dict:
 async def _trace_facts(db, scope, doc_type: str, number: str) -> dict | None:
     """The chain around one document and the open tasks on its documents.
     None: no such document for this caller."""
-    chain = await document_chain.build(db, scope, doc_type, number)
-    if not chain["found"]:
+    out = await assistant_port.of(db, scope).ask("chain", doc_type=doc_type, number=number)
+    if not out["chain"]["found"]:
         return None
-    return {"chain": chain, "tasks": await next_step.open_tasks(db, chain)}
+    return {**out, "tasks": await next_step.open_tasks(db, out["chain"])}
 
 
 async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: dict,
@@ -2024,7 +1920,7 @@ async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: di
         "answer": text, "kind": "document_chain", "query": None,
         "document_chain": chain, "next_tasks": tasks,
         "sources": {"document": chain["asked_about"]["number"],
-                    "documents": document_chain.count_documents(chain),
+                    "documents": facts["documents"],
                     "complete": not hidden},
     }
 

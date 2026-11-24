@@ -46,13 +46,10 @@ import re
 from datetime import datetime
 from decimal import Decimal
 
-import sqlalchemy as sa
-
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
 from app.services import controlled_query as cq
-from app.services import (
-    assistant_constants, assistant_port, code_answers, document_chain, question_routes, rule_registry)
+from app.services import assistant_port, code_answers, question_routes, rule_registry
 
 log = logging.getLogger(__name__)
 
@@ -159,32 +156,7 @@ async def answer(db, scope: dict, message: str, context: dict | None,
 async def placement_facts(db, scope, number: str) -> dict | None:
     """How a PO was placed: its placement record and its latest issue event.
     None when the caller cannot see the PO (or it does not exist)."""
-    from sqlalchemy import select
-
-    from app.services.assistant_constants import role_label
-    from app.models.approval import ApprovalEvent
-    from app.models.user import User
-
-    po, _why = await document_chain.find(db, scope, "po", number)
-    if po is None:
-        return None
-    event = (await db.execute(
-        select(ApprovalEvent, User.full_name)
-        .outerjoin(User, User.id == ApprovalEvent.actor_id)
-        .where(ApprovalEvent.document_type == "po", ApprovalEvent.document_id == po.id,
-               ApprovalEvent.action == "issue")
-        .order_by(ApprovalEvent.created_at.desc()).limit(1))).first()
-    issuer_name, issuer_role_label, issue_event_at = None, None, None
-    if event is not None:
-        issuer_name = event[1]
-        issuer_role_label = role_label(event[0].actor_role) if event[0].actor_role else None
-        issue_event_at = event[0].created_at.isoformat() if event[0].created_at else None
-    return {"found": True, "number": po.number, "status": po.status,
-            "method": po.place_order_method, "email_to": po.place_order_email_to,
-            "reference": po.place_order_reference,
-            "placed_at": po.placed_at.isoformat() if po.placed_at else None,
-            "issue_event_at": issue_event_at, "issued": event is not None,
-            "issuer_name": issuer_name, "issuer_role_label": issuer_role_label}
+    return await assistant_port.of(db, scope).ask("placement", number=number)
 
 
 def _moment(iso: str | None) -> datetime | None:
@@ -262,25 +234,8 @@ async def _placement(db, scope, message, numbers, context) -> dict | None:
 
 async def vendor_names_in_facts(db, message: str) -> list[str]:
     """Vendor names written in the message: a credit's vendor first, else one
-    of the vendor master. Longest first, so "Amazon Canada" beats "Amazon".
-    A facts function: names only."""
-    text = (message or "").lower()
-    found: list[str] = []
-    for sql in ("SELECT DISTINCT vendor_name AS n FROM vendor_credits",
-                "SELECT name AS n FROM business_partners WHERE is_supplier"):
-        try:
-            async with db.begin_nested():
-                names = (await db.execute(sa.text(
-                    f"SELECT n FROM ({sql}) s WHERE length(n) >= 3 "
-                    "AND strpos(:m, lower(n)) > 0 ORDER BY length(n) DESC"),
-                    {"m": text})).scalars().all()
-        except Exception:  # noqa: BLE001 — a table finance owns may be absent
-            log.info("fact_replies | vendor names not readable", exc_info=True)
-            continue
-        if names:
-            found = list(names)
-            break
-    return found[:1]
+    of the vendor master. Longest first, so "Amazon Canada" beats "Amazon"."""
+    return await assistant_port.of(db).ask("vendor_names", message=message)
 
 
 _vendor_names_in = vendor_names_in_facts
@@ -398,7 +353,7 @@ async def _vendor_credits(db, scope, message: str, history: list | None) -> dict
     listed = await _credit_list(db, scope, names[0], status)
     text = _credit_sentences(figures, lang, status, listed)
     if _HOW.search(message):
-        rule, _ = await rule_registry.say(["vendor_credit_netting"], lang, db)
+        rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
         text = text + ("\n\n" + rule if rule else "")
     return code_answers.reply(text, lang,
                               kind="answer", sources={"entity": "vendor_credit",
@@ -408,15 +363,7 @@ async def _vendor_credits(db, scope, message: str, history: list | None) -> dict
 async def pa_brief_facts(db, scope, number: str) -> dict | None:
     """The PA in a credit question: who, how much, and whether it is paid.
     None when the caller cannot see it (or it does not exist)."""
-    pa, _why = await document_chain.find(db, scope, "pa", number)
-    if pa is None:
-        return None
-    return {"found": True, "pa_number": pa.pa_number, "vendor_name": pa.vendor_name,
-            "currency": pa.currency,
-            "payment_amount": None if pa.payment_amount is None else str(pa.payment_amount),
-            "status": pa.status,
-            "status_label": assistant_constants.STATUS_LABELS.get("pa", {}).get(pa.status) or pa.status,
-            "paid": pa.status in ("processed", "paid") or pa.paid_at is not None}
+    return await assistant_port.of(db, scope).ask("pa_brief", number=number)
 
 
 async def _pa_credits(db, scope, message: str, number: str,
@@ -451,7 +398,7 @@ async def _pa_credits(db, scope, message: str, number: str,
                 f"Credits are not deducted on the PA, so it has no after-credit amount: they are "
                 f"netted when the payment is executed, by the rule below, and the net shows in the "
                 f"payment dialog (Gross / Vendor credits applied / Net).")
-        rule, _ = await rule_registry.say(["vendor_credit_netting"], lang, db)
+        rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
         if rule and not follow_up:
             out.append(rule)
     figures = await _credit_figures(db, scope, pa["vendor_name"], pa["currency"])

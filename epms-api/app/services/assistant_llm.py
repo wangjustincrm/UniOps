@@ -2134,16 +2134,10 @@ async def record_usage(db, user_id, stage: str, usage: dict) -> None:
     if not usage:
         return
     try:
-        from app.db.session import AsyncSessionLocal
-        from app.models.assistant_usage import AssistantUsage
-        async with AsyncSessionLocal() as own:
-            own.add(AssistantUsage(
-                user_id=user_id, stage=stage, model=MODEL,
-                input_tokens=usage.get("input_tokens", 0) or 0,
-                output_tokens=usage.get("output_tokens", 0) or 0,
-                cache_read_tokens=usage.get("cache_read_input_tokens", 0) or 0,
-            ))
-            await own.commit()
+        from app.services import assistant_port
+
+        await assistant_port.of(db).ask("record_usage", user_id=user_id, stage=stage,
+                                        model=MODEL, usage=usage)
     except Exception:  # noqa: BLE001 — bookkeeping must never break the reply
         log.exception("assistant: could not record usage for stage=%s", stage)
 

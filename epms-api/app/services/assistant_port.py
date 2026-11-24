@@ -18,6 +18,7 @@ The port decides nothing about visibility. That stays with whoever owns the data
 tests/test_assistant_boundary.py lists what the brain still reaches past it.
 """
 import json
+from decimal import Decimal
 from typing import Any, Protocol
 
 from fastapi.encoders import jsonable_encoder
@@ -33,6 +34,9 @@ class DataPort(Protocol):
     async def query(self, request: dict) -> dict:
         """One controlled query. Raises QueryRejected, QueryTimedOut."""
 
+    async def ask(self, name: str, /, **args: Any) -> Any:
+        """One of the answers a module serves by name (assistant_answers.SERVED)."""
+
     async def near_numbers(self, entity: str, field: str, typed: str) -> list[str]:
         """Real document numbers close to `typed`, visible to the caller."""
 
@@ -41,18 +45,24 @@ class DataPort(Protocol):
 
 
 def plain(value: Any) -> Any:
-    """`value` as it reads after a trip over HTTP."""
-    return json.loads(json.dumps(jsonable_encoder(value)))
+    """`value` as it reads after a trip over HTTP — money as text, as everywhere in UniOps."""
+    return json.loads(json.dumps(jsonable_encoder(value, custom_encoder={Decimal: str})))
 
 
 class DirectPort:
     """The data, from this process: the caller's own session and scope."""
 
-    def __init__(self, db, scope: dict | None):
-        self._db, self._scope = db, scope
+    def __init__(self, db, scope: dict | None, user: dict | None = None, token: str | None = None):
+        self._db, self._scope, self._user, self._token = db, scope, user, token
 
     async def query(self, request: dict) -> dict:
         return plain(await cq.execute(self._db, plain(request), self._scope))
+
+    async def ask(self, name: str, /, **args: Any) -> Any:
+        from app.services import assistant_answers
+
+        caller = assistant_answers.Caller(self._db, self._scope, self._user, self._token)
+        return plain(await assistant_answers.SERVED[name](caller, **plain(args)))
 
     async def near_numbers(self, entity: str, field: str, typed: str) -> list[str]:
         if entity not in REGISTRY:
@@ -65,6 +75,7 @@ class DirectPort:
         await self._db.rollback()
 
 
-def of(db, scope: dict | None = None) -> DataPort:
+def of(db, scope: dict | None = None, user: dict | None = None,
+       token: str | None = None) -> DataPort:
     """The port for this request."""
-    return DirectPort(db, scope)
+    return DirectPort(db, scope, user, token)

@@ -34,7 +34,7 @@ from __future__ import annotations
 import functools
 import re
 
-from app.services import rule_registry
+from app.services import assistant_port, rule_registry
 
 AREA = "oa"
 
@@ -159,7 +159,7 @@ async def cards(db, ids: list[str]) -> list[dict]:
     whose settings cannot be read is said by its `fallback`."""
     wanted = [{"id": i, "answer": " ".join(rule_registry.card(i)["answer"].split())}
               for i in ids]
-    filled, missing = await rule_registry.resolve(wanted, db)
+    filled, missing = await assistant_port.of(db).ask("rules_filled", rules=wanted)
     by_id = {r["id"]: r["answer"] for r in filled}
     out = []
     for i in ids:

@@ -312,9 +312,8 @@ _PO_FIELDS = {"purchase_order": ("number",), "invoice": ("po_number", "order.num
 async def po_match_facts(db, scope, numbers: list[str]) -> list[dict]:
     """Each PO against its invoices and receipts (po_match_view.compare), for
     the POs the caller may see."""
-    from app.services import po_match_view
-
-    return [v for v in [await po_match_view.compare(db, scope, n) for n in numbers] if v]
+    port = assistant_port.of(db, scope)
+    return [v for v in [await port.ask("po_match", number=n) for n in numbers] if v]
 
 
 async def _po_match(db, scope, message, query, result) -> None:
@@ -594,23 +593,9 @@ def part_without_orders_reply(p: dict) -> dict:
 # ── ISS-0021 #6 / ISS-0066: the prepayment cap that applies ──────────────────
 
 async def prepayment_cap_facts(db, scope, names: list[str]) -> dict | None:
-    """The prepayment cap that applies to each vendor: its own Max Prepayment %
-    or, without one, the system cap (app.core.prepayment_cap.effective_cap).
-    None when none of the vendors is visible."""
-    from app.core.prepayment_cap import effective_cap
-
-    rows = await _rows(db, scope, {"entity": "vendor", "select": ["name", "max_prepayment_pct"],
-                                   "where": [{"field": "name", "op": "in", "value": names}]})
-    if not rows:
-        return None
-    from app.api.v1.pa import _get_prepayment_config
-    system = (await _get_prepayment_config(db)).max_prepayment_pct
-    vendors = []
-    for r in rows:
-        cap, source = effective_cap(r.get("max_prepayment_pct"), system)
-        vendors.append({"name": r.get("name"), "max_prepayment_pct": r.get("max_prepayment_pct"),
-                        "effective_cap": str(cap), "source": source})
-    return {"system_cap_pct": str(system), "vendors": vendors}
+    """The prepayment cap that applies to each vendor. None when none of the
+    vendors is visible."""
+    return await assistant_port.of(db, scope).ask("prepayment_caps", names=names)
 
 
 async def _prepayment_cap(db, scope, message, query, result) -> None:
@@ -845,53 +830,9 @@ async def payments_facts(db, scope, numbers: list[str]) -> list[dict]:
 
 
 async def payment_facts(db, scope, pa_number: str) -> dict | None:
-    """A PA's payment as Finance recorded it: date, account, net paid, and the
-    remittance advice sent for it. Account and remittance need View Finance
-    (the Finance → Payments pages); without it they are reported as such."""
-    from sqlalchemy import select
-
-    from app.core.access_scope import is_pa_visible
-    from app.models.pa import PaymentApplication
-
-    pa = (await db.execute(select(PaymentApplication).where(
-        PaymentApplication.pa_number == pa_number))).scalar_one_or_none()
-    if pa is None or not await is_pa_visible(db, pa, scope):
-        return None
-    out = {"pa_number": pa.pa_number, "status": pa.status,
-           "paid_on": pa.paid_at.date().isoformat() if pa.paid_at else None}
-    if pa.status not in ("processed", "paid"):
-        return out
-    if not (scope.get("perms") or {}).get("view_finance", False):
-        out["finance"] = "needs_view_finance"
-        return out
-    payments = await _rows(db, scope, {
-        "entity": "payment_record",
-        "select": ["payment_date", "bank_account.name", "bank_account.account_masked",
-                   "payment_method", "amount", "credit_applied", "currency"],
-        "where": [{"field": "pa_number", "op": "eq", "value": pa.pa_number}]})
-    out["payments"] = payments
-    out["remittance"] = await _remittance(db, pa.pa_number)
-    return out
-
-
-async def _remittance(db, pa_number: str) -> list[dict] | None:
-    """The remittance advice log (finance-api payment_remittance_notifications)
-    for this PA's payment records. None when the log cannot be read."""
-    import sqlalchemy as sa
-
-    try:
-        async with db.begin_nested():
-            rows = (await db.execute(sa.text(
-                "SELECT n.status, n.email, n.party_name, n.sent_at, n.error"
-                "  FROM payment_remittance_notifications n"
-                "  JOIN payment_records p ON n.payment_record_ids @> to_jsonb(ARRAY[p.id::text])"
-                " WHERE p.pa_number = :pa AND n.recipient_kind = 'vendor'"
-                " ORDER BY n.sent_at NULLS LAST"), {"pa": pa_number})).mappings().all()
-    except Exception:  # noqa: BLE001 — a missing log is "cannot see it", not an error
-        log.info("answer_facts | remittance log not readable", exc_info=True)
-        return None
-    return [{"status": r["status"], "email": r["email"], "party_name": r["party_name"],
-             "sent_at": cq._serialise(r["sent_at"]), "error": r["error"]} for r in rows]
+    """A PA's payment as Finance recorded it; None when the caller cannot see
+    the PA. Account and remittance need View Finance."""
+    return await assistant_port.of(db, scope).ask("payment", number=pa_number)
 
 
 def _dmy(iso: str | None) -> str:

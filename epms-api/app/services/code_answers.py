@@ -32,7 +32,7 @@ import json
 import re
 
 from app.core import doc_numbers
-from app.services import assistant_constants, document_chain, reply_language, rule_registry
+from app.services import assistant_constants, assistant_port, reply_language, rule_registry
 
 # ── Language ─────────────────────────────────────────────────────────────────
 
@@ -186,41 +186,14 @@ def _not_found(number: str, lang: str) -> str:
 
 async def unmatch_facts(db, scope: dict, number: str) -> dict:
     """What decides whether this invoice can be unmatched: the two checks the
-    Unmatch button runs (invoices._guard_unmatch → crud gr_unlink_blocker),
-    the payment checks Unmatch Agreement runs, and the PA that holds it."""
-    from app.crud import invoice as invoice_crud
-
-    inv, _why = await document_chain.find(db, scope, "invoice", number)
-    if inv is None:
-        return {"found": False, "number": number}
-    blocker = await invoice_crud.gr_unlink_blocker(db, inv)
-    holding = await invoice_crud._invoice_referenced_by_active_pa(db, inv.id)
-    holding_pa = None
-    if holding is not None:
-        seen = await document_chain.summary(db, scope, "pa", holding.pa_number)
-        holding_pa = {"number": holding.pa_number,
-                      "status_label": assistant_constants.status_label("pa", holding.status),
-                      "visible": seen is not None}
-    pay = None
-    if blocker is not None and blocker.code == "agreement":
-        # Only Unmatch Agreement runs payment_blocker; read it only then.
-        pay = await invoice_crud.payment_blocker(db, inv)
-    return {
-        "found": True, "number": number, "ref": inv.internal_ref,
-        "status": inv.status, "status_label": assistant_constants.status_label("invoice", inv.status),
-        "match_route": inv.match_route, "agreement_number": inv.agreement_number,
-        "po_number": inv.po_number, "has_po": inv.po_id is not None,
-        "gr_unlink_blocked": blocker is not None,
-        "gr_unlink_blocker": blocker.code if blocker is not None else None,
-        "payment_blocked": pay is not None,
-        "payment_blocker": pay.code if pay is not None else None,
-        "holding_pa": holding_pa,
-    }
+    Unmatch button runs, the payment checks Unmatch Agreement runs, and the PA
+    that holds it."""
+    return await assistant_port.of(db, scope).ask("unmatch", number=number)
 
 
 async def _unmatch(db, scope: dict, number: str, lang: str) -> dict:
     f = await unmatch_facts(db, scope, number)
-    rule, _ = await rule_registry.say(["unmatching_an_invoice"], lang, db)
+    rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["unmatching_an_invoice"], lang=lang)
     return unmatch_reply(f, lang, rule)
 
 
@@ -313,17 +286,12 @@ def asks_due_date_rule(message: str) -> bool:
 
 async def due_date_facts(db, scope: dict, number: str) -> dict:
     """The invoice's two dates and the days between them."""
-    inv, _why = await document_chain.find(db, scope, "invoice", number)
-    if inv is None:
-        return {"found": False, "number": number}
-    return {"found": True, "number": number, "ref": inv.internal_ref,
-            "invoice_date": inv.invoice_date.isoformat(), "due_date": inv.due_date.isoformat(),
-            "days": (inv.due_date - inv.invoice_date).days}
+    return await assistant_port.of(db, scope).ask("due_date", number=number)
 
 
 async def _due_date(db, scope: dict, number: str, lang: str) -> dict:
     f = await due_date_facts(db, scope, number)
-    rule, _ = await rule_registry.say(["invoice_due_date"], lang, db)
+    rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["invoice_due_date"], lang=lang)
     return due_date_reply(f, lang, rule)
 
 
@@ -420,8 +388,9 @@ def found_elsewhere_candidates(message: str, query: dict, result: dict) -> list[
 async def found_elsewhere_facts(db, scope: dict, wanted: list[tuple[str, str]]) -> list[dict]:
     """The summaries of those the caller may see, in order, without repeats."""
     out = []
+    port = assistant_port.of(db, scope)
     for doc_type, number in wanted:
-        found = await document_chain.summary(db, scope, doc_type, number)
+        found = await port.ask("summary", doc_type=doc_type, number=number)
         if found and found not in out:
             out.append(found)
     return out

@@ -29,10 +29,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import select
-
-from app.models.task import Task
-from app.models.user import User
+from app.services import assistant_port
 from app.services.assistant_constants import ROLE_LABELS, TASK_TYPE_LABELS
 
 
@@ -288,19 +285,16 @@ async def open_tasks(db, chain: dict) -> list[dict]:
     numbers = _numbers(chain)
     if not numbers:
         return []
-    rows = (await db.execute(
-        select(Task, User.full_name)
-        .outerjoin(User, User.id == Task.assigned_user_id)
-        .where(Task.document_number.in_(numbers), Task.is_completed.is_(False))
-        .order_by(Task.created_at))).all()
+    rows = await assistant_port.of(db).ask("open_tasks", numbers=numbers)
     out = []
-    for task, name in rows:
-        if task.type not in TASK_TYPE_LABELS:
+    for task in rows:
+        name, role = task["name"], task["assigned_role"]
+        if task["type"] not in TASK_TYPE_LABELS:
             continue
-        out.append({"type": task.type, "label": TASK_TYPE_LABELS[task.type],
-                    "document": task.document_number,
-                    "holder": name or _ROLE_NAMES.get(task.assigned_role,
-                                                      task.assigned_role.replace("_", " ").title()),
+        out.append({"type": task["type"], "label": TASK_TYPE_LABELS[task["type"]],
+                    "document": task["document"],
+                    "holder": name or _ROLE_NAMES.get(role,
+                                                      role.replace("_", " ").title()),
                     "pool": name is None})
     return out
 
