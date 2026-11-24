@@ -206,6 +206,7 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
     "用中文回答" and a Spanish question all got the same English sentence back
     (ISS-0001). They are marked `_fixed_text` where they are written.
     """
+    assistant_port.use_token(token)
     out = await _chat(body, db, user, token)
     return await _finish(out, body.message)
 
@@ -1322,18 +1323,21 @@ async def _vendor_summary_facts(db, scope, asked: str, shown: set) -> dict:
         vendor = names[0]
         result["vendor"] = vendor
         sections = {}
+        asked_for = []
         for section, entity, parts in _VENDOR_SECTIONS:
             if entity not in shown:
                 sections[section] = {"not_visible": True}
                 continue
-            out = {}
+            sections[section] = {}
             for label, where, metrics, group_by in parts:
-                res = await port.query({
+                asked_for.append((section, label, {
                     "entity": entity, "metrics": metrics, "group_by": group_by,
-                    "where": [{"field": "vendor_name", "op": "eq", "value": vendor}, *where]})
-                out[label] = {"rows": res.get("rows"),
-                              **({"assumption": res["assumption"]} if res.get("assumption") else {})}
-            sections[section] = out
+                    "where": [{"field": "vendor_name", "op": "eq", "value": vendor}, *where]}))
+        answered = await port.query_many([request for _s, _l, request in asked_for])
+        for (section, label, _request), res in zip(asked_for, answered):
+            sections[section][label] = {
+                "rows": res.get("rows"),
+                **({"assumption": res["assumption"]} if res.get("assumption") else {})}
         result["sections"] = sections
         result["left_out_of_totals"] = await _vendor_left_out(db, scope, vendor, shown)
     return result

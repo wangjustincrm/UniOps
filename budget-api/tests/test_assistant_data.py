@@ -135,3 +135,36 @@ async def test_other_modules_entities_are_refused(client, world):
 async def test_needs_a_token(client):
     r = await client.post(QUERY, json={"entity": "budget_plan", "select": ["fiscal_year"]})
     assert r.status_code in (401, 403)
+
+
+NEAR = "/api/v1/assistant-data/near-numbers"
+
+
+async def test_near_numbers_only_for_those_who_may_see_the_entity(client, world, monkeypatch):
+    from uniops_assistant_query import engine
+
+    async def near(db, entity, scope, field, typed):
+        return [f"{entity.name}:{field}:{typed}"]
+    monkeypatch.setattr(engine, "near_document_numbers", near)
+    body = {"entity": "budget_plan", "field": "status", "typed": "X-1"}
+    for who, expected in (("admin", ["budget_plan:status:X-1"]), ("no_budget", [])):
+        r = await client.post(NEAR, headers={"Authorization": f"Bearer {world[who]}"}, json=body)
+        assert r.status_code == 200 and r.json() == expected, (who, r.text)
+    r = await client.post(NEAR, headers={"Authorization": f"Bearer {world['admin']}"},
+                          json={**body, "entity": "purchase_order"})
+    assert r.status_code == 422 and "not budget data" in r.json()["detail"]
+
+
+async def test_a_timed_out_query_is_a_504_and_the_next_one_works(client, world, monkeypatch):
+    from uniops_assistant_query import engine
+
+    async def slow(*_, **__):
+        raise engine.QueryTimedOut("57014")
+    headers = {"Authorization": f"Bearer {world['admin']}"}
+    query = {"entity": "budget_plan", "select": ["fiscal_year"], "limit": 1}
+    monkeypatch.setattr(engine, "execute", slow)
+    r = await client.post(QUERY, headers=headers, json=query)
+    assert r.status_code == 504
+    monkeypatch.undo()
+    r = await client.post(QUERY, headers=headers, json=query)
+    assert r.status_code == 200

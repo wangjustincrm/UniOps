@@ -2,9 +2,14 @@
 
 The brain — the chat loop and the code that words an answer — moves to
 assistant-api, which has no database. So it asks a port for data and never a
-session: here the port calls the same functions in this process (`DirectPort`,
-the only one so far); once the modules serve everything, the same calls go to
-their `/assistant-data` endpoints instead, under the caller's own token.
+session. Two ports answer the same calls:
+
+  * DirectPort — the functions in this process, with this request's session.
+  * HttpPort   — each module's `/assistant-data`, under the caller's own token.
+
+`settings.ASSISTANT_DATA_OVER_HTTP` picks one; it is off until every module
+serves everything. Until then HttpPort sends controlled queries over HTTP and
+asks the rest in process.
 
 Two rules make the two interchangeable:
 
@@ -13,26 +18,45 @@ Two rules make the two interchangeable:
     break across services (a tuple, a date, a dict keyed by a number).
   * The same errors: QueryRejected (the planner reads the reason and retries)
     and QueryTimedOut. A permission refusal is part of the reply ("denied").
+    A module that cannot be reached is DataUnavailable, a 503 like the model
+    being unavailable.
 
 The port decides nothing about visibility. That stays with whoever owns the data.
 tests/test_assistant_boundary.py lists what the brain still reaches past it.
 """
+import asyncio
+import functools
 import json
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any, Protocol
 
+import httpx
+import yaml
+from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from app.core.ontology import REGISTRY
+from app.core.config import settings
+from app.core.ontology import _ONTOLOGY_DIR, REGISTRY
 from app.services import controlled_query as cq
 
 QueryRejected = cq.QueryRejected
 QueryTimedOut = cq.QueryTimedOut
 
 
+class DataUnavailable(HTTPException):
+    """A module that should have answered could not be reached."""
+
+    def __init__(self, module: str):
+        super().__init__(status_code=503, detail=f"{module} data could not be read just now")
+
+
 class DataPort(Protocol):
     async def query(self, request: dict) -> dict:
         """One controlled query. Raises QueryRejected, QueryTimedOut."""
+
+    async def query_many(self, requests: list[dict]) -> list[dict]:
+        """Queries that do not depend on each other, answered in their order."""
 
     async def ask(self, name: str, /, **args: Any) -> Any:
         """One of the answers a module serves by name (assistant_answers.SERVED)."""
@@ -58,6 +82,10 @@ class DirectPort:
     async def query(self, request: dict) -> dict:
         return plain(await cq.execute(self._db, plain(request), self._scope))
 
+    async def query_many(self, requests: list[dict]) -> list[dict]:
+        # One session runs one statement at a time.
+        return [await self.query(r) for r in requests]
+
     async def ask(self, name: str, /, **args: Any) -> Any:
         from app.services import assistant_answers
 
@@ -75,7 +103,124 @@ class DirectPort:
         await self._db.rollback()
 
 
+# ── Over HTTP ────────────────────────────────────────────────────────────────
+
+# Which module owns an ontology file's entities (the same split as the modules'
+# own OWN_FILES).
+_MODULE_OF_FILE = {"epms.yaml": "epms", "settings.yaml": "epms", "budget.yaml": "budget",
+                   "finance.yaml": "finance", "mrp.yaml": "mrp", "mdm.yaml": "mdm"}
+
+# Queries of one question sent at the same time. More made it slower, not faster
+# (24/11: 15 at once 298-593 ms, 8 at a time 124-352).
+_AT_ONCE = 8
+# Shorter than the server's keep-alive (uvicorn: 5 s), or a request can go out on
+# a connection the server is just closing.
+_KEEPALIVE_SECONDS = 2
+# Longer than the engine's own limit, so the module's answer decides.
+_TIMEOUT = httpx.Timeout(cq.STATEMENT_TIMEOUT_MS / 1000 + 5, connect=2.0)
+
+_token: ContextVar[str | None] = ContextVar("assistant_caller_token", default=None)
+
+
+def use_token(token: str | None) -> None:
+    """The caller's token, for this request's queries."""
+    _token.set(token)
+
+
+def _base(module: str) -> str:
+    return {
+        "epms": f"{settings.EPMS_SELF_URL}{settings.API_V1_PREFIX}",
+        "budget": f"{settings.BUDGET_API_URL}/api/v1",
+        "mrp": f"{settings.MRP_API_URL}/api/v1",
+        "finance": f"{settings.FINANCE_API_URL}/finance/v1",
+        "mdm": f"{settings.MDM_API_URL}/mdm/v1",
+    }[module]
+
+
+@functools.lru_cache(maxsize=None)
+def owners() -> dict[str, str]:
+    """Entity -> the module that serves it."""
+    out: dict[str, str] = {}
+    for name, module in _MODULE_OF_FILE.items():
+        raw = yaml.safe_load((_ONTOLOGY_DIR / name).read_text(encoding="utf-8")) or {}
+        out.update(dict.fromkeys(raw.get("entities") or {}, module))
+    return out
+
+
+_client: httpx.AsyncClient | None = None
+
+
+def client() -> httpx.AsyncClient:
+    """One client for the process, so connections are kept between questions."""
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(timeout=_TIMEOUT, limits=httpx.Limits(
+            max_keepalive_connections=20, keepalive_expiry=_KEEPALIVE_SECONDS))
+    return _client
+
+
+class HttpPort(DirectPort):
+    """Controlled queries from each module's /assistant-data; the rest, for now,
+    from this process."""
+
+    async def _post(self, module: str, path: str, body: dict) -> Any:
+        token = self._token or _token.get()
+        if not token:
+            raise DataUnavailable(module)
+        for attempt in (1, 2):
+            try:
+                r = await client().post(f"{_base(module)}/assistant-data/{path}", json=body,
+                                        headers={"Authorization": f"Bearer {token}"})
+                break
+            except httpx.ReadTimeout as exc:
+                raise QueryTimedOut(str(exc)) from exc
+            except (httpx.ReadError, httpx.RemoteProtocolError) as exc:
+                # A kept connection closed under us. Reading is safe to repeat, once.
+                if attempt == 2:
+                    raise DataUnavailable(module) from exc
+            except httpx.HTTPError as exc:
+                raise DataUnavailable(module) from exc
+        if r.status_code == 422:
+            detail = r.json().get("detail")
+            raise QueryRejected(detail if isinstance(detail, str) else json.dumps(detail))
+        if r.status_code == 504:
+            raise QueryTimedOut("the module's query timed out")
+        if r.status_code != 200:
+            raise DataUnavailable(module)
+        return r.json()
+
+    async def query(self, request: dict) -> dict:
+        module = owners().get(request.get("entity"))
+        if module is None:
+            raise QueryRejected(f"Unknown entity '{request.get('entity')}'.")
+        return await self._post(module, "query", plain(request))
+
+    async def query_many(self, requests: list[dict]) -> list[dict]:
+        gate = asyncio.Semaphore(_AT_ONCE)
+
+        async def one(request: dict) -> dict:
+            async with gate:
+                return await self.query(request)
+        return list(await asyncio.gather(*(one(r) for r in requests)))
+
+    async def near_numbers(self, entity: str, field: str, typed: str) -> list[str]:
+        module = owners().get(entity)
+        if module is None:
+            return []
+        try:
+            return await self._post(module, "near-numbers",
+                                    {"entity": entity, "field": field, "typed": typed})
+        except (DataUnavailable, QueryRejected, QueryTimedOut):
+            return []       # a suggestion must never cost the answer
+
+    async def abandon(self) -> None:
+        # The timed-out query ran in its module; only a session of ours needs undoing.
+        if self._db is not None:
+            await self._db.rollback()
+
+
 def of(db, scope: dict | None = None, user: dict | None = None,
        token: str | None = None) -> DataPort:
     """The port for this request."""
-    return DirectPort(db, scope, user, token)
+    port = HttpPort if settings.ASSISTANT_DATA_OVER_HTTP else DirectPort
+    return port(db, scope, user, token)

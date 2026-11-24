@@ -3,10 +3,11 @@
 Every module answers the assistant the same way (assistant split, step 2,
 2026-11-23):
 
-  GET  /assistant-data/schema  — the entities this caller may query here
-  POST /assistant-data/query   — run one controlled query (engine.execute)
+  GET  /assistant-data/schema        — the entities this caller may query here
+  POST /assistant-data/query         — run one controlled query (engine.execute)
+  POST /assistant-data/near-numbers  — real document numbers close to a typed one
 
-so the two endpoints are built here once. A module passes only what it alone
+so the endpoints are built here once. A module passes only what it alone
 knows: which entities it serves (`own`) and, if it has one, its own scope
 builder. Visibility is never decided here — the entity's permission keys and
 its row scope (the module's own functions) are applied by the engine, under the
@@ -19,7 +20,7 @@ from typing import Awaitable, Callable
 import yaml
 from fastapi import APIRouter, Body, HTTPException
 
-from uniops_assistant_query import engine
+from uniops_assistant_query import engine, ontology
 from uniops_assistant_query.schema import describe
 
 
@@ -44,6 +45,18 @@ async def permission_scope(db, user: dict) -> dict:
             "perms": await effective_permissions(db, user_id, role)}
 
 
+def rejected(exc: Exception) -> HTTPException:
+    """422 with the reason intact: the planner reads it and retries."""
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+async def timed_out(db) -> HTTPException:
+    """504 for a query past its time limit (ISS-0052). The cancel aborted the
+    request's transaction, so it is rolled back before the session is let go."""
+    await db.rollback()
+    return HTTPException(status_code=504, detail="query timed out")
+
+
 def assistant_data_router(*, own: frozenset[str], module: str, session_dep, user_dep,
                           build_scope: Callable[..., Awaitable[dict]] = permission_scope,
                           ) -> APIRouter:
@@ -66,6 +79,24 @@ def assistant_data_router(*, own: frozenset[str], module: str, session_dep, user
         try:
             return await engine.execute(db, body, await build_scope(db, user))
         except engine.QueryRejected as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
+            raise rejected(exc)
+        except engine.QueryTimedOut:
+            raise await timed_out(db)
+
+    @router.post("/near-numbers")
+    async def assistant_data_near_numbers(
+            db: session_dep, user: user_dep, entity: str = Body(...), field: str = Body(...),
+            typed: str = Body(...)) -> list[str]:
+        if entity not in own:
+            raise HTTPException(
+                status_code=422,
+                detail=f"'{entity}' is not {module} data; ask the service that owns it.")
+        scope = await build_scope(db, user)
+        # The engine applies the row scope only; the permission key is checked here,
+        # as execute() does, so no number is offered of a kind the caller may not see.
+        if not ontology.may_view(ontology.REGISTRY[entity], scope.get("perms") or {}):
+            return []
+        return await engine.near_document_numbers(
+            db, ontology.REGISTRY[entity], scope, field, typed)
 
     return router

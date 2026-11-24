@@ -15,14 +15,15 @@ Until the assistant moves to assistant-api, the panels keep calling
 `/assistant/*`; nothing calls these yet. (2026-11-23)
 """
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 
+from uniops_assistant_query.router import rejected, timed_out
 from uniops_assistant_query.schema import describe
 
 from app.api.v1.assistant_query import QueryRequest
 from app.core.access_scope import build_scope
 from app.core.deps import CurrentUserPayload, SessionDep
-from app.core.ontology import _ONTOLOGY_DIR
+from app.core.ontology import _ONTOLOGY_DIR, REGISTRY, may_view
 from app.services import controlled_query as cq
 
 router = APIRouter(prefix="/assistant-data", tags=["assistant-data"])
@@ -64,4 +65,22 @@ async def assistant_data_query(body: QueryRequest, db: SessionDep, user: Current
     try:
         return await cq.execute(db, request, scope)
     except cq.QueryRejected as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise rejected(exc)
+    except cq.QueryTimedOut:
+        raise await timed_out(db)
+
+
+@router.post("/near-numbers")
+async def assistant_data_near_numbers(db: SessionDep, user: CurrentUserPayload,
+                                      entity: str = Body(...), field: str = Body(...),
+                                      typed: str = Body(...)) -> list[str]:
+    if entity not in OWN_ENTITIES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"'{entity}' is not EPMS data; ask the service that owns it.")
+    scope = await build_scope(db, user)
+    # The engine applies the row scope only; the permission key is checked here,
+    # as execute() does.
+    if not may_view(REGISTRY[entity], scope.get("perms") or {}):
+        return []
+    return await cq.near_document_numbers(db, REGISTRY[entity], scope, field, typed)
