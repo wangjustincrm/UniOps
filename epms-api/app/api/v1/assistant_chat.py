@@ -1081,12 +1081,18 @@ async def _not_found(db, scope, doc_type: str, asked: str) -> str:
     return f"I could not find {stored}."
 
 
+async def _inbox_facts(user, actor) -> dict:
+    """The caller's open tasks: what the EPMS Task Inbox lists, by its own
+    filter, and other modules' tasks apart (ISS-0011)."""
+    mine = await guide_view.my_tasks(user.get("role", ""), actor) if actor else []
+    tasks, elsewhere = guide_view.split_epms_inbox(mine)
+    return {"tasks": tasks, "elsewhere": elsewhere}
+
+
 async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> dict:
     """Their own inbox, explained. No arguments — it is always about the asker."""
-    mine = await guide_view.my_tasks(user.get("role", ""), actor) if actor else []
-    # What the EPMS Task Inbox lists, by its own filter; other modules' tasks
-    # are reported apart (ISS-0011).
-    tasks, elsewhere = guide_view.split_epms_inbox(mine)
+    facts = await _inbox_facts(user, actor)
+    tasks, elsewhere = facts["tasks"], facts["elsewhere"]
     # Counted here, not by the model — see guide_view.task_summary (ISS-0011).
     payload = {"question": body.message, "kind": "tasks",
                **guide_view.task_summary(tasks, elsewhere)}
@@ -1116,8 +1122,8 @@ async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> d
     }
 
 
-async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
-    """Why the production plan says what it says.
+async def _plan_facts(db, scope, planned) -> dict:
+    """The plan lines asked about, each with its derivation.
 
     Gated on the same permission as every other MRP entity — this reads plan
     rows, and reaching them through an explanation rather than a query does not
@@ -1125,19 +1131,28 @@ async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
     plan_view so the refusal reads like every other refusal.
     """
     if not (scope.get("perms") or {}).get("mrp.report.view", False):
-        return {
-            "_fixed_text": True, "answer": "I cannot see the production plan.",
-            "kind": "denied", "reason": "no_permission",
-            "query": None, "sources": None,
-        }
-
+        return {"denied": True}
     lines = await plan_view.find_lines(
         db,
         material=planned.get("material_code"),
         month=planned.get("month"),
         week=planned.get("week_start"),
     )
-    if not lines:
+    return {"explained": [plan_view.explain(row) for row in lines]}
+
+
+async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
+    """Why the production plan says what it says."""
+    facts = await _plan_facts(db, scope, planned)
+    if facts.get("denied"):
+        return {
+            "_fixed_text": True, "answer": "I cannot see the production plan.",
+            "kind": "denied", "reason": "no_permission",
+            "query": None, "sources": None,
+        }
+
+    explained = facts["explained"]
+    if not explained:
         return {
             "_fixed_text": True, "answer": "There is no line in the plan currently in force for "
                       "that. Note that only the plan in force is readable — a "
@@ -1146,7 +1161,6 @@ async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
             "query": None, "sources": None,
         }
 
-    explained = [plan_view.explain(row) for row in lines]
     try:
         told = await assistant_llm.narrate_plan(body.message, explained)
     except assistant_llm.LlmUnavailable as exc:
@@ -1163,7 +1177,7 @@ async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
     }
 
 
-async def _answer_producible(db, scope, body, planned, actor) -> dict:
+async def _producible_facts(db, scope, product: str, exclude: list) -> dict:
     """How many of a product the material on hand would support.
 
     Gated on mrp.report.view — the same permission as every other MRP entity.
@@ -1171,34 +1185,46 @@ async def _answer_producible(db, scope, body, planned, actor) -> dict:
     calculation rather than a query does not make them less restricted.
     """
     if not (scope.get("perms") or {}).get("mrp.report.view", False):
+        return {"denied": True}
+    if not product:
+        return {"no_product": True}
+    try:
+        result = await producible_view.how_many_can_we_make(db, product, set(exclude))
+    except producible_view.AmbiguousRecipe as exc:
+        # Refused rather than resolved — see the exception's own docstring.
+        return {"ambiguous": {"product": exc.product, "options": list(exc.options)}}
+    return {"result": result}
+
+
+async def _answer_producible(db, scope, body, planned, actor) -> dict:
+    """How many of a product the material on hand would support."""
+    product = (planned.get("product") or "").strip()
+    facts = await _producible_facts(db, scope, product, planned.get("exclude") or [])
+    if facts.get("denied"):
         return {
             "_fixed_text": True, "answer": "I cannot see recipes or warehouse stock.",
             "kind": "denied", "reason": "no_permission",
             "query": None, "sources": None,
         }
 
-    product = (planned.get("product") or "").strip()
-    if not product:
+    if facts.get("no_product"):
         return {
             "_fixed_text": True, "answer": "Tell me which product — its material code works best.",
             "kind": "cannot_answer", "reason": "no_product",
             "query": None, "sources": None,
         }
 
-    try:
-        result = await producible_view.how_many_can_we_make(
-            db, product, set(planned.get("exclude") or []))
-    except producible_view.AmbiguousRecipe as exc:
-        # Refused rather than resolved — see the exception's own docstring.
+    if two := facts.get("ambiguous"):
         return {
-            "_fixed_text": True, "answer": (f"{exc.product} has {len(exc.options)} recipes marked as "
-                       f"the default ({', '.join(exc.options)}). I cannot tell "
+            "_fixed_text": True, "answer": (f"{two['product']} has {len(two['options'])} recipes marked as "
+                       f"the default ({', '.join(two['options'])}). I cannot tell "
                        f"which one applies, and picking one would give you a "
                        f"confident answer about the wrong recipe."),
             "kind": "cannot_answer", "reason": "ambiguous_recipe",
             "query": None, "sources": None,
         }
 
+    result = facts["result"]
     if result is None:
         return {
             "_fixed_text": True, "answer": (f"There is no default recipe for {product}, so there is "
@@ -1353,14 +1379,9 @@ def _vendor_left_out_note(left_out: list[dict] | None) -> list:
              f"以上合计不含已取消、已驳回和草稿单据：{zh}（按状态的数量里仍会列出）。")]
 
 
-async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dict:
-    """Everything with one vendor, per kind of document (ISS-0057).
-
-    Summarised from POs alone, with two cancelled orders in the total and no
-    currency, the answer left out agreements, invoices, PAs and credits.
-    """
-    asked = (planned.get("vendor") or "").strip()
-    shown = {e["name"] for e in schema}
+async def _vendor_summary_facts(db, scope, asked: str, shown: set) -> dict:
+    """Everything with one vendor, per kind of document (ISS-0057), or the
+    vendors the name could mean."""
     found = await cq.execute(db, {"entity": "vendor", "select": ["name"],
                                   "where": [{"field": "name", "op": "like", "value": asked}],
                                   "limit": 10}, scope)
@@ -1390,6 +1411,17 @@ async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dic
             sections[section] = out
         result["sections"] = sections
         result["left_out_of_totals"] = await _vendor_left_out(db, scope, vendor, shown)
+    return result
+
+
+async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dict:
+    """Everything with one vendor, per kind of document (ISS-0057).
+
+    Summarised from POs alone, with two cancelled orders in the total and no
+    currency, the answer left out agreements, invoices, PAs and credits.
+    """
+    result = await _vendor_summary_facts(db, scope, (planned.get("vendor") or "").strip(),
+                                         {e["name"] for e in schema})
     notes = _vendor_left_out_note(result.get("left_out_of_totals"))
     payload = {"question": body.message, "kind": "vendor_summary", **result}
     if notes:
@@ -1409,14 +1441,27 @@ async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dic
                         "complete": True}}
 
 
+async def _receiving_facts(db, scope, frm: _dt.date | None, to: _dt.date | None) -> dict:
+    """The Receiving Report's window totals, from its own crud, and how many
+    lines it lists."""
+    from app.crud import gr_report as gr_report_crud
+
+    _, total, summary, _ = await gr_report_crud.receiving_rows(
+        db, date_from=frm, date_to=to, po_ids_subq=scope["gr_po_subq"],
+        page=1, page_size=1)
+    return {"total": total,
+            "result": {"period": {"from": frm.isoformat() if frm else None,
+                                  "to": to.isoformat() if to else None},
+                       "lines": summary.lines, "receipts": summary.receipts,
+                       "orders": summary.orders, "avg_lead_days": summary.avg_lead_days}}
+
+
 async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
     """The Receiving Report's window totals, from its own crud (ISS-0021 #4, #7).
 
     Asked as a goods_receipt count it gave 101 "lines" (receipt records)
     against the report's 87 lines / 58 receipts / 56 POs / 18 days.
     """
-    from app.crud import gr_report as gr_report_crud
-
     if not scope["perms"].get("view_gr", False):
         return {"_fixed_text": True,
                 "answer": "You do not have permission to view goods receipts.",
@@ -1430,13 +1475,8 @@ async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
     else:
         frm = _dt.date.fromisoformat(planned["from"]) if planned.get("from") else None
         to = _dt.date.fromisoformat(planned["to"]) if planned.get("to") else None
-    _, total, summary, _ = await gr_report_crud.receiving_rows(
-        db, date_from=frm, date_to=to, po_ids_subq=scope["gr_po_subq"],
-        page=1, page_size=1)
-    result = {"period": {"from": frm.isoformat() if frm else None,
-                         "to": to.isoformat() if to else None},
-              "lines": summary.lines, "receipts": summary.receipts,
-              "orders": summary.orders, "avg_lead_days": summary.avg_lead_days}
+    facts = await _receiving_facts(db, scope, frm, to)
+    total, result = facts["total"], facts["result"]
     payload = {"question": body.message, "kind": "receiving_report", **result}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
@@ -1786,19 +1826,26 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
     }
 
 
-async def _answer_dashboard(db, user, body, actor, token: str | None = None) -> dict:
-    """The asker's own dashboard cards, from the Dashboard page's own code
-    (ISS-0022 #2: "my dashboard numbers" was refused as "look at the screen",
-    while each card asked singly was answered)."""
+async def _dashboard_facts(db, user, actor, token: str | None) -> dict:
+    """The asker's own dashboard cards, from the Dashboard page's own code."""
     from app.crud import dashboard as dash_crud
 
     board = await dash_crud.build(db, user.get("role", "requester"), actor, user=user, token=token)
-    result = {
+    return {
         "role": board.role,
         "kpis": [{"title": k.title, "value": k.value,
                   **({"subtitle": k.subtitle} if k.subtitle else {})} for k in board.kpis],
         **({"users_by_role": [{"role": r.role, "count": r.count} for r in board.users_by_role]}
            if board.users_by_role else {}),
+    }
+
+
+async def _answer_dashboard(db, user, body, actor, token: str | None = None) -> dict:
+    """The asker's own dashboard cards, from the Dashboard page's own code
+    (ISS-0022 #2: "my dashboard numbers" was refused as "look at the screen",
+    while each card asked singly was answered)."""
+    result = {
+        **await _dashboard_facts(db, user, actor, token),
         # What some cards really are (a fixed label, always 0, not FY).
         "rules": rule_registry.static_rules("dashboard") + [
             r for r in rule_registry.static_rules("tasks") if r["id"] == "tasks_have_no_due_date"],
