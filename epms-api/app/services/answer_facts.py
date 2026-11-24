@@ -492,9 +492,10 @@ _DELIVERY_FIELD = {"purchase_order": ("expected_delivery", "status"),
 
 
 def receivable_statuses() -> list[str]:
-    """PO statuses a goods receipt may be recorded against (GR-P-001), from
-    the receipt endpoint itself."""
-    from app.api.v1.gr import PHYSICAL_GR_PO_STATUSES, SERVICE_GR_PO_STATUSES
+    """PO statuses a goods receipt may be recorded against (GR-P-001): the
+    receipt endpoint's own (kept equal by tests/test_assistant_constants.py)."""
+    from app.services.assistant_constants import (PHYSICAL_GR_PO_STATUSES,
+                                                  SERVICE_GR_PO_STATUSES)
     return sorted(set(PHYSICAL_GR_PO_STATUSES) | set(SERVICE_GR_PO_STATUSES))
 
 
@@ -648,7 +649,8 @@ async def _prepayment_cap(db, scope, message, query, result) -> None:
         "vendors": [{"name": v["name"], "max_prepayment_pct": v["max_prepayment_pct"]}
                     for v in facts["vendors"]]})
     _say(result, "prepayment_cap", " ".join(en), "".join(zh))
-    from app.services.rule_facts import _CAN_PREPAY, _CANNOT_PREPAY
+    from app.services.assistant_constants import (CAN_PREPAY_PATTERNS as _CAN_PREPAY,
+                                                  CANNOT_PREPAY_PATTERNS as _CANNOT_PREPAY)
     caps = [Decimal(v["effective_cap"]) for v in facts["vendors"]]
     # "最大预付款百分比为空，这表示没有建立预付款政策" over a 100% system cap (ISS-0066).
     drop = _CANNOT_PREPAY if all(c > 0 for c in caps) else (

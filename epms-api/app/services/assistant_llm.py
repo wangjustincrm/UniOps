@@ -35,7 +35,7 @@ from app.services.controlled_query import _OPS_BY_KIND as cq_ops
 
 log = logging.getLogger(__name__)
 
-from app.services import guide_view, period_words, reply_language
+from app.services import assistant_constants, period_words, reply_language
 
 MODEL = "claude-haiku-4-5-20251001"
 
@@ -679,9 +679,9 @@ _PROCESS_TOOL = {
         "properties": {
             # Read from what is wired up rather than listed here, so the planner
             # is never offered a chain it cannot get, nor denied one it can.
-            "doc_type": {"type": "string", "enum": list(guide_view.SUPPORTED_PROCESSES),
+            "doc_type": {"type": "string", "enum": list(assistant_constants.SUPPORTED_PROCESSES),
                          "description": "; ".join(f"{k} = {v}" for k, v in
-                                                  guide_view.PROCESS_LABELS.items())},
+                                                  assistant_constants.PROCESS_LABELS.items())},
         },
         "required": ["doc_type"],
     },

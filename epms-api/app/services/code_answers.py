@@ -32,7 +32,7 @@ import json
 import re
 
 from app.core import doc_numbers
-from app.services import document_chain, reply_language, rule_registry
+from app.services import assistant_constants, document_chain, reply_language, rule_registry
 
 # ── Language ─────────────────────────────────────────────────────────────────
 
@@ -125,7 +125,7 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
         if not m:
             return None
         y, mo, d, seq = m.groups()
-        word = _type_word(document_chain.PREFIX_TYPES[prefix], lang)
+        word = _type_word(assistant_constants.PREFIX_TYPES[prefix], lang)
         if zh:
             return (f"{number} 的格式是 {prefix}-<年月日>-<序号>：{y}{mo}{d} 是这张{word}创建的日期"
                     f"（{int(y)} 年 {int(mo)} 月 {int(d)} 日，按创建时的 UTC 日期——多伦多时间晚上 "
@@ -199,7 +199,7 @@ async def unmatch_facts(db, scope: dict, number: str) -> dict:
     if holding is not None:
         seen = await document_chain.summary(db, scope, "pa", holding.pa_number)
         holding_pa = {"number": holding.pa_number,
-                      "status_label": document_chain._label("pa", holding.status),
+                      "status_label": assistant_constants.status_label("pa", holding.status),
                       "visible": seen is not None}
     pay = None
     if blocker is not None and blocker.code == "agreement":
@@ -207,7 +207,7 @@ async def unmatch_facts(db, scope: dict, number: str) -> dict:
         pay = await invoice_crud.payment_blocker(db, inv)
     return {
         "found": True, "number": number, "ref": inv.internal_ref,
-        "status": inv.status, "status_label": document_chain._label("invoice", inv.status),
+        "status": inv.status, "status_label": assistant_constants.status_label("invoice", inv.status),
         "match_route": inv.match_route, "agreement_number": inv.agreement_number,
         "po_number": inv.po_number, "has_po": inv.po_id is not None,
         "gr_unlink_blocked": blocker is not None,
@@ -408,8 +408,8 @@ def found_elsewhere_candidates(message: str, query: dict, result: dict) -> list[
                     misplaced.add(number.upper())
     wanted = []
     for prefix, number, *_ in doc_numbers.find_all(message):
-        doc_type = document_chain.PREFIX_TYPES[prefix]
-        home = document_chain._ENTITY[doc_type]
+        doc_type = assistant_constants.PREFIX_TYPES[prefix]
+        home = assistant_constants.DOC_TYPE_ENTITY[doc_type]
         mentioned = number.upper() in where
         if number.upper() not in misplaced and mentioned and (home == entity or rows):
             continue

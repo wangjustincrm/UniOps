@@ -37,6 +37,7 @@ from app.core.display_dates import text_date
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.ontology import REGISTRY
 from app.models.pr import PurchaseRequest
+from app.services import assistant_constants
 from app.services import assistant_llm
 from app.services import reply_language
 from app.services import doc_type_guide, guide_view, plan_view
@@ -428,7 +429,7 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
     # Whatever the planner chose, "where is it / what's next / who does it" is
     # answered in code (ISS-0030, ISS-0247, ISS-0248, ISS-0250): next_step.
     page_doc = ((context.get("doc_type"), context["doc_number"])
-                if context.get("doc_number") and context.get("doc_type") in document_chain.SUPPORTED
+                if context.get("doc_number") and context.get("doc_type") in assistant_constants.CHAIN_DOC_TYPES
                 else None)
     routed = next_step.route(body.message, page_doc)
     if routed and routed[0] == "chain":
@@ -980,14 +981,14 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     context = body.context.model_dump(exclude_none=True) if body.context else None
 
     actor = _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None
-    if doc_type not in workflow_view.SUPPORTED:
+    if doc_type not in assistant_constants.WORKFLOW_DOC_TYPES:
         # "协议 … 这个月的服务确认了吗？" got "I can only trace approvals for
         # PR, PO, PA" (ISS-0022 #1). A rule question gets the rules.
         if rescued := await _rules_instead(db, token, body, actor):
             return rescued
         return {
             "_fixed_text": True, "answer": f"I can only trace approvals for "
-                      f"{', '.join(t.upper() for t in workflow_view.SUPPORTED)}.",
+                      f"{', '.join(t.upper() for t in assistant_constants.WORKFLOW_DOC_TYPES)}.",
             "kind": "cannot_answer", "reason": "not_supported",
             "query": None, "sources": None,
         }
@@ -1063,11 +1064,11 @@ async def _not_found_facts(db, scope, doc_type: str, asked: str) -> dict:
     """The number as stored, and the real numbers one slip away from it."""
     entity = {"pr": "purchase_request", "po": "purchase_order",
               "pa": "payment_application"}.get(doc_type)
-    stored = workflow_view.doc_numbers.normalize(doc_type.upper(), asked)
+    stored = doc_numbers.normalize(doc_type.upper(), asked)
     near = []
     if entity and entity in REGISTRY:
         near = await cq.near_document_numbers(
-            db, REGISTRY[entity], scope, workflow_view.number_attr(doc_type), stored)
+            db, REGISTRY[entity], scope, assistant_constants.WORKFLOW_NUMBER_ATTR[doc_type], stored)
     return {"stored": stored, "near": near}
 
 
@@ -1113,7 +1114,7 @@ async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> d
     # printed (ISS-0102): the inbox's own types become its headers, other
     # modules' a readable name. An EPMS type the inbox has no header for is
     # shown by the page as its key, and stays so.
-    known = {t["type"] for t in elsewhere} | set(guide_view.TASK_TYPE_LABELS)
+    known = {t["type"] for t in elsewhere} | set(assistant_constants.TASK_TYPE_LABELS)
     return {
         "answer": guide_view.with_task_labels(told["text"], known),
         "kind": "tasks", "query": None,
@@ -1281,7 +1282,7 @@ async def _answer_doc_types(db, body, planned, actor, token: str | None = None) 
     meant the people most likely to ask were the ones who could not.
     """
     doc_type = (planned.get("doc_type") or "").lower()
-    if doc_type not in doc_type_guide.SUPPORTED:
+    if doc_type not in assistant_constants.DOC_TYPE_GUIDE_KINDS:
         if rescued := await _rules_instead(db, token, body, actor):
             return rescued
         return {
@@ -1568,7 +1569,7 @@ async def _answer_report_lineage(db, scope, token, body, planned, actor) -> dict
     and a direct query cannot disagree about who may see them.
     """
     report = (planned.get("report") or "").lower()
-    if report not in report_lineage.SUPPORTED:
+    if report not in assistant_constants.REPORT_LINEAGE_REPORTS:
         return {
             "_fixed_text": True, "answer": ("I can explain how the Budget Dashboard's Plan vs Actual "
                        "figures are arrived at. I do not have the workings of "
@@ -1606,14 +1607,14 @@ async def _answer_process(db, user, token, body, planned, actor) -> dict:
     if doc_type in oa_guide.PROCESSES:
         # OA chains carry OA's approval facts, not EPMS's (ISS-0213).
         return await _answer_oa_chains(db, token, body, [doc_type])
-    if (doc_type not in guide_view.SUPPORTED_PROCESSES
-            and doc_type in doc_type_guide.SUPPORTED):
+    if (doc_type not in assistant_constants.SUPPORTED_PROCESSES
+            and doc_type in assistant_constants.DOC_TYPE_GUIDE_KINDS):
         # A goods receipt or an invoice has no approval chain, but asked "how
         # does a GR work" the planner still reached for this route, and the
         # reply was only the list of processes (ISS-0029). The document guide
         # carries how it works, so answer from that.
         return await _answer_doc_types(db, body, {"doc_type": doc_type}, actor, token=token)
-    if doc_type not in guide_view.SUPPORTED_PROCESSES:
+    if doc_type not in assistant_constants.SUPPORTED_PROCESSES:
         if rescued := await _rules_instead(db, token, body, actor):
             return rescued
         return {
@@ -1621,7 +1622,7 @@ async def _answer_process(db, user, token, body, planned, actor) -> dict:
             # PO sign-off) or name one that is not.
             "_fixed_text": True,
             "answer": "I can describe these approval processes: "
-                      + ", ".join(guide_view.PROCESS_LABELS.values()) + ".",
+                      + ", ".join(assistant_constants.PROCESS_LABELS.values()) + ".",
             "kind": "cannot_answer", "reason": "not_supported",
             "query": None, "sources": None,
         }
@@ -1798,7 +1799,7 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
     action = planned.get("action")
     context = body.context.model_dump(exclude_none=True) if body.context else None
     ctx_id = (context or {}).get("doc_id") if (context or {}).get("doc_type") == "po" else None
-    if action not in po_action_check.ACTIONS:
+    if action not in assistant_constants.PO_ACTIONS:
         return await _answer_rules(db, token, body, ["po"], actor)
     facts = await _po_check_facts(db, user, token, scope, planned.get("doc_number"), ctx_id,
                                   action)
@@ -1981,7 +1982,7 @@ async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: di
             not doc_type or context.get("doc_type") == doc_type):
         # "这张单从请购到付款到哪一步了？" on the document's own page.
         number, doc_type = context["doc_number"], context.get("doc_type") or doc_type
-    if doc_type not in document_chain.SUPPORTED:
+    if doc_type not in assistant_constants.CHAIN_DOC_TYPES:
         return {"_fixed_text": True,
                 "answer": "I can follow the chain from a purchase request, purchase "
                           "order, goods receipt, invoice, payment application or "

@@ -51,7 +51,8 @@ import sqlalchemy as sa
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
 from app.services import controlled_query as cq
-from app.services import code_answers, document_chain, question_routes, rule_registry
+from app.services import (
+    assistant_constants, code_answers, document_chain, question_routes, rule_registry)
 
 log = logging.getLogger(__name__)
 
@@ -160,7 +161,7 @@ async def placement_facts(db, scope, number: str) -> dict | None:
     None when the caller cannot see the PO (or it does not exist)."""
     from sqlalchemy import select
 
-    from app.crud.current_step import role_label
+    from app.services.assistant_constants import role_label
     from app.models.approval import ApprovalEvent
     from app.models.user import User
 
@@ -414,7 +415,7 @@ async def pa_brief_facts(db, scope, number: str) -> dict | None:
             "currency": pa.currency,
             "payment_amount": None if pa.payment_amount is None else str(pa.payment_amount),
             "status": pa.status,
-            "status_label": document_chain.STATUS_LABELS.get("pa", {}).get(pa.status) or pa.status,
+            "status_label": assistant_constants.STATUS_LABELS.get("pa", {}).get(pa.status) or pa.status,
             "paid": pa.status in ("processed", "paid") or pa.paid_at is not None}
 
 

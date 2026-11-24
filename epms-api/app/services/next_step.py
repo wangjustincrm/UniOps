@@ -31,10 +31,9 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
-from app.crud.current_step import ROLE_LABELS
 from app.models.task import Task
 from app.models.user import User
-from app.services.guide_view import TASK_TYPE_LABELS
+from app.services.assistant_constants import ROLE_LABELS, TASK_TYPE_LABELS
 
 
 @dataclass(frozen=True)
