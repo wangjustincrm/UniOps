@@ -32,6 +32,12 @@ What triggers a supplement is the query's shape (entity, rows, fields) and,
 where the shape alone cannot tell "how much was received" from "what status",
 a few words of the question (_ASKS). Those lists are deliberately short and
 both-language; a miss costs only the extra sentence, never a wrong one.
+
+Facts and words are kept apart (assistant split, step 3.2, 2026-11-24): each
+lookup is a `*_facts` function that reads the data and returns plain values
+(dicts, lists, strings — never ORM objects), and the wording beside it builds
+its sentences from that result alone. The facts functions are what the owning
+module will serve; the wording moves to assistant-api. Behaviour is unchanged.
 """
 from __future__ import annotations
 
@@ -242,15 +248,27 @@ async def _receipt_lines(db, scope, message, query, result) -> None:
     numbers = await _numbers(db, scope, query, result, (field,))
     if not numbers or len(numbers) > _MAX_DOCS:
         return
-    lines = await _rows(db, scope, {
+    lines = await receipt_lines_facts(db, scope, numbers)
+    if not lines:
+        return
+    _from_code(result, "receipt_lines", lines)
+    en, zh = receipt_lines_sentences(numbers, lines)
+    if en:
+        _say(result, "receipt_lines", " ".join(en), "".join(zh))
+        _overrule(result, "receipt_lines", _NO_QUANTITIES)
+
+
+async def receipt_lines_facts(db, scope, numbers: list[str]) -> list[dict]:
+    """The lines of these receipts, as the caller may see them."""
+    return await _rows(db, scope, {
         "entity": "gr_line",
         "select": ["receipt.number", "receipt.currency", "receipt.po_number", "description",
                    "qty_counted", "unit", "condition", "line_total"],
         "where": [{"field": "receipt.number", "op": "in", "value": numbers}],
         "order_by": {"field": "sort_order"}, "limit": 100})
-    if not lines:
-        return
-    _from_code(result, "receipt_lines", lines)
+
+
+def receipt_lines_sentences(numbers: list[str], lines: list[dict]) -> tuple[list[str], list[str]]:
     en, zh = [], []
     for number in numbers:
         mine = [r for r in lines if r["receipt.number"] == number]
@@ -267,9 +285,7 @@ async def _receipt_lines(db, scope, message, query, result) -> None:
                   + "; ".join(parts_en) + ".")
         zh.append(f"{number}{'（' + po + '）' if po else ''}收货 {len(mine)} 行，金额 {cur} "
                   f"{_money(value)}：" + "；".join(parts_en) + "。")
-    if en:
-        _say(result, "receipt_lines", " ".join(en), "".join(zh))
-        _overrule(result, "receipt_lines", _NO_QUANTITIES)
+    return en, zh
 
 
 # "结果中未包含每次收货的数量明细。如需了解具体收货数量，请查看收货单的详情" (ISS-0031),
@@ -290,6 +306,14 @@ _NO_QUANTITIES = (
 
 _PO_FIELDS = {"purchase_order": ("number",), "invoice": ("po_number", "order.number"),
               "invoice_allocation": ("order.number",), "po_line": ("order.number",)}
+
+
+async def po_match_facts(db, scope, numbers: list[str]) -> list[dict]:
+    """Each PO against its invoices and receipts (po_match_view.compare), for
+    the POs the caller may see."""
+    from app.services import po_match_view
+
+    return [v for v in [await po_match_view.compare(db, scope, n) for n in numbers] if v]
 
 
 async def _po_match(db, scope, message, query, result) -> None:
@@ -314,7 +338,7 @@ async def _po_match(db, scope, message, query, result) -> None:
     numbers = await _numbers(db, scope, query, result, fields)
     if not numbers or len(numbers) > 2:
         return
-    views = [v for v in [await po_match_view.compare(db, scope, n) for n in numbers] if v]
+    views = await po_match_facts(db, scope, numbers)
     if not views:
         return
     _from_code(result, "po_vs_invoices", views)
@@ -376,10 +400,21 @@ async def _agreement_ceiling(db, scope, message, query, result) -> None:
     numbers = await _numbers(db, scope, query, result, ("number",))
     if not numbers or len(numbers) > _MAX_DOCS:
         return
-    rows = await _rows(db, scope, {
+    rows = await agreement_ceiling_facts(db, scope, numbers)
+    en, zh = agreement_ceiling_sentences(rows)
+    if en:
+        _from_code(result, "agreement_ceiling", rows)
+        _say(result, "agreement_ceiling", " ".join(en), "".join(zh))
+
+
+async def agreement_ceiling_facts(db, scope, numbers: list[str]) -> list[dict]:
+    return await _rows(db, scope, {
         "entity": "purchase_agreement",
         "select": ["number", "not_to_exceed", "consumed_amount", "remaining_amount", "currency"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
+
+
+def agreement_ceiling_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
     en, zh = [], []
     for r in rows:
         cur = r.get("currency") or ""
@@ -394,9 +429,7 @@ async def _agreement_ceiling(db, scope, message, query, result) -> None:
                       f"{cur} {used}, remaining {cur} {_money(r.get('remaining_amount'))} (before tax).")
             zh.append(f"{r['number']}：Not to Exceed 上限 {cur} {_money(r['not_to_exceed'])}，已使用 "
                       f"{cur} {used}，剩余 {cur} {_money(r.get('remaining_amount'))}（税前）。")
-    if en:
-        _from_code(result, "agreement_ceiling", rows)
-        _say(result, "agreement_ceiling", " ".join(en), "".join(zh))
+    return en, zh
 
 
 # ── ISS-0021 #5: the year-on-year change, said by code ───────────────────────
@@ -531,12 +564,21 @@ async def _part_without_orders(db, scope, message, query, result) -> dict | None
              and c.get("op") == "eq" and isinstance(c.get("value"), str)]
     if len(codes) != 1:
         return None
+    p = await part_facts(db, scope, codes[0].strip())
+    if not p:
+        return None
+    return part_without_orders_reply(p)
+
+
+async def part_facts(db, scope, code: str) -> dict | None:
+    """The catalog entry for this part code, or None."""
     parts = await _rows(db, scope, {
         "entity": "part", "select": ["code", "name", "supplier", "unit_price", "unit"],
-        "where": [{"field": "code", "op": "eq", "value": codes[0].strip()}]})
-    if not parts:
-        return None
-    p = parts[0]
+        "where": [{"field": "code", "op": "eq", "value": code}]})
+    return parts[0] if parts else None
+
+
+def part_without_orders_reply(p: dict) -> dict:
     return {"_fixed_text": True, "kind": "answer",
             "answer": (f"{p['code']} ({p['name']}) is in the Parts Catalog — supplier "
                        f"{p['supplier']}, catalog price CAD {_money(p['unit_price'])} per "
@@ -549,9 +591,27 @@ async def _part_without_orders(db, scope, message, query, result) -> dict | None
 
 # ── ISS-0021 #6 / ISS-0066: the prepayment cap that applies ──────────────────
 
-async def _prepayment_cap(db, scope, message, query, result) -> None:
+async def prepayment_cap_facts(db, scope, names: list[str]) -> dict | None:
+    """The prepayment cap that applies to each vendor: its own Max Prepayment %
+    or, without one, the system cap (app.core.prepayment_cap.effective_cap).
+    None when none of the vendors is visible."""
     from app.core.prepayment_cap import effective_cap
 
+    rows = await _rows(db, scope, {"entity": "vendor", "select": ["name", "max_prepayment_pct"],
+                                   "where": [{"field": "name", "op": "in", "value": names}]})
+    if not rows:
+        return None
+    from app.api.v1.pa import _get_prepayment_config
+    system = (await _get_prepayment_config(db)).max_prepayment_pct
+    vendors = []
+    for r in rows:
+        cap, source = effective_cap(r.get("max_prepayment_pct"), system)
+        vendors.append({"name": r.get("name"), "max_prepayment_pct": r.get("max_prepayment_pct"),
+                        "effective_cap": str(cap), "source": source})
+    return {"system_cap_pct": str(system), "vendors": vendors}
+
+
+async def _prepayment_cap(db, scope, message, query, result) -> None:
     if result.get("entity") != "vendor" or not _detail(result):
         return
     if not (asks("prepay", message) or "max_prepayment_pct" in (query.get("select") or [])):
@@ -559,16 +619,14 @@ async def _prepayment_cap(db, scope, message, query, result) -> None:
     names = await _numbers(db, scope, query, result, ("name",))
     if not names or len(names) > _MAX_DOCS:
         return
-    rows = await _rows(db, scope, {"entity": "vendor", "select": ["name", "max_prepayment_pct"],
-                                   "where": [{"field": "name", "op": "in", "value": names}]})
-    if not rows:
+    facts = await prepayment_cap_facts(db, scope, names)
+    if not facts:
         return
-    from app.api.v1.pa import _get_prepayment_config
-    system = (await _get_prepayment_config(db)).max_prepayment_pct
     en, zh = [], []
-    for r in rows:
-        own = r.get("max_prepayment_pct")
-        cap, source = effective_cap(own, system)
+    for v in facts["vendors"]:
+        r = {"name": v["name"]}
+        own = v["max_prepayment_pct"]
+        cap, source = Decimal(v["effective_cap"]), v["source"]
         if source == "system":
             en.append(f"{r['name']} has no Max Prepayment % of its own, so the system cap in "
                       f"Admin Panel → Prepayment Config applies: {_qty(cap)}%"
@@ -584,10 +642,14 @@ async def _prepayment_cap(db, scope, message, query, result) -> None:
             zh.append(f"{r['name']}：Max Prepayment % 为 {_qty(own)}"
                       + (f"，但不能超过系统上限 {_qty(cap)}%" if capped else "")
                       + ("，可以预付，最多到这个比例。" if cap > 0 else "，不能预付。"))
-    _from_code(result, "prepayment_cap", {"system_cap_pct": str(system), "vendors": rows})
+    # What the narrator is handed: the vendors as read (name, own %), as before.
+    _from_code(result, "prepayment_cap", {
+        "system_cap_pct": facts["system_cap_pct"],
+        "vendors": [{"name": v["name"], "max_prepayment_pct": v["max_prepayment_pct"]}
+                    for v in facts["vendors"]]})
     _say(result, "prepayment_cap", " ".join(en), "".join(zh))
     from app.services.rule_facts import _CAN_PREPAY, _CANNOT_PREPAY
-    caps = [effective_cap(r.get("max_prepayment_pct"), system)[0] for r in rows]
+    caps = [Decimal(v["effective_cap"]) for v in facts["vendors"]]
     # "最大预付款百分比为空，这表示没有建立预付款政策" over a 100% system cap (ISS-0066).
     drop = _CANNOT_PREPAY if all(c > 0 for c in caps) else (
         _CAN_PREPAY if all(c == 0 for c in caps) else ())
@@ -596,14 +658,10 @@ async def _prepayment_cap(db, scope, message, query, result) -> None:
 
 # ── ISS-0059: invoices of paid PAs ───────────────────────────────────────────
 
-async def _paid_pa_invoices(db, scope, message, query, result) -> None:
-    if result.get("entity") != "invoice":
-        return
-    used = {c.get("field") for c in query.get("where") or []} | set(query.get("select") or [])
-    if "pa_payment_shown" not in used:
-        return
-    # The invoices this query matched — its own filters (a vendor, a period
-    # ...), not every invoice in the system.
+async def paid_pa_invoices_facts(db, scope, query: dict) -> dict:
+    """Of the invoices this query matched (its own filters — a vendor, a period
+    — not every invoice), how many are on prepayment PAs and how many on
+    others: {"prepayment": n, "other": m}."""
     where = list(query.get("where") or [])
     if not any(c.get("field") == "pa_payment_shown" for c in where):
         where = [*where, {"field": "pa_payment_shown", "op": "eq", "value": False}]
@@ -616,8 +674,17 @@ async def _paid_pa_invoices(db, scope, message, query, result) -> None:
         return int((rows[0] if rows else {}).get("count") or 0)
     total = await count([])
     prepay = await count([{"field": "pa_type", "op": "eq", "value": "prepayment"}])
-    regular = total - prepay
-    by_kind = {"prepayment": prepay, "other": regular}
+    return {"prepayment": prepay, "other": total - prepay}
+
+
+async def _paid_pa_invoices(db, scope, message, query, result) -> None:
+    if result.get("entity") != "invoice":
+        return
+    used = {c.get("field") for c in query.get("where") or []} | set(query.get("select") or [])
+    if "pa_payment_shown" not in used:
+        return
+    by_kind = await paid_pa_invoices_facts(db, scope, query)
+    prepay, regular = by_kind["prepayment"], by_kind["other"]
     _from_code(result, "invoices_by_pa_kind", by_kind)
     _say(result, "paid_pa_invoice_status",
          f"Paying a PA marks its invoices Paid — or Partially Paid when the PA is a prepayment "
@@ -660,10 +727,22 @@ _SENT_TO_VENDOR = (
 async def say_how_placed(db, scope, numbers: list[str], result: dict) -> None:
     """How each PO was placed, said first; a sentence saying the vendor has
     it is taken out — EPMS records at most that an email was sent."""
-    rows = await _rows(db, scope, {
+    rows = await how_placed_facts(db, scope, numbers)
+    en, zh = how_placed_sentences(rows)
+    if en:
+        _say(result, "issued_is_not_received", " ".join(en), "".join(zh))
+        _overrule(result, "issued_is_not_received", _SENT_TO_VENDOR, opening=True)
+
+
+async def how_placed_facts(db, scope, numbers: list[str]) -> list[dict]:
+    """Status, how and when each PO was placed, and to which email."""
+    return await _rows(db, scope, {
         "entity": "purchase_order",
         "select": ["number", "status", "place_order_method", "place_order_email_to", "placed_at"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
+
+
+def how_placed_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
     en, zh = [], []
     for r in rows:
         when = text_date(r.get("placed_at"))
@@ -689,9 +768,7 @@ async def say_how_placed(db, scope, numbers: list[str], result: dict) -> None:
         else:
             en.append(f"{r['number']} has not been placed with the vendor yet.")
             zh.append(f"{r['number']} 还没有向供应商下单。")
-    if en:
-        _say(result, "issued_is_not_received", " ".join(en), "".join(zh))
-        _overrule(result, "issued_is_not_received", _SENT_TO_VENDOR, opening=True)
+    return en, zh
 
 
 # ── ISS-0043 / ISS-0066: when a PA was paid, from which account, remittance ──
@@ -710,8 +787,7 @@ async def _pa_payment(db, scope, message, query, result) -> None:
 async def say_payment(db, scope, numbers: list[str], message: str, result: dict) -> None:
     """When each PA was paid, from which account, and its remittance advice,
     said first; the narrator's sentences that deny what was read go."""
-    facts = [await payment_facts(db, scope, n) for n in numbers]
-    facts = [f for f in facts if f]
+    facts = await payments_facts(db, scope, numbers)
     if not facts:
         return
     _from_code(result, "payment", facts)
@@ -757,6 +833,12 @@ _NO_REMITTANCE_SENT = [
     r"汇款(通知|单)?\S{0,8}(没有|未|尚未|还没)(有)?(发|发送)", r"(没有|未|尚未)(发|发送)\S{0,6}汇款",
     r"\bno remittance\b", r"\bremittance\b[^.]{0,40}\b(not|n't)\s+(been\s+)?(sent|emailed)\b"]
 _PAID = [r"(?<![未没])已经?(付款|支付|付清)", r"\b(was|has been|have been)\s+paid\b"]
+
+
+async def payments_facts(db, scope, numbers: list[str]) -> list[dict]:
+    """payment_facts for each PA the caller may see, in the order asked."""
+    facts = [await payment_facts(db, scope, n) for n in numbers]
+    return [f for f in facts if f]
 
 
 async def payment_facts(db, scope, pa_number: str) -> dict | None:
@@ -864,11 +946,22 @@ async def _invoice_requester(db, scope, message, query, result) -> None:
     numbers = await _numbers(db, scope, query, result, ("internal_ref",))
     if not numbers or len(numbers) > 3:
         return
-    rows = await _rows(db, scope, {
+    rows = await invoice_requester_facts(db, scope, numbers)
+    en, zh = invoice_requester_sentences(rows)
+    if en:
+        _say(result, "invoice_requester", " ".join(en), "".join(zh))
+
+
+async def invoice_requester_facts(db, scope, numbers: list[str]) -> list[dict]:
+    """Each invoice's PO, the PR behind it and that PR's requester."""
+    return await _rows(db, scope, {
         "entity": "invoice",
         "select": ["internal_ref", "po_number", "order.pr_number",
                    "order.originating_pr.requester_full_name"],
         "where": [{"field": "internal_ref", "op": "in", "value": numbers}]})
+
+
+def invoice_requester_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
     en, zh = [], []
     for r in rows:
         who, pr = r.get("order.originating_pr.requester_full_name"), r.get("order.pr_number")
@@ -881,8 +974,7 @@ async def _invoice_requester(db, scope, message, query, result) -> None:
             en.append(f"{r['internal_ref']} bills {r['po_number']}, which has no EPMS purchase "
                       f"request behind it, so there is no requester to name.")
             zh.append(f"{r['internal_ref']} 对应 {r['po_number']}，该 PO 没有 EPMS 请购单，所以没有申请人。")
-    if en:
-        _say(result, "invoice_requester", " ".join(en), "".join(zh))
+    return en, zh
 
 
 _SUPPLEMENTS = (_receipt_lines, _po_match, _agreement_ceiling, _prepayment_cap,
@@ -909,4 +1001,8 @@ async def supplement(db, scope: dict, message: str, query: dict, result: dict) -
 
 
 __all__ = ["supplement", "with_year_on_year", "payment_facts", "payment_sentences",
-           "say_payment", "say_how_placed", "settle", "without_opinions", "asks", "doc_numbers"]
+           "say_payment", "say_how_placed", "settle", "without_opinions", "asks", "doc_numbers",
+           # the facts half (assistant split, step 3.2)
+           "receipt_lines_facts", "po_match_facts", "agreement_ceiling_facts", "part_facts",
+           "prepayment_cap_facts", "paid_pa_invoices_facts", "how_placed_facts",
+           "payments_facts", "invoice_requester_facts"]
