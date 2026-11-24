@@ -902,6 +902,20 @@ async def _resolve_pr(db, scope, number: str | None, context: dict | None):
     return pr
 
 
+async def _gate_facts(db, user, token, scope, number: str | None,
+                      context: dict | None) -> dict | None:
+    """The PR the question is about and what its gates say. None: no such PR
+    for this caller."""
+    pr = await _resolve_pr(db, scope, number, context)
+    if pr is None:
+        return None
+    # The same endpoint the UI would call: both halves of the gates, all of them
+    # evaluated rather than stopping at the first.
+    result = await run_preflight(doc_type="pr", doc_id=str(pr.id), db=db, user=user,
+                                 token=token, action="submit")
+    return {"number": pr.number, "result": result}
+
+
 async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
     """Run the real gates and explain them. No guessing at the reason."""
     doc_type = planned.get("doc_type", "pr")
@@ -915,8 +929,8 @@ async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
         return (await _rules_instead(db, token, body, actor)
                 or _no_rule_reply())
 
-    pr = await _resolve_pr(db, scope, planned.get("doc_number"), context)
-    if pr is None:
+    facts = await _gate_facts(db, user, token, scope, planned.get("doc_number"), context)
+    if facts is None:
         asked = planned.get("doc_number")
         if not asked and (rescued := await _rules_instead(db, token, body, actor)):
             return rescued
@@ -928,12 +942,9 @@ async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
             "query": None, "sources": None,
         }
 
-    # The same endpoint the UI would call: both halves of the gates, all of them
-    # evaluated rather than stopping at the first.
-    result = await run_preflight(doc_type="pr", doc_id=str(pr.id), db=db, user=user,
-                                 token=token, action="submit")
+    number, result = facts["number"], facts["result"]
     try:
-        told = await assistant_llm.narrate_preflight(body.message, pr.number, result)
+        told = await assistant_llm.narrate_preflight(body.message, number, result)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(
@@ -946,9 +957,21 @@ async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
         "query": None,
         # The receipt for a gate question is the gate list itself.
         "preflight": result,
-        "sources": {"document": pr.number, "allowed": result["allowed"],
+        "sources": {"document": number, "allowed": result["allowed"],
                     "complete": result["complete"]},
     }
+
+
+async def _workflow_facts(db, scope, token, doc_type: str, number: str | None,
+                          ctx_id: str | None, *, number_only: bool) -> dict | None:
+    """The document and, unless only its number is wanted, its chain and
+    history. None: no such document for this caller."""
+    doc = await workflow_view.resolve(db, scope, doc_type, number, ctx_id)
+    if doc is None:
+        return None
+    if number_only:
+        return {"number": getattr(doc, "pa_number", None) or getattr(doc, "number")}
+    return {"view": await workflow_view.build(db, doc_type, doc, token)}
 
 
 async def _answer_workflow_question(db, user, token, scope, body, planned) -> dict:
@@ -972,8 +995,10 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     # Fall back to the document on screen only when it is the same type, so
     # "who is this with?" on a PO page cannot resolve to an unrelated PR.
     ctx_id = (context or {}).get("doc_id") if (context or {}).get("doc_type") == doc_type else None
-    doc = await workflow_view.resolve(db, scope, doc_type, planned.get("doc_number"), ctx_id)
-    if doc is None:
+    asks_next = next_step.asks_next(body.message)
+    facts = await _workflow_facts(db, scope, token, doc_type, planned.get("doc_number"),
+                                  ctx_id, number_only=asks_next)
+    if facts is None:
         asked = planned.get("doc_number")
         # No document named and none on screen: a general question ("what do
         # I see if someone else approved first?") gets the rule rather than
@@ -989,16 +1014,16 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
             "query": None, "sources": None,
         }
 
-    if next_step.asks_next(body.message):
+    if asks_next:
         # "下一步该谁做什么" is not answered from one document's approval: an
         # approved PR "needs no further action" while its PA waits to be paid
         # (ISS-0030). The chain, with the next step worked out in code.
-        number = getattr(doc, "pa_number", None) or getattr(doc, "number")
         context = body.context.model_dump(exclude_none=True) if body.context else {}
         return await _answer_trace(db, scope, body,
-                                   {"doc_type": doc_type, "doc_number": number}, context, actor)
+                                   {"doc_type": doc_type, "doc_number": facts["number"]},
+                                   context, actor)
 
-    view = await workflow_view.build(db, doc_type, doc, token)
+    view = facts["view"]
     try:
         told = await assistant_llm.narrate_workflow(body.message, view)
     except assistant_llm.LlmUnavailable as exc:
@@ -1034,9 +1059,8 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     }
 
 
-async def _not_found(db, scope, doc_type: str, asked: str) -> str:
-    """"I could not find X", with the real numbers one slip away — "did you
-    mean …" was promised and the workflow route never offered it (ISS-0024)."""
+async def _not_found_facts(db, scope, doc_type: str, asked: str) -> dict:
+    """The number as stored, and the real numbers one slip away from it."""
     entity = {"pr": "purchase_request", "po": "purchase_order",
               "pa": "payment_application"}.get(doc_type)
     stored = workflow_view.doc_numbers.normalize(doc_type.upper(), asked)
@@ -1044,6 +1068,14 @@ async def _not_found(db, scope, doc_type: str, asked: str) -> str:
     if entity and entity in REGISTRY:
         near = await cq.near_document_numbers(
             db, REGISTRY[entity], scope, workflow_view.number_attr(doc_type), stored)
+    return {"stored": stored, "near": near}
+
+
+async def _not_found(db, scope, doc_type: str, asked: str) -> str:
+    """"I could not find X", with the real numbers one slip away — "did you
+    mean …" was promised and the workflow route never offered it (ISS-0024)."""
+    facts = await _not_found_facts(db, scope, doc_type, asked)
+    stored, near = facts["stored"], facts["near"]
     if near:
         return f"I could not find {stored}. Did you mean {', '.join(near)}?"
     return f"I could not find {stored}."
@@ -1712,6 +1744,15 @@ async def _refusal(db, token, body, planned, actor) -> dict:
     }
 
 
+async def _po_check_facts(db, user, token, scope, number: str | None, ctx_id: str | None,
+                          action: str) -> dict | None:
+    """The PO and what its checks say. None: no such PO for this caller."""
+    po = await workflow_view.resolve(db, scope, "po", number, ctx_id)
+    if po is None:
+        return None
+    return {"number": po.number, "result": await po_action_check.check(db, user, po, action, token)}
+
+
 async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict:
     """Why a PA, a GR or a sign-off cannot be done on this PO (ISS-0017)."""
     action = planned.get("action")
@@ -1719,8 +1760,9 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
     ctx_id = (context or {}).get("doc_id") if (context or {}).get("doc_type") == "po" else None
     if action not in po_action_check.ACTIONS:
         return await _answer_rules(db, token, body, ["po"], actor)
-    po = await workflow_view.resolve(db, scope, "po", planned.get("doc_number"), ctx_id)
-    if po is None:
+    facts = await _po_check_facts(db, user, token, scope, planned.get("doc_number"), ctx_id,
+                                  action)
+    if facts is None:
         asked = planned.get("doc_number")
         if not asked and (rescued := await _rules_instead(db, token, body, actor)):
             return rescued
@@ -1730,16 +1772,16 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
             "kind": "cannot_answer", "reason": "document_not_found",
             "query": None, "sources": None,
         }
-    result = await po_action_check.check(db, user, po, action, token)
+    number, result = facts["number"], facts["result"]
     try:
-        told = await assistant_llm.narrate_preflight(body.message, po.number, result)
+        told = await assistant_llm.narrate_preflight(body.message, number, result)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(db, actor, "narrate_preflight", told.get("usage") or {})
     return {
         "answer": told["text"], "kind": "preflight", "query": None,
         "preflight": result,
-        "sources": {"document": po.number, "allowed": result["allowed"],
+        "sources": {"document": number, "allowed": result["allowed"],
                     "complete": result["complete"]},
     }
 
@@ -1873,6 +1915,15 @@ def _answer_who_am_i(me: dict | None) -> dict:
 
 # ── A purchase from requisition to payment (ISS-0030) ────────────────────────
 
+async def _trace_facts(db, scope, doc_type: str, number: str) -> dict | None:
+    """The chain around one document and the open tasks on its documents.
+    None: no such document for this caller."""
+    chain = await document_chain.build(db, scope, doc_type, number)
+    if not chain["found"]:
+        return None
+    return {"chain": chain, "tasks": await next_step.open_tasks(db, chain)}
+
+
 async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: dict,
                         actor) -> dict:
     """The whole chain around one document, each document within its own
@@ -1896,14 +1947,14 @@ async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: di
                 "kind": "cannot_answer", "reason": "document_not_found",
                 "query": None, "sources": None}
 
-    chain = await document_chain.build(db, scope, doc_type, number)
-    if not chain["found"]:
+    facts = await _trace_facts(db, scope, doc_type, number)
+    if facts is None:
         return {"_fixed_text": True, "answer": f"I could not find {number}.",
                 "kind": "cannot_answer", "reason": "document_not_found",
                 "query": None, "sources": None}
     # Where it stands and who acts next: from the chain and the open tasks on
     # its documents, in code, added under the narration (ISS-0030).
-    tasks = await next_step.open_tasks(db, chain)
+    chain, tasks = facts["chain"], facts["tasks"]
     english, chinese = next_step.for_chain(chain, tasks)
     try:
         told = await assistant_llm.narrate_chain(
