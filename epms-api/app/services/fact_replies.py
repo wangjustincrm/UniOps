@@ -32,6 +32,12 @@ Every read goes through the caller's gates: documents via
 document_chain.find (the entity's permission and row scope), figures via the
 controlled query (both gates). What the caller may not see is left to the
 ordinary route, which says so.
+
+Facts and words are kept apart (assistant split, step 3.2, 2026-11-24): each
+`*_facts` function reads the data and returns plain JSON values only — no ORM
+objects, no sentences — so it can later be served by the module that owns the
+data; the functions that write the reply take those facts and do no reading of
+their own. Behaviour is unchanged.
 """
 from __future__ import annotations
 
@@ -149,13 +155,86 @@ async def answer(db, scope: dict, message: str, context: dict | None,
 
 # ── ISS-0045: how a PO was placed, to whom, when ─────────────────────────────
 
-async def _placement(db, scope, message, numbers, context) -> dict | None:
+async def placement_facts(db, scope, number: str) -> dict | None:
+    """How a PO was placed: its placement record and its latest issue event.
+    None when the caller cannot see the PO (or it does not exist)."""
     from sqlalchemy import select
 
     from app.crud.current_step import role_label
     from app.models.approval import ApprovalEvent
     from app.models.user import User
 
+    po, _why = await document_chain.find(db, scope, "po", number)
+    if po is None:
+        return None
+    event = (await db.execute(
+        select(ApprovalEvent, User.full_name)
+        .outerjoin(User, User.id == ApprovalEvent.actor_id)
+        .where(ApprovalEvent.document_type == "po", ApprovalEvent.document_id == po.id,
+               ApprovalEvent.action == "issue")
+        .order_by(ApprovalEvent.created_at.desc()).limit(1))).first()
+    issuer_name, issuer_role_label, issue_event_at = None, None, None
+    if event is not None:
+        issuer_name = event[1]
+        issuer_role_label = role_label(event[0].actor_role) if event[0].actor_role else None
+        issue_event_at = event[0].created_at.isoformat() if event[0].created_at else None
+    return {"found": True, "number": po.number, "status": po.status,
+            "method": po.place_order_method, "email_to": po.place_order_email_to,
+            "reference": po.place_order_reference,
+            "placed_at": po.placed_at.isoformat() if po.placed_at else None,
+            "issue_event_at": issue_event_at, "issued": event is not None,
+            "issuer_name": issuer_name, "issuer_role_label": issuer_role_label}
+
+
+def _moment(iso: str | None) -> datetime | None:
+    return datetime.fromisoformat(iso) if iso else None
+
+
+def placement_sentences(f: dict) -> tuple[str, str]:
+    """(English, Chinese) reply for placement_facts — words only, no reading."""
+    who, role = f["issuer_name"], f["issuer_role_label"]
+    when = _local(_moment(f["placed_at"]) or (_moment(f["issue_event_at"]) if f["issued"] else None))
+    method = f["method"]
+    n = f["number"]
+    status = f["status"]
+    by_en = f" by {who}" + (f" ({role})" if role else "") if who else ""
+    by_zh = f"由 {who}" + (f"（{role}）" if role else "") if who else ""
+    if method == "email":
+        to = f["email_to"]
+        en = (f"{n} was placed by email{by_en} on {when}. The order email was sent to "
+              f"{to or '(no address recorded)'} at that time ({when}, plant time). EPMS does "
+              f"not record whether the vendor received or read it, and does not keep the "
+              f"email's subject.")
+        zh = (f"{n} 是邮件下单：{when} {by_zh}在 EPMS 下单，订单邮件当时（{when}，工厂本地时间）"
+              f"发送到 {to or '（未记录地址）'}。EPMS 不记录供应商是否收到或已读，也不保存邮件主题。")
+    elif method == "online":
+        ref = f["reference"]
+        en = (f"{n} was placed online{by_en} on {when} (History: \"Order placed online\""
+              + (f", portal reference {ref}" if ref else "") + "). An online order is placed on "
+              f"the vendor's own portal and only confirmed in EPMS, so EPMS sent no email — "
+              f"there is no recipient or send time.")
+        zh = (f"{n} 是在线下单：{when} {by_zh}在 EPMS 确认下单（History 记录为 \"Order placed online\""
+              + (f"，门户订单参考号 {ref}" if ref else "") + "）。在线下单是在供应商自己的网站/门户上下单，"
+              f"EPMS 只做确认，没有发送邮件，所以没有收件人和发送时间。")
+    elif method == "nc":
+        en = (f"{n} was placed in NC (an order mirrored from NC){' on ' + when if when else ''}; "
+              f"EPMS sent no email for it, so there is no recipient or send time in EPMS.")
+        zh = (f"{n} 是在 NC 下单的（从 NC 同步过来的订单）{'，下单时间 ' + when if when else ''}；"
+              f"EPMS 没有为它发送邮件，所以 EPMS 里没有收件人和发送时间。")
+    elif status in ("draft", "submitted", "in_review", "approved", "returned", "rejected"):
+        en = (f"{n} has not been placed with the vendor yet (status {status}), so it has no "
+              f"placement method, recipient or send time.")
+        zh = f"{n} 还没有向供应商下单（状态 {status}），所以还没有下单方式、收件人和发送时间。"
+    else:
+        en = (f"{n} (status {status}) has no EPMS placement record — no method, recipient "
+              f"or send time was recorded for it (for example an order carried over from the "
+              f"old system).")
+        zh = (f"{n}（状态 {status}）在 EPMS 里没有下单记录——没有记录下单方式、收件人或发送时间"
+              f"（例如从旧系统迁移过来的订单）。")
+    return en, zh
+
+
+async def _placement(db, scope, message, numbers, context) -> dict | None:
     pos = [n for p, n, *_ in numbers if p == "PO"]
     if len(numbers) != len(pos) or len(pos) > 1:
         return None
@@ -169,65 +248,21 @@ async def _placement(db, scope, message, numbers, context) -> dict | None:
         pos = [context["doc_number"]]
     if not pos:
         return None
-    po, _why = await document_chain.find(db, scope, "po", pos[0])
-    if po is None:
+    facts = await placement_facts(db, scope, pos[0])
+    if facts is None:
         return None     # "not found / not yours" is said by the ordinary route
     lang = _lang(message)
-    event = (await db.execute(
-        select(ApprovalEvent, User.full_name)
-        .outerjoin(User, User.id == ApprovalEvent.actor_id)
-        .where(ApprovalEvent.document_type == "po", ApprovalEvent.document_id == po.id,
-               ApprovalEvent.action == "issue")
-        .order_by(ApprovalEvent.created_at.desc()).limit(1))).first()
-    who, role = None, None
-    if event is not None:
-        who, role = event[1], role_label(event[0].actor_role) if event[0].actor_role else None
-    when = _local(po.placed_at or (event[0].created_at if event is not None else None))
-    method = po.place_order_method
-    n = po.number
-    by_en = f" by {who}" + (f" ({role})" if role else "") if who else ""
-    by_zh = f"由 {who}" + (f"（{role}）" if role else "") if who else ""
-    if method == "email":
-        to = po.place_order_email_to
-        en = (f"{n} was placed by email{by_en} on {when}. The order email was sent to "
-              f"{to or '(no address recorded)'} at that time ({when}, plant time). EPMS does "
-              f"not record whether the vendor received or read it, and does not keep the "
-              f"email's subject.")
-        zh = (f"{n} 是邮件下单：{when} {by_zh}在 EPMS 下单，订单邮件当时（{when}，工厂本地时间）"
-              f"发送到 {to or '（未记录地址）'}。EPMS 不记录供应商是否收到或已读，也不保存邮件主题。")
-    elif method == "online":
-        ref = po.place_order_reference
-        en = (f"{n} was placed online{by_en} on {when} (History: \"Order placed online\""
-              + (f", portal reference {ref}" if ref else "") + "). An online order is placed on "
-              f"the vendor's own portal and only confirmed in EPMS, so EPMS sent no email — "
-              f"there is no recipient or send time.")
-        zh = (f"{n} 是在线下单：{when} {by_zh}在 EPMS 确认下单（History 记录为 \"Order placed online\""
-              + (f"，门户订单参考号 {ref}" if ref else "") + "）。在线下单是在供应商自己的网站/门户上下单，"
-              f"EPMS 只做确认，没有发送邮件，所以没有收件人和发送时间。")
-    elif method == "nc":
-        en = (f"{n} was placed in NC (an order mirrored from NC){' on ' + when if when else ''}; "
-              f"EPMS sent no email for it, so there is no recipient or send time in EPMS.")
-        zh = (f"{n} 是在 NC 下单的（从 NC 同步过来的订单）{'，下单时间 ' + when if when else ''}；"
-              f"EPMS 没有为它发送邮件，所以 EPMS 里没有收件人和发送时间。")
-    elif po.status in ("draft", "submitted", "in_review", "approved", "returned", "rejected"):
-        en = (f"{n} has not been placed with the vendor yet (status {po.status}), so it has no "
-              f"placement method, recipient or send time.")
-        zh = f"{n} 还没有向供应商下单（状态 {po.status}），所以还没有下单方式、收件人和发送时间。"
-    else:
-        en = (f"{n} (status {po.status}) has no EPMS placement record — no method, recipient "
-              f"or send time was recorded for it (for example an order carried over from the "
-              f"old system).")
-        zh = (f"{n}（状态 {po.status}）在 EPMS 里没有下单记录——没有记录下单方式、收件人或发送时间"
-              f"（例如从旧系统迁移过来的订单）。")
+    en, zh = placement_sentences(facts)
     return code_answers.reply(zh if lang == "zh" else en, lang, kind="answer",
-                              sources={"document": n, "complete": True})
+                              sources={"document": facts["number"], "complete": True})
 
 
 # ── ISS-0021 ④ / ISS-0056: vendor credits, summed by the query ───────────────
 
-async def _vendor_names_in(db, message: str) -> list[str]:
+async def vendor_names_in_facts(db, message: str) -> list[str]:
     """Vendor names written in the message: a credit's vendor first, else one
-    of the vendor master. Longest first, so "Amazon Canada" beats "Amazon"."""
+    of the vendor master. Longest first, so "Amazon Canada" beats "Amazon".
+    A facts function: names only."""
     text = (message or "").lower()
     found: list[str] = []
     for sql in ("SELECT DISTINCT vendor_name AS n FROM vendor_credits",
@@ -245,6 +280,9 @@ async def _vendor_names_in(db, message: str) -> list[str]:
             found = list(names)
             break
     return found[:1]
+
+
+_vendor_names_in = vendor_names_in_facts
 
 
 async def _credit_figures(db, scope, vendor: str, currency: str | None = None) -> dict | None:
@@ -366,64 +404,84 @@ async def _vendor_credits(db, scope, message: str, history: list | None) -> dict
                                                       "row_count": len(listed)})
 
 
+async def pa_brief_facts(db, scope, number: str) -> dict | None:
+    """The PA in a credit question: who, how much, and whether it is paid.
+    None when the caller cannot see it (or it does not exist)."""
+    pa, _why = await document_chain.find(db, scope, "pa", number)
+    if pa is None:
+        return None
+    return {"found": True, "pa_number": pa.pa_number, "vendor_name": pa.vendor_name,
+            "currency": pa.currency,
+            "payment_amount": None if pa.payment_amount is None else str(pa.payment_amount),
+            "status": pa.status,
+            "status_label": document_chain.STATUS_LABELS.get("pa", {}).get(pa.status) or pa.status,
+            "paid": pa.status in ("processed", "paid") or pa.paid_at is not None}
+
+
 async def _pa_credits(db, scope, message: str, number: str,
                       follow_up: bool = False) -> dict | None:
     from app.services import answer_facts
 
-    pa, _why = await document_chain.find(db, scope, "pa", number)
+    pa = await pa_brief_facts(db, scope, number)
     if pa is None:
         return None     # found_elsewhere / the ordinary route says what is there
     lang = _lang(message)
-    paid = pa.status in ("processed", "paid") or pa.paid_at is not None
-    gross = f"{pa.currency} {_money(pa.payment_amount)}"
+    paid = pa["paid"]
+    gross = f"{pa['currency']} {_money(pa['payment_amount'])}"
     out: list[str] = []
     if paid:
-        facts = await answer_facts.payment_facts(db, scope, pa.pa_number)
+        facts = await answer_facts.payment_facts(db, scope, pa["pa_number"])
         if facts:
             en, zh = answer_facts.payment_sentences(facts, remittance=False)
             out.append(zh if lang == "zh" else en)
         if not (facts or {}).get("payments"):
-            out.append(f"{pa.pa_number} 的付款申请金额为 {gross}；扣掉的贷项和实付净额记录在付款记录上。"
+            out.append(f"{pa['pa_number']} 的付款申请金额为 {gross}；扣掉的贷项和实付净额记录在付款记录上。"
                        if lang == "zh" else
-                       f"{pa.pa_number} is for {gross}; the credits applied and the net paid are "
+                       f"{pa['pa_number']} is for {gross}; the credits applied and the net paid are "
                        f"on its payment record.")
     else:
-        status = document_chain.STATUS_LABELS.get("pa", {}).get(pa.status) or pa.status
+        status = pa["status_label"]
         if not follow_up:
             out.append(
-                f"{pa.pa_number}（{pa.vendor_name}）金额 {gross}，状态 {status}，尚未付款。贷项不在 PA 上扣，"
+                f"{pa['pa_number']}（{pa['vendor_name']}）金额 {gross}，状态 {status}，尚未付款。贷项不在 PA 上扣，"
                 f"所以 PA 上没有“扣贷项后”的金额：付款执行时才按下面的规则抵扣，实付净额在付款对话框里显示"
                 f"（Gross / Vendor credits applied / Net）。" if lang == "zh" else
-                f"{pa.pa_number} ({pa.vendor_name}) is for {gross}, status {status}, not paid yet. "
+                f"{pa['pa_number']} ({pa['vendor_name']}) is for {gross}, status {status}, not paid yet. "
                 f"Credits are not deducted on the PA, so it has no after-credit amount: they are "
                 f"netted when the payment is executed, by the rule below, and the net shows in the "
                 f"payment dialog (Gross / Vendor credits applied / Net).")
         rule, _ = await rule_registry.say(["vendor_credit_netting"], lang, db)
         if rule and not follow_up:
             out.append(rule)
-    figures = await _credit_figures(db, scope, pa.vendor_name, pa.currency)
+    figures = await _credit_figures(db, scope, pa["vendor_name"], pa["currency"])
     if figures is not None and not paid:
-        listed = await _credit_list(db, scope, pa.vendor_name, "available", pa.currency)
+        listed = await _credit_list(db, scope, pa["vendor_name"], "available", pa["currency"])
         lead = ("该供应商同币种的可用贷项（付款时会被抵扣的就是这些）：" if lang == "zh"
                 else "The vendor's credits in the PA's currency (these are what the payment "
                      "would net):")
         out.append(lead + "\n" + _credit_sentences(figures, lang, "available", listed,
-                                                   currency=pa.currency))
+                                                   currency=pa["currency"]))
     elif figures is None and not paid:
         out.append("你没有查看供应商贷项的权限（Vendor Credits 需要 View Invoices），所以这里列不出可用贷项。"
                    if lang == "zh" else
                    "You cannot see vendor credits (Vendor Credits needs View Invoices), so the "
                    "available credits cannot be listed here.")
     return code_answers.reply("\n\n".join(out), lang, kind="answer",
-                              sources={"document": pa.pa_number, "complete": True})
+                              sources={"document": pa["pa_number"], "complete": True})
 
 
 # ── ISS-0021 ③: how many carriers ────────────────────────────────────────────
 
-async def _carriers(db, scope, message: str) -> dict | None:
-    rows = await _rows(db, scope, {"entity": "freight_carrier",
+async def carriers_facts(db, scope) -> list[dict] | None:
+    """The carriers on Freight → Carriers (code, name, is_active), by name;
+    None when the caller may not see them."""
+    return await _rows(db, scope, {"entity": "freight_carrier",
                                    "select": ["code", "name", "is_active"],
                                    "order_by": {"field": "name"}, "limit": 100})
+
+
+async def _carriers(db, scope, message: str) -> dict | None:
+    rows = await carriers_facts(db, scope)
     if rows is None:
         return None
     lang = _lang(message)
