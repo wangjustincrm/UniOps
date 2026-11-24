@@ -1766,7 +1766,7 @@ async def _answer_marked(port, body: ChatRequest, actor) -> dict:
     Not `_fixed_text`: the questions are quoted in the words they were saved
     in, so only the sentences around them are ever rendered into another
     language."""
-    questions = await port.ask("marked", user_id=actor) if actor else []
+    questions = await port.ask("marked") if actor else []
     language = reply_language.detect(body.message)
     # Same reading as _finish: an unrecognised language is English only when
     # the question is plain ASCII.
@@ -1866,7 +1866,7 @@ async def _trace_facts(port, doc_type: str, number: str) -> dict | None:
     out = await port.ask("chain", doc_type=doc_type, number=number)
     if not out["chain"]["found"]:
         return None
-    return {**out, "tasks": await next_step.open_tasks(port, out["chain"])}
+    return {**out, "tasks": next_step.open_tasks(out["tasks"])}
 
 
 async def _answer_trace(port, body: ChatRequest, planned: dict, context: dict,

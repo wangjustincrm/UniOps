@@ -157,9 +157,7 @@ def pick(message: str) -> list[str]:
 async def cards(port, ids: list[str]) -> list[dict]:
     """{id, title, answer} for each id, derived settings filled. A derived card
     whose settings cannot be read is said by its `fallback`."""
-    wanted = [{"id": i, "answer": " ".join(rule_registry.card(i)["answer"].split())}
-              for i in ids]
-    filled, missing = await port.ask("rules_filled", rules=wanted)
+    filled, missing = await port.ask("rules_filled", ids=ids)
     by_id = {r["id"]: r["answer"] for r in filled}
     out = []
     for i in ids:

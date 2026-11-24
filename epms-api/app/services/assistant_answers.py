@@ -3,20 +3,28 @@
 
 Everything the assistant asks for besides a controlled query: a document's gates
 and approval progress, the chain around it, the caller's inbox, a rule with its
-current settings ... Each is served by name to `assistant_port` and will be an
-endpoint in step 3.6, so each takes plain arguments, checks what the caller may
-see itself, and returns plain data. No wording: that is the brain's. Functions
-moved here from the brain's files are unchanged.
+current settings ... Each is served by name to `assistant_port`, takes plain
+arguments and returns plain data. No wording: that is the brain's.
+
+An answer marked `remote=True` can also be asked over HTTP by any signed-in user
+(POST /assistant-data/answer/{name}), so it must be safe by itself: it trusts
+nothing in its arguments about who is asking, checks what the caller may see, and
+its arguments are type-checked. Without the mark it is only ever called in this
+process, by a brain that has already done the checking (or it waits for step 3.7).
 
 What belongs to another module (the production plan, the budget ...) is served
 here only until that module serves it itself (step 3.7).
 """
 import datetime as dt
+import functools
+import inspect
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
+from typing import Annotated, Any, Awaitable, Callable, Literal
 
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy import select
 import sqlalchemy as sa
 
@@ -48,12 +56,33 @@ class Caller:
 SERVED: dict[str, Callable[..., Awaitable[Any]]] = {}
 
 
-def serves(name: str, scoped: bool = True):
-    """`scoped=False`: needs nothing of what the caller may see, so it is not worked out."""
+# What an argument over HTTP may be. Lengths are generous and only there so nobody
+# can send a megabyte where a document number belongs.
+Number = Annotated[str, Field(max_length=64)]
+Text = Annotated[str, Field(max_length=4000)]
+Ids = Annotated[list[Annotated[str, Field(max_length=80)]], Field(max_length=100)]
+DocType = Annotated[str, Field(max_length=40)]
+
+
+def arguments(fn) -> type[BaseModel]:
+    """The arguments of a served function (all but the caller), as a model that
+    refuses anything extra or of another type."""
+    fields: dict[str, Any] = {}
+    for p in list(inspect.signature(fn).parameters.values())[1:]:
+        if p.annotation is inspect.Parameter.empty:
+            raise TypeError(f"{fn.__name__}: {p.name} needs a type to be asked remotely")
+        fields[p.name] = (p.annotation, ... if p.default is inspect.Parameter.empty else p.default)
+    return create_model(f"{fn.__name__}_arguments", __config__=ConfigDict(extra="forbid", strict=False), **fields)
+
+
+def serves(name: str, scoped: bool = True, remote: bool = False):
+    """`scoped=False`: needs nothing of what the caller may see, so it is not worked out.
+    `remote=True`: also an endpoint for any signed-in user (see the module docstring)."""
     def register(fn):
         if name in SERVED:
             raise ValueError(f"{name!r} is served twice")
-        fn.scoped = scoped
+        fn.scoped, fn.remote = scoped, remote
+        fn.arguments = arguments(fn) if remote else None
         SERVED[name] = fn
         return fn
     return register
@@ -247,8 +276,9 @@ async def unmatch_facts(db, scope: dict, number: str) -> dict:
     holding_pa = None
     if holding is not None:
         seen = await document_chain.summary(db, scope, "pa", holding.pa_number)
-        holding_pa = {"number": holding.pa_number,
-                      "status_label": document_chain._label("pa", holding.status),
+        # That a PA holds it is said; which one, only to those who may see it.
+        holding_pa = {"number": holding.pa_number if seen else None,
+                      "status_label": document_chain._label("pa", holding.status) if seen else None,
                       "visible": seen is not None}
     pay = None
     if blocker is not None and blocker.code == "agreement":
@@ -286,14 +316,14 @@ async def _schema(c: Caller):
     return await assistant_schema(c.db, c.user)
 
 
-@serves("page_document")
-async def _page_document(c: Caller, doc_type, doc_id):
+@serves("page_document", remote=True)
+async def _page_document(c: Caller, doc_type: DocType | None, doc_id: Number | None):
     from app.services import page_document
 
     return await page_document.resolve(c.db, c.scope, doc_type, doc_id)
 
 
-@serves("caller", scoped=False)
+@serves("caller", scoped=False, remote=True)
 async def _caller(c: Caller):
     from app.services import caller_view
 
@@ -301,14 +331,15 @@ async def _caller(c: Caller):
 
 
 @serves("marked", scoped=False)
-async def _marked(c: Caller, user_id):
+async def _marked(c: Caller):
+    """The caller's own marked questions. Never someone else's: no argument."""
     from app.services import marked_view
 
-    return await marked_view.my_marked(c.db, uuid.UUID(user_id))
+    return await marked_view.my_marked(c.db, c.user_id) if c.user_id else []
 
 
-@serves("gate")
-async def _gate(c: Caller, number, context):
+@serves("gate", remote=True)
+async def _gate(c: Caller, number: Number | None, context: dict | None):
     """The PR the question is about and what its gates say. None: no such PR
     for this caller."""
     from app.api.v1.assistant_preflight import preflight
@@ -323,8 +354,9 @@ async def _gate(c: Caller, number, context):
     return {"number": pr.number, "result": result}
 
 
-@serves("workflow")
-async def _workflow(c: Caller, doc_type, number, ctx_id, number_only):
+@serves("workflow", remote=True)
+async def _workflow(c: Caller, doc_type: DocType, number: Number | None, ctx_id: Number | None,
+                    number_only: bool):
     """The document and, unless only its number is wanted, its chain and
     history. None: no such document for this caller."""
     from app.services import workflow_view
@@ -337,8 +369,8 @@ async def _workflow(c: Caller, doc_type, number, ctx_id, number_only):
     return {"view": await workflow_view.build(c.db, doc_type, doc, c.token)}
 
 
-@serves("po_check")
-async def _po_check(c: Caller, number, ctx_id, action):
+@serves("po_check", remote=True)
+async def _po_check(c: Caller, number: Number | None, ctx_id: Number | None, action: DocType):
     """The PO and what its checks say. None: no such PO for this caller."""
     from app.services import po_action_check, workflow_view
 
@@ -349,26 +381,51 @@ async def _po_check(c: Caller, number, ctx_id, action):
             "result": await po_action_check.check(c.db, c.user, po, action, c.token)}
 
 
-@serves("chain")
-async def _chain(c: Caller, doc_type, number):
-    """The chain around one document, and how many documents are in it."""
+@serves("chain", remote=True)
+async def _chain(c: Caller, doc_type: DocType, number: Number):
+    """The chain around one document, how many documents are in it, and the open
+    tasks on exactly those documents — the ones the caller may see."""
+    if doc_type not in document_chain.SUPPORTED:
+        raise LookupError(f"no chain for {doc_type!r}")
     chain = await document_chain.build(c.db, c.scope, doc_type, number)
-    return {"chain": chain,
-            "documents": document_chain.count_documents(chain) if chain["found"] else 0}
+    if not chain["found"]:
+        return {"chain": chain, "documents": 0, "tasks": []}
+    return {"chain": chain, "documents": document_chain.count_documents(chain),
+            "tasks": await _open_tasks(c.db, _chain_numbers(chain))}
 
 
-@serves("summary")
-async def _summary(c: Caller, doc_type, number):
+@serves("summary", remote=True)
+async def _summary(c: Caller, doc_type: DocType, number: Number):
+    if doc_type not in document_chain.SUPPORTED:
+        raise LookupError(f"no summary for {doc_type!r}")
     return await document_chain.summary(c.db, c.scope, doc_type, number)
 
 
-@serves("open_tasks", scoped=False)
-async def _open_tasks(c: Caller, numbers):
-    """Open tasks on these documents: type, document, role, who holds it."""
+def _chain_numbers(chain: dict) -> list[str]:
+    """The numbers of the documents in a chain the caller was shown."""
+    out = []
+    pr = chain.get("purchase_request") or {}
+    if pr.get("number"):
+        out.append(pr["number"])
+    for branch in (chain.get("orders") or []) + (chain.get("agreements") or []):
+        for key in ("purchase_order", "agreement"):
+            if (branch.get(key) or {}).get("number"):
+                out.append(branch[key]["number"])
+        for layer in ("goods_receipts", "invoices", "payment_applications"):
+            out += [i["number"] for i in (branch.get(layer) or {}).get("items") or []
+                    if i.get("number")]
+    return out
+
+
+async def _open_tasks(db, numbers: list[str]) -> list[dict]:
+    """Open tasks on these documents: type, document, role, who holds it. Not
+    served by itself: it would answer for any document number."""
     from app.models.task import Task
     from app.models.user import User
 
-    rows = (await c.db.execute(
+    if not numbers:
+        return []
+    rows = (await db.execute(
         select(Task, User.full_name)
         .outerjoin(User, User.id == Task.assigned_user_id)
         .where(Task.document_number.in_(numbers), Task.is_completed.is_(False))
@@ -377,7 +434,7 @@ async def _open_tasks(c: Caller, numbers):
              "assigned_role": task.assigned_role, "name": name} for task, name in rows]
 
 
-@serves("inbox", scoped=False)
+@serves("inbox", scoped=False, remote=True)
 async def _inbox(c: Caller):
     """The caller's open tasks: what the EPMS Task Inbox lists, by its own
     filter, other modules' tasks apart (ISS-0011), and their counts."""
@@ -427,8 +484,8 @@ async def _producible(c: Caller, product, exclude):
     return {"result": result}
 
 
-@serves("receiving")
-async def _receiving(c: Caller, date_from, date_to):
+@serves("receiving", remote=True)
+async def _receiving(c: Caller, date_from: Number | None, date_to: Number | None):
     """The Receiving Report's window totals, from its own crud, and how many
     lines it lists."""
     from app.crud import gr_report as gr_report_crud
@@ -447,7 +504,7 @@ async def _receiving(c: Caller, date_from, date_to):
                        "orders": summary.orders, "avg_lead_days": summary.avg_lead_days}}
 
 
-@serves("dashboard", scoped=False)
+@serves("dashboard", scoped=False, remote=True)
 async def _dashboard(c: Caller):
     """The asker's own dashboard cards, from the Dashboard page's own code, and
     what some of them really are (a fixed label, always 0, not FY)."""
@@ -491,15 +548,15 @@ async def _report_lineage(c: Caller, report):
     return await report_lineage.build(c.db, report, (c.scope or {}).get("perms", {}), c.token)
 
 
-@serves("modules", scoped=False)
+@serves("modules", scoped=False, remote=True)
 async def _modules(c: Caller):
     from app.services import doc_type_guide
 
     return doc_type_guide.modules()
 
 
-@serves("doc_types", scoped=False)
-async def _doc_types(c: Caller, doc_type):
+@serves("doc_types", scoped=False, remote=True)
+async def _doc_types(c: Caller, doc_type: DocType):
     """The guide to one kind of document, its derived rules filled."""
     from app.services import doc_type_guide, rule_registry
 
@@ -511,50 +568,73 @@ async def _doc_types(c: Caller, doc_type):
     return guide
 
 
-@serves("process", scoped=False)
-async def _process(c: Caller, doc_type):
+@serves("process", scoped=False, remote=True)
+async def _process(c: Caller, doc_type: DocType):
     from app.services import guide_view
 
+    # It becomes part of a URL of the approval engine. cfm: an OA custom form.
+    if doc_type not in (*guide_view.SUPPORTED_PROCESSES, "cfm"):
+        raise LookupError(f"no approval process {doc_type!r}")
     return await guide_view.process_steps(doc_type, c.token)
 
 
-@serves("rules", scoped=False)
-async def _rules(c: Caller, areas):
+@serves("rules", scoped=False, remote=True)
+async def _rules(c: Caller, areas: Ids):
     from app.services import rule_registry
 
     return await rule_registry.build(areas, c.db, c.token)
 
 
-@serves("rule_says", scoped=False)
-async def _rule_says(c: Caller, rule_ids, lang):
+@serves("rule_says", scoped=False, remote=True)
+async def _rule_says(c: Caller, rule_ids: Ids, lang: Literal["en", "zh"]):
     from app.services import rule_registry
 
     return await rule_registry.say(rule_ids, lang, c.db)
 
 
-@serves("rule_values", scoped=False)
-async def _rule_values(c: Caller, name):
+@functools.lru_cache(maxsize=None)
+def derivable() -> frozenset[str]:
+    """The facts a rule card or a verdict names (`derive:`) — and nothing else in
+    rule_facts, which also holds the helper that reads the whole company config."""
     from app.services import rule_registry
 
+    out: set[str] = set()
+    for path in sorted(rule_registry.RULES_DIR.glob("*.yaml")):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for item in (*(doc.get("rules") or ()), *(doc.get("verdicts") or ())):
+            if item.get("derive"):
+                out.add(item["derive"])
+    return frozenset(out)
+
+
+@serves("rule_values", scoped=False, remote=True)
+async def _rule_values(c: Caller, name: DocType):
+    from app.services import rule_registry
+
+    if name not in derivable():
+        raise LookupError(f"no rule derives {name!r}")
     return await rule_registry._derived_values(name, c.db)
 
 
-@serves("rules_filled", scoped=False)
-async def _rules_filled(c: Caller, rules):
+@serves("rules_filled", scoped=False, remote=True)
+async def _rules_filled(c: Caller, ids: Ids):
+    """These cards' answers with their settings filled in, and the ids whose
+    settings could not be read. The text is the card's own, never the caller's."""
     from app.services import rule_registry
 
-    return await rule_registry.resolve(rules, c.db)
+    return await rule_registry.resolve(
+        [{"id": i, "answer": " ".join(rule_registry.card(i)["answer"].split())} for i in ids], c.db)
 
 
-@serves("po_match")
-async def _po_match(c: Caller, number):
+@serves("po_match", remote=True)
+async def _po_match(c: Caller, number: Number):
     from app.services import po_match_view
 
     return await po_match_view.compare(c.db, c.scope, number)
 
 
-@serves("prepayment_caps")
-async def _prepayment_caps(c: Caller, names):
+@serves("prepayment_caps", remote=True)
+async def _prepayment_caps(c: Caller, names: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=100)]):
     return await prepayment_cap_facts(c.db, c.scope, names)
 
 
@@ -563,35 +643,35 @@ async def _payment(c: Caller, number):
     return await payment_facts(c.db, c.scope, number)
 
 
-@serves("placement")
-async def _placement(c: Caller, number):
+@serves("placement", remote=True)
+async def _placement(c: Caller, number: Number):
     return await placement_facts(c.db, c.scope, number)
 
 
-@serves("vendor_names", scoped=False)
-async def _vendor_names(c: Caller, message):
+@serves("vendor_names", scoped=False, remote=True)
+async def _vendor_names(c: Caller, message: Text):
     return await vendor_names_in_facts(c.db, message)
 
 
-@serves("pa_brief")
-async def _pa_brief(c: Caller, number):
+@serves("pa_brief", remote=True)
+async def _pa_brief(c: Caller, number: Number):
     return await pa_brief_facts(c.db, c.scope, number)
 
 
-@serves("unmatch")
-async def _unmatch(c: Caller, number):
+@serves("unmatch", remote=True)
+async def _unmatch(c: Caller, number: Number):
     return await unmatch_facts(c.db, c.scope, number)
 
 
-@serves("due_date")
-async def _due_date(c: Caller, number):
+@serves("due_date", remote=True)
+async def _due_date(c: Caller, number: Number):
     return await due_date_facts(c.db, c.scope, number)
 
 
 @serves("record_usage", scoped=False)
 async def _record_usage(c: Caller, user_id, stage, model, usage):
     """What one model call cost, on a session of its own (see
-    assistant_llm.record_usage for why)."""
+    assistant_llm.record_usage for why). Never remote: it writes."""
     from app.db.session import AsyncSessionLocal
     from app.models.assistant_usage import AssistantUsage
 

@@ -264,27 +264,9 @@ def general_answer(step_key: str, message: str) -> tuple[str, str]:
 
 # ── One document: where it stands and who acts next ─────────────────────────
 
-def _numbers(chain: dict) -> list[str]:
-    out = []
-    pr = chain.get("purchase_request") or {}
-    if pr.get("number"):
-        out.append(pr["number"])
-    for branch in (chain.get("orders") or []) + (chain.get("agreements") or []):
-        for key in ("purchase_order", "agreement"):
-            if (branch.get(key) or {}).get("number"):
-                out.append(branch[key]["number"])
-        for layer in ("goods_receipts", "invoices", "payment_applications"):
-            out += [i["number"] for i in (branch.get(layer) or {}).get("items") or []
-                    if i.get("number")]
-    return out
-
-
-async def open_tasks(port, chain: dict) -> list[dict]:
-    """Open tasks on the documents of the chain, with who holds each."""
-    numbers = _numbers(chain)
-    if not numbers:
-        return []
-    rows = await port.ask("open_tasks", numbers=numbers)
+def open_tasks(rows: list[dict]) -> list[dict]:
+    """The open tasks that came with a chain, in words: the inbox's labels and
+    who holds each."""
     out = []
     for task in rows:
         name, role = task["name"], task["assigned_role"]
