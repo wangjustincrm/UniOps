@@ -28,13 +28,12 @@ tests/test_assistant_boundary.py lists what the brain still reaches past it.
 import asyncio
 import functools
 import json
-from decimal import Decimal
 from typing import Any, Protocol
 
 import httpx
 import yaml
 from fastapi import HTTPException
-from fastapi.encoders import jsonable_encoder
+from uniops_assistant_query.answers import plain
 
 from app.core.config import settings
 from app.core.ontology import _ONTOLOGY_DIR, REGISTRY
@@ -66,11 +65,6 @@ class DataPort(Protocol):
 
     async def abandon(self) -> None:
         """Nothing more can be read through what a timed-out query left behind."""
-
-
-def plain(value: Any) -> Any:
-    """`value` as it reads after a trip over HTTP — money as text, as everywhere in UniOps."""
-    return json.loads(json.dumps(jsonable_encoder(value, custom_encoder={Decimal: str})))
 
 
 class DirectPort:
@@ -119,6 +113,11 @@ class DirectPort:
 # own OWN_FILES).
 _MODULE_OF_FILE = {"epms.yaml": "epms", "settings.yaml": "epms", "budget.yaml": "budget",
                    "finance.yaml": "finance", "mrp.yaml": "mrp", "mdm.yaml": "mdm"}
+
+# Answers another module serves itself (its own /assistant-data/answer).
+_ANSWERED_BY = {"plan": "mrp", "producible": "mrp",
+                "budget_variance": "budget", "account_balance": "budget", "report_lineage": "budget",
+                "payment_records": "finance"}
 
 # Queries of one question sent at the same time. More made it slower, not faster
 # (24/11: 15 at once 298-593 ms, 8 at a time 124-352).
@@ -203,15 +202,16 @@ class HttpPort(DirectPort):
     async def ask(self, name: str, /, **args: Any) -> Any:
         from app.services import assistant_answers
 
-        if not assistant_answers.SERVED[name].remote:
+        module = _ANSWERED_BY.get(name, "epms" if assistant_answers.SERVED[name].remote else None)
+        if module is None:
             return await super().ask(name, **args)
         try:
-            return await self._post("epms", f"answer/{name}", plain(args), _ANSWER_TIMEOUT)
+            return await self._post(module, f"answer/{name}", plain(args), _ANSWER_TIMEOUT)
         except QueryRejected as exc:
             # 422 here: the arguments were refused, as LookupError in process.
             raise LookupError(str(exc)) from exc
         except QueryTimedOut as exc:
-            raise DataUnavailable("epms") from exc
+            raise DataUnavailable(module) from exc
 
     async def query_many(self, requests: list[dict]) -> list[dict]:
         gate = asyncio.Semaphore(_AT_ONCE)

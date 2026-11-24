@@ -829,9 +829,16 @@ async def payments_facts(port, numbers: list[str]) -> list[dict]:
 
 
 async def payment_facts(port, pa_number: str) -> dict | None:
-    """A PA's payment as Finance recorded it; None when the caller cannot see
-    the PA. Account and remittance need View Finance."""
-    return await port.ask("payment", number=pa_number)
+    """A PA's payment; None when the caller cannot see the PA. The PA itself is
+    EPMS's, what was paid and the remittance advice are Finance's — each under its
+    own permission (View PA, View Finance)."""
+    out = await port.ask("payment", number=pa_number)
+    if out is None or out["status"] not in ("processed", "paid"):
+        return out
+    finance = await port.ask("payment_records", number=out["pa_number"])
+    if finance.get("denied"):
+        return {**out, "finance": "needs_view_finance"}
+    return {**out, **finance}
 
 
 def _dmy(iso: str | None) -> str:

@@ -17,16 +17,15 @@ here only until that module serves it itself (step 3.7).
 """
 import datetime as dt
 import functools
-import inspect
 import logging
 import uuid
-from dataclasses import dataclass
-from typing import Annotated, Any, Awaitable, Callable, Literal
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import Field
 from sqlalchemy import select
 import sqlalchemy as sa
+from uniops_assistant_query.answers import Answers, Caller, DocType, Ids, Number, Text
 
 from app.core.access_scope import is_pr_visible
 from app.models.pr import PurchaseRequest
@@ -36,56 +35,9 @@ from app.services import document_chain
 log = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class Caller:
-    """Who is asking, and the session to read with."""
-    db: Any
-    scope: dict | None = None
-    user: dict | None = None
-    token: str | None = None
-
-    @property
-    def user_id(self) -> uuid.UUID | None:
-        sub = (self.user or {}).get("sub")
-        return uuid.UUID(str(sub)) if sub else None
-
-    def may(self, key: str) -> bool:
-        return bool(((self.scope or {}).get("perms") or {}).get(key, False))
-
-
-SERVED: dict[str, Callable[..., Awaitable[Any]]] = {}
-
-
-# What an argument over HTTP may be. Lengths are generous and only there so nobody
-# can send a megabyte where a document number belongs.
-Number = Annotated[str, Field(max_length=64)]
-Text = Annotated[str, Field(max_length=4000)]
-Ids = Annotated[list[Annotated[str, Field(max_length=80)]], Field(max_length=100)]
-DocType = Annotated[str, Field(max_length=40)]
-
-
-def arguments(fn) -> type[BaseModel]:
-    """The arguments of a served function (all but the caller), as a model that
-    refuses anything extra or of another type."""
-    fields: dict[str, Any] = {}
-    for p in list(inspect.signature(fn).parameters.values())[1:]:
-        if p.annotation is inspect.Parameter.empty:
-            raise TypeError(f"{fn.__name__}: {p.name} needs a type to be asked remotely")
-        fields[p.name] = (p.annotation, ... if p.default is inspect.Parameter.empty else p.default)
-    return create_model(f"{fn.__name__}_arguments", __config__=ConfigDict(extra="forbid", strict=False), **fields)
-
-
-def serves(name: str, scoped: bool = True, remote: bool = False):
-    """`scoped=False`: needs nothing of what the caller may see, so it is not worked out.
-    `remote=True`: also an endpoint for any signed-in user (see the module docstring)."""
-    def register(fn):
-        if name in SERVED:
-            raise ValueError(f"{name!r} is served twice")
-        fn.scoped, fn.remote = scoped, remote
-        fn.arguments = arguments(fn) if remote else None
-        SERVED[name] = fn
-        return fn
-    return register
+ANSWERS = Answers()
+SERVED = ANSWERS.served
+serves = ANSWERS.serves
 
 
 # ── Moved from the brain, unchanged ──────────────────────────────────────────
@@ -145,9 +97,9 @@ async def prepayment_cap_facts(db, scope, names: list[str]) -> dict | None:
 
 
 async def payment_facts(db, scope, pa_number: str) -> dict | None:
-    """A PA's payment as Finance recorded it: date, account, net paid, and the
-    remittance advice sent for it. Account and remittance need View Finance
-    (the Finance → Payments pages); without it they are reported as such."""
+    """A PA's own part of its payment: which PA, its status and when it was paid.
+    None when the caller may not see the PA. What Finance recorded — the account, the
+    net paid, the remittance — is payment_records, Finance's to give."""
     from sqlalchemy import select
 
     from app.core.access_scope import is_pa_visible
@@ -159,19 +111,20 @@ async def payment_facts(db, scope, pa_number: str) -> dict | None:
         return None
     out = {"pa_number": pa.pa_number, "status": pa.status,
            "paid_on": pa.paid_at.date().isoformat() if pa.paid_at else None}
-    if pa.status not in ("processed", "paid"):
-        return out
-    if not (scope.get("perms") or {}).get("view_finance", False):
-        out["finance"] = "needs_view_finance"
-        return out
+    return out
+
+
+async def payment_records_facts(db, scope, pa_number: str) -> dict:
+    """The payments Finance recorded for a PA, and the remittance advice sent for
+    them. Needs View Finance (the Finance → Payments pages); else {"denied": True}."""
+    if not ((scope or {}).get("perms") or {}).get("view_finance", False):
+        return {"denied": True}
     payments = await _rows(db, scope, {
         "entity": "payment_record",
         "select": ["payment_date", "bank_account.name", "bank_account.account_masked",
                    "payment_method", "amount", "credit_applied", "currency"],
-        "where": [{"field": "pa_number", "op": "eq", "value": pa.pa_number}]})
-    out["payments"] = payments
-    out["remittance"] = await _remittance(db, pa.pa_number)
-    return out
+        "where": [{"field": "pa_number", "op": "eq", "value": pa_number}]})
+    return {"payments": payments, "remittance": await _remittance(db, pa_number)}
 
 
 async def _remittance(db, pa_number: str) -> list[dict] | None:
@@ -638,9 +591,17 @@ async def _prepayment_caps(c: Caller, names: Annotated[list[Annotated[str, Field
     return await prepayment_cap_facts(c.db, c.scope, names)
 
 
-@serves("payment")
-async def _payment(c: Caller, number):
+@serves("payment", remote=True)
+async def _payment(c: Caller, number: Number):
     return await payment_facts(c.db, c.scope, number)
+
+
+# Finance serves this itself (finance-api app/services/assistant_answers.py); kept
+# here for the port that answers in process, as are plan, producible, budget_variance,
+# account_balance and report_lineage.
+@serves("payment_records")
+async def _payment_records(c: Caller, number):
+    return await payment_records_facts(c.db, c.scope, number)
 
 
 @serves("placement", remote=True)

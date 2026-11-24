@@ -39,6 +39,8 @@ async def _assistant_over_http(monkeypatch):
     monkeypatch.setattr(assistant_port, "client", lambda: client)
     monkeypatch.setattr(assistant_port, "owners", lambda: dict.fromkeys(REGISTRY, "epms"))
     monkeypatch.setattr(endpoint, "OWN_ENTITIES", frozenset(REGISTRY))
+    # What another module answers itself is answered in process here.
+    monkeypatch.setattr(assistant_port, "_ANSWERED_BY", {})
     yield
     await client.aclose()
 

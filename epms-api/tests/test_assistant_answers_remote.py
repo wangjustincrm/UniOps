@@ -20,14 +20,14 @@ URL = "/api/v1/assistant-data/answer/"
 # nothing in its arguments about who is asking, and add it here.
 REMOTE = {
     "caller", "chain", "dashboard", "doc_types", "due_date", "gate", "inbox", "modules",
-    "pa_brief", "page_document", "placement", "po_check", "po_match", "prepayment_caps",
+    "pa_brief", "page_document", "payment", "placement", "po_check", "po_match", "prepayment_caps",
     "process", "receiving", "rule_says", "rule_values", "rules", "rules_filled", "summary",
     "unmatch", "vendor_names", "workflow",
 }
 # Never over HTTP: they write or show another person's data, or belong to another
 # module (step 3.7).
 LOCAL = {"marked", "record_usage", "schema", "plan", "producible", "budget_variance",
-         "account_balance", "report_lineage", "payment"}
+         "account_balance", "report_lineage", "payment_records"}
 
 
 @pytest.fixture
@@ -244,7 +244,7 @@ ASKS = [
     ("unmatch", {"number": "INV-NONE"}), ("po_match", {"number": "PO-NONE"}),
     ("placement", {"number": "PO-NONE"}), ("pa_brief", {"number": "PA-NONE"}),
     ("workflow", {"doc_type": "po", "number": "PO-NONE", "ctx_id": None, "number_only": False}),
-    ("gate", {"number": "PR-NONE", "context": None}),
+    ("gate", {"number": "PR-NONE", "context": None}), ("payment", {"number": "PA-NONE"}),
     ("po_check", {"number": "PO-NONE", "ctx_id": None, "action": "create_pa"}),
     ("page_document", {"doc_type": "pr", "doc_id": str(uuid.uuid4())}),
 ]
@@ -275,6 +275,8 @@ async def test_the_same_answer_both_ways(test_engine, enabled, monkeypatch, admi
                 for task in answer[part]:
                     task.pop("created_at")
                 answer[part].sort(key=lambda t: sorted((k, str(v)) for k, v in t.items()))
+            for task in answer["summary"]["examples"]:
+                task.pop("created_at", None)
     assert over == direct
 
 

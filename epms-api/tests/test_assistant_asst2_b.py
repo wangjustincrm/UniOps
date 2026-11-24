@@ -27,7 +27,7 @@ from app.models.part import Part
 from app.models.po import PoLineItem, PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.vendor import Vendor
-from app.services import answer_facts, assistant_answers, assistant_llm, assistant_port, workflow_view
+from app.services import answer_facts, assistant_llm, assistant_port, workflow_view
 from tests.test_assistant_iss_batch2 import _uid
 
 pytestmark = pytest.mark.asyncio
@@ -375,7 +375,7 @@ async def test_without_finance_access_the_account_is_said_to_need_it(test_engine
     async with sm.AsyncSessionLocal() as db:
         scope = await build_scope(db, {"sub": str(_uid(admin_client)), "role": "system_admin"})
         scope = {**scope, "perms": {**scope["perms"], "view_finance": False}}
-        facts = await assistant_answers.payment_facts(db, scope, number)
+        facts = await answer_facts.payment_facts(assistant_port.of(db, scope), number)
     en, zh = answer_facts.payment_sentences(facts)
     assert "needs View Finance access" in en and "需要 View Finance 权限" in zh
     assert "Paid from" not in en
@@ -388,7 +388,7 @@ async def test_no_remittance_record_is_said_as_none_sent(test_engine, admin_clie
     number = await _paid_pa(test_engine, admin_client, remittance=False)
     async with sm.AsyncSessionLocal() as db:
         scope = await build_scope(db, {"sub": str(_uid(admin_client)), "role": "system_admin"})
-        facts = await assistant_answers.payment_facts(db, scope, number)
+        facts = await answer_facts.payment_facts(assistant_port.of(db, scope), number)
     en, _ = answer_facts.payment_sentences(facts)
     assert "No remittance advice has been sent" in en
 

@@ -16,8 +16,8 @@ Until the assistant moves to assistant-api, the panels keep calling
 """
 import yaml
 from fastapi import APIRouter, Body, HTTPException
-from pydantic import ValidationError
 
+from uniops_assistant_query.answers import answers_router
 from uniops_assistant_query.router import rejected, timed_out
 from uniops_assistant_query.schema import describe
 
@@ -26,7 +26,7 @@ from app.core.access_scope import build_scope
 from app.core.config import settings
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.ontology import _ONTOLOGY_DIR, REGISTRY, may_view
-from app.services import assistant_answers, assistant_port
+from app.services import assistant_answers
 from app.services import controlled_query as cq
 
 router = APIRouter(prefix="/assistant-data", tags=["assistant-data"])
@@ -92,26 +92,6 @@ async def assistant_data_near_numbers(db: SessionDep, user: CurrentUserPayload,
     return await cq.near_document_numbers(db, REGISTRY[entity], scope, field, typed)
 
 
-@router.post("/answer/{name}")
-async def assistant_data_answer(name: str, db: SessionDep, user: CurrentUserPayload,
-                                token: BearerToken, body: dict = Body(default={})):
-    """One of EPMS's own answers (services/assistant_answers), for the caller.
-
-    Off unless ASSISTANT_ANSWERS_ENABLED. Only answers marked `remote` exist here;
-    their arguments are type-checked, and who is asking is the token's, never the
-    request's.
-    """
-    serve = assistant_answers.SERVED.get(name) if settings.ASSISTANT_ANSWERS_ENABLED else None
-    if serve is None or not serve.remote:
-        raise HTTPException(status_code=404, detail="Not Found")
-    try:
-        args = serve.arguments(**body)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=f"{name}: {exc.errors(include_url=False, include_input=False)}")
-    caller = assistant_answers.Caller(db, await build_scope(db, user) if serve.scoped else None,
-                                      user, token)
-    try:
-        result = await serve(caller, **{k: getattr(args, k) for k in serve.arguments.model_fields})
-    except (LookupError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc) or name)
-    return assistant_port.plain(result)
+router.include_router(answers_router(
+    assistant_answers.ANSWERS, session_dep=SessionDep, user_dep=CurrentUserPayload, token_dep=BearerToken,
+    build_scope=lambda db, user: build_scope(db, user), enabled=lambda: settings.ASSISTANT_ANSWERS_ENABLED, prefix=""))
