@@ -16,12 +16,14 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
-from uniops_assistant_query.router import assistant_data_router, own_entities
+from uniops_assistant_query.answers import answers_router
+from uniops_assistant_query.router import assistant_data_router, own_entities, permission_scope
 
 from app.core import assistant_ontology
 from app.core.config import settings
 from app.core.deps import bearer
 from app.db.base import get_db
+from app.services import assistant_answers
 
 
 def assistant_caller(credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]) -> dict:
@@ -41,3 +43,16 @@ router = assistant_data_router(
     own=OWN_ENTITIES, module="finance",
     session_dep=Annotated[AsyncSession, Depends(get_db)],
     user_dep=Annotated[dict, Depends(assistant_caller)])
+
+
+def raw_token(credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]) -> str:
+    return credentials.credentials
+
+
+# Off unless the setting says so (404 otherwise); see app/services/assistant_answers.py.
+router.include_router(answers_router(
+    assistant_answers.ANSWERS,
+    session_dep=Annotated[AsyncSession, Depends(get_db)],
+    user_dep=Annotated[dict, Depends(assistant_caller)],
+    token_dep=Annotated[str, Depends(raw_token)],
+    build_scope=permission_scope, enabled=lambda: settings.assistant_answers_enabled, prefix=""))
