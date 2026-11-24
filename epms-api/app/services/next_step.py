@@ -29,7 +29,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from app.services import assistant_port
 from app.services.assistant_constants import ROLE_LABELS, TASK_TYPE_LABELS
 
 
@@ -280,12 +279,12 @@ def _numbers(chain: dict) -> list[str]:
     return out
 
 
-async def open_tasks(db, chain: dict) -> list[dict]:
+async def open_tasks(port, chain: dict) -> list[dict]:
     """Open tasks on the documents of the chain, with who holds each."""
     numbers = _numbers(chain)
     if not numbers:
         return []
-    rows = await assistant_port.of(db).ask("open_tasks", numbers=numbers)
+    rows = await port.ask("open_tasks", numbers=numbers)
     out = []
     for task in rows:
         name, role = task["name"], task["assigned_role"]

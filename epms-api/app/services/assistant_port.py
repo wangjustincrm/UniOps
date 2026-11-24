@@ -27,7 +27,6 @@ tests/test_assistant_boundary.py lists what the brain still reaches past it.
 import asyncio
 import functools
 import json
-from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -79,8 +78,16 @@ class DirectPort:
     def __init__(self, db, scope: dict | None, user: dict | None = None, token: str | None = None):
         self._db, self._scope, self._user, self._token = db, scope, user, token
 
+    async def _seen_as(self) -> dict | None:
+        """What the caller may see: worked out when first needed, once a request."""
+        if self._scope is None and self._user is not None:
+            from app.core.access_scope import build_scope
+
+            self._scope = await build_scope(self._db, self._user)
+        return self._scope
+
     async def query(self, request: dict) -> dict:
-        return plain(await cq.execute(self._db, plain(request), self._scope))
+        return plain(await cq.execute(self._db, plain(request), await self._seen_as()))
 
     async def query_many(self, requests: list[dict]) -> list[dict]:
         # One session runs one statement at a time.
@@ -89,14 +96,16 @@ class DirectPort:
     async def ask(self, name: str, /, **args: Any) -> Any:
         from app.services import assistant_answers
 
-        caller = assistant_answers.Caller(self._db, self._scope, self._user, self._token)
-        return plain(await assistant_answers.SERVED[name](caller, **plain(args)))
+        serve = assistant_answers.SERVED[name]
+        scope = await self._seen_as() if serve.scoped else None
+        caller = assistant_answers.Caller(self._db, scope, self._user, self._token)
+        return plain(await serve(caller, **plain(args)))
 
     async def near_numbers(self, entity: str, field: str, typed: str) -> list[str]:
         if entity not in REGISTRY:
             return []
         return plain(await cq.near_document_numbers(
-            self._db, REGISTRY[entity], self._scope, field, typed))
+            self._db, REGISTRY[entity], await self._seen_as(), field, typed))
 
     async def abandon(self) -> None:
         # The cancelled statement aborted the request's transaction (ISS-0052).
@@ -118,14 +127,6 @@ _AT_ONCE = 8
 _KEEPALIVE_SECONDS = 2
 # Longer than the engine's own limit, so the module's answer decides.
 _TIMEOUT = httpx.Timeout(cq.STATEMENT_TIMEOUT_MS / 1000 + 5, connect=2.0)
-
-_token: ContextVar[str | None] = ContextVar("assistant_caller_token", default=None)
-
-
-def use_token(token: str | None) -> None:
-    """The caller's token, for this request's queries."""
-    _token.set(token)
-
 
 def _base(module: str) -> str:
     return {
@@ -164,13 +165,12 @@ class HttpPort(DirectPort):
     from this process."""
 
     async def _post(self, module: str, path: str, body: dict) -> Any:
-        token = self._token or _token.get()
-        if not token:
+        if not self._token:
             raise DataUnavailable(module)
         for attempt in (1, 2):
             try:
                 r = await client().post(f"{_base(module)}/assistant-data/{path}", json=body,
-                                        headers={"Authorization": f"Bearer {token}"})
+                                        headers={"Authorization": f"Bearer {self._token}"})
                 break
             except httpx.ReadTimeout as exc:
                 raise QueryTimedOut(str(exc)) from exc
@@ -221,6 +221,6 @@ class HttpPort(DirectPort):
 
 def of(db, scope: dict | None = None, user: dict | None = None,
        token: str | None = None) -> DataPort:
-    """The port for this request."""
+    """The port for this request. `scope` only to fix it (tests); else it is the caller's own."""
     port = HttpPort if settings.ASSISTANT_DATA_OVER_HTTP else DirectPort
     return port(db, scope, user, token)

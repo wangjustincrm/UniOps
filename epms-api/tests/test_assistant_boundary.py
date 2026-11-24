@@ -82,7 +82,6 @@ def reached(rel: str) -> set[str]:
 
 STILL_REACHED: dict[str, set[str]] = {
     "api/v1/assistant_chat.py": {
-        "app.core.access_scope",
         "app.services.caller_view",
         "app.services.guide_view",
         "app.services.marked_view",

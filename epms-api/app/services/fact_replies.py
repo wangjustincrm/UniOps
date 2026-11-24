@@ -107,10 +107,10 @@ def _local(moment: datetime | None) -> str:
     return text_datetime(moment)
 
 
-async def _rows(db, scope, query: dict) -> list[dict] | None:
+async def _rows(port, query: dict) -> list[dict] | None:
     """The controlled query's rows, or None when the caller may not see them."""
     try:
-        out = await assistant_port.of(db, scope).query(query)
+        out = await port.query(query)
     except assistant_port.QueryRejected:  # pragma: no cover — the queries here are fixed
         log.exception("fact_replies | fixed query rejected | %s", query)
         return None
@@ -119,7 +119,7 @@ async def _rows(db, scope, query: dict) -> list[dict] | None:
 
 # ── Entry point ──────────────────────────────────────────────────────────────
 
-async def answer(db, scope: dict, message: str, context: dict | None,
+async def answer(port, message: str, context: dict | None,
                  history: list | None = None, whole: bool = True) -> dict | None:
     """The code's whole reply, or None to let the question take its route.
 
@@ -131,9 +131,9 @@ async def answer(db, scope: dict, message: str, context: dict | None,
     parts = question_routes.split(message) if whole else [message]
     if len(parts) >= 2:
         if all(_PLACED.search(p) for p in parts):
-            return await _placement(db, scope, message, numbers, context)
+            return await _placement(port, message, numbers, context)
         return None
-    if _PLACED.search(message) and (out := await _placement(db, scope, message, numbers,
+    if _PLACED.search(message) and (out := await _placement(port, message, numbers,
                                                             context)) is not None:
         return out
     if _CREDIT.search(message) and not rule_registry.pinned_for(message):
@@ -142,21 +142,21 @@ async def answer(db, scope: dict, message: str, context: dict | None,
         if others:
             return None
         if len(pas) == 1:
-            return await _pa_credits(db, scope, message, pas[0])
+            return await _pa_credits(port, message, pas[0])
         if not pas:
-            return await _vendor_credits(db, scope, message, history)
+            return await _vendor_credits(port, message, history)
         return None
     if not numbers and _CARRIERS.search(message.strip()):
-        return await _carriers(db, scope, message)
+        return await _carriers(port, message)
     return None
 
 
 # ── ISS-0045: how a PO was placed, to whom, when ─────────────────────────────
 
-async def placement_facts(db, scope, number: str) -> dict | None:
+async def placement_facts(port, number: str) -> dict | None:
     """How a PO was placed: its placement record and its latest issue event.
     None when the caller cannot see the PO (or it does not exist)."""
-    return await assistant_port.of(db, scope).ask("placement", number=number)
+    return await port.ask("placement", number=number)
 
 
 def _moment(iso: str | None) -> datetime | None:
@@ -207,7 +207,7 @@ def placement_sentences(f: dict) -> tuple[str, str]:
     return en, zh
 
 
-async def _placement(db, scope, message, numbers, context) -> dict | None:
+async def _placement(port, message, numbers, context) -> dict | None:
     pos = [n for p, n, *_ in numbers if p == "PO"]
     if len(numbers) != len(pos) or len(pos) > 1:
         return None
@@ -221,7 +221,7 @@ async def _placement(db, scope, message, numbers, context) -> dict | None:
         pos = [context["doc_number"]]
     if not pos:
         return None
-    facts = await placement_facts(db, scope, pos[0])
+    facts = await placement_facts(port, pos[0])
     if facts is None:
         return None     # "not found / not yours" is said by the ordinary route
     lang = _lang(message)
@@ -232,26 +232,26 @@ async def _placement(db, scope, message, numbers, context) -> dict | None:
 
 # ── ISS-0021 ④ / ISS-0056: vendor credits, summed by the query ───────────────
 
-async def vendor_names_in_facts(db, message: str) -> list[str]:
+async def vendor_names_in_facts(port, message: str) -> list[str]:
     """Vendor names written in the message: a credit's vendor first, else one
     of the vendor master. Longest first, so "Amazon Canada" beats "Amazon"."""
-    return await assistant_port.of(db).ask("vendor_names", message=message)
+    return await port.ask("vendor_names", message=message)
 
 
 _vendor_names_in = vendor_names_in_facts
 
 
-async def _credit_figures(db, scope, vendor: str, currency: str | None = None) -> dict | None:
+async def _credit_figures(port, vendor: str, currency: str | None = None) -> dict | None:
     """Available count and Remaining total per currency, the status counts, and
     the credits in `status` — all from the controlled query."""
     where = [{"field": "vendor_name", "op": "eq", "value": vendor, "because": "vendor"}]
     if currency:
         where.append({"field": "currency", "op": "eq", "value": currency, "because": "currency"})
-    by_status = await _rows(db, scope, {"entity": "vendor_credit", "group_by": ["status"],
+    by_status = await _rows(port, {"entity": "vendor_credit", "group_by": ["status"],
                                         "metrics": ["count"], "where": where})
     if by_status is None:
         return None
-    available = await _rows(db, scope, {
+    available = await _rows(port, {
         "entity": "vendor_credit", "metrics": ["count", "remaining"],
         "where": [*where, {"field": "status", "op": "eq", "value": "available",
                            "because": "available"}]})
@@ -259,12 +259,12 @@ async def _credit_figures(db, scope, vendor: str, currency: str | None = None) -
             "available": [r for r in available or [] if int(r.get("count") or 0)]}
 
 
-async def _credit_list(db, scope, vendor: str, status: str, currency: str | None = None) -> list:
+async def _credit_list(port, vendor: str, status: str, currency: str | None = None) -> list:
     where = [{"field": "vendor_name", "op": "eq", "value": vendor, "because": "vendor"},
              {"field": "status", "op": "eq", "value": status, "because": "status"}]
     if currency:
         where.append({"field": "currency", "op": "eq", "value": currency, "because": "currency"})
-    return await _rows(db, scope, {
+    return await _rows(port, {
         "entity": "vendor_credit",
         "select": ["credit_number", "vendor_credit_number", "credit_date", "currency",
                    "total_amount", "remaining_amount"],
@@ -338,39 +338,39 @@ def _pa_in_history(history: list | None) -> str | None:
     return None
 
 
-async def _vendor_credits(db, scope, message: str, history: list | None) -> dict | None:
+async def _vendor_credits(port, message: str, history: list | None) -> dict | None:
     if not _CREDIT_WHAT.search(message):
         return None
-    names = await _vendor_names_in(db, message)
+    names = await _vendor_names_in(port, message)
     if not names:
         pa = _pa_in_history(history)
-        return await _pa_credits(db, scope, message, pa, follow_up=True) if pa else None
-    figures = await _credit_figures(db, scope, names[0])
+        return await _pa_credits(port, message, pa, follow_up=True) if pa else None
+    figures = await _credit_figures(port, names[0])
     if figures is None:
         return None
     lang = _lang(message)
     status = _asked_status(message)
-    listed = await _credit_list(db, scope, names[0], status)
+    listed = await _credit_list(port, names[0], status)
     text = _credit_sentences(figures, lang, status, listed)
     if _HOW.search(message):
-        rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
+        rule, _ = await port.ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
         text = text + ("\n\n" + rule if rule else "")
     return code_answers.reply(text, lang,
                               kind="answer", sources={"entity": "vendor_credit",
                                                       "row_count": len(listed)})
 
 
-async def pa_brief_facts(db, scope, number: str) -> dict | None:
+async def pa_brief_facts(port, number: str) -> dict | None:
     """The PA in a credit question: who, how much, and whether it is paid.
     None when the caller cannot see it (or it does not exist)."""
-    return await assistant_port.of(db, scope).ask("pa_brief", number=number)
+    return await port.ask("pa_brief", number=number)
 
 
-async def _pa_credits(db, scope, message: str, number: str,
+async def _pa_credits(port, message: str, number: str,
                       follow_up: bool = False) -> dict | None:
     from app.services import answer_facts
 
-    pa = await pa_brief_facts(db, scope, number)
+    pa = await pa_brief_facts(port, number)
     if pa is None:
         return None     # found_elsewhere / the ordinary route says what is there
     lang = _lang(message)
@@ -378,7 +378,7 @@ async def _pa_credits(db, scope, message: str, number: str,
     gross = f"{pa['currency']} {_money(pa['payment_amount'])}"
     out: list[str] = []
     if paid:
-        facts = await answer_facts.payment_facts(db, scope, pa["pa_number"])
+        facts = await answer_facts.payment_facts(port, pa["pa_number"])
         if facts:
             en, zh = answer_facts.payment_sentences(facts, remittance=False)
             out.append(zh if lang == "zh" else en)
@@ -398,12 +398,12 @@ async def _pa_credits(db, scope, message: str, number: str,
                 f"Credits are not deducted on the PA, so it has no after-credit amount: they are "
                 f"netted when the payment is executed, by the rule below, and the net shows in the "
                 f"payment dialog (Gross / Vendor credits applied / Net).")
-        rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
+        rule, _ = await port.ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
         if rule and not follow_up:
             out.append(rule)
-    figures = await _credit_figures(db, scope, pa["vendor_name"], pa["currency"])
+    figures = await _credit_figures(port, pa["vendor_name"], pa["currency"])
     if figures is not None and not paid:
-        listed = await _credit_list(db, scope, pa["vendor_name"], "available", pa["currency"])
+        listed = await _credit_list(port, pa["vendor_name"], "available", pa["currency"])
         lead = ("该供应商同币种的可用贷项（付款时会被抵扣的就是这些）：" if lang == "zh"
                 else "The vendor's credits in the PA's currency (these are what the payment "
                      "would net):")
@@ -420,16 +420,16 @@ async def _pa_credits(db, scope, message: str, number: str,
 
 # ── ISS-0021 ③: how many carriers ────────────────────────────────────────────
 
-async def carriers_facts(db, scope) -> list[dict] | None:
+async def carriers_facts(port) -> list[dict] | None:
     """The carriers on Freight → Carriers (code, name, is_active), by name;
     None when the caller may not see them."""
-    return await _rows(db, scope, {"entity": "freight_carrier",
+    return await _rows(port, {"entity": "freight_carrier",
                                    "select": ["code", "name", "is_active"],
                                    "order_by": {"field": "name"}, "limit": 100})
 
 
-async def _carriers(db, scope, message: str) -> dict | None:
-    rows = await carriers_facts(db, scope)
+async def _carriers(port, message: str) -> dict | None:
+    rows = await carriers_facts(port)
     if rows is None:
         return None
     lang = _lang(message)

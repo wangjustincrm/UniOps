@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import assistant_llm, guide_view, oa_guide, rule_facts, rule_registry
+from app.services import assistant_llm, assistant_port, guide_view, oa_guide, rule_facts, rule_registry
 
 EPMS_API = Path(__file__).resolve().parents[1]
 REPO = EPMS_API.parent
@@ -268,7 +268,7 @@ async def test_the_planners_oa_process_route_gets_the_same_answer(admin_client, 
                                    ("gm", "General Manager")])
     monkeypatch.setattr(guide_view, "process_steps", steps)
     out = await assistant_chat._answer_process(
-        None, {}, "t", SimpleNamespace(message="TRA flow?"), {"doc_type": "tra"}, None)
+        assistant_port.of(None, token="t"), {}, SimpleNamespace(message="TRA flow?"), {"doc_type": "tra"}, None)
     assert out["answer"].startswith("Travel Application approval chain")
     assert "nobody approves their own claim or Travel Application" in out["answer"]
     assert "OA has no Recall" in out["answer"]
@@ -279,7 +279,7 @@ async def test_the_oa_rules_area_is_said_by_code(admin_client, monkeypatch):
 
     calls = _uncooperative(monkeypatch)
     out = await assistant_chat._answer_rules(
-        None, "t", SimpleNamespace(message="Can I delete a draft expense claim?"), ["oa"], None)
+        assistant_port.of(None, token="t"), SimpleNamespace(message="Can I delete a draft expense claim?"), ["oa"], None)
     assert out["answer"].startswith("Only a Travel Application can be deleted")
     assert calls["narrate_guide"] == 0
 
@@ -312,7 +312,7 @@ async def test_oa_policy_is_read_from_the_policy_row():
 
 
 async def test_an_unreadable_policy_says_the_fallback_not_a_number():
-    cards = await oa_guide.cards(_Db(None), ["oa_meal_limits"])
+    cards = await oa_guide.cards(assistant_port.of(_Db(None)), ["oa_meal_limits"])
     assert "could not be read just now" in cards[0]["answer"]
     assert "{" not in cards[0]["answer"]
 

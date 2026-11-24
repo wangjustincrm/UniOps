@@ -27,7 +27,7 @@ from app.models.part import Part
 from app.models.po import PoLineItem, PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.vendor import Vendor
-from app.services import answer_facts, assistant_answers, assistant_llm, workflow_view
+from app.services import answer_facts, assistant_answers, assistant_llm, assistant_port, workflow_view
 from tests.test_assistant_iss_batch2 import _uid
 
 pytestmark = pytest.mark.asyncio
@@ -220,7 +220,7 @@ async def test_an_agreement_with_no_nte_has_no_ceiling(test_engine, admin_client
                  "where": [{"field": "number", "op": "eq", "value": f"AGR-T{tag}"}]}
         from app.services import controlled_query as cq
         result = await cq.execute(db, query, scope)
-        assert await answer_facts.supplement(db, scope, "这个协议还剩多少额度？", query, result) is None
+        assert await answer_facts.supplement(assistant_port.of(db, scope), "这个协议还剩多少额度？", query, result) is None
     zh = dict((k, z) for k, _e, z in result["said_with_this_list"])["agreement_ceiling"]
     assert f"AGR-T{tag} 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制" in zh
     assert "CAD 1,845.98" in zh

@@ -136,7 +136,7 @@ async def test_a_rule_question_about_credits_is_not_taken_for_figures(admin_clie
     monkeypatch.setattr(fact_replies, "_credit_figures", nothing)
     answer = (await _ask(admin_client, "录入手工贷项需要什么？"))["answer"]
     assert "备注" in answer
-    assert await fact_replies.answer(None, {}, "付款时贷项是怎么抵扣的？", None) is None
+    assert await fact_replies.answer(None, "付款时贷项是怎么抵扣的？", None) is None
 
 
 # ── ISS-0056: an unpaid PA after credits ─────────────────────────────────────

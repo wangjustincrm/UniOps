@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services import assistant_llm, rule_facts, rule_registry, rule_verdicts
+from app.services import assistant_llm, assistant_port, rule_facts, rule_registry, rule_verdicts
 
 CHAT = "/api/v1/assistant/chat"
 EPMS_API = Path(__file__).resolve().parents[1]
@@ -96,7 +96,7 @@ async def test_every_verdict_rests_on_a_rule_and_names_tests_that_exist():
                 assert not file.startswith("tests/"), f"{v.id}: {file} does not exist"
                 continue        # another service's tree is not mounted
             assert name in _defined_tests(path), f"{v.id}: no {name} in {file}"
-        said = await rule_verdicts.sentences(v, None)
+        said = await rule_verdicts.sentences(v, assistant_port.of(None))
         assert "{" not in said["en"] + said["zh"], v.id
 
 

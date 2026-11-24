@@ -2118,7 +2118,7 @@ def _log_usage(stage: str, resp: Any) -> None:
              u.get("cache_read_input_tokens"))
 
 
-async def record_usage(db, user_id, stage: str, usage: dict) -> None:
+async def record_usage(port, user_id, stage: str, usage: dict) -> None:
     """Persist what one call cost, on a session of its own.
 
     Not the request's session, and not for tidiness: controlled_query runs its
@@ -2134,9 +2134,7 @@ async def record_usage(db, user_id, stage: str, usage: dict) -> None:
     if not usage:
         return
     try:
-        from app.services import assistant_port
-
-        await assistant_port.of(db).ask("record_usage", user_id=user_id, stage=stage,
+        await port.ask("record_usage", user_id=user_id, stage=stage,
                                         model=MODEL, usage=usage)
     except Exception:  # noqa: BLE001 — bookkeeping must never break the reply
         log.exception("assistant: could not record usage for stage=%s", stage)

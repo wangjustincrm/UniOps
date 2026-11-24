@@ -18,7 +18,7 @@ from app.models.invoice import Invoice
 from app.models.pa import PaymentApplication
 from app.models.part import Part
 from app.models.po import PurchaseOrder
-from app.services import answer_facts, assistant_llm, rule_verdicts, workflow_view
+from app.services import answer_facts, assistant_llm, assistant_port, rule_verdicts, workflow_view
 from tests.test_assistant_asst2_b import (_ask, _factory, _paid_pa, _po_535, _stub, _tag,
                                           _vendor)
 from tests.test_assistant_iss_batch2 import _uid
@@ -312,7 +312,7 @@ async def test_a_zero_system_cap_turns_the_verdict_round(monkeypatch):
     import app.api.v1.pa as pa_api
     monkeypatch.setattr(pa_api, "_get_prepayment_config", zero)
     v = rule_verdicts.match("没有设置 Max Prepayment % 的供应商，能不能建预付款 PA？")
-    said = await rule_verdicts.sentences(v, object())
+    said = await rule_verdicts.sentences(v, assistant_port.of(object()))
     assert said["zh"].startswith("不能。") and "目前为 0%" in said["zh"]
     assert said["drops"] == list(rule_facts._CAN_PREPAY)
     assert rule_verdicts.place("可以预付。别的。", said["zh"], "first", said["drops"]) == \

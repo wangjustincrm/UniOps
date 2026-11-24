@@ -27,7 +27,6 @@ import uuid as _uuid
 from decimal import Decimal
 
 from app.core import doc_numbers
-from app.core.access_scope import build_scope
 from app.core.plant_time import plant_today as local_today
 from app.core.display_dates import text_date
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
@@ -93,7 +92,7 @@ class ChatRequest(BaseModel):
 _MAX_HISTORY_TURNS = 6
 
 
-async def _execute_in_schema(db, query: dict, scope: dict, schema: list[dict]):
+async def _execute_in_schema(port, query: dict, schema: list[dict]):
     """Run a planned query, but only against an entity the planner was shown.
 
     The schema handed to the planner leaves out what this person cannot see
@@ -105,11 +104,11 @@ async def _execute_in_schema(db, query: dict, scope: dict, schema: list[dict]):
         raise assistant_port.QueryRejected(
             f"Unknown entity '{query.get('entity')}'. Available: {', '.join(sorted(names))}")
     if (query.get("period") or {}).get("compare_previous_year"):
-        return await _compare_with_previous_year(db, query, scope)
-    return await assistant_port.of(db, scope).query(query)
+        return await _compare_with_previous_year(port, query)
+    return await port.query(query)
 
 
-async def _compare_with_previous_year(db, query: dict, scope: dict) -> dict:
+async def _compare_with_previous_year(port, query: dict) -> dict:
     """The same totals for the same period a year earlier, and the change.
 
     "How much has this quarter's purchasing grown on the same period last
@@ -130,7 +129,6 @@ async def _compare_with_previous_year(db, query: dict, scope: dict) -> dict:
     else:
         raise assistant_port.QueryRejected(
             "compare_previous_year needs period.calendar or from/to dates.")
-    port = assistant_port.of(db, scope)
     current = await port.query({**query, "period": period})
     previous = await port.query({**query, "period": earlier})
 
@@ -159,13 +157,13 @@ async def _compare_with_previous_year(db, query: dict, scope: dict) -> dict:
                               "resolved_period": previous.get("resolved_period")}}
 
 
-async def _timed_out(db, query: dict) -> dict:
+async def _timed_out(port, query: dict) -> dict:
     """The query ran past its time limit. An answer, not a 500: the 500 this
     used to be reached the browser without CORS headers and was shown as
     "Failed to fetch", and asking again usually worked because the second run
     found the data cached (ISS-0052). The request's transaction is aborted by
     the cancel, so roll it back before anything else touches the session."""
-    await assistant_port.of(db).abandon()
+    await port.abandon()
     log.warning("assistant | query timed out | %s", query)
     return {
         "_fixed_text": True,
@@ -206,8 +204,8 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
     "用中文回答" and a Spanish question all got the same English sentence back
     (ISS-0001). They are marked `_fixed_text` where they are written.
     """
-    assistant_port.use_token(token)
-    out = await _chat(body, db, user, token)
+    port = assistant_port.of(db, user=user, token=token)
+    out = await _chat(body, port, user)
     return await _finish(out, body.message)
 
 
@@ -269,7 +267,7 @@ async def _in_language(english: str, chinese: str, message: str) -> str:
         return english
 
 
-async def _chat(body: ChatRequest, db, user: dict, token: str,
+async def _chat(body: ChatRequest, port, user: dict,
                 part: dict | None = None) -> dict:
     """Answer one question. A question with a verdict (services/rule_verdicts)
     gets that conclusion placed by code, whatever the model writes; one whose
@@ -280,23 +278,23 @@ async def _chat(body: ChatRequest, db, user: dict, token: str,
     # planner — which answered them from the PR / PA rules or refused them as
     # "not EPMS" (ISS-0213). Before the schema: OA needs no EPMS access.
     if oa_guide.is_oa_question(body.message, app):
-        return await _answer_oa(db, token, body, user)
+        return await _answer_oa(port, body, user)
     verdict = rule_verdicts.match(body.message)
-    said = await rule_verdicts.sentences(verdict, db) if verdict else None
+    said = await rule_verdicts.sentences(verdict, port) if verdict else None
     if verdict and verdict.route == "rules":
         actor = _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None
-        out = await _answer_rules(db, token, body, [verdict.area], actor, conclusion=said)
+        out = await _answer_rules(port, body, [verdict.area], actor, conclusion=said)
     else:
-        out = await _route(body, db, user, token, part)
+        out = await _route(body, port, user, part)
     if said and out.get("kind") != "parts":
         out["_verdict"] = said
     return out
 
 
-async def _route(body: ChatRequest, db, user: dict, token: str,
+async def _route(body: ChatRequest, port, user: dict,
                  part: dict | None = None) -> dict:
     app = body.context.app if body.context else None
-    schema = (await assistant_port.of(db, user=user).ask("schema"))["entities"]
+    schema = (await port.ask("schema"))["entities"]
     # Entities this app's assistant does not use (ISS-0015: Finance's AP copy
     # of the invoices is kept out of EPMS).
     if app:
@@ -311,8 +309,7 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
         }
 
     context = body.context.model_dump(exclude_none=True) if body.context else {}
-    scope = await build_scope(db, user)
-    context = await _with_document_number(db, scope, context)
+    context = await _with_document_number(port, context)
     actor = _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None
     exchanges = _answered_exchanges(body.history or [])
     history = [
@@ -324,7 +321,7 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
     context = {**context, "conversation": {"earlier_questions": len(exchanges) // 2,
                                            "shown_questions": len(history) // 2}}
     # Who is asking (ISS-0073).
-    me = await assistant_port.of(db, user=user).ask("caller")
+    me = await port.ask("caller")
     if me:
         context["caller"] = me
     if part:
@@ -338,7 +335,7 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
     # Replies the code writes whole: a PO's placement, a vendor's or a PA's
     # credits, the carriers (ISS-0045, ISS-0021, ISS-0056). Before the split:
     # "…发给了谁？什么时候发的？" are parts with no PO of their own.
-    if (written := await fact_replies.answer(db, scope, body.message, context, body.history,
+    if (written := await fact_replies.answer(port, body.message, context, body.history,
                                              whole=part is None)) is not None:
         return written
     if part is None:
@@ -350,38 +347,38 @@ async def _route(body: ChatRequest, db, user: dict, token: str,
         if len(parts) >= 2:
             # ISS-0037, ISS-0069, ISS-0019, ISS-0050. The planner's own
             # split_question stays for what these rules do not catch.
-            return await _answer_parts(body, db, user, token, {"parts": parts}, None)
+            return await _answer_parts(body, port, user, {"parts": parts}, None)
     # One named document, answered from its data (ISS-0022, ISS-0034).
-    if (written := await code_answers.answer(db, scope, body.message, context)) is not None:
+    if (written := await code_answers.answer(port, body.message, context)) is not None:
         return written
     # A rule question the model kept answering differently, or against the
     # rule: the rule card's own answer, written by code (rule_registry.say).
     pinned = rule_registry.pinned_for(body.message)
     if pinned and not doc_numbers.find_all(body.message):
-        if (said := await _answer_pinned(db, body.message, pinned)) is not None:
+        if (said := await _answer_pinned(port, body.message, pinned)) is not None:
             return said
-    out = await _planned(body, db, user, token, part, schema, context, scope, actor,
+    out = await _planned(body, port, user, part, schema, context, actor,
                          history, me, exchanges)
     if pinned and isinstance(out.get("answer"), str):
         # A document is named as well: its own answer, under the rule's.
-        lead, _ = await assistant_port.of(db).ask(
+        lead, _ = await port.ask(
             "rule_says", rule_ids=pinned, lang=code_answers.lang_of(body.message))
         if lead:
             out = {**out, "answer": lead + "\n\n" + out["answer"]}
     return out
 
 
-async def _answer_pinned(db, message: str, rule_ids: list[str]) -> dict | None:
+async def _answer_pinned(port, message: str, rule_ids: list[str]) -> dict | None:
     lang = code_answers.lang_of(message)
-    text, unavailable = await assistant_port.of(db).ask("rule_says", rule_ids=rule_ids, lang=lang)
+    text, unavailable = await port.ask("rule_says", rule_ids=rule_ids, lang=lang)
     if not text:
         return None
     return code_answers.reply(text, lang, pinned_rules=[
         r for r in rule_ids if r not in unavailable])
 
 
-async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | None,
-                   schema: list[dict], context: dict, scope: dict, actor, history: list,
+async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
+                   schema: list[dict], context: dict, actor, history: list,
                    me: dict | None, exchanges: list[ChatTurn]) -> dict:
     """The planner's route, and the answer along it."""
     # "Which questions have I marked?" is recognised here, not left to the
@@ -394,9 +391,9 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
                                            history=history)
     except assistant_llm.LlmUnavailable as exc:
         if asks_marked:
-            return await _answer_marked(db, body, actor)
+            return await _answer_marked(port, body, actor)
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "plan", planned.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "plan", planned.get("usage") or {})
 
     if planned["kind"] == "recall":
         # The conversation is reached only through the code's own reading of
@@ -426,81 +423,81 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
     routed = next_step.route(body.message, page_doc)
     if routed and routed[0] == "chain":
         doc_type, number = routed[1]
-        return await _answer_trace(db, scope, body, {"doc_type": doc_type, "doc_number": number},
+        return await _answer_trace(port, body, {"doc_type": doc_type, "doc_number": number},
                                    context, actor)
     if routed and routed[0] == "flow":
         return _answer_flow(routed[1], body.message)
 
     if planned["kind"] == "split" and not part:
-        return await _answer_parts(body, db, user, token, planned, part)
+        return await _answer_parts(body, port, user, planned, part)
 
     if asks_marked:
-        return await _answer_marked(db, body, actor)
+        return await _answer_marked(port, body, actor)
 
     if planned["kind"] == "split":
-        return await _answer_parts(body, db, user, token, planned, part)
+        return await _answer_parts(body, port, user, planned, part)
 
     if planned["kind"] == "me":
         return _answer_who_am_i(me)
 
     if planned["kind"] == "trace":
-        return await _answer_trace(db, scope, body, planned, context, actor)
+        return await _answer_trace(port, body, planned, context, actor)
 
     if planned["kind"] == "next":
-        return await _answer_whats_next(db, user, body, actor, me)
+        return await _answer_whats_next(port, user, body, actor, me)
 
     if planned["kind"] == "process":
-        return await _answer_process(db, user, token, body, planned, actor)
+        return await _answer_process(port, user, body, planned, actor)
 
     if planned["kind"] == "doc_types":
-        return await _answer_doc_types(db, body, planned, actor, token=token)
+        return await _answer_doc_types(port, body, planned, actor)
 
     if planned["kind"] == "rules":
-        return await _answer_rules(db, token, body, planned.get("areas") or [], actor)
+        return await _answer_rules(port, body, planned.get("areas") or [], actor)
 
     if planned["kind"] == "dashboard":
-        return await _answer_dashboard(db, user, body, actor, token)
+        return await _answer_dashboard(port, user, body, actor)
 
     if planned["kind"] == "modules":
-        return await _answer_modules(db, body, actor)
+        return await _answer_modules(port, body, actor)
 
     if planned["kind"] == "report":
-        return await _answer_report_lineage(db, scope, token, body, planned, actor)
+        return await _answer_report_lineage(port, body, planned, actor)
 
     if planned["kind"] == "vendor_summary":
-        return await _answer_vendor_summary(db, scope, body, planned, actor, schema)
+        return await _answer_vendor_summary(port, body, planned, actor, schema)
 
     if planned["kind"] == "receiving":
-        return await _answer_receiving_report(db, scope, body, planned, actor)
+        return await _answer_receiving_report(port, body, planned, actor)
 
     if planned["kind"] == "variance":
-        return await _answer_budget_variance(db, scope, token, body, planned, actor)
+        return await _answer_budget_variance(port, body, planned, actor)
 
     if planned["kind"] == "producible":
-        return await _answer_producible(db, scope, body, planned, actor)
+        return await _answer_producible(port, body, planned, actor)
 
     if planned["kind"] == "plan":
-        return await _answer_plan_question(db, scope, body, planned, actor)
+        return await _answer_plan_question(port, body, planned, actor)
 
     if planned["kind"] == "workflow":
-        return await _answer_workflow_question(db, user, token, scope, body, planned)
+        return await _answer_workflow_question(port, user, body, planned)
 
     if planned["kind"] == "check":
-        return await _answer_gate_question(db, user, token, scope, body, planned)
+        return await _answer_gate_question(port, user, body, planned)
 
     if planned["kind"] == "cannot":
         # A refusal is a real answer, and worth returning as one — "I can't
         # answer that" beats a confident wrong reply, and beats a 500. But a
         # question about how the system behaves gets the rules first (ISS-0022).
-        return await _refusal(db, token, body, planned, actor)
+        return await _refusal(port, body, planned, actor)
 
     query = _period_from_the_words(planned["query"], body.message, exchanges)
     query = answer_facts.with_year_on_year(body.message, query)
     query, receivable_only = answer_facts.with_receivable_orders_only(query)
     try:
-        result = await _execute_in_schema(db, query, scope, schema)
+        result = await _execute_in_schema(port, query, schema)
     except assistant_port.QueryTimedOut:
-        return await _timed_out(db, query)
+        return await _timed_out(port, query)
     except assistant_port.QueryRejected as exc:
         # Hand the rejection back once. It names what IS available, so the
         # second attempt usually lands; a second failure is reported rather
@@ -512,7 +509,7 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
         except assistant_llm.LlmUnavailable as exc2:
             raise HTTPException(status_code=503, detail=str(exc2))
         if planned["kind"] == "cannot":
-            return await _refusal(db, token, body, planned, actor)
+            return await _refusal(port, body, planned, actor)
         if planned["kind"] != "query":
             # A retry that picked another route is not a query to run.
             return {"_fixed_text": True, "answer": "I could not build a valid query for that. "
@@ -523,9 +520,9 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
         query = answer_facts.with_year_on_year(body.message, query)
         query, receivable_only = answer_facts.with_receivable_orders_only(query)
         try:
-            result = await _execute_in_schema(db, query, scope, schema)
+            result = await _execute_in_schema(port, query, schema)
         except assistant_port.QueryTimedOut:
-            return await _timed_out(db, query)
+            return await _timed_out(port, query)
         except assistant_port.QueryRejected as exc2:
             log.warning("assistant | plan rejected twice | %s", exc2)
             return {
@@ -547,14 +544,14 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
     # A document the question names that this query did not return, though it
     # exists: a payments query for an unpaid PA, a PA number looked up among
     # PRs. Its empty result read as "未找到付款申请" (ISS-0056, ISS-0069).
-    elsewhere = await code_answers.found_elsewhere(db, scope, body.message, query, result)
+    elsewhere = await code_answers.found_elsewhere(port, body.message, query, result)
     if elsewhere:
         result = {**result, "documents_found_elsewhere": elsewhere}
     # What the code looks up and works out for this answer, and the sentences
     # it says under the reply (ISS-0016, 0031, 0036, 0043, 0059, 0066, 0068 ...).
     if receivable_only:
         answer_facts.say_receivable_only(result)
-    written = await answer_facts.supplement(db, scope, body.message, query, result)
+    written = await answer_facts.supplement(port, body.message, query, result)
     if written:
         chinese = reply_language.detect(body.message) == "Chinese (Simplified)"
         answer = written.pop("answer_zh") if chinese else written.pop("answer")
@@ -576,7 +573,7 @@ async def _planned(body: ChatRequest, db, user: dict, token: str, part: dict | N
         told = await assistant_llm.narrate(body.message, query, result)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate", told.get("usage") or {})
 
     text = _without_field_names(_without_internal_notes(told["text"], result), result)
     if cut:
@@ -849,7 +846,7 @@ async def _with_listing_notes(text: str, result: dict, message: str) -> str:
     return "\n\n".join(p for p in [*before, (text or "").strip(), *after] if p)
 
 
-async def _with_document_number(db, scope, context: dict | None) -> dict | None:
+async def _with_document_number(port, context: dict | None) -> dict | None:
     """Add the on-screen document's NUMBER to the context.
 
     The panel sends the document's id, and the schema the planner queries by is
@@ -865,40 +862,40 @@ async def _with_document_number(db, scope, context: dict | None) -> dict | None:
     """
     if not context or context.get("doc_number"):
         return context
-    found = await assistant_port.of(db, scope).ask(
+    found = await port.ask(
         "page_document", doc_type=context.get("doc_type"), doc_id=context.get("doc_id"))
     return {**context, **found} if found else context
 
 
-async def _gate_facts(db, user, token, scope, number: str | None,
+async def _gate_facts(port, user, number: str | None,
                       context: dict | None) -> dict | None:
     """The PR the question is about and what its gates say. None: no such PR
     for this caller."""
-    return await assistant_port.of(db, scope, user, token).ask(
+    return await port.ask(
         "gate", number=number, context=context)
 
 
-async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
+async def _answer_gate_question(port, user, body, planned) -> dict:
     """Run the real gates and explain them. No guessing at the reason."""
     doc_type = planned.get("doc_type", "pr")
     context = body.context.model_dump(exclude_none=True) if body.context else None
 
     actor = _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None
     if doc_type == "po":
-        return await _answer_po_check(db, user, token, scope, body, planned, actor)
+        return await _answer_po_check(port, user, body, planned, actor)
     if doc_type != "pr":
         # Was a fixed "I can only check purchase requests" (ISS-0017).
-        return (await _rules_instead(db, token, body, actor)
+        return (await _rules_instead(port, body, actor)
                 or _no_rule_reply())
 
-    facts = await _gate_facts(db, user, token, scope, planned.get("doc_number"), context)
+    facts = await _gate_facts(port, user, planned.get("doc_number"), context)
     if facts is None:
         asked = planned.get("doc_number")
-        if not asked and (rescued := await _rules_instead(db, token, body, actor)):
+        if not asked and (rescued := await _rules_instead(port, body, actor)):
             return rescued
         return {
             "_fixed_text": True,
-            "answer": (await _not_found(db, scope, "pr", asked) if asked else
+            "answer": (await _not_found(port, "pr", asked) if asked else
                        "Tell me which document you mean — a PR number works best."),
             "kind": "cannot_answer", "reason": "document_not_found",
             "query": None, "sources": None,
@@ -910,7 +907,7 @@ async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(
-        db, _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None,
+        port, _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None,
         "narrate_preflight", told.get("usage") or {})
 
     return {
@@ -924,15 +921,15 @@ async def _answer_gate_question(db, user, token, scope, body, planned) -> dict:
     }
 
 
-async def _workflow_facts(db, scope, token, doc_type: str, number: str | None,
+async def _workflow_facts(port, doc_type: str, number: str | None,
                           ctx_id: str | None, *, number_only: bool) -> dict | None:
     """The document and, unless only its number is wanted, its chain and
     history. None: no such document for this caller."""
-    return await assistant_port.of(db, scope, token=token).ask(
+    return await port.ask(
         "workflow", doc_type=doc_type, number=number, ctx_id=ctx_id, number_only=number_only)
 
 
-async def _answer_workflow_question(db, user, token, scope, body, planned) -> dict:
+async def _answer_workflow_question(port, user, body, planned) -> dict:
     """Where the document stands, from the engine's chain and its own history."""
     doc_type = (planned.get("doc_type") or "").lower()
     context = body.context.model_dump(exclude_none=True) if body.context else None
@@ -941,7 +938,7 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     if doc_type not in assistant_constants.WORKFLOW_DOC_TYPES:
         # "协议 … 这个月的服务确认了吗？" got "I can only trace approvals for
         # PR, PO, PA" (ISS-0022 #1). A rule question gets the rules.
-        if rescued := await _rules_instead(db, token, body, actor):
+        if rescued := await _rules_instead(port, body, actor):
             return rescued
         return {
             "_fixed_text": True, "answer": f"I can only trace approvals for "
@@ -954,7 +951,7 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     # "who is this with?" on a PO page cannot resolve to an unrelated PR.
     ctx_id = (context or {}).get("doc_id") if (context or {}).get("doc_type") == doc_type else None
     asks_next = next_step.asks_next(body.message)
-    facts = await _workflow_facts(db, scope, token, doc_type, planned.get("doc_number"),
+    facts = await _workflow_facts(port, doc_type, planned.get("doc_number"),
                                   ctx_id, number_only=asks_next)
     if facts is None:
         asked = planned.get("doc_number")
@@ -962,11 +959,11 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
         # I see if someone else approved first?") gets the rule rather than
         # "which document do you mean" (ISS-0061, ISS-0026).
         if not asked and not ctx_id and (
-                rescued := await _rules_instead(db, token, body, actor)):
+                rescued := await _rules_instead(port, body, actor)):
             return rescued
         return {
             "_fixed_text": True,
-            "answer": (await _not_found(db, scope, doc_type, asked) if asked else
+            "answer": (await _not_found(port, doc_type, asked) if asked else
                        "Tell me which document you mean — its number works best."),
             "kind": "cannot_answer", "reason": "document_not_found",
             "query": None, "sources": None,
@@ -977,7 +974,7 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
         # approved PR "needs no further action" while its PA waits to be paid
         # (ISS-0030). The chain, with the next step worked out in code.
         context = body.context.model_dump(exclude_none=True) if body.context else {}
-        return await _answer_trace(db, scope, body,
+        return await _answer_trace(port, body,
                                    {"doc_type": doc_type, "doc_number": facts["number"]},
                                    context, actor)
 
@@ -987,7 +984,7 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(
-        db, _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None,
+        port, _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None,
         "narrate_workflow", told.get("usage") or {})
 
     text = told["text"]
@@ -995,11 +992,11 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     if doc_type == "pa" and answer_facts.asks("payment", body.message):
         # When it was paid, from which account, and the remittance advice —
         # from Finance's payment record, said by code (ISS-0043, ISS-0066).
-        await answer_facts.say_payment(db, scope, [view["document_number"]], body.message, said)
+        await answer_facts.say_payment(port, [view["document_number"]], body.message, said)
     if doc_type == "po" and answer_facts.asks("sent", body.message):
         # "Has it been sent to the vendor?" answered from the approval
         # history is still not "the vendor has it" (ISS-0013 ①).
-        await answer_facts.say_how_placed(db, scope, [view["document_number"]], said)
+        await answer_facts.say_how_placed(port, [view["document_number"]], said)
     if said:
         text = await _with_listing_notes(text, said, body.message)
     return {
@@ -1017,37 +1014,37 @@ async def _answer_workflow_question(db, user, token, scope, body, planned) -> di
     }
 
 
-async def _not_found_facts(db, scope, doc_type: str, asked: str) -> dict:
+async def _not_found_facts(port, doc_type: str, asked: str) -> dict:
     """The number as stored, and the real numbers one slip away from it."""
     entity = {"pr": "purchase_request", "po": "purchase_order",
               "pa": "payment_application"}.get(doc_type)
     stored = doc_numbers.normalize(doc_type.upper(), asked)
     near = []
     if entity:
-        near = await assistant_port.of(db, scope).near_numbers(
+        near = await port.near_numbers(
             entity, assistant_constants.WORKFLOW_NUMBER_ATTR[doc_type], stored)
     return {"stored": stored, "near": near}
 
 
-async def _not_found(db, scope, doc_type: str, asked: str) -> str:
+async def _not_found(port, doc_type: str, asked: str) -> str:
     """"I could not find X", with the real numbers one slip away — "did you
     mean …" was promised and the workflow route never offered it (ISS-0024)."""
-    facts = await _not_found_facts(db, scope, doc_type, asked)
+    facts = await _not_found_facts(port, doc_type, asked)
     stored, near = facts["stored"], facts["near"]
     if near:
         return f"I could not find {stored}. Did you mean {', '.join(near)}?"
     return f"I could not find {stored}."
 
 
-async def _inbox_facts(db, user) -> dict:
+async def _inbox_facts(port, user) -> dict:
     """The caller's open tasks: what the EPMS Task Inbox lists, by its own
     filter, other modules' tasks apart (ISS-0011), and their counts."""
-    return await assistant_port.of(db, user=user).ask("inbox")
+    return await port.ask("inbox")
 
 
-async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> dict:
+async def _answer_whats_next(port, user, body, actor, me: dict | None = None) -> dict:
     """Their own inbox, explained. No arguments — it is always about the asker."""
-    facts = await _inbox_facts(db, user)
+    facts = await _inbox_facts(port, user)
     tasks, elsewhere = facts["tasks"], facts["elsewhere"]
     # Counted here, not by the model — see guide_view.task_summary (ISS-0011).
     payload = {"question": body.message, "kind": "tasks",
@@ -1063,7 +1060,7 @@ async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> d
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     # No raw type key (approve_exp) reaches the person, whatever the narrator
     # printed (ISS-0102): the inbox's own types become its headers, other
@@ -1078,16 +1075,16 @@ async def _answer_whats_next(db, user, body, actor, me: dict | None = None) -> d
     }
 
 
-async def _plan_facts(db, scope, planned) -> dict:
+async def _plan_facts(port, planned) -> dict:
     """The plan lines asked about, each with its derivation; or denied."""
-    return await assistant_port.of(db, scope).ask(
+    return await port.ask(
         "plan", material=planned.get("material_code"), month=planned.get("month"),
         week=planned.get("week_start"))
 
 
-async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
+async def _answer_plan_question(port, body, planned, actor) -> dict:
     """Why the production plan says what it says."""
-    facts = await _plan_facts(db, scope, planned)
+    facts = await _plan_facts(port, planned)
     if facts.get("denied"):
         return {
             "_fixed_text": True, "answer": "I cannot see the production plan.",
@@ -1109,7 +1106,7 @@ async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
         told = await assistant_llm.narrate_plan(body.message, explained)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_plan",
+    await assistant_llm.record_usage(port, actor, "narrate_plan",
                                      told.get("usage") or {})
 
     return {
@@ -1121,15 +1118,15 @@ async def _answer_plan_question(db, scope, body, planned, actor) -> dict:
     }
 
 
-async def _producible_facts(db, scope, product: str, exclude: list) -> dict:
+async def _producible_facts(port, product: str, exclude: list) -> dict:
     """How many of a product the material on hand would support; or why not."""
-    return await assistant_port.of(db, scope).ask("producible", product=product, exclude=exclude)
+    return await port.ask("producible", product=product, exclude=exclude)
 
 
-async def _answer_producible(db, scope, body, planned, actor) -> dict:
+async def _answer_producible(port, body, planned, actor) -> dict:
     """How many of a product the material on hand would support."""
     product = (planned.get("product") or "").strip()
-    facts = await _producible_facts(db, scope, product, planned.get("exclude") or [])
+    facts = await _producible_facts(port, product, planned.get("exclude") or [])
     if facts.get("denied"):
         return {
             "_fixed_text": True, "answer": "I cannot see recipes or warehouse stock.",
@@ -1169,7 +1166,7 @@ async def _answer_producible(db, scope, body, planned, actor) -> dict:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     return {
         "answer": told["text"], "kind": "producible", "query": None,
@@ -1183,16 +1180,16 @@ async def _answer_producible(db, scope, body, planned, actor) -> dict:
     }
 
 
-async def _answer_modules(db, body, actor) -> dict:
+async def _answer_modules(port, body, actor) -> dict:
     """What the system is made of. Ungated for the same reason as the types
     below: it describes scope, reads no rows and names no document."""
-    guide = await assistant_port.of(db).ask("modules")
+    guide = await port.ask("modules")
     payload = {"question": body.message, "kind": "modules", **guide}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     return {
         "answer": told["text"], "kind": "modules", "query": None,
@@ -1201,7 +1198,7 @@ async def _answer_modules(db, body, actor) -> dict:
     }
 
 
-async def _answer_doc_types(db, body, planned, actor, token: str | None = None) -> dict:
+async def _answer_doc_types(port, body, planned, actor) -> dict:
     """What kinds of a document exist and what differs when you create one.
 
     Ungated, unlike every other route here, and deliberately: this describes the
@@ -1212,7 +1209,7 @@ async def _answer_doc_types(db, body, planned, actor, token: str | None = None) 
     """
     doc_type = (planned.get("doc_type") or "").lower()
     if doc_type not in assistant_constants.DOC_TYPE_GUIDE_KINDS:
-        if rescued := await _rules_instead(db, token, body, actor):
+        if rescued := await _rules_instead(port, body, actor):
             return rescued
         return {
             "_fixed_text": True, "answer": ("I can explain purchase requests, purchase orders, goods "
@@ -1222,13 +1219,13 @@ async def _answer_doc_types(db, body, planned, actor, token: str | None = None) 
             "query": None, "sources": None,
         }
 
-    guide = await assistant_port.of(db).ask("doc_types", doc_type=doc_type)
+    guide = await port.ask("doc_types", doc_type=doc_type)
     payload = {"question": body.message, "kind": "document_types", **guide}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     return {
         "answer": told["text"], "kind": "document_types", "query": None,
@@ -1266,7 +1263,7 @@ _KIND_NAMES = {"purchase_order": ("PO", "张 PO"), "purchase_agreement": ("agree
 _STATUS_ZH = {"cancelled": "已取消", "rejected": "已驳回", "draft": "草稿"}
 
 
-async def _vendor_left_out(db, scope, vendor: str, shown: set) -> list[dict]:
+async def _vendor_left_out(port, vendor: str, shown: set) -> list[dict]:
     """What each section's totals left out, counted per status — the totals
     exclude cancelled, rejected and draft documents (amount_excludes), and the
     answer never said so: 111 POs above a status list adding up to 113, and a
@@ -1277,7 +1274,7 @@ async def _vendor_left_out(db, scope, vendor: str, shown: set) -> list[dict]:
         if entity not in shown or not excludes:
             continue
         field, values, _note = excludes
-        res = await assistant_port.of(db, scope).query({
+        res = await port.query({
             "entity": entity, "metrics": ["count"], "group_by": [field],
             "where": [{"field": "vendor_name", "op": "eq", "value": vendor},
                       {"field": field, "op": "in", "value": list(values)}]})
@@ -1305,10 +1302,9 @@ def _vendor_left_out_note(left_out: list[dict] | None) -> list:
              f"以上合计不含已取消、已驳回和草稿单据：{zh}（按状态的数量里仍会列出）。")]
 
 
-async def _vendor_summary_facts(db, scope, asked: str, shown: set) -> dict:
+async def _vendor_summary_facts(port, asked: str, shown: set) -> dict:
     """Everything with one vendor, per kind of document (ISS-0057), or the
     vendors the name could mean."""
-    port = assistant_port.of(db, scope)
     found = await port.query({"entity": "vendor", "select": ["name"],
                               "where": [{"field": "name", "op": "like", "value": asked}],
                               "limit": 10})
@@ -1339,17 +1335,17 @@ async def _vendor_summary_facts(db, scope, asked: str, shown: set) -> dict:
                 "rows": res.get("rows"),
                 **({"assumption": res["assumption"]} if res.get("assumption") else {})}
         result["sections"] = sections
-        result["left_out_of_totals"] = await _vendor_left_out(db, scope, vendor, shown)
+        result["left_out_of_totals"] = await _vendor_left_out(port, vendor, shown)
     return result
 
 
-async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dict:
+async def _answer_vendor_summary(port, body, planned, actor, schema) -> dict:
     """Everything with one vendor, per kind of document (ISS-0057).
 
     Summarised from POs alone, with two cancelled orders in the total and no
     currency, the answer left out agreements, invoices, PAs and credits.
     """
-    result = await _vendor_summary_facts(db, scope, (planned.get("vendor") or "").strip(),
+    result = await _vendor_summary_facts(port, (planned.get("vendor") or "").strip(),
                                          {e["name"] for e in schema})
     notes = _vendor_left_out_note(result.get("left_out_of_totals"))
     payload = {"question": body.message, "kind": "vendor_summary", **result}
@@ -1359,7 +1355,7 @@ async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dic
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
     # Figures, not opinions: "合作稳定" / "付款情况良好" are taken out by code (ISS-0057).
     text = answer_facts.without_opinions(told["text"])
     if notes:
@@ -1370,12 +1366,12 @@ async def _answer_vendor_summary(db, scope, body, planned, actor, schema) -> dic
                         "complete": True}}
 
 
-async def _receiving_facts(db, scope, frm: str | None, to: str | None) -> dict:
+async def _receiving_facts(port, frm: str | None, to: str | None) -> dict:
     """The Receiving Report's window totals and how many lines it lists; or denied."""
-    return await assistant_port.of(db, scope).ask("receiving", date_from=frm, date_to=to)
+    return await port.ask("receiving", date_from=frm, date_to=to)
 
 
-async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
+async def _answer_receiving_report(port, body, planned, actor) -> dict:
     """The Receiving Report's window totals, from its own crud (ISS-0021 #4, #7).
 
     Asked as a goods_receipt count it gave 101 "lines" (receipt records)
@@ -1389,7 +1385,7 @@ async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
         frm, to = (d.isoformat() for d in cq.calendar_range(planned["calendar"]))
     else:
         frm, to = planned.get("from") or None, planned.get("to") or None
-    facts = await _receiving_facts(db, scope, frm, to)
+    facts = await _receiving_facts(port, frm, to)
     if facts.get("denied"):
         return {"_fixed_text": True,
                 "answer": "You do not have permission to view goods receipts.",
@@ -1400,7 +1396,7 @@ async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
     said = period_words.stated(result["period"])
     text = await _with_listing_notes(
         told["text"], {"said_with_this_list": [("period_used", *said)] if said else []},
@@ -1410,9 +1406,9 @@ async def _answer_receiving_report(db, scope, body, planned, actor) -> dict:
             "sources": {"entity": "Receiving Report", "row_count": total, "complete": True}}
 
 
-async def _answer_account_balance(db, scope, token, body, planned, actor, year) -> dict:
+async def _answer_account_balance(port, body, planned, actor, year) -> dict:
     """One cost centre × account, from the PR budget widget's own source."""
-    result = await assistant_port.of(db, scope, token=token).ask(
+    result = await port.ask(
         "account_balance", fiscal_year=year, cost_center=planned["cost_center"],
         account_code=planned["account_code"])
     if not result.get("allowed"):
@@ -1425,7 +1421,7 @@ async def _answer_account_balance(db, scope, token, body, planned, actor, year) 
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
     return {
         "answer": told["text"], "kind": "budget_variance", "query": None,
         "budget_variance": result,
@@ -1435,7 +1431,7 @@ async def _answer_account_balance(db, scope, token, body, planned, actor, year) 
     }
 
 
-async def _answer_budget_variance(db, scope, token, body, planned, actor) -> dict:
+async def _answer_budget_variance(port, body, planned, actor) -> dict:
     """Budget against spending, with the subtraction already done.
 
     Gated on the budget entities' own keys, inside the service, so this cannot
@@ -1445,11 +1441,11 @@ async def _answer_budget_variance(db, scope, token, body, planned, actor) -> dic
     today = local_today()
     year = int(planned.get("fiscal_year") or today.year)
     if planned.get("cost_center") and planned.get("account_code"):
-        return await _answer_account_balance(db, scope, token, body, planned, actor, year)
+        return await _answer_account_balance(port, body, planned, actor, year)
     # Unasked, the current year runs to the current month: "至 12 月" in
     # October read as though the year were over (ISS-0014).
     through = planned.get("through_month") or (today.month if year == today.year else 12)
-    result = await assistant_port.of(db, scope, token=token).ask(
+    result = await port.ask(
         "budget_variance", fiscal_year=year, through_month=int(through))
     if not result.get("allowed"):
         return {
@@ -1462,7 +1458,7 @@ async def _answer_budget_variance(db, scope, token, body, planned, actor) -> dic
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     return {
         "answer": told["text"], "kind": "budget_variance", "query": None,
@@ -1475,7 +1471,7 @@ async def _answer_budget_variance(db, scope, token, body, planned, actor) -> dic
     }
 
 
-async def _answer_report_lineage(db, scope, token, body, planned, actor) -> dict:
+async def _answer_report_lineage(port, body, planned, actor) -> dict:
     """Where the numbers on a report come from, and by what rule.
 
     Half gated, and the halves are drawn where the sensitivity is. How a figure
@@ -1495,13 +1491,13 @@ async def _answer_report_lineage(db, scope, token, body, planned, actor) -> dict
             "query": None, "sources": None,
         }
 
-    guide = await assistant_port.of(db, scope, token=token).ask("report_lineage", report=report)
+    guide = await port.ask("report_lineage", report=report)
     payload = {"question": body.message, "kind": "report_lineage", **guide}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     mapping = guide["cost_centre_mapping"]
     return {
@@ -1518,21 +1514,21 @@ async def _answer_report_lineage(db, scope, token, body, planned, actor) -> dict
     }
 
 
-async def _answer_process(db, user, token, body, planned, actor) -> dict:
+async def _answer_process(port, user, body, planned, actor) -> dict:
     """How a kind of document flows, read from the engine's configuration."""
     doc_type = (planned.get("doc_type") or "").lower()
     if doc_type in oa_guide.PROCESSES:
         # OA chains carry OA's approval facts, not EPMS's (ISS-0213).
-        return await _answer_oa_chains(db, token, body, [doc_type])
+        return await _answer_oa_chains(port, body, [doc_type])
     if (doc_type not in assistant_constants.SUPPORTED_PROCESSES
             and doc_type in assistant_constants.DOC_TYPE_GUIDE_KINDS):
         # A goods receipt or an invoice has no approval chain, but asked "how
         # does a GR work" the planner still reached for this route, and the
         # reply was only the list of processes (ISS-0029). The document guide
         # carries how it works, so answer from that.
-        return await _answer_doc_types(db, body, {"doc_type": doc_type}, actor, token=token)
+        return await _answer_doc_types(port, body, {"doc_type": doc_type}, actor)
     if doc_type not in assistant_constants.SUPPORTED_PROCESSES:
-        if rescued := await _rules_instead(db, token, body, actor):
+        if rescued := await _rules_instead(port, body, actor):
             return rescued
         return {
             # Derived from what is wired up, so it cannot omit one (it left out
@@ -1544,13 +1540,13 @@ async def _answer_process(db, user, token, body, planned, actor) -> dict:
             "query": None, "sources": None,
         }
 
-    process = await assistant_port.of(db, token=token).ask("process", doc_type=doc_type)
+    process = await port.ask("process", doc_type=doc_type)
     payload = {"question": body.message, "kind": "process", **process}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
 
     return {
         "answer": told["text"], "kind": "process", "query": None,
@@ -1568,12 +1564,12 @@ async def _answer_process(db, user, token, body, planned, actor) -> dict:
 # the planner's "not a data question", a document type outside a tool's
 # list, "which document do you mean" with none named — come here first.
 
-async def _answer_rules(db, token, body, areas: list[str], actor,
+async def _answer_rules(port, body, areas: list[str], actor,
                         conclusion: dict | None = None) -> dict:
     if oa_guide.AREA in areas:
         # The OA rules are said by code (ISS-0213).
-        return await _answer_oa(db, token, body, None)
-    rules = await assistant_port.of(db, token=token).ask("rules", areas=areas)
+        return await _answer_oa(port, body, None)
+    rules = await port.ask("rules", areas=areas)
     if not rules["areas"]:
         return _no_rule_reply()
     payload = {"question": body.message, "kind": "rules", **rules}
@@ -1589,7 +1585,7 @@ async def _answer_rules(db, token, body, areas: list[str], actor,
             raise HTTPException(status_code=503, detail=str(exc))
         # The verdict alone is a correct answer.
         told = {"text": "", "usage": {}}
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
     return {
         "answer": told["text"], "kind": "rules", "query": None,
         "rules": rules,
@@ -1599,13 +1595,13 @@ async def _answer_rules(db, token, body, areas: list[str], actor,
     }
 
 
-async def _rules_instead(db, token, body, actor) -> dict | None:
+async def _rules_instead(port, body, actor) -> dict | None:
     """The rules, when the question turns out to be about them; else None."""
     picked = await assistant_llm.pick_rule_areas(body.message)
-    await assistant_llm.record_usage(db, actor, "pick_rule_areas", picked.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "pick_rule_areas", picked.get("usage") or {})
     if not picked["areas"]:
         return None
-    return await _answer_rules(db, token, body, picked["areas"], actor)
+    return await _answer_rules(port, body, picked["areas"], actor)
 
 
 # ── OA (ISS-0213) ────────────────────────────────────────────────────────────
@@ -1614,7 +1610,7 @@ async def _rules_instead(db, token, body, actor) -> dict | None:
 # answers it; the reply is written here from the rule cards. The model is used
 # only for an OA question no card answers, and what it says then is guarded.
 
-async def _answer_oa(db, token, body, user) -> dict:
+async def _answer_oa(port, body, user) -> dict:
     message = body.message
     nums = oa_guide.numbers(message)
     said: list[str] = []
@@ -1623,11 +1619,11 @@ async def _answer_oa(db, token, body, user) -> dict:
     chains = oa_guide.process_types(message)
     ids = oa_guide.pick(message)
     if chains:
-        chain = await _answer_oa_chains(db, token, body, chains, extra=ids)
+        chain = await _answer_oa_chains(port, body, chains, extra=ids)
         if said:
             chain["answer"] = "\n\n".join(said + [chain["answer"]])
         return chain
-    picked = await oa_guide.cards(db, ids[:oa_guide.MAX_CARDS])
+    picked = await oa_guide.cards(port, ids[:oa_guide.MAX_CARDS])
     said += [c["answer"] for c in picked]
     if said:
         return {"_fixed_text": True, "answer": "\n\n".join(said),
@@ -1636,14 +1632,14 @@ async def _answer_oa(db, token, body, user) -> dict:
                 "sources": {"rules": len(picked), "areas": ["OA"], "oa_rules": ids,
                             "complete": True}}
     # No card answers it: the narrator, over the OA cards only, guarded.
-    rules = await assistant_port.of(db, token=token).ask("rules", areas=[oa_guide.AREA])
+    rules = await port.ask("rules", areas=[oa_guide.AREA])
     payload = {"question": message, "kind": "rules", **rules}
     try:
         told = await assistant_llm.narrate_guide(message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     actor = _uuid.UUID(str(user.get("sub"))) if user and user.get("sub") else None
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
     text = oa_guide.guarded(told["text"])
     return {"answer": text, "_fixed_text": text != told["text"],
             "kind": "rules", "query": None, "rules": rules,
@@ -1651,7 +1647,7 @@ async def _answer_oa(db, token, body, user) -> dict:
                         "areas": ["OA"], "complete": not rules["unavailable"]}}
 
 
-async def _answer_oa_chains(db, token, body, doc_types: list[str],
+async def _answer_oa_chains(port, body, doc_types: list[str],
                             extra: list[str] = ()) -> dict:
     """OA approval chains, written by code: the engine's steps, then OA's
     approval facts — the claimant never approves and their only step is
@@ -1659,9 +1655,9 @@ async def _answer_oa_chains(db, token, body, doc_types: list[str],
     once, OA has no Recall. The engine's general rules are not given here:
     "a requester who is also the first approver must still approve" and
     "the submitter can recall" are EPMS's, and were said of OA (ISS-0213)."""
-    processes = [await assistant_port.of(db, token=token).ask("process", doc_type=dt) for dt in doc_types]
+    processes = [await port.ask("process", doc_type=dt) for dt in doc_types]
     facts = list(oa_guide.CHAIN_FACTS) + [i for i in extra if i not in oa_guide.CHAIN_FACTS]
-    picked = await oa_guide.cards(db, facts[:len(oa_guide.CHAIN_FACTS) + 2])
+    picked = await oa_guide.cards(port, facts[:len(oa_guide.CHAIN_FACTS) + 2])
     answer = "\n\n".join([oa_guide.chain_text(p) for p in processes]
                            + [c["answer"] for c in picked])
     return {"_fixed_text": True, "answer": answer, "kind": "process", "query": None,
@@ -1685,10 +1681,10 @@ def _no_rule_reply() -> dict:
     }
 
 
-async def _refusal(db, token, body, planned, actor) -> dict:
+async def _refusal(port, body, planned, actor) -> dict:
     reason = planned.get("reason")
     if reason in ("not_a_data_question", "not_in_schema"):
-        if rescued := await _rules_instead(db, token, body, actor):
+        if rescued := await _rules_instead(port, body, actor):
             return rescued
     if reason == "not_a_data_question":
         # The model's own text here was "not in my data, ask the System
@@ -1702,25 +1698,25 @@ async def _refusal(db, token, body, planned, actor) -> dict:
     }
 
 
-async def _po_check_facts(db, user, token, scope, number: str | None, ctx_id: str | None,
+async def _po_check_facts(port, user, number: str | None, ctx_id: str | None,
                           action: str) -> dict | None:
     """The PO and what its checks say. None: no such PO for this caller."""
-    return await assistant_port.of(db, scope, user, token).ask(
+    return await port.ask(
         "po_check", number=number, ctx_id=ctx_id, action=action)
 
 
-async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict:
+async def _answer_po_check(port, user, body, planned, actor) -> dict:
     """Why a PA, a GR or a sign-off cannot be done on this PO (ISS-0017)."""
     action = planned.get("action")
     context = body.context.model_dump(exclude_none=True) if body.context else None
     ctx_id = (context or {}).get("doc_id") if (context or {}).get("doc_type") == "po" else None
     if action not in assistant_constants.PO_ACTIONS:
-        return await _answer_rules(db, token, body, ["po"], actor)
-    facts = await _po_check_facts(db, user, token, scope, planned.get("doc_number"), ctx_id,
+        return await _answer_rules(port, body, ["po"], actor)
+    facts = await _po_check_facts(port, user, planned.get("doc_number"), ctx_id,
                                   action)
     if facts is None:
         asked = planned.get("doc_number")
-        if not asked and (rescued := await _rules_instead(db, token, body, actor)):
+        if not asked and (rescued := await _rules_instead(port, body, actor)):
             return rescued
         return {
             "_fixed_text": True, "answer": (f"I could not find {asked}." if asked else
@@ -1733,7 +1729,7 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
         told = await assistant_llm.narrate_preflight(body.message, number, result)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_preflight", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_preflight", told.get("usage") or {})
     return {
         "answer": told["text"], "kind": "preflight", "query": None,
         "preflight": result,
@@ -1742,35 +1738,35 @@ async def _answer_po_check(db, user, token, scope, body, planned, actor) -> dict
     }
 
 
-async def _dashboard_facts(db, user, token: str | None) -> dict:
+async def _dashboard_facts(port, user) -> dict:
     """The asker's own dashboard cards, from the Dashboard page's own code."""
-    return await assistant_port.of(db, user=user, token=token).ask("dashboard")
+    return await port.ask("dashboard")
 
 
-async def _answer_dashboard(db, user, body, actor, token: str | None = None) -> dict:
+async def _answer_dashboard(port, user, body, actor) -> dict:
     """The asker's own dashboard cards, from the Dashboard page's own code
     (ISS-0022 #2: "my dashboard numbers" was refused as "look at the screen",
     while each card asked singly was answered)."""
-    result = await _dashboard_facts(db, user, token)
+    result = await _dashboard_facts(port, user)
     payload = {"question": body.message, "kind": "dashboard", **result}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_guide", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
     return {"answer": told["text"], "kind": "dashboard", "query": None,
             "dashboard": result,
             "sources": {"entity": "dashboard", "row_count": len(result["kpis"]),
                         "complete": True}}
 
 
-async def _answer_marked(db, body: ChatRequest, actor) -> dict:
+async def _answer_marked(port, body: ChatRequest, actor) -> dict:
     """The asker's marked questions, read from the Marked list (ISS-0102).
 
     Not `_fixed_text`: the questions are quoted in the words they were saved
     in, so only the sentences around them are ever rendered into another
     language."""
-    questions = await assistant_port.of(db).ask("marked", user_id=actor) if actor else []
+    questions = await port.ask("marked", user_id=actor) if actor else []
     language = reply_language.detect(body.message)
     # Same reading as _finish: an unrecognised language is English only when
     # the question is plain ASCII.
@@ -1864,16 +1860,16 @@ def _answer_who_am_i(me: dict | None) -> dict:
 
 # ── A purchase from requisition to payment (ISS-0030) ────────────────────────
 
-async def _trace_facts(db, scope, doc_type: str, number: str) -> dict | None:
+async def _trace_facts(port, doc_type: str, number: str) -> dict | None:
     """The chain around one document and the open tasks on its documents.
     None: no such document for this caller."""
-    out = await assistant_port.of(db, scope).ask("chain", doc_type=doc_type, number=number)
+    out = await port.ask("chain", doc_type=doc_type, number=number)
     if not out["chain"]["found"]:
         return None
-    return {**out, "tasks": await next_step.open_tasks(db, out["chain"])}
+    return {**out, "tasks": await next_step.open_tasks(port, out["chain"])}
 
 
-async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: dict,
+async def _answer_trace(port, body: ChatRequest, planned: dict, context: dict,
                         actor) -> dict:
     """The whole chain around one document, each document within its own
     entity's scope (services/document_chain)."""
@@ -1896,7 +1892,7 @@ async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: di
                 "kind": "cannot_answer", "reason": "document_not_found",
                 "query": None, "sources": None}
 
-    facts = await _trace_facts(db, scope, doc_type, number)
+    facts = await _trace_facts(port, doc_type, number)
     if facts is None:
         return {"_fixed_text": True, "answer": f"I could not find {number}.",
                 "kind": "cannot_answer", "reason": "document_not_found",
@@ -1910,7 +1906,7 @@ async def _answer_trace(db, scope, body: ChatRequest, planned: dict, context: di
             body.message, {**chain, "next_step_added_below": english})
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    await assistant_llm.record_usage(db, actor, "narrate_chain", told.get("usage") or {})
+    await assistant_llm.record_usage(port, actor, "narrate_chain", told.get("usage") or {})
     hidden = '"not_visible": true' in json.dumps(chain, default=str)
     notes = [("next_step", english, chinese)]
     pr = chain.get("purchase_request") or {}
@@ -1951,7 +1947,7 @@ _NOT_LOOKED_UP_DEFAULT = ("Not looked up this time (that does not mean there is 
                           "data) — please ask these separately:")
 
 
-async def _answer_parts(body: ChatRequest, db, user: dict, token: str, planned: dict,
+async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
                         part: dict | None) -> dict:
     """Plan and answer each question of the message on its own, in order.
 
@@ -1971,7 +1967,7 @@ async def _answer_parts(body: ChatRequest, db, user: dict, token: str, planned: 
         lone = {"index": 1, "of": 1, "whole": body.message}
         return await _chat(ChatRequest(message=(parts[0] if parts else body.message)[:2000],
                                        context=body.context, history=body.history),
-                           db, user, token, part=lone)
+                           port, user, part=lone)
 
     answered, rest = parts[:assistant_llm.MAX_PARTS], parts[assistant_llm.MAX_PARTS:]
     replies = []
@@ -1981,7 +1977,7 @@ async def _answer_parts(body: ChatRequest, db, user: dict, token: str, planned: 
     for i, question in enumerate(answered, start=1):
         one = ChatRequest(message=question[:2000], context=body.context, history=body.history)
         try:
-            out = await _chat(one, db, user, token,
+            out = await _chat(one, port, user,
                               part={"index": i, "of": len(parts), "whole": body.message})
         except HTTPException as exc:
             # One part failing must not lose the others' answers.

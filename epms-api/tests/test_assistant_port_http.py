@@ -50,22 +50,33 @@ async def test_a_query_goes_to_the_owner_under_the_callers_token(monkeypatch, en
     assert seen == [(f"{base}/assistant-data/query", "Bearer abc")]
 
 
-async def test_the_requests_token_is_used_and_without_one_nothing_is_sent(monkeypatch):
-    seen = []
-
-    def handler(request):
-        seen.append(request.headers["authorization"])
-        return httpx.Response(200, json={})
-    _answering(monkeypatch, handler)
-
-    async def asked(token):
-        assistant_port.use_token(token)
-        await _port(None).query({"entity": "purchase_order"})
-    await asyncio.create_task(asked("mine"))
-    assert seen == ["Bearer mine"]
+async def test_without_a_token_nothing_is_sent(monkeypatch):
+    _answering(monkeypatch, lambda request: pytest.fail("sent"))
     with pytest.raises(assistant_port.DataUnavailable):
-        await asyncio.create_task(asked(None))
-    assert len(seen) == 1
+        await _port(None).query({"entity": "purchase_order"})
+
+
+async def test_the_scope_is_worked_out_once_and_only_when_needed(monkeypatch):
+    from app.core import access_scope
+    from app.services import assistant_answers
+
+    built = []
+
+    async def build_scope(db, user):
+        built.append(user)
+        return {"perms": {}}
+
+    async def execute(db, request, scope):
+        return {"rows": [], "perms": scope["perms"]}
+    monkeypatch.setattr(access_scope, "build_scope", build_scope)
+    monkeypatch.setattr(cq, "execute", execute)
+    port = assistant_port.of(None, user={"sub": None, "role": "x"}, token="t")
+    await port.ask("modules")
+    assert built == []
+    await port.query({"entity": "purchase_order"})
+    await port.query({"entity": "purchase_order"})
+    assert built == [{"sub": None, "role": "x"}]
+    assert assistant_answers.SERVED["gate"].scoped and not assistant_answers.SERVED["modules"].scoped
 
 
 @pytest.mark.parametrize("response,error", [

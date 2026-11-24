@@ -184,7 +184,7 @@ def _with_catalog_currency(text: str, result: dict) -> str:
     return text
 
 
-def _catalog_prices(db, scope, message, query, result) -> None:
+def _catalog_prices(port, message, query, result) -> None:
     if result.get("entity") != "part":
         return
     prices = [str(r["unit_price"]) for r in result.get("rows") or []
@@ -193,7 +193,7 @@ def _catalog_prices(db, scope, message, query, result) -> None:
         result["catalog_prices"] = prices
 
 
-async def _numbers(db, scope, query: dict, result: dict, fields: tuple[str, ...]) -> list[str]:
+async def _numbers(port, query: dict, result: dict, fields: tuple[str, ...]) -> list[str]:
     """The document numbers this answer is about: named in an eq/in filter on
     one of `fields`, else read off the rows, else — the planner did not select
     the number — the same query run again for it (same filters, same scope)."""
@@ -213,7 +213,7 @@ async def _numbers(db, scope, query: dict, result: dict, fields: tuple[str, ...]
     if not found and result.get("rows") and not any(f in (result.get("labels") or [])
                                                      for f in fields):
         again = {k: query[k] for k in ("entity", "where", "period") if query.get(k)}
-        for row in await _rows(db, scope, {**again, "select": [fields[0]],
+        for row in await _rows(port, {**again, "select": [fields[0]],
                                            "limit": _MAX_DOCS + 1}):
             v = row.get(fields[0])
             if isinstance(v, str) and v and v not in found:
@@ -221,9 +221,9 @@ async def _numbers(db, scope, query: dict, result: dict, fields: tuple[str, ...]
     return found
 
 
-async def _rows(db, scope, query: dict) -> list[dict]:
+async def _rows(port, query: dict) -> list[dict]:
     try:
-        out = await assistant_port.of(db, scope).query(query)
+        out = await port.query(query)
     except assistant_port.QueryRejected:  # pragma: no cover — the queries below are fixed
         log.exception("answer_facts | fixed query rejected | %s", query)
         return []
@@ -237,7 +237,7 @@ def _detail(result: dict) -> bool:
 
 # ── ISS-0031 / ISS-0068: what each receipt received, per line ────────────────
 
-async def _receipt_lines(db, scope, message, query, result) -> None:
+async def _receipt_lines(port, message, query, result) -> None:
     rows = result.get("rows") or []
     if result.get("entity") not in ("goods_receipt", "gr_line"):
         return      # only receipts have receipt numbers
@@ -246,10 +246,10 @@ async def _receipt_lines(db, scope, message, query, result) -> None:
     # A GR page's own lines (page_document points the planner at gr_line) are
     # named by their receipt's number.
     field = "receipt.number" if result.get("entity") == "gr_line" else "number"
-    numbers = await _numbers(db, scope, query, result, (field,))
+    numbers = await _numbers(port, query, result, (field,))
     if not numbers or len(numbers) > _MAX_DOCS:
         return
-    lines = await receipt_lines_facts(db, scope, numbers)
+    lines = await receipt_lines_facts(port, numbers)
     if not lines:
         return
     _from_code(result, "receipt_lines", lines)
@@ -259,9 +259,9 @@ async def _receipt_lines(db, scope, message, query, result) -> None:
         _overrule(result, "receipt_lines", _NO_QUANTITIES)
 
 
-async def receipt_lines_facts(db, scope, numbers: list[str]) -> list[dict]:
+async def receipt_lines_facts(port, numbers: list[str]) -> list[dict]:
     """The lines of these receipts, as the caller may see them."""
-    return await _rows(db, scope, {
+    return await _rows(port, {
         "entity": "gr_line",
         "select": ["receipt.number", "receipt.currency", "receipt.po_number", "description",
                    "qty_counted", "unit", "condition", "line_total"],
@@ -309,14 +309,13 @@ _PO_FIELDS = {"purchase_order": ("number",), "invoice": ("po_number", "order.num
               "invoice_allocation": ("order.number",), "po_line": ("order.number",)}
 
 
-async def po_match_facts(db, scope, numbers: list[str]) -> list[dict]:
+async def po_match_facts(port, numbers: list[str]) -> list[dict]:
     """Each PO against its invoices and receipts (po_match_view.compare), for
     the POs the caller may see."""
-    port = assistant_port.of(db, scope)
     return [v for v in [await port.ask("po_match", number=n) for n in numbers] if v]
 
 
-async def _po_match(db, scope, message, query, result) -> None:
+async def _po_match(port, message, query, result) -> None:
     from app.services import po_match_view
 
     entity = result.get("entity")
@@ -335,10 +334,10 @@ async def _po_match(db, scope, message, query, result) -> None:
         # An invoice question not framed by its PO ("has this invoice been
         # paid?") is not a PO comparison.
         return
-    numbers = await _numbers(db, scope, query, result, fields)
+    numbers = await _numbers(port, query, result, fields)
     if not numbers or len(numbers) > 2:
         return
-    views = await po_match_facts(db, scope, numbers)
+    views = await po_match_facts(port, numbers)
     if not views:
         return
     _from_code(result, "po_vs_invoices", views)
@@ -391,24 +390,24 @@ _NO_INVOICE_DATA = [
 
 # ── ISS-0068: an agreement with no Not to Exceed has no ceiling ──────────────
 
-async def _agreement_ceiling(db, scope, message, query, result) -> None:
+async def _agreement_ceiling(port, message, query, result) -> None:
     if result.get("entity") != "purchase_agreement" or not _detail(result):
         return
     selected = set(query.get("select") or [])
     if not (asks("ceiling", message) or selected & {"not_to_exceed", "remaining_amount"}):
         return
-    numbers = await _numbers(db, scope, query, result, ("number",))
+    numbers = await _numbers(port, query, result, ("number",))
     if not numbers or len(numbers) > _MAX_DOCS:
         return
-    rows = await agreement_ceiling_facts(db, scope, numbers)
+    rows = await agreement_ceiling_facts(port, numbers)
     en, zh = agreement_ceiling_sentences(rows)
     if en:
         _from_code(result, "agreement_ceiling", rows)
         _say(result, "agreement_ceiling", " ".join(en), "".join(zh))
 
 
-async def agreement_ceiling_facts(db, scope, numbers: list[str]) -> list[dict]:
-    return await _rows(db, scope, {
+async def agreement_ceiling_facts(port, numbers: list[str]) -> list[dict]:
+    return await _rows(port, {
         "entity": "purchase_agreement",
         "select": ["number", "not_to_exceed", "consumed_amount", "remaining_amount", "currency"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
@@ -434,7 +433,7 @@ def agreement_ceiling_sentences(rows: list[dict]) -> tuple[list[str], list[str]]
 
 # ── ISS-0021 #5: the year-on-year change, said by code ───────────────────────
 
-def _year_on_year(db, scope, message, query, result) -> None:
+def _year_on_year(port, message, query, result) -> None:
     comparison = result.get("comparison")
     if not comparison:
         return
@@ -534,7 +533,7 @@ def say_receivable_only(result: dict) -> None:
 
 # ── ISS-0024: one digit wrong — offer the real number ────────────────────────
 
-def _did_you_mean(db, scope, message, query, result) -> None:
+def _did_you_mean(port, message, query, result) -> None:
     if result.get("rows"):
         return
     near = result.get("near_misses") or {}
@@ -554,7 +553,7 @@ def _did_you_mean(db, scope, message, query, result) -> None:
 
 # ── ISS-0044: a part with no PO lines still exists ───────────────────────────
 
-async def _part_without_orders(db, scope, message, query, result) -> dict | None:
+async def _part_without_orders(port, message, query, result) -> dict | None:
     """po_line filtered by a material code found nothing: say whether the part
     is in the catalog, in code. "Please check the part code" for a part that is
     there read as "it does not exist" (ISS-0044)."""
@@ -565,15 +564,15 @@ async def _part_without_orders(db, scope, message, query, result) -> dict | None
              and c.get("op") == "eq" and isinstance(c.get("value"), str)]
     if len(codes) != 1:
         return None
-    p = await part_facts(db, scope, codes[0].strip())
+    p = await part_facts(port, codes[0].strip())
     if not p:
         return None
     return part_without_orders_reply(p)
 
 
-async def part_facts(db, scope, code: str) -> dict | None:
+async def part_facts(port, code: str) -> dict | None:
     """The catalog entry for this part code, or None."""
-    parts = await _rows(db, scope, {
+    parts = await _rows(port, {
         "entity": "part", "select": ["code", "name", "supplier", "unit_price", "unit"],
         "where": [{"field": "code", "op": "eq", "value": code}]})
     return parts[0] if parts else None
@@ -592,21 +591,21 @@ def part_without_orders_reply(p: dict) -> dict:
 
 # ── ISS-0021 #6 / ISS-0066: the prepayment cap that applies ──────────────────
 
-async def prepayment_cap_facts(db, scope, names: list[str]) -> dict | None:
+async def prepayment_cap_facts(port, names: list[str]) -> dict | None:
     """The prepayment cap that applies to each vendor. None when none of the
     vendors is visible."""
-    return await assistant_port.of(db, scope).ask("prepayment_caps", names=names)
+    return await port.ask("prepayment_caps", names=names)
 
 
-async def _prepayment_cap(db, scope, message, query, result) -> None:
+async def _prepayment_cap(port, message, query, result) -> None:
     if result.get("entity") != "vendor" or not _detail(result):
         return
     if not (asks("prepay", message) or "max_prepayment_pct" in (query.get("select") or [])):
         return
-    names = await _numbers(db, scope, query, result, ("name",))
+    names = await _numbers(port, query, result, ("name",))
     if not names or len(names) > _MAX_DOCS:
         return
-    facts = await prepayment_cap_facts(db, scope, names)
+    facts = await prepayment_cap_facts(port, names)
     if not facts:
         return
     en, zh = [], []
@@ -646,7 +645,7 @@ async def _prepayment_cap(db, scope, message, query, result) -> None:
 
 # ── ISS-0059: invoices of paid PAs ───────────────────────────────────────────
 
-async def paid_pa_invoices_facts(db, scope, query: dict) -> dict:
+async def paid_pa_invoices_facts(port, query: dict) -> dict:
     """Of the invoices this query matched (its own filters — a vendor, a period
     — not every invoice), how many are on prepayment PAs and how many on
     others: {"prepayment": n, "other": m}."""
@@ -656,7 +655,7 @@ async def paid_pa_invoices_facts(db, scope, query: dict) -> dict:
     # Counted twice rather than grouped: pa_type is a correlated subquery,
     # which Postgres will not group by.
     async def count(extra):
-        rows = await _rows(db, scope, {"entity": "invoice", "metrics": ["count"],
+        rows = await _rows(port, {"entity": "invoice", "metrics": ["count"],
                                        "where": [*where, *extra],
                                        **({"period": query["period"]} if query.get("period") else {})})
         return int((rows[0] if rows else {}).get("count") or 0)
@@ -665,13 +664,13 @@ async def paid_pa_invoices_facts(db, scope, query: dict) -> dict:
     return {"prepayment": prepay, "other": total - prepay}
 
 
-async def _paid_pa_invoices(db, scope, message, query, result) -> None:
+async def _paid_pa_invoices(port, message, query, result) -> None:
     if result.get("entity") != "invoice":
         return
     used = {c.get("field") for c in query.get("where") or []} | set(query.get("select") or [])
     if "pa_payment_shown" not in used:
         return
-    by_kind = await paid_pa_invoices_facts(db, scope, query)
+    by_kind = await paid_pa_invoices_facts(port, query)
     prepay, regular = by_kind["prepayment"], by_kind["other"]
     _from_code(result, "invoices_by_pa_kind", by_kind)
     _say(result, "paid_pa_invoice_status",
@@ -691,15 +690,15 @@ async def _paid_pa_invoices(db, scope, message, query, result) -> None:
 
 # ── ISS-0013 ①: Issued is not "the vendor has it" ────────────────────────────
 
-async def _how_it_was_placed(db, scope, message, query, result) -> None:
+async def _how_it_was_placed(port, message, query, result) -> None:
     if result.get("entity") != "purchase_order" or not _detail(result):
         return
     if not asks("sent", message):
         return
-    numbers = await _numbers(db, scope, query, result, ("number",))
+    numbers = await _numbers(port, query, result, ("number",))
     if not numbers or len(numbers) > _MAX_DOCS:
         return
-    await say_how_placed(db, scope, numbers, result)
+    await say_how_placed(port, numbers, result)
 
 
 # "是的，已经发给供应商了" over a PO EPMS only records as Issued (ISS-0013 ①).
@@ -712,19 +711,19 @@ _SENT_TO_VENDOR = (
     r"\b(vendor|supplier)\s+(has\s+|have\s+)?(already\s+)?(received|got|acknowledged|confirmed)\b")
 
 
-async def say_how_placed(db, scope, numbers: list[str], result: dict) -> None:
+async def say_how_placed(port, numbers: list[str], result: dict) -> None:
     """How each PO was placed, said first; a sentence saying the vendor has
     it is taken out — EPMS records at most that an email was sent."""
-    rows = await how_placed_facts(db, scope, numbers)
+    rows = await how_placed_facts(port, numbers)
     en, zh = how_placed_sentences(rows)
     if en:
         _say(result, "issued_is_not_received", " ".join(en), "".join(zh))
         _overrule(result, "issued_is_not_received", _SENT_TO_VENDOR, opening=True)
 
 
-async def how_placed_facts(db, scope, numbers: list[str]) -> list[dict]:
+async def how_placed_facts(port, numbers: list[str]) -> list[dict]:
     """Status, how and when each PO was placed, and to which email."""
-    return await _rows(db, scope, {
+    return await _rows(port, {
         "entity": "purchase_order",
         "select": ["number", "status", "place_order_method", "place_order_email_to", "placed_at"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
@@ -761,21 +760,21 @@ def how_placed_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
 
 # ── ISS-0043 / ISS-0066: when a PA was paid, from which account, remittance ──
 
-async def _pa_payment(db, scope, message, query, result) -> None:
+async def _pa_payment(port, message, query, result) -> None:
     if result.get("entity") != "payment_application" or not _detail(result):
         return
     if not asks("payment", message):
         return
-    numbers = await _numbers(db, scope, query, result, ("pa_number",))
+    numbers = await _numbers(port, query, result, ("pa_number",))
     if not numbers or len(numbers) > 3:
         return
-    await say_payment(db, scope, numbers, message, result)
+    await say_payment(port, numbers, message, result)
 
 
-async def say_payment(db, scope, numbers: list[str], message: str, result: dict) -> None:
+async def say_payment(port, numbers: list[str], message: str, result: dict) -> None:
     """When each PA was paid, from which account, and its remittance advice,
     said first; the narrator's sentences that deny what was read go."""
-    facts = await payments_facts(db, scope, numbers)
+    facts = await payments_facts(port, numbers)
     if not facts:
         return
     _from_code(result, "payment", facts)
@@ -823,16 +822,16 @@ _NO_REMITTANCE_SENT = [
 _PAID = [r"(?<![未没])已经?(付款|支付|付清)", r"\b(was|has been|have been)\s+paid\b"]
 
 
-async def payments_facts(db, scope, numbers: list[str]) -> list[dict]:
+async def payments_facts(port, numbers: list[str]) -> list[dict]:
     """payment_facts for each PA the caller may see, in the order asked."""
-    facts = [await payment_facts(db, scope, n) for n in numbers]
+    facts = [await payment_facts(port, n) for n in numbers]
     return [f for f in facts if f]
 
 
-async def payment_facts(db, scope, pa_number: str) -> dict | None:
+async def payment_facts(port, pa_number: str) -> dict | None:
     """A PA's payment as Finance recorded it; None when the caller cannot see
     the PA. Account and remittance need View Finance."""
-    return await assistant_port.of(db, scope).ask("payment", number=pa_number)
+    return await port.ask("payment", number=pa_number)
 
 
 def _dmy(iso: str | None) -> str:
@@ -882,23 +881,23 @@ def payment_sentences(f: dict, remittance: bool = True) -> tuple[str, str]:
 
 # ── ISS-0015 ①: who requested the purchase behind an invoice ─────────────────
 
-async def _invoice_requester(db, scope, message, query, result) -> None:
+async def _invoice_requester(port, message, query, result) -> None:
     if result.get("entity") != "invoice" or not _detail(result):
         return
     if not asks("requester", message):
         return
-    numbers = await _numbers(db, scope, query, result, ("internal_ref",))
+    numbers = await _numbers(port, query, result, ("internal_ref",))
     if not numbers or len(numbers) > 3:
         return
-    rows = await invoice_requester_facts(db, scope, numbers)
+    rows = await invoice_requester_facts(port, numbers)
     en, zh = invoice_requester_sentences(rows)
     if en:
         _say(result, "invoice_requester", " ".join(en), "".join(zh))
 
 
-async def invoice_requester_facts(db, scope, numbers: list[str]) -> list[dict]:
+async def invoice_requester_facts(port, numbers: list[str]) -> list[dict]:
     """Each invoice's PO, the PR behind it and that PR's requester."""
-    return await _rows(db, scope, {
+    return await _rows(port, {
         "entity": "invoice",
         "select": ["internal_ref", "po_number", "order.pr_number",
                    "order.originating_pr.requester_full_name"],
@@ -926,19 +925,19 @@ _SUPPLEMENTS = (_receipt_lines, _po_match, _agreement_ceiling, _prepayment_cap,
 _PLAIN = (_year_on_year, _did_you_mean, _catalog_prices)
 
 
-async def supplement(db, scope: dict, message: str, query: dict, result: dict) -> dict | None:
+async def supplement(port, message: str, query: dict, result: dict) -> dict | None:
     """Add what the code knows to `result`. Returns a whole reply instead when
     the code can write it alone (a part with no PO lines)."""
     if result.get("denied"):
         return None
-    fixed = await _part_without_orders(db, scope, message, query, result)
+    fixed = await _part_without_orders(port, message, query, result)
     if fixed:
         return fixed
     for add in _PLAIN:
-        add(db, scope, message, query, result)
+        add(port, message, query, result)
     for add in _SUPPLEMENTS:
         try:
-            await add(db, scope, message, query, result)
+            await add(port, message, query, result)
         except Exception:  # noqa: BLE001 — a supplement must never cost the answer
             log.exception("answer_facts | %s failed", add.__name__)
     return None

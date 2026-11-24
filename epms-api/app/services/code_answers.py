@@ -32,7 +32,7 @@ import json
 import re
 
 from app.core import doc_numbers
-from app.services import assistant_constants, assistant_port, reply_language, rule_registry
+from app.services import assistant_constants, reply_language, rule_registry
 
 # ── Language ─────────────────────────────────────────────────────────────────
 
@@ -184,16 +184,16 @@ def _not_found(number: str, lang: str) -> str:
 
 # ── Can this invoice be unmatched (ISS-0022 #1) ──────────────────────────────
 
-async def unmatch_facts(db, scope: dict, number: str) -> dict:
+async def unmatch_facts(port, number: str) -> dict:
     """What decides whether this invoice can be unmatched: the two checks the
     Unmatch button runs, the payment checks Unmatch Agreement runs, and the PA
     that holds it."""
-    return await assistant_port.of(db, scope).ask("unmatch", number=number)
+    return await port.ask("unmatch", number=number)
 
 
-async def _unmatch(db, scope: dict, number: str, lang: str) -> dict:
-    f = await unmatch_facts(db, scope, number)
-    rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["unmatching_an_invoice"], lang=lang)
+async def _unmatch(port, number: str, lang: str) -> dict:
+    f = await unmatch_facts(port, number)
+    rule, _ = await port.ask("rule_says", rule_ids=["unmatching_an_invoice"], lang=lang)
     return unmatch_reply(f, lang, rule)
 
 
@@ -284,14 +284,14 @@ def asks_due_date_rule(message: str) -> bool:
     return bool(_DUE_RULE.search(message or ""))
 
 
-async def due_date_facts(db, scope: dict, number: str) -> dict:
+async def due_date_facts(port, number: str) -> dict:
     """The invoice's two dates and the days between them."""
-    return await assistant_port.of(db, scope).ask("due_date", number=number)
+    return await port.ask("due_date", number=number)
 
 
-async def _due_date(db, scope: dict, number: str, lang: str) -> dict:
-    f = await due_date_facts(db, scope, number)
-    rule, _ = await assistant_port.of(db).ask("rule_says", rule_ids=["invoice_due_date"], lang=lang)
+async def _due_date(port, number: str, lang: str) -> dict:
+    f = await due_date_facts(port, number)
+    rule, _ = await port.ask("rule_says", rule_ids=["invoice_due_date"], lang=lang)
     return due_date_reply(f, lang, rule)
 
 
@@ -326,7 +326,7 @@ def due_date_reply(f: dict, lang: str, rule: str) -> dict:
                  sources={"document": ref, "complete": True})
 
 
-async def answer(db, scope: dict, message: str, context: dict | None) -> dict | None:
+async def answer(port, message: str, context: dict | None) -> dict | None:
     """The code's own answer to the question, or None to let it be planned."""
     lang = lang_of(message)
     meaning = asks_number_meaning(message)
@@ -336,21 +336,21 @@ async def answer(db, scope: dict, message: str, context: dict | None) -> dict | 
             return reply(text, lang)
     invoice = _invoice_number(message, context)
     if invoice and "unmatching_an_invoice" in rule_registry.pinned_for(message):
-        return await _unmatch(db, scope, invoice, lang)
+        return await _unmatch(port, invoice, lang)
     if invoice and asks_due_date_rule(message):
-        return await _due_date(db, scope, invoice, lang)
+        return await _due_date(port, invoice, lang)
     return None
 
 
 # ── A named document a query did not return (ISS-0069, ISS-0056) ─────────────
 
-async def found_elsewhere(db, scope: dict, message: str, query: dict, result: dict) -> list[dict]:
+async def found_elsewhere(port, message: str, query: dict, result: dict) -> list[dict]:
     """Documents the question names that the query that ran did not answer for,
     but which exist and the caller may see — so "not found" is never said of
     them. A number the query filtered on at its own home entity is left
     alone: there an empty result does mean not found (or not visible)."""
     return await found_elsewhere_facts(
-        db, scope, found_elsewhere_candidates(message, query, result))
+        port, found_elsewhere_candidates(message, query, result))
 
 
 def found_elsewhere_candidates(message: str, query: dict, result: dict) -> list[tuple[str, str]]:
@@ -385,10 +385,9 @@ def found_elsewhere_candidates(message: str, query: dict, result: dict) -> list[
     return wanted
 
 
-async def found_elsewhere_facts(db, scope: dict, wanted: list[tuple[str, str]]) -> list[dict]:
+async def found_elsewhere_facts(port, wanted: list[tuple[str, str]]) -> list[dict]:
     """The summaries of those the caller may see, in order, without repeats."""
     out = []
-    port = assistant_port.of(db, scope)
     for doc_type, number in wanted:
         found = await port.ask("summary", doc_type=doc_type, number=number)
         if found and found not in out:

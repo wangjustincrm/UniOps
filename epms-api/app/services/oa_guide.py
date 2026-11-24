@@ -34,7 +34,7 @@ from __future__ import annotations
 import functools
 import re
 
-from app.services import assistant_port, rule_registry
+from app.services import rule_registry
 
 AREA = "oa"
 
@@ -154,12 +154,12 @@ def pick(message: str) -> list[str]:
     return [cid for cid, pats in _patterns() if any(p.search(text) for p in pats)]
 
 
-async def cards(db, ids: list[str]) -> list[dict]:
+async def cards(port, ids: list[str]) -> list[dict]:
     """{id, title, answer} for each id, derived settings filled. A derived card
     whose settings cannot be read is said by its `fallback`."""
     wanted = [{"id": i, "answer": " ".join(rule_registry.card(i)["answer"].split())}
               for i in ids]
-    filled, missing = await assistant_port.of(db).ask("rules_filled", rules=wanted)
+    filled, missing = await port.ask("rules_filled", rules=wanted)
     by_id = {r["id"]: r["answer"] for r in filled}
     out = []
     for i in ids:

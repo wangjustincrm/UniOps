@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from app.services import assistant_port, rule_registry
+from app.services import rule_registry
 
 
 @dataclass(frozen=True)
@@ -130,11 +130,11 @@ def match(message: str) -> Verdict | None:
 
 # ── Saying it ────────────────────────────────────────────────────────────────
 
-async def sentences(v: Verdict, db) -> dict:
+async def sentences(v: Verdict, port) -> dict:
     """{en, zh, place, drops} with the derived values filled in."""
     en, zh, drops = v.says_en, v.says_zh, list(v.drops)
     if v.derive:
-        values = await assistant_port.of(db).ask("rule_values", name=v.derive)
+        values = await port.ask("rule_values", name=v.derive)
         drops = list(values.pop("_drops", drops))
         en, zh = en.format(**values), zh.format(**values)
     return {"id": v.id, "en": en, "zh": zh, "place": v.place, "drops": drops}

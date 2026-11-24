@@ -48,10 +48,12 @@ class Caller:
 SERVED: dict[str, Callable[..., Awaitable[Any]]] = {}
 
 
-def serves(name: str):
+def serves(name: str, scoped: bool = True):
+    """`scoped=False`: needs nothing of what the caller may see, so it is not worked out."""
     def register(fn):
         if name in SERVED:
             raise ValueError(f"{name!r} is served twice")
+        fn.scoped = scoped
         SERVED[name] = fn
         return fn
     return register
@@ -277,7 +279,7 @@ async def due_date_facts(db, scope: dict, number: str) -> dict:
 
 # ── Served ───────────────────────────────────────────────────────────────────
 
-@serves("schema")
+@serves("schema", scoped=False)
 async def _schema(c: Caller):
     from app.api.v1.assistant_query import assistant_schema
 
@@ -291,14 +293,14 @@ async def _page_document(c: Caller, doc_type, doc_id):
     return await page_document.resolve(c.db, c.scope, doc_type, doc_id)
 
 
-@serves("caller")
+@serves("caller", scoped=False)
 async def _caller(c: Caller):
     from app.services import caller_view
 
     return await caller_view.describe(c.db, c.user)
 
 
-@serves("marked")
+@serves("marked", scoped=False)
 async def _marked(c: Caller, user_id):
     from app.services import marked_view
 
@@ -360,7 +362,7 @@ async def _summary(c: Caller, doc_type, number):
     return await document_chain.summary(c.db, c.scope, doc_type, number)
 
 
-@serves("open_tasks")
+@serves("open_tasks", scoped=False)
 async def _open_tasks(c: Caller, numbers):
     """Open tasks on these documents: type, document, role, who holds it."""
     from app.models.task import Task
@@ -375,7 +377,7 @@ async def _open_tasks(c: Caller, numbers):
              "assigned_role": task.assigned_role, "name": name} for task, name in rows]
 
 
-@serves("inbox")
+@serves("inbox", scoped=False)
 async def _inbox(c: Caller):
     """The caller's open tasks: what the EPMS Task Inbox lists, by its own
     filter, other modules' tasks apart (ISS-0011), and their counts."""
@@ -445,7 +447,7 @@ async def _receiving(c: Caller, date_from, date_to):
                        "orders": summary.orders, "avg_lead_days": summary.avg_lead_days}}
 
 
-@serves("dashboard")
+@serves("dashboard", scoped=False)
 async def _dashboard(c: Caller):
     """The asker's own dashboard cards, from the Dashboard page's own code, and
     what some of them really are (a fixed label, always 0, not FY)."""
@@ -489,14 +491,14 @@ async def _report_lineage(c: Caller, report):
     return await report_lineage.build(c.db, report, (c.scope or {}).get("perms", {}), c.token)
 
 
-@serves("modules")
+@serves("modules", scoped=False)
 async def _modules(c: Caller):
     from app.services import doc_type_guide
 
     return doc_type_guide.modules()
 
 
-@serves("doc_types")
+@serves("doc_types", scoped=False)
 async def _doc_types(c: Caller, doc_type):
     """The guide to one kind of document, its derived rules filled."""
     from app.services import doc_type_guide, rule_registry
@@ -509,35 +511,35 @@ async def _doc_types(c: Caller, doc_type):
     return guide
 
 
-@serves("process")
+@serves("process", scoped=False)
 async def _process(c: Caller, doc_type):
     from app.services import guide_view
 
     return await guide_view.process_steps(doc_type, c.token)
 
 
-@serves("rules")
+@serves("rules", scoped=False)
 async def _rules(c: Caller, areas):
     from app.services import rule_registry
 
     return await rule_registry.build(areas, c.db, c.token)
 
 
-@serves("rule_says")
+@serves("rule_says", scoped=False)
 async def _rule_says(c: Caller, rule_ids, lang):
     from app.services import rule_registry
 
     return await rule_registry.say(rule_ids, lang, c.db)
 
 
-@serves("rule_values")
+@serves("rule_values", scoped=False)
 async def _rule_values(c: Caller, name):
     from app.services import rule_registry
 
     return await rule_registry._derived_values(name, c.db)
 
 
-@serves("rules_filled")
+@serves("rules_filled", scoped=False)
 async def _rules_filled(c: Caller, rules):
     from app.services import rule_registry
 
@@ -566,7 +568,7 @@ async def _placement(c: Caller, number):
     return await placement_facts(c.db, c.scope, number)
 
 
-@serves("vendor_names")
+@serves("vendor_names", scoped=False)
 async def _vendor_names(c: Caller, message):
     return await vendor_names_in_facts(c.db, message)
 
@@ -586,7 +588,7 @@ async def _due_date(c: Caller, number):
     return await due_date_facts(c.db, c.scope, number)
 
 
-@serves("record_usage")
+@serves("record_usage", scoped=False)
 async def _record_usage(c: Caller, user_id, stage, model, usage):
     """What one model call cost, on a session of its own (see
     assistant_llm.record_usage for why)."""
