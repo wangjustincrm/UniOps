@@ -3,6 +3,7 @@ import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import delete, func, select
 
@@ -51,7 +52,7 @@ async def policy(db_session):
 
 def test_exactly_these_are_served_and_none_needs_a_scope():
     assert {n: (f.remote, f.scoped) for n, f in assistant_answers.ANSWERS.served.items()} == {
-        "rule_book": (True, False), "rules": (True, False), "rules_filled": (True, False)}
+        "rule_book": (True, False), "rules": (True, False), "rules_filled": (True, False), "process": (True, False)}
 
 
 def test_off_by_default():
@@ -76,7 +77,7 @@ async def test_nothing_else_is_there(admin_client, enabled, name):
 @pytest.mark.parametrize("name,body", [
     ("rules", {}), ("rules", {"areas": "oa"}), ("rules", {"areas": ["x"] * 101}), ("rules", {"areas": ["oa"], "user": 1}),
     ("rules_filled", {}), ("rules_filled", {"ids": [1]}), ("rules_filled", {"ids": ["no_such_card"]}),
-    ("rule_book", {"scope": {}}),
+    ("rule_book", {"scope": {}}), ("process", {}), ("process", {"doc_type": "pr"}), ("process", {"doc_type": "../x"}),
 ])
 async def test_wrong_arguments_are_refused(admin_client, enabled, name, body):
     assert (await admin_client.post(URL + name, json=body)).status_code == 422
@@ -144,3 +145,42 @@ def test_every_value_a_card_names_can_be_read():
 @pytest.mark.skipif(not EPMS_COPY.exists(), reason="epms-api is not mounted")
 def test_the_copy_epms_still_has_is_this_one():
     assert EPMS_COPY.read_text(encoding="utf-8") == (assistant_answers.RULES.directory / "oa.yaml").read_text(encoding="utf-8")
+
+
+# ── The approval chains ──────────────────────────────────────────────────────
+
+@pytest.fixture
+def engine(monkeypatch):
+    """approval-api, as it answers GET /workflows/{type}."""
+    asked, answers = [], {}
+
+    def handler(request):
+        asked.append((str(request.url), request.headers["authorization"]))
+        got = answers.get("next")
+        if isinstance(got, Exception):
+            raise got
+        return got or httpx.Response(200, json={"doc_type": "exp", "steps": [
+            {"role": "dept_manager", "label": "Department Manager"},
+            {"role": "gm_or_opm", "label": "", "conditional": True, "condition": "over 5,000"}]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(assistant_answers.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler)))
+    return asked, answers
+
+
+async def test_a_chain_is_the_engines_under_the_callers_token(requester_client, enabled, engine):
+    r = await requester_client.post(URL + "process", json={"doc_type": "exp"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"doc_type": "exp", "label": "Expense Claim", "steps_available": True, "steps": [
+        {"index": 1, "role": "dept_manager", "label": "Department Manager", "conditional": False, "condition": None},
+        {"index": 2, "role": "gm_or_opm", "label": "Gm Or Opm", "conditional": True, "condition": "over 5,000"}]}
+    assert engine[0] == [(f"{settings.approval_engine_url}/workflows/exp", requester_client.headers["Authorization"])]
+
+
+@pytest.mark.parametrize("bad", [httpx.Response(400, json={"detail": "x"}), httpx.Response(503), httpx.Response(200, text="not json"),
+                                 httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
+async def test_a_chain_that_cannot_be_read_is_said_to_be(requester_client, enabled, engine, bad):
+    engine[1]["next"] = bad
+    r = await requester_client.post(URL + "process", json={"doc_type": "tra"})
+    assert r.status_code == 200
+    assert r.json() == {"doc_type": "tra", "label": "Travel Application", "steps": [], "steps_available": False}

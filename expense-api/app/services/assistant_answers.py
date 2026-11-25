@@ -1,4 +1,5 @@
-"""What OA answers for the assistant (split, with step 3.8, 2026-11-25): its rule cards.
+"""What OA answers for the assistant (split, with step 3.8, 2026-11-25): its rule cards
+and its approval chains.
 
 app/knowledge/rules/oa.yaml came from epms-api, which still answers from its own copy
 while the assistant runs there. Every card is for everyone signed in and none is about a
@@ -7,6 +8,7 @@ Any signed-in user can ask these over HTTP.
 """
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from sqlalchemy import select
@@ -74,3 +76,37 @@ async def _rules_filled(c: Caller, ids: Ids):
     """These cards' answers with their settings filled in, and the ids whose settings
     could not be read. The text is the card's own, never the caller's."""
     return await RULES.filled(ids, _values(c))
+
+
+# ── Approval chains ──────────────────────────────────────────────────────────
+
+# As epms-api's guide_view names them; a custom form has no name of its own there.
+_PROCESSES = {"exp": "Expense Claim", "mil": "Mileage Claim", "trv": "Travel Expense",
+              "tra": "Travel Application", "cfm": "CFM"}
+
+
+@serves("process", scoped=False, remote=True)
+async def _process(c: Caller, doc_type: Literal["exp", "mil", "trv", "tra", "cfm"]):
+    """The chain the engine actually runs for this kind of claim, under the caller's
+    token. Steps marked conditional are skipped per claim, so it is the shape of the
+    process rather than a promise about any one claim."""
+    steps, available = [], True
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            r = await client.get(f"{settings.approval_engine_url}/workflows/{doc_type}",
+                                 headers={"Authorization": f"Bearer {c.token}"})
+        if r.status_code >= 400:
+            available = False
+        else:
+            steps = r.json().get("steps") or []
+    except (httpx.HTTPError, ValueError, AttributeError):
+        # Saying the chain could not be read beats describing one from memory.
+        available = False
+    return {
+        "doc_type": doc_type, "label": _PROCESSES[doc_type],
+        "steps": [{"index": n, "role": s.get("role"),
+                   "label": s.get("label") or (s.get("role") or "").replace("_", " ").title(),
+                   "conditional": bool(s.get("conditional")), "condition": s.get("condition")}
+                  for n, s in enumerate(steps, start=1)],
+        "steps_available": available,
+    }
