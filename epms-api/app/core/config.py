@@ -140,6 +140,8 @@ class Settings(BaseSettings):
     EPMS_SELF_URL: str = "http://localhost:8000"
     MRP_API_URL: str = "http://localhost:8011"
     EXPENSE_API_URL: str = "http://localhost:8006"
+    #    assistant-api's address: set, /assistant/* is answered there (api/v1/assistant_forward).
+    ASSISTANT_API_URL: str = ""
 
     # ── Legacy PMS (SharePoint) import — used by scripts.import_pms and the ──────
     #    admin "PMS Import" page. Leave blank to disable the extract phase. ───────
