@@ -47,6 +47,10 @@ class DataUnavailable(HTTPException):
         self.modules = list(modules)
 
 
+class Refused(LookupError):
+    """A module refused what it was asked (an argument it does not take)."""
+
+
 class DataPort(Protocol):
     async def query(self, request: dict) -> dict:
         """One controlled query. Raises QueryRejected, QueryTimedOut."""
@@ -86,14 +90,24 @@ _AT_ONCE = 8
 _KEEPALIVE_SECONDS = 2
 # Longer than the engine's own limit, so the module's answer decides.
 _TIMEOUT = httpx.Timeout(cq.STATEMENT_TIMEOUT_MS / 1000 + 5, connect=2.0)
+# What every question starts with (who asks, what may be queried, the rule book, the
+# definitions) is quick or not waited for: one module that hangs, rather than being
+# down, must not hold up the questions that have nothing to do with it.
+_QUICK_TIMEOUT = httpx.Timeout(3.0, connect=2.0)
+_QUICK_ANSWERS = ("caller", "rule_book")
+# A rule card: no more than the text and a few settings.
+_LIGHT_TIMEOUT = httpx.Timeout(8.0, connect=2.0)
+_LIGHT_ANSWERS = ("rules_filled", "rule_says", "rule_values")
 # An answer may take several queries and calls to the approval engine.
 _ANSWER_TIMEOUT = httpx.Timeout(30.0, connect=2.0)
 _EXPORT_TIMEOUT = httpx.Timeout(60.0, connect=2.0)
 # How long definitions are kept: they change when a service is deployed.
 _KEPT_SECONDS = 300
 _PARTIAL_KEPT_SECONDS = 30
-# How long a module that refused the connection is not tried again.
+# How long a module is not tried again: it refused the connection; it did not answer one
+# of the quick reads in time. A single slow query marks nothing.
 _DOWN_SECONDS = 5
+_HUNG_SECONDS = 15
 _down_until: dict[str, float] = {}
 
 
@@ -145,7 +159,7 @@ async def refresh(port: "HttpPort", again: bool = False) -> None:
 
     async def part(module: str):
         try:
-            return module, (await port._send("GET", module, "definitions"))["entities"]
+            return module, (await port._send("GET", module, "definitions", _QUICK_TIMEOUT))["entities"]
         except (DataUnavailable, QueryTimedOut):
             log.warning("assistant | %s could not define its entities", module)
             return module, None
@@ -171,6 +185,9 @@ class HttpPort:
                                            timeout=timeout, **kw)
                 break
             except httpx.ReadTimeout as exc:
+                if timeout is _QUICK_TIMEOUT:
+                    _down_until[module] = time.monotonic() + _HUNG_SECONDS
+                    raise DataUnavailable(module) from exc
                 raise QueryTimedOut(str(exc)) from exc
             except (httpx.ReadError, httpx.RemoteProtocolError) as exc:
                 # A kept connection closed under us. Reading is safe to repeat, once.
@@ -239,10 +256,12 @@ class HttpPort:
 
     async def _answer(self, module: str, name: str, args: dict) -> Any:
         try:
-            return await self._send("POST", module, f"answer/{name}", _ANSWER_TIMEOUT, json=plain(args))
+            timeout = (_QUICK_TIMEOUT if name in _QUICK_ANSWERS else
+                       _LIGHT_TIMEOUT if name in _LIGHT_ANSWERS else _ANSWER_TIMEOUT)
+            return await self._send("POST", module, f"answer/{name}", timeout, json=plain(args))
         except QueryRejected as exc:
             # 422 here: the arguments were refused, as LookupError in process.
-            raise LookupError(str(exc)) from exc
+            raise Refused(str(exc)) from exc
         except QueryTimedOut as exc:
             raise DataUnavailable(module) from exc
 
@@ -251,7 +270,7 @@ class HttpPort:
         A module that cannot be reached is left out, and named: its data is not offered."""
         async def part(module: str) -> list[dict]:
             try:
-                return (await self._send("GET", module, "schema",
+                return (await self._send("GET", module, "schema", _QUICK_TIMEOUT,
                                          params={"app": app} if app else None))["entities"]
             except (DataUnavailable, QueryTimedOut):
                 log.warning("assistant | %s could not say what may be queried there", module)

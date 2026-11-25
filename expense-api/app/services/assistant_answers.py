@@ -26,6 +26,8 @@ RULES = RuleSet(Path(__file__).resolve().parent.parent / "knowledge" / "rules", 
 # Values a card names that are EPMS settings: asked there, under the caller's token.
 _EPMS_VALUES = ("oa_reminder", "oa_email_policy")
 _TIMEOUT = httpx.Timeout(10.0, connect=2.0)
+# Two settings: not worth holding up the other cards when EPMS hangs.
+_EPMS_TIMEOUT = httpx.Timeout(3.0, connect=2.0)
 
 
 def _money(value) -> str:
@@ -46,7 +48,7 @@ async def oa_policy(db) -> dict:
 
 
 async def _epms_values(name: str, token: str | None) -> dict:
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=_EPMS_TIMEOUT) as client:
         r = await client.post(f"{settings.epms_api_url}/assistant-data/answer/rule_values",
                               json={"name": name}, headers={"Authorization": f"Bearer {token}"})
     r.raise_for_status()

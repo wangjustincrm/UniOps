@@ -105,6 +105,9 @@ def assistant_data_router(*, own: frozenset[str], module: str, session_dep, user
             raise HTTPException(
                 status_code=422,
                 detail=f"'{entity}' is not {module} data; ask the service that owns it.")
+        spec = ontology.REGISTRY[entity].fields.get(field)
+        if spec is None or not spec.doc_number:
+            raise HTTPException(status_code=422, detail=f"'{field}' is not a document number")
         scope = await build_scope(db, user)
         # The engine applies the row scope only; the permission key is checked here,
         # as execute() does, so no number is offered of a kind the caller may not see.

@@ -9,6 +9,7 @@ from app.core.ontology import REGISTRY
 from app.models.assistant_saved_question import AssistantSavedQuestion
 from app.models.assistant_usage import AssistantUsage
 from app.services import assistant_port, rule_book
+from tests.conftest import MODULES
 
 
 def port(token="tok", db=None, user=None):
@@ -152,9 +153,81 @@ async def test_a_chain_is_asked_of_whoever_the_document_belongs_to(services, doc
     assert services.asked == [(module, "POST", "answer/process", {"doc_type": doc_type}, "Bearer tok")]
 
 
+def _hang(monkeypatch, services, *modules, paths=None):
+    """These modules take the request and never answer; returns what they were asked."""
+    waited = []
+
+    def handler(request):
+        url = str(request.url)
+        module = next(m for p, m in MODULES.items() if p in url)
+        path = url.split("/assistant-data/", 1)[1]
+        if module in modules and (paths is None or path.startswith(paths)):
+            waited.append((module, path, request.extensions["timeout"]["read"]))
+            raise httpx.ReadTimeout("no answer")
+        return services(request)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(assistant_port, "client", lambda: http)
+    return waited
+
+
+async def test_a_module_that_hangs_holds_up_one_question_for_three_seconds_only(services, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(assistant_port.time, "monotonic", lambda: now[0])
+    await assistant_port.refresh(port())
+    waited = _hang(monkeypatch, services, "finance")
+    for _ in range(3):
+        got = await port().ask("schema")
+        assert got["unavailable"] == ["finance"] and "vendor" in [e["name"] for e in got["entities"]]
+    assert waited == [("finance", "schema", 3.0)]
+    # Its own question fails at once meanwhile; another module's does not.
+    with pytest.raises(assistant_port.DataUnavailable):
+        await port().query({"entity": "payment_record"})
+    assert len(waited) == 1
+    now[0] += assistant_port._HUNG_SECONDS + 0.1
+    await port().ask("schema")
+    assert len(waited) == 2
+
+
+async def test_epms_hanging_is_not_waited_for_by_the_others_questions(services, monkeypatch):
+    await assistant_port.refresh(port())
+    waited = _hang(monkeypatch, services, "epms")
+    got = await port().ask("schema")
+    assert got["unavailable"] == ["epms"] and "payment_record" in [e["name"] for e in got["entities"]]
+    with pytest.raises(assistant_port.DataUnavailable):
+        await port().ask("caller")
+    assert waited == [("epms", "schema", 3.0)]
+
+
+async def test_the_definitions_and_the_rule_book_are_not_waited_for(services, monkeypatch):
+    waited = _hang(monkeypatch, services, "finance", "oa")
+    await assistant_port.refresh(port())
+    assert "payment_record" not in REGISTRY and "vendor" in REGISTRY
+    assert (await port().ask("rule_book"))["missing"] == ["oa"]
+    assert waited == [("finance", "definitions", 3.0), ("oa", "answer/rule_book", 3.0)]
+
+
+async def test_one_slow_query_does_not_mark_its_module(services, monkeypatch):
+    await assistant_port.refresh(port())
+    services.answers[("finance", "query")] = {"rows": []}
+    waited = _hang(monkeypatch, services, "finance", paths="query")
+    with pytest.raises(assistant_port.QueryTimedOut):
+        await port().query({"entity": "payment_record"})
+    assert waited[0][2] > 3.0
+    assert "unavailable" not in await port().ask("schema")
+
+
+async def test_a_slow_answer_does_not_mark_its_module(services, monkeypatch):
+    await assistant_port.refresh(port())
+    _hang(monkeypatch, services, "budget", "oa", paths="answer/")
+    for name in ("budget_variance", "rules_filled"):
+        with pytest.raises(assistant_port.DataUnavailable):
+            await port().ask(name)
+    assert assistant_port._down_until == {}
+
+
 async def test_refused_arguments_are_a_lookup_error_and_a_module_down_is_said(services):
     services.answers[("epms", "answer/gate")] = httpx.Response(422, json={"detail": "gate: no"})
-    with pytest.raises(LookupError):
+    with pytest.raises(assistant_port.Refused):
         await port().ask("gate", number="x", context=None)
     services.down = {"budget"}
     with pytest.raises(assistant_port.DataUnavailable):

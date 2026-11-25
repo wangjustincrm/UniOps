@@ -6,11 +6,13 @@ own department, every department the user directs and — for the OPM — every
 OPM-routed department, active cost centres only; neither sees nothing. Plans,
 plan lines and ledger entries all follow it.
 """
+import dataclasses
 import uuid
 from decimal import Decimal
 
 import pytest
 import sqlalchemy as sa
+from uniops_assistant_query.ontology import REGISTRY
 
 from app.models.catalog import BudgetAccount, BudgetL1
 from app.models.ledger import BudgetLedger
@@ -147,6 +149,13 @@ async def test_near_numbers_only_for_those_who_may_see_the_entity(client, world,
         return [f"{entity.name}:{field}:{typed}"]
     monkeypatch.setattr(engine, "near_document_numbers", near)
     body = {"entity": "budget_plan", "field": "status", "typed": "X-1"}
+    # Only for a document number: any other column's values are not to be browsed.
+    for field in ("status", "no_such_field"):
+        r = await client.post(NEAR, headers={"Authorization": f"Bearer {world['admin']}"}, json={**body, "field": field})
+        assert r.status_code == 422 and "not a document number" in r.json()["detail"]
+    # Budget has none of its own: one is made here, to see the permission.
+    fields = REGISTRY["budget_plan"].fields
+    monkeypatch.setitem(fields, "status", dataclasses.replace(fields["status"], doc_number="X"))
     for who, expected in (("admin", ["budget_plan:status:X-1"]), ("no_budget", [])):
         r = await client.post(NEAR, headers={"Authorization": f"Bearer {world[who]}"}, json=body)
         assert r.status_code == 200 and r.json() == expected, (who, r.text)

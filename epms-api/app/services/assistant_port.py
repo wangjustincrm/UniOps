@@ -55,6 +55,10 @@ class DataUnavailable(HTTPException):
         self.modules = list(modules)
 
 
+class Refused(LookupError):
+    """A module refused what it was asked (an argument it does not take)."""
+
+
 class DataPort(Protocol):
     async def query(self, request: dict) -> dict:
         """One controlled query. Raises QueryRejected, QueryTimedOut."""
@@ -287,7 +291,7 @@ class HttpPort(DirectPort):
             return await self._post(module, f"answer/{name}", plain(args), _ANSWER_TIMEOUT)
         except QueryRejected as exc:
             # 422 here: the arguments were refused, as LookupError in process.
-            raise LookupError(str(exc)) from exc
+            raise Refused(str(exc)) from exc
         except QueryTimedOut as exc:
             raise DataUnavailable(module) from exc
 

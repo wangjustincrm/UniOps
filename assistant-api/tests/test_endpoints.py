@@ -226,3 +226,36 @@ async def test_an_oa_question_with_oa_down_is_said(client, services):
     r = await client.post(P + "/chat", headers=signed_in(), json={
         "message": "报里程需要收据吗？", "context": {"app": "oa"}})
     assert r.status_code == 200 and "OA 数据现在读不到" in r.json()["answer"]
+
+
+def _planning(monkeypatch, *plans):
+    """The planner calls these tools in turn; anything told is "(told)"."""
+    left = list(plans)
+
+    async def create(**kw):
+        usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        if "run_query" in {t["name"] for t in kw.get("tools") or []}:
+            name, given = left.pop(0)
+            block = SimpleNamespace(type="tool_use", name=name, id="1", input=given)
+            return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="(told)")], stop_reason="end_turn", usage=usage)
+    monkeypatch.setattr(assistant_llm, "_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+
+
+async def test_a_refused_argument_is_said_and_costs_only_its_part(client, services, db, monkeypatch):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("mrp", "answer/producible")] = httpx.Response(422, json={"detail": "producible: too long"})
+    services.answers[("epms", "query")] = {"entity": "vendor", "rows": [{"count": 7}], "labels": ["count"],
+                                           "row_count": 1, "total_rows": 1, "truncated": False, "matched_rows": 7}
+    made = ("how_many_can_we_make", {"product": "x" * 300})
+    h = signed_in(uuid.uuid4())
+    _planning(monkeypatch, made)
+    r = await client.post(P + "/chat", headers=h, json={"message": "How many can we make?"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["kind"], r.json()["reason"]) == ("cannot_answer", "refused")
+    assert "could not look that up" in r.json()["answer"]
+    _planning(monkeypatch, made, ("run_query", {"entity": "vendor", "metrics": ["count"]}))
+    r = await client.post(P + "/chat", headers=h, json={
+        "message": "How many of product X can we make? And how many vendors are there?"})
+    assert r.status_code == 200, r.text
+    assert r.json()["kind"] == "parts" and "(told)" in r.json()["answer"] and "could not look that up" in r.json()["answer"]

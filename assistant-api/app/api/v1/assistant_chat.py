@@ -207,6 +207,8 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
         out = await _chat(body, port, user)
     except assistant_port.DataUnavailable as exc:
         out = await _unreadable(exc.modules, body.message)
+    except assistant_port.Refused as exc:
+        out = _refused(exc)
     return await _finish(out, body.message)
 
 
@@ -396,6 +398,14 @@ async def _unreadable(missing: list[str], message: str) -> dict:
     return {"answer": await _in_language(*_unreadable_words(missing), message),
             "kind": "cannot_answer", "reason": "unavailable", "unavailable": list(missing),
             "query": None, "sources": None}
+
+
+def _refused(exc: Exception) -> dict:
+    """A module would not take what it was asked: said, not an error."""
+    log.warning("assistant | refused | %s", exc)
+    return {"_fixed_text": True, "kind": "cannot_answer", "reason": "refused", "query": None, "sources": None,
+            "answer": "I could not look that up as it was asked. Please ask it again in fewer words, "
+                      "with the document number, the product or the date written out."}
 
 
 async def _said_unreadable(out: dict, missing: list[str], message: str) -> dict:
@@ -2021,6 +2031,8 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
                               part={"index": i, "of": len(parts), "whole": body.message})
         except assistant_port.DataUnavailable as exc:
             out = await _unreadable(exc.modules, question)
+        except assistant_port.Refused as exc:
+            out = _refused(exc)
         except HTTPException as exc:
             # One part failing must not lose the others' answers.
             out = {"_fixed_text": True, "kind": "cannot_answer", "reason": "unavailable",
