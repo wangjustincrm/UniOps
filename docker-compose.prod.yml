@@ -231,7 +231,7 @@ services:
   expense-api:
     <<: *api-common
     image: ${REGISTRY}/uniops-expense-api:${TAG:-latest}
-    build: { context: ./expense-api }
+    build: { context: ., dockerfile: expense-api/Dockerfile }
     environment:
       <<: *db-env
       REDIS_HOST: ${REDIS_HOST}

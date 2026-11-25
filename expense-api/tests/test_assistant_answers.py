@@ -1,0 +1,146 @@
+"""What OA answers for the assistant: its rule cards (app/services/assistant_answers.py)."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+from sqlalchemy import delete, func, select
+
+from app.core.config import settings
+from app.models.policy import ExpensePolicyConfig
+from app.services import assistant_answers
+from tests.conftest import _client, _make_token
+
+URL = "/api/v1/assistant-data/answer/"
+EPMS_COPY = Path(__file__).resolve().parents[2] / "epms-api/app/knowledge/rules/oa.yaml"
+CARDS = assistant_answers.RULES.areas["oa"].cards
+DERIVED = {c["id"]: c["derive"] for c in CARDS if c["provenance"] == "derived"}
+
+
+@pytest.fixture
+def enabled(monkeypatch):
+    monkeypatch.setattr(settings, "assistant_answers_enabled", True)
+
+
+@pytest.fixture
+def epms(monkeypatch):
+    """EPMS's two values, and who asked for them."""
+    asked = []
+
+    async def values(name, token):
+        asked.append((name, token))
+        return {"oa_reminder": {"hours": 24},
+                "oa_email_policy": {f"approve_{t}": "sent at once" for t in ("exp", "mil", "trv", "tra")}}[name]
+    monkeypatch.setattr(assistant_answers, "_epms_values", values)
+    return asked
+
+
+@pytest.fixture
+async def policy(db_session):
+    await db_session.execute(delete(ExpensePolicyConfig))
+    db_session.add(ExpensePolicyConfig(
+        meal_breakfast_limit="11.10", meal_lunch_limit="22.20", meal_dinner_limit="33.30",
+        meal_incidental_limit="4.4", mileage_rate_per_km="0.7251", max_km_per_claim=12345))
+    await db_session.commit()
+    yield
+    await db_session.execute(delete(ExpensePolicyConfig))
+    await db_session.commit()
+
+
+# ── What exists ──────────────────────────────────────────────────────────────
+
+def test_exactly_these_are_served_and_none_needs_a_scope():
+    assert {n: (f.remote, f.scoped) for n, f in assistant_answers.ANSWERS.served.items()} == {
+        "rule_book": (True, False), "rules": (True, False), "rules_filled": (True, False)}
+
+
+def test_off_by_default():
+    assert type(settings).model_fields["assistant_answers_enabled"].default is False
+
+
+async def test_off_it_is_not_there(admin_client):
+    assert (await admin_client.post(URL + "rule_book", json={})).status_code == 404
+
+
+async def test_needs_an_access_token(client, enabled):
+    assert (await client.post(URL + "rule_book", json={})).status_code in (401, 403)
+    async with _client(_make_token("requester", token_type="refresh")) as c:
+        assert (await c.post(URL + "rule_book", json={})).status_code == 401
+
+
+@pytest.mark.parametrize("name", ["nope", "_rules", "oa_policy", "rule_values", "rule_says", "__class__"])
+async def test_nothing_else_is_there(admin_client, enabled, name):
+    assert (await admin_client.post(URL + name, json={})).status_code == 404
+
+
+@pytest.mark.parametrize("name,body", [
+    ("rules", {}), ("rules", {"areas": "oa"}), ("rules", {"areas": ["x"] * 101}), ("rules", {"areas": ["oa"], "user": 1}),
+    ("rules_filled", {}), ("rules_filled", {"ids": [1]}), ("rules_filled", {"ids": ["no_such_card"]}),
+    ("rule_book", {"scope": {}}),
+])
+async def test_wrong_arguments_are_refused(admin_client, enabled, name, body):
+    assert (await admin_client.post(URL + name, json=body)).status_code == 422
+
+
+# ── The cards ────────────────────────────────────────────────────────────────
+
+async def test_the_book_is_the_same_for_everyone_and_holds_no_rule(admin_client, requester_client, enabled):
+    said = [(await c.post(URL + "rule_book", json={})).json() for c in (admin_client, requester_client)]
+    assert said[0] == said[1]
+    book = said[0]
+    assert [a["area"] for a in book["areas"]] == ["oa"]
+    assert [m["id"] for m in book["matched"]] == [c["id"] for c in CARDS] and len(CARDS) == 31
+    assert {m["area"] for m in book["matched"]} == {"oa"}
+    # EPMS is asked for these, so OA may hold none (epms-api services/assistant_port).
+    assert book["said_when"] == book["verdicts"] == []
+    text = json.dumps(book)
+    for word in ("enforced_in", "provenance", "tests/"):
+        assert word not in text
+
+
+async def test_the_cards_with_their_settings(requester_client, enabled, policy, epms):
+    r = await requester_client.post(URL + "rules", json={"areas": ["oa", "oa", "pa"]})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["unavailable"] == [] and [a["area"] for a in out["areas"]] == ["oa"]
+    rules = {x["id"]: x["answer"] for x in out["areas"][0]["rules"]}
+    assert list(rules) == [c["id"] for c in CARDS]
+    assert not [i for i, a in rules.items() if re.search(r"\{[a-z_]+\}", a)]
+    figures = " ".join(rules[i] for i, d in DERIVED.items() if d == "oa_policy")
+    for figure in ("11.10", "22.20", "33.30", "4.40", "0.73", "12,345"):
+        assert figure in figures, figure
+    token = requester_client.headers["Authorization"].split()[1]
+    assert sorted(epms) == [("oa_email_policy", token), ("oa_reminder", token)]
+
+
+async def test_filled_gives_the_cards_asked_for_in_their_order(requester_client, enabled, policy, epms):
+    ids = [CARDS[3]["id"], *DERIVED, CARDS[0]["id"]]
+    filled, missing = (await requester_client.post(URL + "rules_filled", json={"ids": ids})).json()
+    assert [f["id"] for f in filled] == ids and missing == []
+    assert filled[0]["answer"] == " ".join(CARDS[3]["answer"].split())
+
+
+async def test_without_a_policy_row_its_cards_are_named_and_none_is_added(
+        requester_client, enabled, epms, db_session):
+    await db_session.execute(delete(ExpensePolicyConfig))
+    await db_session.commit()
+    filled, missing = (await requester_client.post(URL + "rules_filled", json={"ids": list(DERIVED)})).json()
+    assert missing == [i for i, d in DERIVED.items() if d == "oa_policy"]
+    assert [f["id"] for f in filled] == [i for i, d in DERIVED.items() if d != "oa_policy"]
+    assert (await db_session.execute(select(func.count()).select_from(ExpensePolicyConfig))).scalar() == 0
+
+
+async def test_with_epms_down_its_two_cards_are_named(requester_client, enabled, policy, monkeypatch):
+    monkeypatch.setattr(settings, "epms_api_url", "http://127.0.0.1:9/api/v1")
+    filled, missing = (await requester_client.post(URL + "rules_filled", json={"ids": list(DERIVED)})).json()
+    assert missing == [i for i, d in DERIVED.items() if d in assistant_answers._EPMS_VALUES]
+    assert all(c.get("fallback") for c in CARDS if c["provenance"] == "derived")
+
+
+def test_every_value_a_card_names_can_be_read():
+    assert set(DERIVED.values()) == {"oa_policy", *assistant_answers._EPMS_VALUES}
+
+
+@pytest.mark.skipif(not EPMS_COPY.exists(), reason="epms-api is not mounted")
+def test_the_copy_epms_still_has_is_this_one():
+    assert EPMS_COPY.read_text(encoding="utf-8") == (assistant_answers.RULES.directory / "oa.yaml").read_text(encoding="utf-8")

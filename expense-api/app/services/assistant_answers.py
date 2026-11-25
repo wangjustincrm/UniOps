@@ -1,0 +1,76 @@
+"""What OA answers for the assistant (split, with step 3.8, 2026-11-25): its rule cards.
+
+app/knowledge/rules/oa.yaml came from epms-api, which still answers from its own copy
+while the assistant runs there. Every card is for everyone signed in and none is about a
+claim: the assistant cannot read claims (who sees one is OA.md 1.4, and stays here).
+Any signed-in user can ask these over HTTP.
+"""
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+from sqlalchemy import select
+from uniops_assistant_query.answers import Answers, Caller, Ids
+from uniops_assistant_query.rules import RuleSet
+
+from app.core.config import settings
+from app.models.policy import ExpensePolicyConfig
+
+ANSWERS = Answers()
+serves = ANSWERS.serves
+
+RULES = RuleSet(Path(__file__).resolve().parent.parent / "knowledge" / "rules", matched_area="oa")
+
+# Values a card names that are EPMS settings: asked there, under the caller's token.
+_EPMS_VALUES = ("oa_reminder", "oa_email_policy")
+_TIMEOUT = httpx.Timeout(10.0, connect=2.0)
+
+
+def _money(value) -> str:
+    return f"{Decimal(str(value)).quantize(Decimal('0.01')):f}"
+
+
+async def oa_policy(db) -> dict:
+    """The Expense Config row — read only: crud.policy.get_policy would add one. No row
+    is an error: the card is then said without figures, not with remembered ones."""
+    p = (await db.execute(select(ExpensePolicyConfig).limit(1))).scalar_one_or_none()
+    if p is None:
+        raise LookupError("no expense policy row")
+    return {
+        "breakfast": _money(p.meal_breakfast_limit), "lunch": _money(p.meal_lunch_limit),
+        "dinner": _money(p.meal_dinner_limit), "incidental": _money(p.meal_incidental_limit),
+        "rate": _money(p.mileage_rate_per_km), "max_km": f"{int(p.max_km_per_claim):,}",
+    }
+
+
+async def _epms_values(name: str, token: str | None) -> dict:
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        r = await client.post(f"{settings.epms_api_url}/assistant-data/answer/rule_values",
+                              json={"name": name}, headers={"Authorization": f"Bearer {token}"})
+    r.raise_for_status()
+    return r.json()
+
+
+def _values(c: Caller):
+    async def value(name: str) -> dict:
+        if name in _EPMS_VALUES:
+            return await _epms_values(name, c.token)
+        return await {"oa_policy": oa_policy}[name](c.db)
+    return value
+
+
+@serves("rule_book", scoped=False, remote=True)
+async def _rule_book(c: Caller):
+    return RULES.book()
+
+
+@serves("rules", scoped=False, remote=True)
+async def _rules(c: Caller, areas: Ids):
+    return await RULES.build(areas, _values(c))
+
+
+@serves("rules_filled", scoped=False, remote=True)
+async def _rules_filled(c: Caller, ids: Ids):
+    """These cards' answers with their settings filled in, and the ids whose settings
+    could not be read. The text is the card's own, never the caller's."""
+    return await RULES.filled(ids, _values(c))

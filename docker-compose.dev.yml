@@ -355,13 +355,14 @@ services:
   expense-api:
     <<: *python-base
     build:
-      context: ./expense-api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: expense-api/Dockerfile
     container_name: ${STACK_PREFIX:-uniops}_expense_api
     ports:
       - "${EXPENSE_API_PORT:-8006}:8006"
     volumes:
       - ./expense-api:/app
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
