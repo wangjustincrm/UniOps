@@ -87,7 +87,20 @@ inventory.canadaroyalmilk.com {
 # ── Browser-facing APIs (approval/identity are server-to-server, no subdomain) ─
 epms-api.canadaroyalmilk.com {
 	import site_tls
-	reverse_proxy epms-api:8000
+
+	# The AI assistant's own paths (the panels of every module call them here) go to
+	# ASSISTANT_UPSTREAM: epms-api as before unless it is set to assistant-api:8014
+	# (docker-compose.prod.yml, .env). Going back is clearing it. They do not pass
+	# through epms-api then, so epms-api being down costs the assistant only EPMS's
+	# own data. /assistant/preflight is not among them: it is EPMS's.
+	@assistant path /api/v1/assistant/chat /api/v1/assistant/schema /api/v1/assistant/query /api/v1/assistant/export /api/v1/assistant/saved /api/v1/assistant/saved/*
+	handle @assistant {
+		reverse_proxy {$ASSISTANT_UPSTREAM:epms-api:8000}
+	}
+
+	handle {
+		reverse_proxy epms-api:8000
+	}
 }
 oa-api.canadaroyalmilk.com {
 	import site_tls

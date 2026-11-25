@@ -34,10 +34,29 @@ async def test_the_panels_schema(client, services):
     assert "schema?app=epms" in services.paths("budget")
 
 
-async def test_with_epms_down_it_says_so(client, services):
+async def test_with_epms_down_the_others_are_offered(client, services):
     services.down = {"epms"}
     r = await client.get(P + "/schema", headers=signed_in())
-    assert r.status_code == 503 and "epms" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["unavailable"] == ["epms"]
+    assert [e["name"] for e in r.json()["entities"]] == ["payment_record", "mrp_mps_line", "material", "budget_plan"]
+
+
+async def test_an_error_reaches_the_page_with_its_cors_headers(services, monkeypatch):
+    from app.core.config import settings
+    from app.main import create_app
+
+    async def broken(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(assistant_llm, "plan", broken)
+    services.answers[("epms", "answer/caller")] = None
+    origin = settings.ALLOWED_ORIGINS[0]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://test") as c:
+        r = await c.post(P + "/chat", headers={**signed_in(), "Origin": origin}, json={"message": "How many vendors?"})
+        assert (r.status_code, r.json()) == (500, {"detail": "Internal server error"})
+        assert r.headers["access-control-allow-origin"] == origin
+        r = await c.options(P + "/chat", headers={"Origin": origin, "Access-Control-Request-Method": "POST",
+                                                  "Access-Control-Request-Headers": "authorization,content-type"})
+        assert r.status_code == 200 and r.headers["access-control-allow-origin"] == origin
 
 
 async def test_a_query_and_its_refusals(client, services):
@@ -149,3 +168,33 @@ async def test_what_could_not_be_read_is_not_said_to_be_missing(client, services
     r = (await client.post(P + "/chat", headers=h, json={"message": message})).json()
     assert r["kind"] == "cannot_answer" and r["unavailable"] == ["finance"], r
     assert said in r["answer"]
+
+
+async def test_without_epms_another_modules_question_is_answered(client, services, db, monkeypatch):
+    """The whole way with EPMS out of reach: no caller, no rule book of its own."""
+    services.down = {"epms"}
+    services.answers[("finance", "query")] = {
+        "entity": "payment_record", "rows": [{"count": 3}], "labels": ["count"], "row_count": 1, "total_rows": 1,
+        "truncated": False, "matched_rows": 3}
+    seen = {}
+
+    async def create(**kw):
+        usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        if "run_query" in {t["name"] for t in kw.get("tools") or []}:
+            seen["schema"] = kw["system"][-1]["text"]
+            block = SimpleNamespace(type="tool_use", name="run_query", id="1",
+                                    input={"entity": "payment_record", "metrics": ["count"]})
+            return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="3 payments.")], stop_reason="end_turn", usage=usage)
+    monkeypatch.setattr(assistant_llm, "_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={
+        "message": "How many payments were made?",
+        "context": {"app": "finance", "doc_type": "pa", "doc_id": str(uuid.uuid4())}})
+    assert r.status_code == 200, r.text
+    assert "3" in r.json()["answer"] and r.json()["query"]["entity"] == "payment_record"
+    assert "purchase_order" not in seen["schema"] and "payment_record" in seen["schema"]
+    # EPMS's own questions are said to be unreadable, not missing.
+    services.answers[("oa", "answer/rules_filled")] = [[{"id": "oa_mileage", "answer": "No receipt."}], []]
+    r = await client.post(P + "/chat", headers=signed_in(), json={
+        "message": "Do I need a receipt for a mileage claim? mileage receipt", "context": {"app": "oa"}})
+    assert r.status_code == 200 and "No receipt." in r.json()["answer"]

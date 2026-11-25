@@ -61,9 +61,9 @@ class Book:
     @functools.cached_property
     def matched(self) -> dict[str, dict]:
         """The OA cards by id, in the file's order: title, fallback, patterns."""
-        if not self.complete:
+        if "oa" in (self._raw.get("missing") or ()):
             # Not "no OA rule answers that": they could not be read.
-            raise assistant_port.DataUnavailable(", ".join(self._raw["missing"]))
+            raise assistant_port.DataUnavailable("oa")
         return {c["id"]: {**c, "match": tuple(re.compile(p, re.I) for p in c["match"])}
                 for c in self._raw["matched"]}
 

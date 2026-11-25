@@ -9,7 +9,8 @@ visibility: that stays with whoever owns the data.
   * A permission refusal is part of the reply ("denied").
   * A module that cannot be reached is DataUnavailable, a 503 like the model being
     unavailable — except where leaving its part out is the honest answer (schema,
-    rule_book, rules), where it is left out and said.
+    rule_book, rules), where it is left out and said. EPMS is one of them: with it down
+    the others' questions are answered.
 
 Two things are this service's own and are read and written here: the marked questions
 and what each model call cost.
@@ -71,6 +72,8 @@ _ANSWERED_BY = {"plan": "mrp", "producible": "mrp",
                 "payment_records": "finance",
                 # Only OA's guide fills cards itself (oa_guide).
                 "rules_filled": "oa"}
+# Approval chains OA tells itself (EPMS the others: both from the approval engine).
+_OA_PROCESSES = ("exp", "mil", "trv", "tra", "cfm")
 # Rule areas another module than EPMS states.
 _RULES_OF = {"oa": "oa"}
 
@@ -88,6 +91,9 @@ _EXPORT_TIMEOUT = httpx.Timeout(60.0, connect=2.0)
 # How long definitions are kept: they change when a service is deployed.
 _KEPT_SECONDS = 300
 _PARTIAL_KEPT_SECONDS = 30
+# How long a module that refused the connection is not tried again.
+_DOWN_SECONDS = 5
+_down_until: dict[str, float] = {}
 
 
 def _base(module: str) -> str:
@@ -131,8 +137,7 @@ def owners() -> dict[str, str]:
 
 async def refresh(port: "HttpPort", again: bool = False) -> None:
     """Read the modules' definitions again when they are old — at the start of a request.
-    A module that cannot be reached keeps what it last defined; with nothing ever read
-    from EPMS there is no assistant. `again`: whatever their age."""
+    A module that cannot be reached keeps what it last defined. `again`: whatever their age."""
     global _owners, _read_at, _complete
     if not again and _read_at and time.monotonic() - _read_at < (_KEPT_SECONDS if _complete else _PARTIAL_KEPT_SECONDS):
         return
@@ -145,8 +150,8 @@ async def refresh(port: "HttpPort", again: bool = False) -> None:
             return module, None
     read = dict(await asyncio.gather(*(part(m) for m in _DATA_MODULES)))
     _owners = ontology.install({m: raw for m, raw in read.items() if raw is not None})
-    if "epms" not in _owners.values():
-        raise DataUnavailable("epms")
+    if not _owners:
+        raise DataUnavailable("every module's")
     _read_at, _complete = time.monotonic(), None not in read.values()
 
 
@@ -156,7 +161,7 @@ class HttpPort:
         self._db, self._user, self._token = db, user, token
 
     async def _send(self, method: str, module: str, path: str, timeout=_TIMEOUT, **kw) -> Any:
-        if not self._token:
+        if not self._token or time.monotonic() < _down_until.get(module, 0.0):
             raise DataUnavailable(module)
         for attempt in (1, 2):
             try:
@@ -170,6 +175,10 @@ class HttpPort:
                 # A kept connection closed under us. Reading is safe to repeat, once.
                 if attempt == 2:
                     raise DataUnavailable(module) from exc
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                # A question asks a module several times: wait for it once.
+                _down_until[module] = time.monotonic() + _DOWN_SECONDS
+                raise DataUnavailable(module) from exc
             except httpx.HTTPError as exc:
                 raise DataUnavailable(module) from exc
         if r.status_code == 422:
@@ -223,6 +232,8 @@ class HttpPort:
         own = getattr(self, f"_own_{name}", None)
         if own is not None:
             return await own(**args)
+        if name == "process" and args.get("doc_type") in _OA_PROCESSES:
+            return await self._answer("oa", name, args)
         return await self._answer(_ANSWERED_BY.get(name, "epms"), name, args)
 
     async def _answer(self, module: str, name: str, args: dict) -> Any:
@@ -242,8 +253,6 @@ class HttpPort:
                 return (await self._send("GET", module, "schema",
                                          params={"app": app} if app else None))["entities"]
             except (DataUnavailable, QueryTimedOut):
-                if module == "epms":
-                    raise
                 log.warning("assistant | %s could not say what may be queried there", module)
                 missing.append(module)
                 return []
@@ -259,15 +268,19 @@ class HttpPort:
 
     async def _own_rule_book(self) -> dict:
         """Every module's part of the rule book as one, and whose part is missing."""
-        epms = await self._answer("epms", "rule_book", {})
-        books = [{part: [x for x in rows if x["area"] not in _RULES_OF] for part, rows in epms.items()}]
-        missing = []
-        for module in dict.fromkeys(_RULES_OF.values()):
+        books, missing = [], []
+        for module in ("epms", *dict.fromkeys(_RULES_OF.values())):
             try:
-                books.append(await self._answer(module, "rule_book", {}))
+                book = await self._answer(module, "rule_book", {})
             except DataUnavailable:
                 log.warning("assistant | %s could not give its part of the rule book", module)
                 missing.append(module)
+                continue
+            # EPMS still has a copy of what another module states.
+            books.append({part: [x for x in rows if module != "epms" or x["area"] not in _RULES_OF]
+                          for part, rows in book.items()})
+        if not books:
+            raise DataUnavailable(", ".join(missing))
         return {**merged(books), **({"missing": missing} if missing else {})}
 
     async def _own_rules(self, areas: list[str]) -> dict:
@@ -275,17 +288,18 @@ class HttpPort:
         asked: dict[str, list[str]] = {}
         for area in dict.fromkeys(areas):
             asked.setdefault(_RULES_OF.get(area, "epms"), []).append(area)
-        found, unavailable = {}, []
+        found, unavailable, down = {}, [], []
         for module, its in asked.items():
             try:
                 said = await self._answer(module, "rules", {"areas": its})
             except DataUnavailable:
-                if module == "epms":
-                    raise
+                down.append(module)
                 unavailable += [f"{area}: the rules could not be read" for area in its]
                 continue
             found.update((a["area"], a) for a in said["areas"])
             unavailable += said["unavailable"]
+        if down and not found:
+            raise DataUnavailable(", ".join(down))
         return {"areas": [found[a] for a in dict.fromkeys(areas) if a in found], "unavailable": unavailable}
 
     # ── This service's own ───────────────────────────────────────────────────

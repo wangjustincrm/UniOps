@@ -48,10 +48,42 @@ async def test_a_module_that_is_down_is_asked_again_soon_and_keeps_what_it_defin
     assert "payment_record" in REGISTRY and "vendor" in REGISTRY
 
 
-async def test_without_epms_ever_read_there_is_no_assistant(services):
+async def test_without_epms_the_others_are_there_and_with_none_nothing_is(services):
     services.down = {"epms"}
+    await assistant_port.refresh(port())
+    assert list(REGISTRY) == ["payment_record", "mrp_mps_line", "material", "budget_plan"]
+    assert [e["name"] for e in (await port().ask("schema"))["entities"]] == list(REGISTRY)
+    assert (await port().ask("schema"))["unavailable"] == ["epms"]
+
+
+async def test_with_every_module_down_there_is_no_assistant(services):
+    services.down = {"epms", "finance", "mrp", "mdm", "budget", "oa"}
     with pytest.raises(assistant_port.DataUnavailable):
         await assistant_port.refresh(port())
+    with pytest.raises(assistant_port.DataUnavailable):
+        await rule_book.refresh(port())
+
+
+async def test_a_module_that_refuses_the_connection_is_waited_for_once(monkeypatch, services):
+    now, tried = [1000.0], []
+    monkeypatch.setattr(assistant_port.time, "monotonic", lambda: now[0])
+
+    def refused(request):
+        tried.append(str(request.url))
+        raise httpx.ConnectError("refused")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(refused))
+    monkeypatch.setattr(assistant_port, "client", lambda: http)
+    for _ in range(3):
+        with pytest.raises(assistant_port.DataUnavailable):
+            await port().ask("caller")
+    assert len(tried) == 1
+    with pytest.raises(assistant_port.DataUnavailable):
+        await port().ask("plan", material=None, month=None, week=None)
+    assert len(tried) == 2                       # another module is tried
+    now[0] += assistant_port._DOWN_SECONDS + 0.1
+    with pytest.raises(assistant_port.DataUnavailable):
+        await port().ask("caller")
+    assert len(tried) == 3
 
 
 async def test_an_entity_no_longer_defined_is_gone(services, monkeypatch):
@@ -112,6 +144,14 @@ async def test_an_answer_is_asked_of_whoever_serves_it(services, name, module):
     assert services.asked == [(module, "POST", f"answer/{name}", {"x": 1}, "Bearer tok")]
 
 
+@pytest.mark.parametrize("doc_type,module", [("exp", "oa"), ("mil", "oa"), ("trv", "oa"), ("tra", "oa"), ("cfm", "oa"),
+                                             ("pr", "epms"), ("pa", "epms"), ("budget_plan", "epms")])
+async def test_a_chain_is_asked_of_whoever_the_document_belongs_to(services, doc_type, module):
+    services.answers[(module, "answer/process")] = {"steps": []}
+    assert await port().ask("process", doc_type=doc_type) == {"steps": []}
+    assert services.asked == [(module, "POST", "answer/process", {"doc_type": doc_type}, "Bearer tok")]
+
+
 async def test_refused_arguments_are_a_lookup_error_and_a_module_down_is_said(services):
     services.answers[("epms", "answer/gate")] = httpx.Response(422, json={"detail": "gate: no"})
     with pytest.raises(LookupError):
@@ -132,9 +172,6 @@ async def test_the_schema_is_every_modules_part_in_order_and_one_that_is_down_is
     got = await port().ask("schema", app="epms")
     assert "material" not in [e["name"] for e in got["entities"]] and got["unavailable"] == ["mdm"]
     assert "schema?app=epms" in services.paths("epms")
-    services.down = {"epms"}
-    with pytest.raises(assistant_port.DataUnavailable):
-        await port().ask("schema")
 
 
 async def test_a_module_that_is_back_is_offered_at_once(services):
@@ -159,6 +196,17 @@ async def test_the_book_is_the_services_own_and_says_whose_part_is_missing(servi
     assert rule_book.area_keys() == ("pa",)
 
 
+async def test_without_epms_oas_cards_are_found_and_its_own_rules_given(services):
+    services.down = {"epms"}
+    await rule_book.refresh(port())
+    assert rule_book.area_keys() == ("oa",) and list(rule_book.current().matched) == ["oa_mileage"]
+    services.answers[("oa", "answer/rules")] = {"areas": [{"area": "oa", "rules": []}], "unavailable": []}
+    got = await port().ask("rules", areas=["pa", "oa"])
+    assert [a["area"] for a in got["areas"]] == ["oa"] and got["unavailable"] == ["pa: the rules could not be read"]
+    with pytest.raises(assistant_port.DataUnavailable):
+        await port().ask("rules", areas=["pa"])
+
+
 async def test_without_a_book_nothing_is_guessed(services):
     with pytest.raises(assistant_port.DataUnavailable):
         rule_book.current()
@@ -170,7 +218,10 @@ async def test_rules_are_asked_of_whoever_states_them(services):
     got = await port().ask("rules", areas=["pa", "oa", "gr"])
     assert [a["area"] for a in got["areas"]] == ["pa", "oa", "gr"] and got["unavailable"] == ["x"]
     services.down = {"oa"}
-    assert (await port().ask("rules", areas=["oa"])) == {"areas": [], "unavailable": ["oa: the rules could not be read"]}
+    with pytest.raises(assistant_port.DataUnavailable):
+        await port().ask("rules", areas=["oa"])
+    got = await port().ask("rules", areas=["pa", "oa", "gr"])
+    assert [a["area"] for a in got["areas"]] == ["pa", "gr"] and got["unavailable"] == ["x", "oa: the rules could not be read"]
 
 
 # ── Its own ──────────────────────────────────────────────────────────────────

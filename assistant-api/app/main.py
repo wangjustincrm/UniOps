@@ -7,8 +7,9 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from uniops_assistant_query.plant_time import plant_tz_refresh_loop, refresh_plant_tz
 
 from app.api.v1 import api_router
@@ -19,6 +20,7 @@ from app.services import assistant_port
 logging.basicConfig(level=logging.INFO)
 # One line per question is enough; httpx adds one per request to a module.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -31,10 +33,38 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
     await engine.dispose()
 
 
+class _CatchAll:
+    """Inside CORS, so a 500 carries its headers: without them the browser hides it and
+    the panel can only say "Failed to fetch" (ISS-0052; epms-api has the same)."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def sent(message):
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+        try:
+            await self.app(scope, receive, sent)
+        except Exception:
+            if started:
+                raise
+            request = Request(scope)
+            log.exception("Unhandled error on %s %s", request.method, request.url.path)
+            await JSONResponse(status_code=500, content={"detail": "Internal server error"})(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, lifespan=lifespan,
                   docs_url="/docs" if settings.DEBUG else None, redoc_url=None,
                   openapi_url="/openapi.json" if settings.DEBUG else None)
+    app.add_middleware(_CatchAll)
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.ALLOWED_ORIGINS, allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],

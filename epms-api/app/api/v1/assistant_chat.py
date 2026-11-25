@@ -310,7 +310,11 @@ async def _route(body: ChatRequest, port, user: dict,
         }
 
     context = body.context.model_dump(exclude_none=True) if body.context else {}
-    context = await _with_document_number(port, context)
+    # With EPMS out of reach the other modules still answer: without the number of the
+    # document on screen and without who is asking, which only EPMS can say.
+    without_epms = "epms" in (missing or ())
+    if not without_epms:
+        context = await _with_document_number(port, context)
     actor = _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None
     exchanges = _answered_exchanges(body.history or [])
     history = [
@@ -322,7 +326,7 @@ async def _route(body: ChatRequest, port, user: dict,
     context = {**context, "conversation": {"earlier_questions": len(exchanges) // 2,
                                            "shown_questions": len(history) // 2}}
     # Who is asking (ISS-0073).
-    me = await port.ask("caller")
+    me = None if without_epms else await port.ask("caller")
     if me:
         context["caller"] = me
     if part:
@@ -371,7 +375,8 @@ async def _route(body: ChatRequest, port, user: dict,
     return out
 
 
-_MODULE_DATA = {"finance": ("Finance data", "财务数据"), "budget": ("Budget data", "预算数据"),
+_MODULE_DATA = {"epms": ("Procurement (EPMS) data", "采购（EPMS）数据"),
+                "finance": ("Finance data", "财务数据"), "budget": ("Budget data", "预算数据"),
                 "mrp": ("MRP data", "MRP 数据"), "mdm": ("Master data", "主数据")}
 
 

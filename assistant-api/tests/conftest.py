@@ -115,6 +115,7 @@ def services(monkeypatch):
     monkeypatch.setattr(assistant_port, "_owners", {})
     monkeypatch.setattr(assistant_port, "_read_at", 0.0)
     monkeypatch.setattr(assistant_port, "_complete", False)
+    monkeypatch.setattr(assistant_port, "_down_until", {})
     monkeypatch.setattr(rule_book, "_book", None)
     monkeypatch.setattr(rule_book, "_read_at", 0.0)
     ontology.REGISTRY.clear()
