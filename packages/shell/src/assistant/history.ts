@@ -1,5 +1,8 @@
 import type { AssistantMessage, AssistantTurn } from './types'
 
+/** The most of one turn that is sent back (ISS-0265). The server keeps no more either. */
+export const MAX_TURN_TEXT = 20000
+
 /**
  * The conversation sent back with a new question: answered exchanges only.
  *
@@ -22,8 +25,12 @@ export function buildHistory(messages: AssistantMessage[]): AssistantTurn[] {
     if (question.role !== 'user') continue
     if (!answer || answer.role !== 'assistant' || answer.error) continue
     turns.push(
-      { role: 'user', text: question.text, query: null },
-      { role: 'assistant', text: answer.text, query: answer.reply?.query ?? null },
+      { role: 'user', text: question.text.slice(0, MAX_TURN_TEXT), query: null },
+      {
+        role: 'assistant',
+        text: answer.text.slice(0, MAX_TURN_TEXT),
+        query: answer.reply?.query ?? null,
+      },
     )
   }
   return turns

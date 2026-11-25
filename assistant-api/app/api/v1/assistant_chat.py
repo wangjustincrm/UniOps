@@ -20,7 +20,7 @@ import logging
 import re
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 import datetime as _dt
 import uuid as _uuid
@@ -54,9 +54,22 @@ class ChatContext(BaseModel):
     doc_id: str | None = None
 
 
+# How much of an earlier turn is kept, and how much of it the planner is sent. An
+# answer can be longer than either. Refused, as it was, one long answer ended the
+# conversation: every later question carried it back and failed (ISS-0265).
+_TURN_TEXT = 20_000
+_TURN_TEXT_PLANNED = 4_000
+
+
 class ChatTurn(BaseModel):
     role: str = Field(pattern="^(user|assistant)$")
-    text: str = Field(max_length=4000)
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def _cut(cls, text: str) -> str:
+        return text[:_TURN_TEXT]
+
     # The query an assistant turn ran, as the panel received it. Without it a
     # follow-up — "drop the second rule" — has only the previous answer's prose
     # to rebuild from, and the prose does not say which filters ran. Asked that,
@@ -66,13 +79,15 @@ class ChatTurn(BaseModel):
 
 
 def _turn_content(t: ChatTurn) -> str:
+    text = (t.text if len(t.text) <= _TURN_TEXT_PLANNED
+            else t.text[:_TURN_TEXT_PLANNED] + "…")
     if t.role != "assistant" or not t.query:
-        return t.text
+        return text
     ran = json.dumps(t.query, ensure_ascii=False, default=str)
     if len(ran) > 4000:
         # A runaway query should cost a truncated receipt, not the whole turn.
         ran = ran[:4000] + "…"
-    return f"{t.text}\n\n[query that ran: {ran}]"
+    return f"{text}\n\n[query that ran: {ran}]"
 
 
 class ChatRequest(BaseModel):
@@ -121,8 +136,8 @@ async def _compare_with_previous_year(port, query: dict) -> dict:
         earlier = {**period, "shift_years": int(period.get("shift_years") or 0) - 1}
     elif period.get("from") and period.get("to"):
         earlier = {**period,
-                   "from": cq._shift_years(_dt.date.fromisoformat(period["from"]), -1).isoformat(),
-                   "to": cq._shift_years(_dt.date.fromisoformat(period["to"]), -1).isoformat()}
+                   "from": cq._shift_years(_dt.date.fromisoformat(period["from"][:10]), -1).isoformat(),
+                   "to": cq._shift_years(_dt.date.fromisoformat(period["to"][:10]), -1).isoformat()}
     else:
         raise assistant_port.QueryRejected(
             "compare_previous_year needs period.calendar or from/to dates.")
@@ -209,6 +224,10 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
         out = await _unreadable(exc.modules, body.message)
     except assistant_port.Refused as exc:
         out = _refused(exc)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 — see _failed
+        out = await _failed(port)
     return await _finish(out, body.message)
 
 
@@ -408,6 +427,21 @@ def _refused(exc: Exception) -> dict:
                       "with the document number, the product or the date written out."}
 
 
+async def _failed(port) -> dict:
+    """An error of ours while answering. It is logged with its traceback, and the person
+    is told in words: the panel used to show "Internal server error" (ISS-0101)."""
+    log.exception("assistant | no answer: an error while answering")
+    try:
+        # What it left of the request's own session reads nothing more.
+        await port.abandon()
+    except Exception:  # noqa: BLE001 — nothing more can be done about it
+        log.exception("assistant | the session could not be reset")
+    return {"_fixed_text": True, "kind": "cannot_answer", "reason": "error", "query": None, "sources": None,
+            "answer": "Something went wrong while I was answering, so I have no answer to give. Please ask "
+                      "it again, or in other words. If it keeps happening, tell the System Admin what you "
+                      "asked and when."}
+
+
 async def _said_unreadable(out: dict, missing: list[str], message: str) -> dict:
     """"I cannot answer that", when part of the data was not on offer because its
     module could not be reached: said, so it does not read as data UniOps lacks."""
@@ -541,10 +575,9 @@ async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
         # question about how the system behaves gets the rules first (ISS-0022).
         return await _refusal(port, body, planned, actor)
 
-    query = _period_from_the_words(planned["query"], body.message, exchanges)
-    query = answer_facts.with_year_on_year(body.message, query)
-    query, receivable_only = answer_facts.with_receivable_orders_only(query)
+    query = None
     try:
+        query, receivable_only = _query_to_run(planned["query"], body.message, exchanges)
         result = await _execute_in_schema(port, query, schema)
     except assistant_port.QueryTimedOut:
         return await _timed_out(port, query)
@@ -566,10 +599,8 @@ async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
                     "Try naming the document type or the field explicitly.",
                     "kind": "cannot_answer", "reason": "invalid_plan",
                     "query": None, "sources": None}
-        query = _period_from_the_words(planned["query"], body.message, exchanges)
-        query = answer_facts.with_year_on_year(body.message, query)
-        query, receivable_only = answer_facts.with_receivable_orders_only(query)
         try:
+            query, receivable_only = _query_to_run(planned["query"], body.message, exchanges)
             result = await _execute_in_schema(port, query, schema)
         except assistant_port.QueryTimedOut:
             return await _timed_out(port, query)
@@ -652,6 +683,15 @@ async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
     }
 
 
+def _query_to_run(planned: dict, message: str, exchanges: list[ChatTurn]) -> tuple[dict, bool]:
+    """The planned query as it will run — its shape checked first (QueryRejected,
+    ISS-0101), then what the code decides about it — and whether only orders that can
+    be received are counted."""
+    query = _period_from_the_words(cq.tidy(planned), message, exchanges)
+    query = answer_facts.with_year_on_year(message, query)
+    return answer_facts.with_receivable_orders_only(query)
+
+
 def _period_from_the_words(query: dict, message: str, exchanges: list[ChatTurn]) -> dict:
     """The planned query, its period set from the calendar words of the
     message in code (services/period_words; ISS-0020, ISS-0035, ISS-0048)."""
@@ -661,7 +701,8 @@ def _period_from_the_words(query: dict, message: str, exchanges: list[ChatTurn])
     carried = None
     for turn in reversed(exchanges):
         if turn.role == "assistant" and isinstance(turn.query, dict):
-            carried = (turn.query.get("period") or {}).get("calendar")
+            period = turn.query.get("period")
+            carried = period.get("calendar") if isinstance(period, dict) else None
             break
     fixed, changed = period_words.enforce(query, message, entity, local_today(),
                                           carried=carried)
@@ -1431,7 +1472,11 @@ async def _answer_receiving_report(port, body, planned, actor) -> dict:
     if len(words) == 1 and not period_words.is_rolling(body.message):
         # The message's own calendar word, whatever the planner chose (ISS-0020).
         planned = {**planned, "calendar": words[0]}
-    if planned.get("calendar"):
+    day = period_words.the_day(body.message, local_today())
+    if day:
+        # The one day it names, whatever the planner made of it (ISS-0048).
+        frm = to = day.isoformat()
+    elif planned.get("calendar") in cq.CALENDAR_PERIODS:
         frm, to = (d.isoformat() for d in cq.calendar_range(planned["calendar"]))
     else:
         frm, to = planned.get("from") or None, planned.get("to") or None
@@ -2038,6 +2083,8 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
             out = {"_fixed_text": True, "kind": "cannot_answer", "reason": "unavailable",
                    "answer": f"This part could not be answered just now ({exc.detail}).",
                    "query": None, "sources": None}
+        except Exception:  # noqa: BLE001 — nor one that broke
+            out = await _failed(port)
         # A part answered exactly as an earlier one — "我是谁？我有哪些角色？",
         # "我能连续催审批人两次吗？PA 能催办吗？" (one rule answers both) — points
         # back to it instead of repeating it.

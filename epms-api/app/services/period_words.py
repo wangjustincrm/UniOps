@@ -157,6 +157,26 @@ def explicit_days(message: str, today: date) -> list[tuple[str, date]]:
     return out
 
 
+# The day as one end of a range: "10/11 之后", "since 10/11". Which end it is, and
+# whether the day itself counts, is left to the planner.
+_RANGE_FROM_DAY = re.compile(
+    r"(?:以|之)(?:前|后|来)|(?:日|号|\d)\s*(?:前|后|起|开始)|(?:自|从|截至|截止|到|至)\s*\d|"
+    r"(?:到|至)\s*(?:现在|目前|今)|"
+    r"\b(?:before|after|since|until|till|by|from|between|through|earlier|later|older|newer|than|starting|up to)\b",
+    re.I)
+
+
+def the_day(message: str, today: date) -> date | None:
+    """The one day a question is about ("10/11 那天收了哪些货？"), or None: it names
+    none, several, a calendar period as well, or a range."""
+    if calendar_words(message) or same_period_last_year(message) or is_rolling(message):
+        return None
+    days = {d for _, d in explicit_days(message, today)}
+    if len(days) != 1 or _ISO_DAY.search(message or "") or _RANGE_FROM_DAY.search(message or ""):
+        return None
+    return days.pop()
+
+
 def event_field(entity: Entity, message: str) -> str | None:
     text = _fold(message)
     for field, patterns in _EVENT_FIELDS.get(entity.name, ()):
@@ -172,6 +192,35 @@ def _date_kind(entity: Entity, name: str) -> bool:
 
 def _looks_like_a_date(value) -> bool:
     return isinstance(value, str) and bool(re.match(r"^\d{4}-\d{2}-\d{2}", value))
+
+
+def _on_the_day(query: dict, entity: Entity, period: dict, where: list,
+                day: date) -> tuple[dict, list[str]]:
+    """The planned query on the one day the question names. However the planner wrote
+    it (a period, "from the 10th", from and up to it, the wrong year), it is the same
+    day; a query with no date in it, or with dates on two fields, is left alone."""
+    clauses = [c for c in where
+               if isinstance(c, dict) and _date_kind(entity, str(c.get("field") or ""))
+               and (c.get("op") or "eq") in ("lt", "lte", "gt", "gte", "eq", "between")
+               and all(_looks_like_a_date(v) for v in (c.get("value") if isinstance(c.get("value"), list)
+                                                       else [c.get("value")]))]
+    fields = {c["field"] for c in clauses}
+    dated = bool(period.get("from") or period.get("to") or period.get("calendar"))
+    if dated:
+        fields.add(period.get("field") or entity.date_field)
+    if len(fields) != 1:
+        return query, []
+    (field,) = fields
+    iso = day.isoformat()
+    wanted = {"from": iso, "to": iso,
+              **({"field": field} if period.get("field") or field != entity.date_field else {})}
+    kept = [c for c in where if c not in clauses]
+    if period == wanted and len(kept) == len(where):
+        return query, []
+    out = {**query, "period": wanted}
+    if len(kept) != len(where):
+        out["where"] = kept
+    return out, [f"day read as {iso}"]
 
 
 def enforce(query: dict, message: str, entity: Entity, today: date,
@@ -198,6 +247,9 @@ def enforce(query: dict, message: str, entity: Entity, today: date,
     changed: list[str] = []
 
     if not words and not spl:
+        day = the_day(message, today)
+        if day is not None:
+            return _on_the_day(query, entity, period, where, day)
         days = {d for _, d in explicit_days(message, today)}
         if len(days) == 1 and period.get("from") and period.get("to") \
                 and period["from"] == period["to"] and not period.get("calendar"):

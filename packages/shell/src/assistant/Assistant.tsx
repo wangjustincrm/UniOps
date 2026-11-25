@@ -81,6 +81,9 @@ export interface AssistantProps {
   className?: string
 }
 
+/** The server takes no longer a question. */
+const MAX_QUESTION = 2000
+
 const SUGGESTIONS = [
   'How many purchase orders do we have?',
   'Top 5 vendors by spend in the last 3 months',
@@ -297,6 +300,7 @@ export function Assistant({
                 }
               }}
               rows={2}
+              maxLength={MAX_QUESTION}
               placeholder="Ask a question…"
               className="flex-1 resize-none rounded-lg border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-faint focus-visible:border-accent focus-visible:outline-none"
             />
@@ -309,6 +313,11 @@ export function Assistant({
               <Send className="h-4 w-4" aria-hidden />
             </button>
           </div>
+          {draft.length >= MAX_QUESTION && (
+            <p role="status" className="mt-1 text-xs text-fg-muted">
+              A question can be up to {MAX_QUESTION.toLocaleString('en-CA')} characters.
+            </p>
+          )}
         </form>
       </div>
     </div>

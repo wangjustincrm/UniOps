@@ -275,12 +275,18 @@ async def test_twelve_lines_at_most(client, db, enabled):
     assert len(weeks) == 12 and weeks[0] == "2026-09-07" and weeks == sorted(weeks)
 
 
-@pytest.mark.xfail(strict=True, raises=sa.exc.DBAPIError,
-                   reason="as in epms-api: the driver wants a date where find_lines passes the week as text")
 async def test_a_week_narrows_the_lines(client, db, enabled):
+    """ISS-0286: the week was sent as text where the column is a date, and refused."""
     await _plan_lines(db, {}, {"plan_week_start": date(2026, 10, 5)})
-    (out,) = (await _ask(client, "plan", {**PLAN, "week": "2026-10-12"}))["explained"]
-    assert out["plan_week_start"] == "2026-10-12"
+
+    async def found(week):
+        return [e["plan_week_start"] for e in (await _ask(client, "plan", {**PLAN, "week": week}))["explained"]]
+    assert await found(" 2026-10-12 ") == ["2026-10-12"]
+    assert await found("2026-10-19") == []
+    assert await found("2026-W42") == ["2026-10-12"]       # the ISO way of writing the same week
+    # No such day: no such week, not an error.
+    for week in ("2026-02-30", "2026-W60", "second week of October"):
+        assert await found(week) == [], week
 
 
 # ── producible ───────────────────────────────────────────────────────────────

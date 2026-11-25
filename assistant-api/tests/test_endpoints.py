@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 
 from app.models.assistant_usage import AssistantUsage
-from app.services import assistant_llm
+from app.services import assistant_llm, assistant_port
 from tests.conftest import signed_in
 
 P = "/api/v1/assistant"
@@ -47,11 +47,10 @@ async def test_an_error_reaches_the_page_with_its_cors_headers(services, monkeyp
 
     async def broken(*a, **k):
         raise RuntimeError("x")
-    monkeypatch.setattr(assistant_llm, "plan", broken)
-    services.answers[("epms", "answer/caller")] = None
+    monkeypatch.setattr(assistant_port.HttpPort, "ask", broken)
     origin = settings.ALLOWED_ORIGINS[0]
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://test") as c:
-        r = await c.post(P + "/chat", headers={**signed_in(), "Origin": origin}, json={"message": "How many vendors?"})
+        r = await c.get(P + "/schema", headers={**signed_in(), "Origin": origin})
         assert (r.status_code, r.json()) == (500, {"detail": "Internal server error"})
         assert r.headers["access-control-allow-origin"] == origin
         r = await c.options(P + "/chat", headers={"Origin": origin, "Access-Control-Request-Method": "POST",
@@ -268,3 +267,90 @@ async def test_a_fault_in_a_module_is_not_blamed_on_the_question(client, service
     r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": "How many can we make?"})
     assert (r.status_code, r.json()["reason"]) == (200, "unavailable")
     assert "MRP data could not be read just now" in r.json()["answer"]
+
+
+async def test_an_error_while_answering_is_said_in_words(client, services, db, monkeypatch, caplog):
+    """ISS-0101: "Internal server error" in the panel. Logged with its traceback, and the
+    other parts of the message are still answered."""
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("epms", "query")] = {"entity": "vendor", "rows": [{"count": 7}], "labels": ["count"],
+                                           "row_count": 1, "total_rows": 1, "truncated": False, "matched_rows": 7}
+
+    async def broken(self, request):
+        raise RuntimeError("boom")
+    h = signed_in(uuid.uuid4())
+    with monkeypatch.context() as m:
+        m.setattr(assistant_port.HttpPort, "query", broken)
+        _planning(m, ("run_query", {"entity": "vendor", "metrics": ["count"]}))
+        r = await client.post(P + "/chat", headers=h, json={"message": "How many vendors are there?"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["kind"], r.json()["reason"]) == ("cannot_answer", "error")
+    assert "Something went wrong while I was answering" in r.json()["answer"] and "boom" not in r.text
+    assert "RuntimeError: boom" in caplog.text
+
+    async def broken_for_mrp(self, module, name, args, *a):
+        raise RuntimeError("boom")
+    with monkeypatch.context() as m:
+        m.setattr(assistant_port.HttpPort, "ask", _but(assistant_port.HttpPort.ask, "producible", broken_for_mrp))
+        _planning(m, ("how_many_can_we_make", {"product": "P"}), ("run_query", {"entity": "vendor", "metrics": ["count"]}))
+        r = await client.post(P + "/chat", headers=h, json={
+            "message": "How many of product X can we make? And how many vendors are there?"})
+    assert r.status_code == 200 and r.json()["kind"] == "parts"
+    assert "Something went wrong" in r.json()["answer"] and "(told)" in r.json()["answer"]
+
+
+def _but(ask, name, other):
+    async def asked(self, asked_for, /, **args):
+        if asked_for == name:
+            return await other(self, "mrp", name, args)
+        return await ask(self, asked_for, **args)
+    return asked
+
+
+@pytest.mark.parametrize("planned", [
+    {"period": "{\"from\": \"2026-11-10\", \"to\": \"2026-11-10\"}"}, {"order_by": "number"},
+    {"order_by": [{"field": "number", "desc": True}]}, {"metrics": "count"}, {"limit": "5"},
+    {"where": {"field": "number", "op": "eq", "value": "PO-1"}}])
+async def test_a_plan_in_another_shape_is_read_as_meant(client, services, db, monkeypatch, planned):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("epms", "query")] = {"entity": "purchase_order", "rows": [{"number": "PO-1"}], "labels": ["number"],
+                                           "row_count": 1, "total_rows": 1, "truncated": False}
+    _planning(monkeypatch, ("run_query", {"entity": "purchase_order", **planned}))
+    r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": "Which orders?"})
+    assert r.status_code == 200 and r.json()["kind"] == "answer", r.text
+
+
+async def test_a_plan_that_cannot_be_read_gets_its_one_retry(client, services, db, monkeypatch):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("epms", "query")] = {"entity": "purchase_order", "rows": [], "labels": ["number"],
+                                           "row_count": 0, "total_rows": 0, "truncated": False}
+    good = ("run_query", {"entity": "purchase_order", "select": ["number"]})
+    for bad in ({"period": "some time ago"}, {"where": "x"}, {"limit": "ten"}, {"metrics": [{"fn": "count"}]}):
+        _planning(monkeypatch, ("run_query", {"entity": "purchase_order", **bad}), good)
+        r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": "Which orders?"})
+        assert r.status_code == 200 and r.json()["kind"] == "answer", (bad, r.text)
+        _planning(monkeypatch, *[("run_query", {"entity": "purchase_order", **bad})] * 2)
+        r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": "Which orders?"})
+        assert (r.status_code, r.json()["reason"]) == (200, "invalid_plan"), (bad, r.text)
+
+
+async def test_a_long_answer_does_not_end_the_conversation(client, services, db, monkeypatch):
+    """ISS-0265: every later question carried it back and was refused ("history.5.text:
+    String should have at most 4000 characters")."""
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("epms", "query")] = {"entity": "vendor", "rows": [{"count": 7}], "labels": ["count"],
+                                           "row_count": 1, "total_rows": 1, "truncated": False, "matched_rows": 7}
+    sent = []
+    _planning(monkeypatch, ("run_query", {"entity": "vendor", "metrics": ["count"]}))
+    made = assistant_llm._client().messages.create
+
+    async def create(**kw):
+        sent.append(kw)
+        return await made(**kw)
+    monkeypatch.setattr(assistant_llm, "_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={
+        "message": "How many vendors are there?",
+        "history": [{"role": "user", "text": "q"}, {"role": "assistant", "text": "长" * 50_000, "query": {"entity": "vendor"}}]})
+    assert r.status_code == 200, r.text
+    (_, answer, _) = sent[0]["messages"]
+    assert answer["content"].startswith("长" * 4000 + "…") and len(answer["content"]) < 4200

@@ -18,6 +18,7 @@ Two gates run on every query, in this order:
 The whole statement additionally runs inside a READ ONLY transaction, so a
 future bug here cannot write even if it tried to.
 """
+import json
 import re
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -111,6 +112,126 @@ def _is_statement_timeout(exc: BaseException) -> bool:
 
 def _reject(msg: str) -> None:
     raise QueryRejected(msg)
+
+
+# ── The shape of a request ───────────────────────────────────────────────────
+#
+# Nothing checks what the planner puts in its tool call. A period written as a JSON
+# string, a bare name where {field, desc} belongs, a list where one object does: each
+# raised AttributeError or ValueError here or in the code that reads the query first,
+# and the person saw "Internal server error" — the same question four times out of
+# four on one page and never on another (ISS-0101, ISS-0048). What it plainly meant is
+# read as meant; anything else is rejected, which the planner gets one retry for.
+
+def _decoded(value: Any) -> Any:
+    """What a JSON string holds, when that is an object or a list."""
+    if isinstance(value, str) and value.strip()[:1] in ("{", "["):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _whole(name: str, value: Any) -> int:
+    """A whole number, or the request is rejected."""
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        _reject(f"'{name}' must be a whole number, not {value!r}")
+
+
+def _tidy_period(period: Any) -> dict:
+    if isinstance(period, str) and period in CALENDAR_PERIODS:
+        period = {"calendar": period}
+    if not isinstance(period, dict):
+        _reject("'period' must be an object, e.g. {\"calendar\": \"this_month\"} or "
+                "{\"from\": \"2026-10-01\", \"to\": \"2026-10-31\"}")
+    out = dict(period)
+    for key in ("from", "to"):
+        value = out.get(key)
+        if value in (None, ""):
+            continue
+        day = str(value).strip()[:10]
+        try:
+            if not _BARE_DATE.match(day):
+                raise ValueError
+            date.fromisoformat(day)
+        except ValueError:
+            _reject(f"period.{key} must be a date, YYYY-MM-DD, not {value!r}")
+    for key in ("last_n_months", "last_n_days"):
+        if out.get(key) is not None:
+            out[key] = _whole(f"period.{key}", out[key])
+    if out.get("shift_years"):
+        out["shift_years"] = _whole("period.shift_years", out["shift_years"])
+    for key in ("calendar", "field"):
+        if out.get(key) is not None and not isinstance(out[key], str):
+            _reject(f"period.{key} must be a name, not {out[key]!r}")
+    if out.get("calendar") and out["calendar"] not in CALENDAR_PERIODS:
+        _reject(f"Unknown calendar period '{out['calendar']}'. Use one of: "
+                f"{', '.join(CALENDAR_PERIODS)}")
+    return out
+
+
+def _tidy_where(where: Any) -> list[dict]:
+    if isinstance(where, dict):
+        where = [where]
+    if not isinstance(where, list):
+        _reject("'where' must be a list of {field, op, value}")
+    out = []
+    for clause in where:
+        clause = _decoded(clause)
+        if (not isinstance(clause, dict) or not isinstance(clause.get("field"), str)
+                or not clause["field"] or not isinstance(clause.get("op") or "eq", str)):
+            _reject(f"Each 'where' entry must be {{field, op, value}}, not {clause!r}")
+        if (clause.get("op") or "eq").lower() in ("in", "not_in", "between"):
+            value = _decoded(clause.get("value"))
+            if value is not clause.get("value"):
+                clause = {**clause, "value": value}
+        out.append(clause)
+    return out
+
+
+def tidy(request: Any) -> dict:
+    """The request in the shape execute() reads, or QueryRejected saying what is wrong
+    with it. One already in that shape comes back as it is."""
+    if not isinstance(request, dict):
+        _reject("A query must be an object with an entity.")
+    if not isinstance(request.get("entity") or "", str):
+        _reject("'entity' must be the name of one entity.")
+    out = dict(request)
+    for key in ("select", "group_by", "metrics"):
+        value = _decoded(out.get(key))
+        if value is None:
+            continue
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            _reject(f"'{key}' must be a list of names, not {value!r}")
+        out[key] = value
+    if (where := _decoded(out.get("where"))) is not None:
+        out["where"] = _tidy_where(where)
+    order = _decoded(out.get("order_by"))
+    if order:
+        if isinstance(order, list):     # one key orders a list: the first asked for
+            order = _decoded(order[0])
+        if isinstance(order, str):
+            order = {"field": order}
+        if not isinstance(order, dict) or not isinstance(order.get("field"), str):
+            _reject(f"'order_by' must be {{field, desc}}, not {order!r}")
+        out["order_by"] = order
+    elif out.get("order_by"):           # "[]" or "{}"
+        out["order_by"] = None
+    period = _decoded(out.get("period"))
+    if period:
+        out["period"] = _tidy_period(period)
+    elif out.get("period"):
+        out["period"] = None
+    if out.get("limit") is not None:
+        out["limit"] = _whole("limit", out["limit"])
+    return request if out == request else out
 
 
 MAX_HOPS = 3
@@ -385,7 +506,10 @@ def _day_bounds(raw: Any) -> tuple[datetime, datetime] | None:
     if isinstance(raw, date):
         day = raw
     elif isinstance(raw, str) and _BARE_DATE.match(raw.strip()):
-        day = date.fromisoformat(raw.strip())
+        try:
+            day = date.fromisoformat(raw.strip())
+        except ValueError:
+            _reject(f"{raw!r} is not a date on the calendar")
     else:
         return None
     tz = plant_tz()
@@ -516,6 +640,10 @@ def _apply_where(stmt, entity: Entity, clauses: list[dict], hops: list):
                 f"Operator '{op}' is not allowed on {entity.name}.{name} "
                 f"({kind}). Allowed: {', '.join(sorted(allowed))}"
             )
+        # Only "is (not) empty" compares with nothing.
+        if op not in ("eq", "ne") and (value is None or (
+                op == "between" and isinstance(value, list) and None in value)):
+            _reject(f"Operator '{op}' needs a value for '{name}'")
 
         if op in ("in", "not_in"):
             if not isinstance(value, list) or not value:
@@ -806,6 +934,7 @@ async def execute(db: AsyncSession, request: dict, scope: dict,
 
 async def _execute(db: AsyncSession, request: dict, scope: dict,
                    for_export: bool) -> dict:
+    request = tidy(request)
     entity = get_entity(request.get("entity") or "")
     if entity is None:
         _reject(f"Unknown entity. Available: {', '.join(sorted(REGISTRY))}")
@@ -908,12 +1037,15 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
     # the planner was told its query was invalid when it was not. Grouping did
     # use _resolve but dropped the path it returned, so a group_by across a link
     # only worked when select happened to mention the same side.
+    # By its place in the SELECT, not the expression again: a computed field
+    # (a PA's payment date) holds bound values, the second copy binds its own,
+    # and Postgres took the two for different columns and refused the query.
     group_cols = []
     if grouped and group_by:
         for n in group_by:
-            col, path = _group_expr(entity, n)
+            _, path = _group_expr(entity, n)
             hops.extend(path)
-            group_cols.append(col)
+            group_cols.append(sa.literal_column(str(len(group_cols) + 1)))
 
     order = request.get("order_by")
     order_col = None
@@ -921,8 +1053,8 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
         name = order.get("field")
         if name in entity.metrics and grouped:
             order_col = sa.literal_column(f'"{name}"')
-        elif grouped and name in group_by and ":" in name:
-            order_col = _group_expr(entity, name)[0]
+        elif grouped and name in group_by:
+            order_col = group_cols[group_by.index(name)]
         else:
             order_col, path = _resolve(entity, name)
             _refuse_many(entity, name, path, "order_by")
