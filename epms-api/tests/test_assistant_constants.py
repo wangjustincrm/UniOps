@@ -8,7 +8,9 @@ import inspect
 import pytest
 
 from app.api.v1 import gr
+from app.core import po_facts
 from app.crud import current_step
+from app.models import assistant_saved_question
 from app.services import (assistant_constants, doc_type_guide, document_chain,
                           guide_view, po_action_check, report_lineage, rule_facts,
                           workflow_view)
@@ -19,6 +21,8 @@ OWNED_VALUES = {
     "PROCESS_LABELS": guide_view.PROCESS_LABELS,
     "SUPPORTED_PROCESSES": guide_view.SUPPORTED_PROCESSES,
     "TASK_TYPE_LABELS": guide_view.TASK_TYPE_LABELS,
+    "MAX_SAVED_QUESTIONS": assistant_saved_question.MAX_SAVED_QUESTIONS,
+    "PASSED_MATCHING": po_facts.PASSED_MATCHING,
     "SERVICE_GR_PO_STATUSES": gr.SERVICE_GR_PO_STATUSES,
     "PHYSICAL_GR_PO_STATUSES": gr.PHYSICAL_GR_PO_STATUSES,
     "CHAIN_DOC_TYPES": document_chain.SUPPORTED,
@@ -54,6 +58,12 @@ def test_role_label_answers_as_its_owner():
         assert assistant_constants.role_label(role) == current_step.role_label(role), role
 
 
+def test_task_type_label_answers_as_its_owner():
+    for key in [*guide_view.TASK_TYPE_LABELS, "approve_exp", "approve_trv", "vms_confirm_training",
+                "brand_new", "x", "", None]:
+        assert assistant_constants.task_type_label(key) == guide_view.task_type_label(key), key
+
+
 def test_status_label_answers_as_its_owner():
     statuses = {s for labels in document_chain.STATUS_LABELS.values() for s in labels}
     for doc_type in [*document_chain.STATUS_LABELS, "agreement", "pr", "unknown"]:
@@ -73,5 +83,5 @@ def test_every_name_in_the_module_is_compared_and_it_imports_nothing():
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             functions.add(node.name)
     assert constants == set(OWNED_VALUES)
-    assert functions == {"role_label", "status_label"}
+    assert functions == {"role_label", "status_label", "task_type_label"}
     assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]

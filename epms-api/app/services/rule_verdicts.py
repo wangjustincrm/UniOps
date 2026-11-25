@@ -24,7 +24,7 @@ area file of the rule it rests on (app/knowledge/rules/<area>.yaml,
   route    rules (default): the question is answered from this area's rules
            whatever the planner would have picked. keep: the planner's route
            answers and the verdict is placed on its reply.
-  derive   optional app.services.rule_facts function whose values fill the
+  derive   optional rule_facts function (EPMS) whose values fill the
            sentence's {placeholders}, as for a derived card.
 
 A question naming a document number is never given a verdict: it asks about
@@ -32,57 +32,17 @@ that document, and the document's own checks answer it.
 """
 from __future__ import annotations
 
-import functools
 import re
-from dataclasses import dataclass, field
 
-import yaml
-
-from app.services import rule_registry
-
-
-@dataclass(frozen=True)
-class Verdict:
-    id: str
-    area: str
-    rule: str
-    asks: tuple[tuple[str, ...], ...]
-    unless: tuple[str, ...]
-    says_en: str
-    says_zh: str
-    place: str = "first"
-    route: str = "rules"
-    derive: str | None = None
-    test: tuple[str, ...] = field(default_factory=tuple)
-    drops: tuple[str, ...] = field(default_factory=tuple)
-
+from app.services import rule_book
+from app.services.rule_book import Verdict
 
 PLACES = ("first", "last")
 ROUTES = ("rules", "keep")
 
 
-def _normalise(text: str | None) -> str:
-    return " ".join((text or "").split())
-
-
-@functools.lru_cache(maxsize=None)
 def verdicts() -> tuple[Verdict, ...]:
-    out = []
-    for path in sorted(rule_registry.RULES_DIR.glob("*.yaml")):
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        for v in doc.get("verdicts") or ():
-            says = v.get("says") or {}
-            out.append(Verdict(
-                id=v["id"], area=path.stem, rule=v["rule"],
-                asks=tuple(tuple(str(t) for t in group) for group in v.get("asks") or ()),
-                unless=tuple(str(t) for t in v.get("unless") or ()),
-                says_en=_normalise(says.get("en")), says_zh=_normalise(says.get("zh")),
-                place=v.get("place") or "first", route=v.get("route") or "rules",
-                derive=v.get("derive"), test=tuple(v.get("test") or ()),
-                drops=tuple(str(d) for d in v.get("drops") or ()),
-            ))
-    return tuple(out)
-
+    return rule_book.current().verdicts
 
 # ── Matching ─────────────────────────────────────────────────────────────────
 

@@ -78,6 +78,7 @@ async def test_every_verdict_rests_on_a_rule_and_names_tests_that_exist():
     local = {c["id"] for _, c in rule_registry.all_cards()}
     engine = _engine_rule_ids()
     ids = [v.id for v in rule_verdicts.verdicts()]
+    tests = {v["id"]: v["test"] for v in rule_registry.verdicts()}
     assert len(ids) == len(set(ids)) and len(ids) >= 14
     for v in rule_verdicts.verdicts():
         assert v.rule in local or engine is None or v.rule in engine, f"{v.id}: no rule {v.rule}"
@@ -88,8 +89,8 @@ async def test_every_verdict_rests_on_a_rule_and_names_tests_that_exist():
             assert callable(getattr(rule_facts, v.derive, None)), v.id
         else:
             assert "{" not in v.says_en + v.says_zh, f"{v.id}: placeholder without derive"
-        assert v.test, f"{v.id}: a verdict with no test behind it is a guess"
-        for ref in v.test:
+        assert tests[v.id], f"{v.id}: a verdict with no test behind it is a guess"
+        for ref in tests[v.id]:
             file, _, name = ref.partition("::")
             path = (EPMS_API if file.startswith("tests/") else REPO) / file
             if not path.exists():

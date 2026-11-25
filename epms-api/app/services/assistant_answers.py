@@ -21,7 +21,6 @@ import logging
 import uuid
 from typing import Annotated, Literal
 
-import yaml
 from pydantic import Field
 from sqlalchemy import select
 import sqlalchemy as sa
@@ -538,6 +537,13 @@ async def _rules(c: Caller, areas: Ids):
     return await rule_registry.build(areas, c.db, c.token)
 
 
+@serves("rule_book", scoped=False, remote=True)
+async def _rule_book(c: Caller):
+    from app.services import rule_registry
+
+    return rule_registry.book()
+
+
 @serves("rule_says", scoped=False, remote=True)
 async def _rule_says(c: Caller, rule_ids: Ids, lang: Literal["en", "zh"]):
     from app.services import rule_registry
@@ -551,13 +557,8 @@ def derivable() -> frozenset[str]:
     rule_facts, which also holds the helper that reads the whole company config."""
     from app.services import rule_registry
 
-    out: set[str] = set()
-    for path in sorted(rule_registry.RULES_DIR.glob("*.yaml")):
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        for item in (*(doc.get("rules") or ()), *(doc.get("verdicts") or ())):
-            if item.get("derive"):
-                out.add(item["derive"])
-    return frozenset(out)
+    # OA's own cards (expense-api) name two values that are EPMS settings.
+    return rule_registry.RULES.derived | {"oa_reminder", "oa_email_policy"}
 
 
 @serves("rule_values", scoped=False, remote=True)
@@ -575,8 +576,7 @@ async def _rules_filled(c: Caller, ids: Ids):
     settings could not be read. The text is the card's own, never the caller's."""
     from app.services import rule_registry
 
-    return await rule_registry.resolve(
-        [{"id": i, "answer": " ".join(rule_registry.card(i)["answer"].split())} for i in ids], c.db)
+    return await rule_registry.filled(ids, c.db)
 
 
 @serves("po_match", remote=True)

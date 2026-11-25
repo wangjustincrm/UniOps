@@ -35,7 +35,7 @@ from app.services.controlled_query import _OPS_BY_KIND as cq_ops
 
 log = logging.getLogger(__name__)
 
-from app.services import assistant_constants, period_words, reply_language
+from app.services import assistant_constants, period_words, reply_language, rule_book
 
 MODEL = "claude-haiku-4-5-20251001"
 
@@ -955,9 +955,7 @@ _DASHBOARD_TOOL = {
 def _rules_tool() -> dict:
     """explain_rules — the areas are the rule registry's files, so an area is
     offered exactly when there are rules for it (ISS-0022)."""
-    from app.services import rule_registry
-
-    catalogue = rule_registry.catalogue()
+    catalogue = rule_book.catalogue()
     return {
         "name": "explain_rules",
         "description": (
@@ -2171,12 +2169,10 @@ _NOT_A_RULE_TOOL = {
 
 def _areas_of(tool_input) -> list[str]:
     """The areas a model asked for, kept to the registry's own."""
-    from app.services import rule_registry
-
     raw = (tool_input or {}).get("areas")
     if isinstance(raw, str):
         raw = [raw]
-    known = set(rule_registry.area_keys())
+    known = set(rule_book.area_keys())
     return [a for a in dict.fromkeys(raw or []) if a in known][:3]
 
 

@@ -3,7 +3,7 @@
 Read from the source of the files that move to assistant-api: what they import,
 and which of them run statements on a session. Everything still reached past the
 port is listed in STILL_REACHED; the list must match exactly, so it can shrink
-(take the line out) and never grow. It is empty when step 3.5 is done.
+(take the line out) and never grow. Empty since the rule book (before step 3.8).
 """
 import ast
 from pathlib import Path
@@ -18,6 +18,7 @@ BRAIN = (
     "services/answer_facts.py",
     "services/assistant_constants.py",
     "services/assistant_llm.py",
+    "services/assistant_words.py",
     "services/code_answers.py",
     "services/fact_replies.py",
     "services/next_step.py",
@@ -26,6 +27,7 @@ BRAIN = (
     "services/query_conditions.py",
     "services/question_routes.py",
     "services/reply_language.py",
+    "services/rule_book.py",
     "services/rule_verdicts.py",
 )
 
@@ -80,35 +82,7 @@ def reached(rel: str) -> set[str]:
     return out
 
 
-STILL_REACHED: dict[str, set[str]] = {
-    "api/v1/assistant_chat.py": {
-        "app.services.caller_view",
-        "app.services.guide_view",
-        "app.services.marked_view",
-        "app.services.rule_registry",
-    },
-    "services/answer_facts.py": {
-        "app.services.po_match_view",
-    },
-    "services/assistant_llm.py": {
-        "app.services.rule_registry",
-    },
-    "services/code_answers.py": {
-        "app.services.rule_registry",
-    },
-    "services/fact_replies.py": {
-        "app.services.rule_registry",
-    },
-    "services/oa_guide.py": {
-        "app.services.rule_registry",
-    },
-    "services/question_routes.py": {
-        "app.services.rule_registry",
-    },
-    "services/rule_verdicts.py": {
-        "app.services.rule_registry",
-    },
-}
+STILL_REACHED: dict[str, set[str]] = {}
 
 
 @pytest.mark.parametrize("rel", BRAIN)

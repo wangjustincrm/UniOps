@@ -23,7 +23,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 
 from app.core.access_scope import is_po_visible
-from app.core.po_facts import PASSED_MATCHING, three_way_match_passed
+from app.core.po_facts import three_way_match_passed
 from app.models.gr import GoodsReceipt
 from app.models.invoice import Invoice
 from app.models.invoice_allocation import InvoicePoAllocation
@@ -34,15 +34,6 @@ _DEAD_GR = ("cancelled", "rejected")
 _STATUS_NAMES = {"unmatched": "Unmatched", "match_review": "Pending Review",
                  "matched": "Matched", "exception": "Exception", "paid": "Paid",
                  "partially_paid": "Partially Paid", "cancelled": "Cancelled"}
-_STATUS_ZH = {"unmatched": "未匹配", "match_review": "待审核", "matched": "已匹配",
-              "exception": "异常", "paid": "已付款", "partially_paid": "部分付款",
-              "cancelled": "已取消"}
-
-
-def _money(value) -> str:
-    return f"{Decimal(value or 0):,.2f}"
-
-
 def _date(value) -> str | None:
     if value is None:
         return None
@@ -125,59 +116,3 @@ async def compare(db, scope: dict, po_number: str) -> dict | None:
         "goods_receipts": linked_gr,
         "three_way_matched": three_way,
     }
-
-
-def sentences(view: dict) -> tuple[str, str]:
-    """What must be said about the comparison, in English and Chinese."""
-    cur = view["currency"] or ""
-    if not view["invoices"]:
-        return (f"{view['po_number']} has no invoice yet (cancelled ones not counted).",
-                f"{view['po_number']} 还没有发票（已取消的不计）。")
-    diff = Decimal(view["difference_pre_tax"])
-    diff_total = Decimal(view["difference_total"])
-    numbers = ", ".join(i["number"] for i in view["invoices"])
-    if diff > 0:
-        en_v, zh_v = (f"invoiced {cur} {_money(diff)} MORE than the PO before tax",
-                      f"税前比 PO 多开 {cur} {_money(diff)}")
-    elif diff < 0:
-        en_v, zh_v = (f"{cur} {_money(-diff)} below the PO before tax "
-                      f"({cur} {_money(-diff_total)} including tax) — not over the PO",
-                      f"税前比 PO 少 {cur} {_money(-diff)}（含税少 {cur} {_money(-diff_total)}），没有超过 PO")
-    else:
-        en_v, zh_v = ("exactly the PO's pre-tax amount", "与 PO 税前金额完全相同")
-    en = [f"Code check of {view['po_number']}: PO before tax {cur} {_money(view['po_pre_tax'])}, "
-          f"invoiced before tax {cur} {_money(view['invoiced_pre_tax'])} ({numbers}) — {en_v}."]
-    zh = [f"系统核对 {view['po_number']}：PO 税前 {cur} {_money(view['po_pre_tax'])}，"
-          f"已开票税前 {cur} {_money(view['invoiced_pre_tax'])}（{numbers}）——{zh_v}。"]
-    missing = view["lines_not_invoiced"]
-    if missing:
-        en.append("Not invoiced: " + "; ".join(
-            f"line {r['line']} {r['description']} ({cur} {_money(r['value'])})" for r in missing) + ".")
-        zh.append("未开票的行：" + "；".join(
-            f"第 {r['line']} 行 {r['description']}（{cur} {_money(r['value'])}）" for r in missing) + "。")
-    other = [r for r in view["lines"] if r not in missing and Decimal(r["difference"]) != 0]
-    if other:
-        en.append("Other line differences: " + "; ".join(
-            f"line {r['line']} {cur} {_money(r['difference'])}" for r in other) + ".")
-        zh.append("其他行差异：" + "；".join(
-            f"第 {r['line']} 行 {cur} {_money(r['difference'])}" for r in other) + "。")
-    en.append("Invoice status: " + "; ".join(
-        f"{i['number']} {i['status_name']}" + (f", matched {i['matched_on']}" if i["matched_on"] else "")
-        for i in view["invoices"]) + ".")
-    zh.append("发票状态：" + "；".join(
-        f"{i['number']} {_STATUS_ZH.get(i['status'], i['status_name'])}"
-        + (f"，{i['matched_on']} 匹配" if i["matched_on"] else "") for i in view["invoices"]) + "。")
-    grs = ", ".join(view["goods_receipts"])
-    if view["three_way_matched"]:
-        en.append(f"Three-way matched (INV-3WM-006: an invoice matched to the PO and a goods "
-                  f"receipt linked{' — ' + grs if grs else ''}; quantities are not compared and "
-                  f"invoicing less than the PO passes).")
-        zh.append(f"三单匹配：已通过（INV-3WM-006：发票已匹配到该 PO 且有收货"
-                  f"{'——' + grs if grs else ''}；不比较数量，少开票也算通过）。")
-    else:
-        why_en = ("no invoice has been matched" if not any(
-            i["status"] in PASSED_MATCHING for i in view["invoices"]) else "nothing has been received")
-        why_zh = "还没有已匹配的发票" if why_en.startswith("no invoice") else "还没有收货"
-        en.append(f"Not three-way matched yet: {why_en} (INV-3WM-006).")
-        zh.append(f"三单匹配：尚未通过——{why_zh}（INV-3WM-006）。")
-    return " ".join(en), "".join(zh)

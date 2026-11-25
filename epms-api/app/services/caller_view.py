@@ -61,16 +61,3 @@ async def describe(db, user: dict) -> dict | None:
         "primary_role": named(primary) if primary else None,
         "additional_roles": additional,
     }
-
-
-def as_text(me: dict) -> str:
-    """The answer to "who am I", written in code: nothing in it is guessed."""
-    lines = [f"You are signed in as **{me.get('name') or 'an unnamed user'}**"
-             + (f" ({me['email']})." if me.get("email") else ".")]
-    lines.append("")
-    lines.append(f"- Department: {me.get('department') or 'none set'}")
-    lines.append(f"- Primary role: {me.get('primary_role') or 'none'}")
-    extra = [r["label"] + (f" ({r['how']})" if r.get("how") else "")
-             for r in me.get("additional_roles") or []]
-    lines.append(f"- Additional roles: {', '.join(extra) if extra else 'none'}")
-    return "\n".join(lines)

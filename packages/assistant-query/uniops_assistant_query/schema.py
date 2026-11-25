@@ -5,9 +5,11 @@ step 2, 2026-11-23) so every service's /assistant-data/schema builds it the
 same way. Filtered by the caller's permissions: an entity the user may not view
 is never named, so the planner cannot propose a query the user would be denied.
 """
+import dataclasses
+
 import sqlalchemy as sa
 
-from uniops_assistant_query.ontology import REGISTRY, may_view
+from uniops_assistant_query.ontology import REGISTRY, Entity, Field, Link, Metric, may_view
 # A field marked `enumerate` is listed with its real values, but only if there
 # are few enough to be a vocabulary rather than a data dump. Past this, the
 # planner is better off filtering with `like`.
@@ -94,3 +96,42 @@ async def describe(db, scope: dict, app: str | None = None,
             },
         })
     return {"entities": entities}
+
+
+# ── The definitions themselves: what an entity is, for the assistant's own code ──
+
+# Not the data behind an entity (its model, its columns, its scope) nor who may see it.
+_KEPT = ("label", "date_field", "nullable_axis_ok", "default_filter", "default_filter_note",
+         "default_filter_stand_down", "amount_excludes", "hidden_in_apps")
+
+
+def definitions(only: frozenset[str] | set[str] | None = None) -> dict:
+    """A service's entities as declared, the same for everyone: names, labels and kinds,
+    no data. The assistant reads a result with them (which field is a document number,
+    which metric is a sum); what a caller may query is describe()."""
+    return {"entities": [{
+        "name": e.name, **{k: getattr(e, k) for k in _KEPT},
+        "fields": {n: dataclasses.asdict(f) for n, f in e.fields.items()},
+        "metrics": {n: dataclasses.asdict(m) for n, m in e.metrics.items()},
+        "links": {n: {"target": ln.target, "cardinality": ln.cardinality, "label": ln.label}
+                  for n, ln in e.links.items()},
+    } for e in REGISTRY.values() if only is None or e.name in only]}
+
+
+def _tuples(value):
+    return tuple(_tuples(v) for v in value) if isinstance(value, (list, tuple)) else value
+
+
+def _from(cls, raw: dict):
+    return cls(**{k: _tuples(v) for k, v in raw.items()})
+
+
+def entity_of(raw: dict) -> Entity:
+    """The Entity a definition describes: nothing can be queried through it."""
+    return Entity(
+        name=raw["name"], model=None, perm_key=(), apply_scope=None,
+        **{k: _tuples(raw[k]) for k in _KEPT},
+        fields={n: _from(Field, f) for n, f in raw["fields"].items()},
+        metrics={n: _from(Metric, m) for n, m in raw["metrics"].items()},
+        links={n: Link(name=n, target=ln["target"], cardinality=ln["cardinality"],
+                       local="", remote="", label=ln["label"]) for n, ln in raw["links"].items()})

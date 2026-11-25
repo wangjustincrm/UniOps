@@ -21,7 +21,7 @@ URL = "/api/v1/assistant-data/answer/"
 REMOTE = {
     "caller", "chain", "dashboard", "doc_types", "due_date", "gate", "inbox", "modules",
     "pa_brief", "page_document", "payment", "placement", "po_check", "po_match", "prepayment_caps",
-    "process", "receiving", "rule_says", "rule_values", "rules", "rules_filled", "summary",
+    "process", "receiving", "rule_book", "rule_says", "rule_values", "rules", "rules_filled", "summary",
     "unmatch", "vendor_names", "workflow",
 }
 # Never over HTTP: they write or show another person's data, or belong to another
@@ -233,7 +233,7 @@ async def test_near_numbers_only_for_document_numbers(admin_client):
 # ── The same over HTTP and in process ────────────────────────────────────────
 
 ASKS = [
-    ("modules", {}), ("caller", {}), ("inbox", {}), ("dashboard", {}),
+    ("modules", {}), ("caller", {}), ("inbox", {}), ("dashboard", {}), ("rule_book", {}),
     ("doc_types", {"doc_type": "pr"}), ("rules", {"areas": ["po", "gr"]}),
     ("rule_says", {"rule_ids": ["invoice_due_date"], "lang": "zh"}),
     ("rule_values", {"name": "gr_steps"}), ("rules_filled", {"ids": ["unmatching_an_invoice"]}),
@@ -260,6 +260,8 @@ async def test_the_same_answer_both_ways(test_engine, enabled, monkeypatch, admi
     token = caller.headers["Authorization"].split()[1]
     user = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
     http = httpx.AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test")
+    # Only EPMS runs here: what another service answers is tested in test_assistant_rule_book.
+    monkeypatch.setattr(assistant_port, "_RULES_OF", {})
     monkeypatch.setattr(assistant_port, "client", lambda: http)
     factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
     async with factory() as db:

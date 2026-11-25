@@ -28,16 +28,20 @@ tests/test_assistant_boundary.py lists what the brain still reaches past it.
 import asyncio
 import functools
 import json
+import logging
 from typing import Any, Protocol
 
 import httpx
 import yaml
 from fastapi import HTTPException
 from uniops_assistant_query.answers import plain
+from uniops_assistant_query.rules import merged
 
 from app.core.config import settings
 from app.core.ontology import _ONTOLOGY_DIR, REGISTRY
 from app.services import controlled_query as cq
+
+log = logging.getLogger(__name__)
 
 QueryRejected = cq.QueryRejected
 QueryTimedOut = cq.QueryTimedOut
@@ -117,7 +121,11 @@ _MODULE_OF_FILE = {"epms.yaml": "epms", "settings.yaml": "epms", "budget.yaml": 
 # Answers another module serves itself (its own /assistant-data/answer).
 _ANSWERED_BY = {"plan": "mrp", "producible": "mrp",
                 "budget_variance": "budget", "account_balance": "budget", "report_lineage": "budget",
-                "payment_records": "finance"}
+                "payment_records": "finance",
+                # Only OA's guide fills cards itself (oa_guide).
+                "rules_filled": "oa"}
+# Rule areas another module states itself (its own app/knowledge/rules).
+_RULES_OF = {"oa": "oa"}
 
 # Queries of one question sent at the same time. More made it slower, not faster
 # (24/11: 15 at once 298-593 ms, 8 at a time 124-352).
@@ -138,6 +146,7 @@ def _base(module: str) -> str:
         "mrp": f"{settings.MRP_API_URL}/api/v1",
         "finance": f"{settings.FINANCE_API_URL}/finance/v1",
         "mdm": f"{settings.MDM_API_URL}/mdm/v1",
+        "oa": f"{settings.EXPENSE_API_URL}/api/v1",
     }[module]
 
 
@@ -163,18 +172,28 @@ def client() -> httpx.AsyncClient:
     return _client
 
 
+def local_rule_book() -> dict:
+    """The rule book of this process (rule_book.refresh reads the served one)."""
+    from app.services import rule_registry
+
+    return rule_registry.book()
+
+
 class HttpPort(DirectPort):
     """Controlled queries from each module's /assistant-data, and the answers EPMS
     serves remotely; the rest, for now, from this process."""
 
     async def _post(self, module: str, path: str, body: dict, timeout=_TIMEOUT) -> Any:
+        return await self._send("POST", module, path, timeout, json=body)
+
+    async def _send(self, method: str, module: str, path: str, timeout=_TIMEOUT, **kw) -> Any:
         if not self._token:
             raise DataUnavailable(module)
         for attempt in (1, 2):
             try:
-                r = await client().post(f"{_base(module)}/assistant-data/{path}", json=body,
-                                        headers={"Authorization": f"Bearer {self._token}"},
-                                        timeout=timeout)
+                r = await client().request(method, f"{_base(module)}/assistant-data/{path}",
+                                           headers={"Authorization": f"Bearer {self._token}"},
+                                           timeout=timeout, **kw)
                 break
             except httpx.ReadTimeout as exc:
                 raise QueryTimedOut(str(exc)) from exc
@@ -199,12 +218,67 @@ class HttpPort(DirectPort):
             raise QueryRejected(f"Unknown entity '{request.get('entity')}'.")
         return await self._post(module, "query", plain(request))
 
+    async def _schema(self) -> dict:
+        """What the caller may query, each module's own part, in the registry's order.
+        A module that cannot be reached is left out: its data is not offered."""
+        async def part(module: str) -> list[dict]:
+            try:
+                return (await self._send("GET", module, "schema"))["entities"]
+            except (DataUnavailable, QueryTimedOut):
+                if module == "epms":
+                    raise
+                log.warning("assistant | %s could not say what may be queried there", module)
+                return []
+        parts = await asyncio.gather(*(part(m) for m in dict.fromkeys(owners().values())))
+        order = {name: n for n, name in enumerate(REGISTRY)}
+        return {"entities": sorted((e for p in parts for e in p), key=lambda e: order[e["name"]])}
+
+    async def _rule_book(self) -> dict:
+        """Every module's part of the rule book as one, and whose part is missing."""
+        epms = await self._answer("epms", "rule_book", {})
+        books = [{part: [x for x in rows if x["area"] not in _RULES_OF] for part, rows in epms.items()}]
+        missing = []
+        for module in dict.fromkeys(_RULES_OF.values()):
+            try:
+                books.append(await self._answer(module, "rule_book", {}))
+            except DataUnavailable:
+                log.warning("assistant | %s could not give its part of the rule book", module)
+                missing.append(module)
+        return {**merged(books), **({"missing": missing} if missing else {})}
+
+    async def _rules(self, areas: list[str]) -> dict:
+        """explain_rules: each area from the module that states it, in the order asked."""
+        asked: dict[str, list[str]] = {}
+        for area in dict.fromkeys(areas):
+            asked.setdefault(_RULES_OF.get(area, "epms"), []).append(area)
+        found, unavailable = {}, []
+        for module, its in asked.items():
+            try:
+                said = await self._answer(module, "rules", {"areas": its})
+            except DataUnavailable:
+                if module == "epms":
+                    raise
+                unavailable += [f"{area}: the rules could not be read" for area in its]
+                continue
+            found.update((a["area"], a) for a in said["areas"])
+            unavailable += said["unavailable"]
+        return {"areas": [found[a] for a in dict.fromkeys(areas) if a in found], "unavailable": unavailable}
+
     async def ask(self, name: str, /, **args: Any) -> Any:
         from app.services import assistant_answers
 
+        if name == "schema":
+            return await self._schema()
+        if name == "rule_book":
+            return await self._rule_book()
+        if name == "rules":
+            return await self._rules(**args)
         module = _ANSWERED_BY.get(name, "epms" if assistant_answers.SERVED[name].remote else None)
         if module is None:
             return await super().ask(name, **args)
+        return await self._answer(module, name, args)
+
+    async def _answer(self, module: str, name: str, args: dict) -> Any:
         try:
             return await self._post(module, f"answer/{name}", plain(args), _ANSWER_TIMEOUT)
         except QueryRejected as exc:

@@ -12,7 +12,6 @@ any document. The PRDs describing these flows are two to four months behind
 production; a workflow generated from the live config cannot drift, because it
 IS what runs.
 """
-import re
 import uuid
 
 from app.crud import task as task_crud
@@ -103,20 +102,6 @@ def task_type_label(task_type: str) -> str:
     if rest in PROCESS_LABELS:
         return f"{verb.capitalize()} {PROCESS_LABELS[rest]}"
     return " ".join(w.capitalize() for w in (task_type or "").split("_") if w) or "Task"
-
-
-def with_task_labels(text: str, task_types) -> str:
-    """Every raw task-type key in a reply replaced by its label (ISS-0102).
-    The narrator is given the labels, but is also given each task's `type`;
-    this holds whichever it prints."""
-    if not text:
-        return text
-    for key in sorted({k for k in task_types if k and "_" in k}, key=len, reverse=True):
-        text = re.sub(rf"(?<![A-Za-z0-9_`]){re.escape(key)}(?![A-Za-z0-9_])",
-                      task_type_label(key), text)
-        # `approve_exp` in backticks too.
-        text = text.replace(f"`{key}`", task_type_label(key))
-    return text
 
 
 # The only document types the EPMS Task Inbox lists. /tasks is shared by every

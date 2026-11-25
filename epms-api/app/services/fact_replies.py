@@ -48,8 +48,8 @@ from decimal import Decimal
 
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
-from app.services import controlled_query as cq
-from app.services import assistant_port, code_answers, question_routes, rule_registry
+from app.core.ontology import REGISTRY
+from app.services import assistant_port, code_answers, question_routes, rule_book
 
 log = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ async def answer(port, message: str, context: dict | None,
     if _PLACED.search(message) and (out := await _placement(port, message, numbers,
                                                             context)) is not None:
         return out
-    if _CREDIT.search(message) and not rule_registry.pinned_for(message):
+    if _CREDIT.search(message) and not rule_book.pinned_for(message):
         pas = [n for p, n, *_ in numbers if p == "PA"]
         others = [n for p, n, *_ in numbers if p != "PA"]
         if others:
@@ -505,7 +505,7 @@ def complete_listing(text: str, query: dict, result: dict, message: str) -> str:
             or not 2 <= len(rows) <= _MAX_COMPLETED):
         return text
     labels = result.get("labels") or []
-    entity = cq.REGISTRY.get(result.get("entity") or "")
+    entity = REGISTRY.get(result.get("entity") or "")
     key = next((label for label in labels if entity is not None and label in entity.fields
                 and entity.fields[label].doc_number), None) or next(
                     (k for k in _KEYS if k in labels), None)

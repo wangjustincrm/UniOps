@@ -47,8 +47,8 @@ from decimal import Decimal
 
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
-from app.services import assistant_port
-from app.services import controlled_query as cq
+from app.core.ontology import REGISTRY
+from app.services import assistant_port, assistant_words
 
 log = logging.getLogger(__name__)
 
@@ -316,8 +316,6 @@ async def po_match_facts(port, numbers: list[str]) -> list[dict]:
 
 
 async def _po_match(port, message, query, result) -> None:
-    from app.services import po_match_view
-
     entity = result.get("entity")
     fields = _PO_FIELDS.get(entity)
     if not fields:
@@ -341,7 +339,7 @@ async def _po_match(port, message, query, result) -> None:
     if not views:
         return
     _from_code(result, "po_vs_invoices", views)
-    said = [po_match_view.sentences(v) for v in views]
+    said = [assistant_words.po_match_sentences(v) for v in views]
     _say(result, "po_vs_invoices", " ".join(s[0] for s in said), "".join(s[1] for s in said))
     drop: list[str] = []
     if all(v["three_way_matched"] for v in views):
@@ -437,7 +435,7 @@ def _year_on_year(port, message, query, result) -> None:
     comparison = result.get("comparison")
     if not comparison:
         return
-    entity = cq.REGISTRY.get(result.get("entity") or "")
+    entity = REGISTRY.get(result.get("entity") or "")
     split = result.get("currency_split")
     now = (result.get("resolved_period") or {})
     before = ((result.get("previous_year") or {}).get("resolved_period") or {})
@@ -476,7 +474,7 @@ def with_year_on_year(message: str, query: dict) -> dict:
         return query
     # The currency is split off anyway; grouping by anything else is not a
     # total any more, and the comparison refuses it.
-    entity = cq.REGISTRY.get(query.get("entity") or "")
+    entity = REGISTRY.get(query.get("entity") or "")
     currencies = {m.currency for m in (entity.metrics.values() if entity else []) if m.currency}
     if [g for g in query.get("group_by") or [] if g not in currencies]:
         return query
@@ -537,7 +535,7 @@ def _did_you_mean(port, message, query, result) -> None:
     if result.get("rows"):
         return
     near = result.get("near_misses") or {}
-    entity = cq.REGISTRY.get(result.get("entity") or "")
+    entity = REGISTRY.get(result.get("entity") or "")
     for field, values in near.items():
         f = entity.fields.get(field) if entity else None
         if f is None or not f.doc_number or not values:

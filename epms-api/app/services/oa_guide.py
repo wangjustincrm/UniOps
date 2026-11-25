@@ -31,10 +31,9 @@ with the rule that answers the rest of it.
 """
 from __future__ import annotations
 
-import functools
 import re
 
-from app.services import rule_registry
+from app.services import rule_book
 
 AREA = "oa"
 
@@ -139,19 +138,13 @@ def process_types(message: str) -> list[str] | None:
     return named or ["exp", "mil", "trv", "tra"]
 
 
-@functools.lru_cache(maxsize=None)
-def _patterns() -> tuple[tuple[str, tuple[re.Pattern, ...]], ...]:
-    out = []
-    for c in rule_registry.areas()[AREA].cards:
-        out.append((c["id"], tuple(re.compile(p, re.I) for p in c.get("match") or ())))
-    return tuple(out)
-
 
 def pick(message: str) -> list[str]:
     """The ids of the OA cards that answer this question, in the order the
     rule file gives them."""
     text = message or ""
-    return [cid for cid, pats in _patterns() if any(p.search(text) for p in pats)]
+    return [cid for cid, c in rule_book.current().matched.items()
+            if any(p.search(text) for p in c["match"])]
 
 
 async def cards(port, ids: list[str]) -> list[dict]:
@@ -161,11 +154,10 @@ async def cards(port, ids: list[str]) -> list[dict]:
     by_id = {r["id"]: r["answer"] for r in filled}
     out = []
     for i in ids:
-        src = rule_registry.card(i)
-        answer = by_id.get(i) if i not in missing else " ".join(
-            (src.get("fallback") or "").split())
+        src = rule_book.current().matched[i]
+        answer = by_id.get(i) if i not in missing else src["fallback"]
         if answer:
-            out.append({"id": i, "title": src.get("title") or i, "answer": answer})
+            out.append({"id": i, "title": src["title"], "answer": answer})
     return out
 
 
@@ -177,7 +169,7 @@ def not_readable(nums: list[str]) -> str:
 
 
 def titles() -> list[str]:
-    return [c.get("title") or c["id"] for c in rule_registry.areas()[AREA].cards]
+    return [c["title"] for c in rule_book.current().matched.values()]
 
 
 def what_i_can_answer() -> str:

@@ -12,6 +12,8 @@ moved out of epms-api **unchanged**.
 | `plant_time` | The plant's time zone (`company_config.timezone`) | `epms-api/app/core/plant_time.py` |
 | `schema` | `describe()`: the entities (fields, metrics, links) a caller may query — what the planner is shown (step 2) | `epms-api/app/api/v1/assistant_query.py` |
 | `router` | `assistant_data_router()`: a module's `GET /assistant-data/schema` and `POST /assistant-data/query`, given the entities it serves (step 2) | new |
+| `answers` | `Answers`, `answers_router()`: what a module answers by name, `POST /assistant-data/answer/{name}` (step 3.7) | new |
+| `rules` | `RuleSet`: a service's rule cards (`app/knowledge/rules/*.yaml`), and its part of the rule book | `epms-api/app/services/rule_registry.py` |
 
 ## What stays in each service
 
@@ -35,7 +37,7 @@ entities it registers only so its links can reach them are not served.
 Visibility is the entity's permission keys (`may_view`) and the module's own row
 scopes — the router decides nothing. Endpoints: epms-api, budget-api and mrp-api
 under `/api/v1/assistant-data`, finance-api under `/finance/v1/...`, mdm-api under
-`/mdm/v1/...`.
+`/mdm/v1/...`. expense-api (`/api/v1/assistant-data`) serves only answers: OA's rule cards.
 
 ## Old import paths
 

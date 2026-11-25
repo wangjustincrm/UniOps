@@ -32,7 +32,8 @@ import json
 import re
 
 from app.core import doc_numbers
-from app.services import assistant_constants, reply_language, rule_registry
+from app.core.ontology import REGISTRY
+from app.services import assistant_constants, reply_language, rule_book
 
 # ── Language ─────────────────────────────────────────────────────────────────
 
@@ -335,7 +336,7 @@ async def answer(port, message: str, context: dict | None) -> dict | None:
         if text:
             return reply(text, lang)
     invoice = _invoice_number(message, context)
-    if invoice and "unmatching_an_invoice" in rule_registry.pinned_for(message):
+    if invoice and "unmatching_an_invoice" in rule_book.pinned_for(message):
         return await _unmatch(port, invoice, lang)
     if invoice and asks_due_date_rule(message):
         return await _due_date(port, invoice, lang)
@@ -356,8 +357,6 @@ async def found_elsewhere(port, message: str, query: dict, result: dict) -> list
 def found_elsewhere_candidates(message: str, query: dict, result: dict) -> list[tuple[str, str]]:
     """(doc_type, number) for each named document worth looking up: decided
     from the question, the query and its result — no data read."""
-    from app.core.ontology import REGISTRY
-
     entity = query.get("entity")
     where = json.dumps(query.get("where") or [], ensure_ascii=False, default=str).upper()
     rows = result.get("row_count") or 0

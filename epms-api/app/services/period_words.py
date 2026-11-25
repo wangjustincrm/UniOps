@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from app.core.ontology import DATE, DATETIME, Entity
+from app.core.ontology import DATE, DATETIME, REGISTRY, Entity
 
 # (calendar name, patterns). Longer phrases first so 上个月 is not read as 月.
 _CALENDAR_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -277,7 +277,6 @@ def _field_label(entity: Entity | None, name: str | None) -> str | None:
         return None
     parts = name.split(".")
     current = entity
-    from app.core.ontology import REGISTRY
     for step in parts[:-1]:
         link = current.links.get(step)
         if link is None:

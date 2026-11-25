@@ -19,7 +19,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from uniops_assistant_query.answers import answers_router
 from uniops_assistant_query.router import rejected, timed_out
-from uniops_assistant_query.schema import describe
+from uniops_assistant_query.schema import definitions, describe
 
 from app.api.v1.assistant_query import QueryRequest
 from app.core.access_scope import build_scope
@@ -53,6 +53,11 @@ async def assistant_data_schema(db: SessionDep, user: CurrentUserPayload,
                                 app: str | None = None):
     """What this caller may query here — /assistant/schema, EPMS's part only."""
     return await describe(db, await build_scope(db, user), app, only=OWN_ENTITIES)
+
+
+@router.get("/definitions")
+async def assistant_data_definitions(user: CurrentUserPayload):  # noqa: ARG001 — signed in, that is all
+    return definitions(OWN_ENTITIES)
 
 
 @router.post("/query")

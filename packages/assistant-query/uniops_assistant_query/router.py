@@ -4,6 +4,7 @@ Every module answers the assistant the same way (assistant split, step 2,
 2026-11-23):
 
   GET  /assistant-data/schema        — the entities this caller may query here
+  GET  /assistant-data/definitions   — how those entities are declared, no data
   POST /assistant-data/query         — run one controlled query (engine.execute)
   POST /assistant-data/near-numbers  — real document numbers close to a typed one
 
@@ -21,7 +22,7 @@ import yaml
 from fastapi import APIRouter, Body, HTTPException
 
 from uniops_assistant_query import engine, ontology
-from uniops_assistant_query.schema import describe
+from uniops_assistant_query.schema import definitions, describe
 
 
 def own_entities(ontology_dir: Path, files: tuple[str, ...]) -> frozenset[str]:
@@ -67,6 +68,10 @@ def assistant_data_router(*, own: frozenset[str], module: str, session_dep, user
     @router.get("/schema")
     async def assistant_data_schema(db: session_dep, user: user_dep, app: str | None = None):
         return await describe(db, await build_scope(db, user), app, only=own)
+
+    @router.get("/definitions")
+    async def assistant_data_definitions(user: user_dep):  # noqa: ARG001 — signed in, that is all
+        return definitions(own)
 
     @router.post("/query")
     async def assistant_data_query(db: session_dep, user: user_dep, body: dict = Body(...)):

@@ -98,6 +98,21 @@ TASK_TYPE_LABELS: dict[str, str] = {
 }
 
 
+def task_type_label(task_type: str) -> str:
+    """guide_view.task_type_label."""
+    if task_type in TASK_TYPE_LABELS:
+        return TASK_TYPE_LABELS[task_type]
+    verb, _, rest = (task_type or "").partition("_")
+    if rest in PROCESS_LABELS:
+        return f"{verb.capitalize()} {PROCESS_LABELS[rest]}"
+    return " ".join(w.capitalize() for w in (task_type or "").split("_") if w) or "Task"
+
+
+# ── app/models/assistant_saved_question.py, app/core/po_facts.py ─────────────
+
+MAX_SAVED_QUESTIONS = 10
+PASSED_MATCHING = ("matched", "paid", "partially_paid")
+
 # ── app/api/v1/gr.py ─────────────────────────────────────────────────────────
 
 SERVICE_GR_PO_STATUSES = ("approved", "issued", "partially_received")

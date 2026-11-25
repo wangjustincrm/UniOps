@@ -34,12 +34,9 @@ from app.core.ontology import REGISTRY
 from app.services import assistant_constants, assistant_port
 from app.services import assistant_llm
 from app.services import reply_language
-from app.services import guide_view
-from app.services import rule_registry, rule_verdicts
+from app.services import assistant_words, rule_book, rule_verdicts
 from app.services import controlled_query as cq
 from app.services import next_step, period_words, query_conditions
-from app.services import caller_view
-from app.services import marked_view
 from app.services import code_answers, question_routes
 from app.services import oa_guide
 from app.services import answer_facts
@@ -205,6 +202,7 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
     (ISS-0001). They are marked `_fixed_text` where they are written.
     """
     port = assistant_port.of(db, user=user, token=token)
+    await rule_book.refresh(port)
     out = await _chat(body, port, user)
     return await _finish(out, body.message)
 
@@ -353,7 +351,7 @@ async def _route(body: ChatRequest, port, user: dict,
         return written
     # A rule question the model kept answering differently, or against the
     # rule: the rule card's own answer, written by code (rule_registry.say).
-    pinned = rule_registry.pinned_for(body.message)
+    pinned = rule_book.pinned_for(body.message)
     if pinned and not doc_numbers.find_all(body.message):
         if (said := await _answer_pinned(port, body.message, pinned)) is not None:
             return said
@@ -385,7 +383,7 @@ async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
     # planner, which answered it with the task inbox three times (ISS-0102).
     # The planner still runs first so a message that also asks something else
     # can be split; every other tool it picks is overridden.
-    asks_marked = marked_view.asks_for_marked(body.message)
+    asks_marked = assistant_words.asks_for_marked(body.message)
     try:
         planned = await assistant_llm.plan(schema, body.message, context,
                                            history=history)
@@ -1068,7 +1066,7 @@ async def _answer_whats_next(port, user, body, actor, me: dict | None = None) ->
     # shown by the page as its key, and stays so.
     known = {t["type"] for t in elsewhere} | set(assistant_constants.TASK_TYPE_LABELS)
     return {
-        "answer": guide_view.with_task_labels(told["text"], known),
+        "answer": assistant_words.with_task_labels(told["text"], known),
         "kind": "tasks", "query": None,
         "tasks": tasks,
         "sources": {"open_tasks": len(tasks)},
@@ -1671,7 +1669,7 @@ async def _answer_oa_chains(port, body, doc_types: list[str],
 def _no_rule_reply() -> dict:
     """Written here, not by the model: no "ask the System Admin", no role
     that does not exist — what CAN be answered instead."""
-    areas = "; ".join(c["label"] for c in rule_registry.catalogue())
+    areas = "; ".join(c["label"] for c in rule_book.catalogue())
     return {
         "_fixed_text": True,
         "answer": ("I have no rule or data that answers that. I can explain how "
@@ -1771,16 +1769,16 @@ async def _answer_marked(port, body: ChatRequest, actor) -> dict:
     # Same reading as _finish: an unrecognised language is English only when
     # the question is plain ASCII.
     said = (None if language is None and not body.message.isascii()
-            else marked_view.sentences(language))
+            else assistant_words.marked_sentences(language))
     if said is None:
         said = {}
-        for key, text in marked_view.sentences("English").items():
+        for key, text in assistant_words.marked_sentences("English").items():
             try:
                 said[key] = (await assistant_llm.render_fixed_reply(
                     text, body.message, language))["text"] or text
             except assistant_llm.LlmUnavailable:
                 said[key] = text
-    return {"answer": marked_view.as_text(questions, said), "kind": "marked",
+    return {"answer": assistant_words.marked_text(questions, said), "kind": "marked",
             "marked": questions, "query": None,
             "sources": {"entity": "Marked list", "row_count": len(questions),
                         "complete": True}}
@@ -1854,7 +1852,7 @@ def _answer_who_am_i(me: dict | None) -> dict:
         return {"_fixed_text": True, "answer": "I cannot see who is signed in.",
                 "kind": "cannot_answer", "reason": "no_user",
                 "query": None, "sources": None}
-    return {"_fixed_text": True, "answer": caller_view.as_text(me),
+    return {"_fixed_text": True, "answer": assistant_words.caller_text(me),
             "kind": "me", "me": me, "query": None, "sources": None}
 
 

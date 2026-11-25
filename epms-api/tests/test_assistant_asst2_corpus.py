@@ -4,7 +4,7 @@ routed differently by the round-2 code.
 Round 2 put several decisions in code before the planner is asked — splitting
 a message at its question marks (question_routes.split), conclusions for rule
 questions (rule_verdicts.match), code-written rule answers
-(rule_registry.pinned_for), the Marked list (marked_view), the conversation
+(rule_book.pinned_for), the Marked list (assistant_words), the conversation
 (question_routes.recall_position) and "what's next" (next_step.route). Run over
 the questions Cassie had marked as passed, eight came out split in two with a
 second half that has no subject ("PA-20261013-0003 什么时候付的？用的哪个账
@@ -18,7 +18,7 @@ change that reroutes one of them fails here.
 """
 import pytest
 
-from app.services import (marked_view, next_step, oa_guide, question_routes, rule_registry,
+from app.services import (assistant_words, next_step, oa_guide, question_routes, rule_book,
                           rule_verdicts)
 from tests.test_assistant_iss_batch4 import _stub
 
@@ -202,10 +202,10 @@ def _routes(q: str) -> dict:
     v = rule_verdicts.match(q)
     return {
         "verdict": v.id if v else None,
-        "pinned": rule_registry.pinned_for(q) or None,
+        "pinned": rule_book.pinned_for(q) or None,
         "recall": question_routes.recall_position(q),
         "next": next_step.route(q, None),
-        "marked": marked_view.asks_for_marked(q) or None,
+        "marked": assistant_words.asks_for_marked(q) or None,
         "oa": oa_guide.is_oa_question(q, None) or oa_guide.is_oa_question(q, "portal") or None,
     }
 
@@ -232,8 +232,8 @@ def test_a_passed_question_keeps_its_route(iss, q):
 
 
 def test_the_parts_of_a_passed_split_keep_their_routes():
-    assert rule_registry.pinned_for("我能连续催审批人两次吗？") == ["send_reminder"]
-    assert rule_registry.pinned_for("PA 能催办吗？") == ["send_reminder"]
+    assert rule_book.pinned_for("我能连续催审批人两次吗？") == ["send_reminder"]
+    assert rule_book.pinned_for("PA 能催办吗？") == ["send_reminder"]
     for part in ("怎么在 Teams 里审批？", "怎么回复邮件来审批？", "我是谁？", "我有哪些角色？"):
         assert _routes(part) == dict.fromkeys(_routes(part)), part
 
@@ -318,7 +318,7 @@ def test_a_look_alike_gets_no_verdict(q):
     "停用供应商的采购金额是多少？",          # vendor.yaml: "采购" alone is not "can I order"
 ])
 def test_a_data_question_is_not_given_a_rule_card(q):
-    assert rule_registry.pinned_for(q) == []
+    assert rule_book.pinned_for(q) == []
 
 
 @pytest.mark.parametrize("q, verdict", [
@@ -351,7 +351,7 @@ def test_what_a_verdict_is_for_still_gets_it(q, verdict):
     ("INV-2026-0631 能取消匹配吗", "unmatching_an_invoice"),
 ])
 def test_what_a_card_is_for_still_gets_it(q, card):
-    assert card in rule_registry.pinned_for(q)
+    assert card in rule_book.pinned_for(q)
 
 
 def test_look_alikes_of_the_other_code_routes():
@@ -359,10 +359,10 @@ def test_look_alikes_of_the_other_code_routes():
     assert next_step.route("What else do I need to fill in for this PR?", PAGE) is None
     assert next_step.route("Who will receive the goods for this PO?", PAGE) is None
     assert next_step.route("付款申请已经批完了，什么时候付款？谁来付？", None) == ("flow", "process_pa")
-    # marked_view: the person's own marked questions only.
-    assert not marked_view.asks_for_marked("发票被标记为有问题怎么办？")
-    assert not marked_view.asks_for_marked("How do I save a draft PR? I have a question.")
-    assert marked_view.asks_for_marked("你可以查询到我mark问题有哪些吗？")
+    # assistant_words: the person's own marked questions only.
+    assert not assistant_words.asks_for_marked("发票被标记为有问题怎么办？")
+    assert not assistant_words.asks_for_marked("How do I save a draft PR? I have a question.")
+    assert assistant_words.asks_for_marked("你可以查询到我mark问题有哪些吗？")
     # recall: the what-word ends the question.
     assert question_routes.recall_position("我第二个问题是哪张发票没付？") is None
     assert question_routes.recall_position("我的第一个问题是哪个供应商最贵？") is None
