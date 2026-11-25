@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 from sqlalchemy import select
 import sqlalchemy as sa
-from uniops_assistant_query.answers import Answers, Caller, DocType, Ids, Number, Text
+from uniops_assistant_query.answers import Answers, Caller, DocType, Ids, Number, Refused, Text
 
 from app.core.access_scope import is_pr_visible
 from app.models.pr import PurchaseRequest
@@ -338,7 +338,7 @@ async def _chain(c: Caller, doc_type: DocType, number: Number):
     """The chain around one document, how many documents are in it, and the open
     tasks on exactly those documents — the ones the caller may see."""
     if doc_type not in document_chain.SUPPORTED:
-        raise LookupError(f"no chain for {doc_type!r}")
+        raise Refused(f"no chain for {doc_type!r}")
     chain = await document_chain.build(c.db, c.scope, doc_type, number)
     if not chain["found"]:
         return {"chain": chain, "documents": 0, "tasks": []}
@@ -349,7 +349,7 @@ async def _chain(c: Caller, doc_type: DocType, number: Number):
 @serves("summary", remote=True)
 async def _summary(c: Caller, doc_type: DocType, number: Number):
     if doc_type not in document_chain.SUPPORTED:
-        raise LookupError(f"no summary for {doc_type!r}")
+        raise Refused(f"no summary for {doc_type!r}")
     return await document_chain.summary(c.db, c.scope, doc_type, number)
 
 
@@ -436,6 +436,13 @@ async def _producible(c: Caller, product, exclude):
     return {"result": result}
 
 
+def _day(text: str | None) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(text) if text else None
+    except ValueError as exc:
+        raise Refused(f"no date {text!r}") from exc
+
+
 @serves("receiving", remote=True)
 async def _receiving(c: Caller, date_from: Number | None, date_to: Number | None):
     """The Receiving Report's window totals, from its own crud, and how many
@@ -444,8 +451,7 @@ async def _receiving(c: Caller, date_from: Number | None, date_to: Number | None
 
     if not c.may("view_gr"):
         return {"denied": True}
-    frm = dt.date.fromisoformat(date_from) if date_from else None
-    to = dt.date.fromisoformat(date_to) if date_to else None
+    frm, to = _day(date_from), _day(date_to)
     _, total, summary, _ = await gr_report_crud.receiving_rows(
         c.db, date_from=frm, date_to=to, po_ids_subq=c.scope["gr_po_subq"],
         page=1, page_size=1)
@@ -512,6 +518,8 @@ async def _doc_types(c: Caller, doc_type: DocType):
     """The guide to one kind of document, its derived rules filled."""
     from app.services import doc_type_guide, rule_registry
 
+    if doc_type not in doc_type_guide.SUPPORTED:
+        raise Refused(f"no guide to {doc_type!r}")
     guide = doc_type_guide.build(doc_type)
     # Derived rules carry {placeholders} until filled from the live system.
     guide["rules"], missing = await rule_registry.resolve(guide["rules"], c.db)
@@ -526,7 +534,7 @@ async def _process(c: Caller, doc_type: DocType):
 
     # It becomes part of a URL of the approval engine. cfm: an OA custom form.
     if doc_type not in (*guide_view.SUPPORTED_PROCESSES, "cfm"):
-        raise LookupError(f"no approval process {doc_type!r}")
+        raise Refused(f"no approval process {doc_type!r}")
     return await guide_view.process_steps(doc_type, c.token)
 
 
@@ -566,7 +574,7 @@ async def _rule_values(c: Caller, name: DocType):
     from app.services import rule_registry
 
     if name not in derivable():
-        raise LookupError(f"no rule derives {name!r}")
+        raise Refused(f"no rule derives {name!r}")
     return await rule_registry._derived_values(name, c.db)
 
 

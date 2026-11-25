@@ -259,3 +259,12 @@ async def test_a_refused_argument_is_said_and_costs_only_its_part(client, servic
         "message": "How many of product X can we make? And how many vendors are there?"})
     assert r.status_code == 200, r.text
     assert r.json()["kind"] == "parts" and "(told)" in r.json()["answer"] and "could not look that up" in r.json()["answer"]
+
+
+async def test_a_fault_in_a_module_is_not_blamed_on_the_question(client, services, db, monkeypatch):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("mrp", "answer/producible")] = httpx.Response(500, json={"detail": "Internal server error"})
+    _planning(monkeypatch, ("how_many_can_we_make", {"product": "P"}))
+    r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": "How many can we make?"})
+    assert (r.status_code, r.json()["reason"]) == (200, "unavailable")
+    assert "MRP data could not be read just now" in r.json()["answer"]

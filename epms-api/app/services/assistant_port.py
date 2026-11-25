@@ -34,7 +34,7 @@ from typing import Any, Protocol
 import httpx
 import yaml
 from fastapi import HTTPException
-from uniops_assistant_query.answers import plain
+from uniops_assistant_query.answers import Refused, plain
 from uniops_assistant_query.rules import merged
 
 from app.core.config import settings
@@ -53,10 +53,6 @@ class DataUnavailable(HTTPException):
     def __init__(self, *modules: str):
         super().__init__(status_code=503, detail=f"{', '.join(modules)} data could not be read just now")
         self.modules = list(modules)
-
-
-class Refused(LookupError):
-    """A module refused what it was asked (an argument it does not take)."""
 
 
 class DataPort(Protocol):

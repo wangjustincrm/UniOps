@@ -17,6 +17,8 @@ from typing import Any, Awaitable, Callable
 
 import yaml
 
+from uniops_assistant_query.answers import Refused
+
 log = logging.getLogger(__name__)
 
 PROVENANCES = ("derived", "pinned", "not_built")
@@ -154,11 +156,16 @@ class RuleSet:
                 unavailable.append(r["id"])
         return out, unavailable
 
+    def _known(self, rule_id: str) -> dict:
+        if rule_id not in self.by_id:
+            raise Refused(f"no rule {rule_id!r}")
+        return self.by_id[rule_id]
+
     async def filled(self, ids: list[str], values: Values) -> tuple[list[dict], list[str]]:
         """These cards' answers with their settings filled in, and the ids whose
         settings could not be read."""
         return await self.resolve(
-            [{"id": i, "answer": normalise(self.by_id[i]["answer"])} for i in ids], values)
+            [{"id": i, "answer": normalise(self._known(i)["answer"])} for i in ids], values)
 
     async def build(self, area_list: list[str], values: Values,
                     remote_rules: Callable[[], Awaitable[list[dict] | None]] | None = None) -> dict:
@@ -189,7 +196,7 @@ class RuleSet:
         resolve() does)."""
         parts, unavailable, read = [], [], _Read(values)
         for rid in rule_ids:
-            src = self.by_id[rid]
+            src = self._known(rid)
             text = normalise((src.get("says") or {}).get(lang))
             if lang == "zh":
                 # A folded line break between two Chinese characters is not a space.

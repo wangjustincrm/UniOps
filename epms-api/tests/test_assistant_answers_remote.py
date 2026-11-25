@@ -99,6 +99,24 @@ async def test_wrong_arguments_are_refused_not_a_500(admin_client, enabled, name
     assert (await admin_client.post(URL + name, json=body)).status_code == 422
 
 
+@pytest.mark.parametrize("name,body", [
+    ("rules_filled", {"ids": ["no_such_rule"]}), ("rule_says", {"rule_ids": ["no_such_rule"], "lang": "en"}),
+    ("rule_values", {"name": "no_such_value"}), ("process", {"doc_type": "nope"}),
+    ("receiving", {"date_from": "2026-02-30", "date_to": None})])
+async def test_what_there_is_none_of_is_refused(admin_client, enabled, name, body):
+    assert (await admin_client.post(URL + name, json=body)).status_code == 422
+
+
+@pytest.mark.parametrize("fault", [KeyError("x"), IndexError("x"), ValueError("x"), LookupError("x"), RuntimeError("x")])
+async def test_a_fault_of_ours_is_not_passed_off_as_a_refused_argument(admin_client, enabled, monkeypatch, caplog, fault):
+    async def broken(c):
+        raise fault
+    broken.scoped, broken.remote, broken.arguments = False, True, assistant_answers.SERVED["modules"].arguments
+    monkeypatch.setitem(assistant_answers.SERVED, "modules", broken)
+    assert (await admin_client.post(URL + "modules", json={})).status_code == 500
+    assert "Traceback" in caplog.text and type(fault).__name__ in caplog.text
+
+
 # ── The things an ordinary user must not get ─────────────────────────────────
 
 async def test_rule_values_reach_only_what_a_rule_derives(test_engine, requester_client, enabled):

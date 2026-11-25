@@ -35,6 +35,12 @@ def plain(value: Any) -> Any:
     return json.loads(json.dumps(jsonable_encoder(value, custom_encoder={Decimal: str})))
 
 
+class Refused(LookupError):
+    """What was asked cannot be answered as asked: a kind, an id or a date there is none
+    of. The endpoint answers 422. Any other error is a fault of this module's and stays
+    one (500, with its traceback in this module's log)."""
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who is asking, and the session to read with."""
@@ -105,7 +111,7 @@ def answers_router(answers: Answers, *, session_dep, user_dep, token_dep,
         caller = Caller(db, await build_scope(db, user) if serve.scoped else None, user, token)
         try:
             result = await serve(caller, **{k: getattr(args, k) for k in serve.arguments.model_fields})
-        except (LookupError, ValueError) as exc:
+        except Refused as exc:
             raise HTTPException(status_code=422, detail=str(exc) or name)
         return plain(result)
 
