@@ -62,6 +62,16 @@ async def assistant_data_definitions(user: CurrentUserPayload):  # noqa: ARG001 
 
 @router.post("/query")
 async def assistant_data_query(body: QueryRequest, db: SessionDep, user: CurrentUserPayload):
+    return await _run(body, db, user, False)
+
+
+@router.post("/export")
+async def assistant_data_export(body: QueryRequest, db: SessionDep, user: CurrentUserPayload):
+    """The same query under the same two gates, up to the engine's export cap."""
+    return await _run(body, db, user, True)
+
+
+async def _run(body: QueryRequest, db, user: dict, for_export: bool):
     if body.entity not in OWN_ENTITIES:
         # 422 like any other rejected query, with the reason intact: the caller
         # asked the wrong service, which is a mistake in the request.
@@ -71,7 +81,7 @@ async def assistant_data_query(body: QueryRequest, db: SessionDep, user: Current
     scope = await build_scope(db, user)
     request = body.model_dump(by_alias=True, exclude_none=True)
     try:
-        return await cq.execute(db, request, scope)
+        return await cq.execute(db, request, scope, for_export=for_export)
     except cq.QueryRejected as exc:
         raise rejected(exc)
     except cq.QueryTimedOut:

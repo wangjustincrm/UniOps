@@ -6,6 +6,7 @@ Every module answers the assistant the same way (assistant split, step 2,
   GET  /assistant-data/schema        — the entities this caller may query here
   GET  /assistant-data/definitions   — how those entities are declared, no data
   POST /assistant-data/query         — run one controlled query (engine.execute)
+  POST /assistant-data/export        — the same query in full, for a workbook
   POST /assistant-data/near-numbers  — real document numbers close to a typed one
 
 so the endpoints are built here once. A module passes only what it alone
@@ -73,8 +74,7 @@ def assistant_data_router(*, own: frozenset[str], module: str, session_dep, user
     async def assistant_data_definitions(user: user_dep):  # noqa: ARG001 — signed in, that is all
         return definitions(own)
 
-    @router.post("/query")
-    async def assistant_data_query(db: session_dep, user: user_dep, body: dict = Body(...)):
+    async def run(db, user: dict, body: dict, for_export: bool):
         # The body is the engine's own request shape; the engine validates
         # every part of it and rejects what it does not know.
         if body.get("entity") not in own:
@@ -82,11 +82,20 @@ def assistant_data_router(*, own: frozenset[str], module: str, session_dep, user
                 status_code=422,
                 detail=f"'{body.get('entity')}' is not {module} data; ask the service that owns it.")
         try:
-            return await engine.execute(db, body, await build_scope(db, user))
+            return await engine.execute(db, body, await build_scope(db, user), for_export=for_export)
         except engine.QueryRejected as exc:
             raise rejected(exc)
         except engine.QueryTimedOut:
             raise await timed_out(db)
+
+    @router.post("/query")
+    async def assistant_data_query(db: session_dep, user: user_dep, body: dict = Body(...)):
+        return await run(db, user, body, False)
+
+    @router.post("/export")
+    async def assistant_data_export(db: session_dep, user: user_dep, body: dict = Body(...)):
+        """The same query under the same two gates, up to the engine's export cap."""
+        return await run(db, user, body, True)
 
     @router.post("/near-numbers")
     async def assistant_data_near_numbers(

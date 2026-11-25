@@ -232,3 +232,30 @@ async def test_near_numbers_needs_the_permission(admin_client, both, monkeypatch
     assert await http.near_numbers("purchase_order", "number", "PO-1") == ["PO-SECRET"]
     monkeypatch.setattr(endpoint, "may_view", lambda entity, perms: False)
     assert await http.near_numbers("purchase_order", "number", "PO-1") == []
+
+
+async def test_an_export_is_the_same_query_up_to_the_export_cap(test_engine, admin_client, monkeypatch):
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    body = {"entity": "vendor", "select": ["name"], "order_by": {"field": "name"}, "limit": 1}
+    r = await admin_client.post("/api/v1/assistant-data/export", json=body)
+    assert r.status_code == 200, r.text
+    factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        user = {"sub": str(uuid.uuid4()), "role": "system_admin"}
+        whole = await cq.execute(db, body, await build_scope(db, user), for_export=True)
+    assert r.json()["row_cap"] == whole["row_cap"] == cq.MAX_ROWS_EXPORT
+    assert r.json()["labels"] == whole["labels"]
+    assert (await admin_client.post("/api/v1/assistant-data/export", json={"entity": "budget_plan"})).status_code == 422
+    assert (await admin_client.post("/api/v1/assistant-data/export",
+                                    json={"entity": "vendor", "select": ["nope"]})).status_code == 422
+
+
+async def test_an_export_needs_the_permission(requester_client, monkeypatch):
+    from app.api.v1 import assistant_data
+
+    async def nothing(db, user):
+        return {"user_id": uuid.uuid4(), "role": "requester", "perms": {}}
+    monkeypatch.setattr(assistant_data, "build_scope", nothing)
+    r = await requester_client.post("/api/v1/assistant-data/export", json={"entity": "invoice", "select": ["internal_ref"]})
+    assert r.status_code == 200 and r.json()["denied"] is True and not r.json().get("rows")

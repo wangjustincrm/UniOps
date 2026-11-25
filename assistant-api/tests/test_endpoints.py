@@ -1,0 +1,124 @@
+"""The endpoints, at the paths the panels call."""
+import uuid
+from io import BytesIO
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import select
+
+from app.models.assistant_usage import AssistantUsage
+from app.services import assistant_llm
+from tests.conftest import signed_in
+
+P = "/api/v1/assistant"
+
+
+@pytest.mark.parametrize("method,path", [("GET", "/schema"), ("POST", "/query"), ("POST", "/export"), ("POST", "/chat"),
+                                         ("GET", "/saved"), ("POST", "/saved")])
+async def test_nothing_without_an_access_token(client, services, method, path):
+    assert (await client.request(method, P + path, json={})).status_code in (401, 403)
+    r = await client.request(method, P + path, json={}, headers=signed_in(type_="refresh"))
+    assert r.status_code == 401
+    assert services.asked == []
+
+
+async def test_health_needs_nothing(client):
+    assert (await client.get("/health")).json() == {"status": "ok"}
+
+
+async def test_the_panels_schema(client, services):
+    r = await client.get(P + "/schema?app=epms", headers=signed_in())
+    assert r.status_code == 200 and [e["name"] for e in r.json()["entities"]][:2] == ["purchase_order", "vendor"]
+    assert "schema?app=epms" in services.paths("budget")
+
+
+async def test_with_epms_down_it_says_so(client, services):
+    services.down = {"epms"}
+    r = await client.get(P + "/schema", headers=signed_in())
+    assert r.status_code == 503 and "epms" in r.json()["detail"]
+
+
+async def test_a_query_and_its_refusals(client, services):
+    services.answers[("epms", "query")] = {"rows": [], "denied": True}
+    h = signed_in()
+    assert (await client.post(P + "/query", json={"entity": "vendor", "question": "q"}, headers=h)).json()["denied"] is True
+    assert services.asked[-1][3] == {"entity": "vendor"}
+    assert (await client.post(P + "/query", json={"entity": "nope"}, headers=h)).status_code == 422
+    services.answers[("epms", "query")] = httpx.Response(504)
+    assert (await client.post(P + "/query", json={"entity": "vendor"}, headers=h)).status_code == 504
+
+
+async def test_an_answer_as_a_workbook(client, services):
+    services.answers[("epms", "export")] = {
+        "rows": [{"number": "PO-1", "vendor.name": "Acme", "count": 2}], "labels": ["number", "vendor.name", "count"],
+        "truncated": False, "row_cap": 50000}
+    r = await client.post(P + "/export", headers=signed_in(), json={
+        "entity": "purchase_order", "select": ["number"], "question": "which?", "period": {"from": "2026-01-01"}})
+    assert r.status_code == 200, r.text
+    assert "attachment; filename=" in r.headers["content-disposition"]
+    said = [c.value for row in load_workbook(BytesIO(r.content)).active.iter_rows() for c in row if c.value is not None]
+    for text in ("which?", "PO-1", "Acme", "A field", "Vendor: Vendor name — as invoiced", "How many"):
+        assert any(text in str(x) for x in said), text
+    assert services.asked[-1][3] == {"entity": "purchase_order", "select": ["number"], "period": {"from": "2026-01-01"}}
+
+
+async def test_a_workbook_of_what_one_may_not_see_is_refused(client, services):
+    services.answers[("epms", "export")] = {"denied": True, "rows": []}
+    h = signed_in()
+    assert (await client.post(P + "/export", json={"entity": "vendor"}, headers=h)).status_code == 403
+    assert (await client.post(P + "/export", json={"entity": "nope"}, headers=h)).status_code == 422
+
+
+async def test_marked_questions_are_the_callers_own(client, services, db):
+    me, other = signed_in(uuid.uuid4()), signed_in(uuid.uuid4())
+    r = await client.post(P + "/saved", json={"question": " how many POs? "}, headers=me)
+    assert [i["question"] for i in r.json()["items"]] == ["how many POs?"] and r.json()["limit"] == 10
+    assert (await client.get(P + "/saved", headers=other)).json()["items"] == []
+    await client.delete(f"{P}/saved/{r.json()['items'][0]['id']}", headers=other)
+    assert len((await client.get(P + "/saved", headers=me)).json()["items"]) == 1
+    assert (await client.delete(f"{P}/saved/{r.json()['items'][0]['id']}", headers=me)).json()["items"] == []
+
+
+# ── The chat ─────────────────────────────────────────────────────────────────
+
+async def test_an_oa_question_is_answered_from_oas_card_without_the_model(client, services):
+    services.answers[("oa", "answer/rules_filled")] = [[{"id": "oa_mileage", "answer": "A mileage claim needs no receipt."}], []]
+    r = await client.post(P + "/chat", headers=signed_in(), json={
+        "message": "Do I need a receipt for a mileage claim? mileage receipt", "context": {"app": "oa"}})
+    assert r.status_code == 200, r.text
+    assert "needs no receipt" in r.json()["answer"]
+    assert {m for m, *_ in services.asked} >= {"epms", "oa"}
+
+
+async def test_without_a_key_a_question_for_the_model_is_503(client, services):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    r = await client.post(P + "/chat", headers=signed_in(), json={"message": "How many vendors are there?"})
+    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+
+
+async def test_a_question_is_planned_queried_and_told(client, services, db, monkeypatch):
+    """The whole way: the planner's tool call, the owner's rows, the narrator's words."""
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.answers[("epms", "query")] = {
+        "entity": "vendor", "rows": [{"count": 7}], "labels": ["count"], "row_count": 1, "total_rows": 1,
+        "truncated": False, "matched_rows": 7}
+    sent = []
+
+    async def create(**kw):
+        sent.append(kw)
+        usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        if kw.get("tools"):
+            block = SimpleNamespace(type="tool_use", name="run_query", id="1",
+                                    input={"entity": "vendor", "metrics": ["count"]})
+            return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="There are 7 vendors.")],
+                               stop_reason="end_turn", usage=usage)
+    monkeypatch.setattr(assistant_llm, "_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": "How many vendors are there?"})
+    assert r.status_code == 200, r.text
+    assert "7" in r.json()["answer"] and r.json()["query"]["entity"] == "vendor"
+    assert sent
+    stages = [row.stage for row in (await db.execute(select(AssistantUsage))).scalars()]
+    assert "plan" in stages
