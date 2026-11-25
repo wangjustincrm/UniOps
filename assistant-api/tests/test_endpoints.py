@@ -122,3 +122,30 @@ async def test_a_question_is_planned_queried_and_told(client, services, db, monk
     assert sent
     stages = [row.stage for row in (await db.execute(select(AssistantUsage))).scalars()]
     assert "plan" in stages
+
+
+@pytest.mark.parametrize("message,said", [
+    ("How many journal vouchers are there?", "Finance data could not be read just now"),
+    ("有多少张凭证？", "财务数据现在读不到")])
+async def test_what_could_not_be_read_is_not_said_to_be_missing(client, services, db, monkeypatch, message, said):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+
+    async def create(**kw):
+        usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        names = {t["name"] for t in kw.get("tools") or []}
+        if "run_query" in names:
+            block = SimpleNamespace(type="tool_use", name="cannot_answer", id="1",
+                                    input={"reason": "not_in_data", "explanation": "That is not in my data."})
+        elif names:
+            block = SimpleNamespace(type="tool_use", name="not_a_rule_question", id="1", input={})
+        else:
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="(told)")], stop_reason="end_turn", usage=usage)
+        return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage)
+    monkeypatch.setattr(assistant_llm, "_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    h = signed_in(uuid.uuid4())
+    r = (await client.post(P + "/chat", headers=h, json={"message": message})).json()
+    assert r["kind"] == "cannot_answer" and said not in r["answer"] and "unavailable" not in r
+    services.down = {"finance"}
+    r = (await client.post(P + "/chat", headers=h, json={"message": message})).json()
+    assert r["kind"] == "cannot_answer" and r["unavailable"] == ["finance"], r
+    assert said in r["answer"]

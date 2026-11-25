@@ -292,7 +292,8 @@ async def _chat(body: ChatRequest, port, user: dict,
 async def _route(body: ChatRequest, port, user: dict,
                  part: dict | None = None) -> dict:
     app = body.context.app if body.context else None
-    schema = (await port.ask("schema"))["entities"]
+    said = await port.ask("schema")
+    schema, missing = said["entities"], said.get("unavailable")
     # Entities this app's assistant does not use (ISS-0015: Finance's AP copy
     # of the invoices is kept out of EPMS).
     if app:
@@ -300,6 +301,8 @@ async def _route(body: ChatRequest, port, user: dict,
     if not schema:
         # No visible entities at all. Say so rather than letting the planner
         # hallucinate against an empty schema.
+        if missing:
+            raise assistant_port.DataUnavailable(", ".join(missing))
         return {
             "_fixed_text": True, "answer": "You do not currently have access to any purchasing data "
                       "I can query.",
@@ -357,6 +360,8 @@ async def _route(body: ChatRequest, port, user: dict,
             return said
     out = await _planned(body, port, user, part, schema, context, actor,
                          history, me, exchanges)
+    if missing and out.get("kind") == "cannot_answer":
+        out = await _said_unreadable(out, missing, body.message)
     if pinned and isinstance(out.get("answer"), str):
         # A document is named as well: its own answer, under the rule's.
         lead, _ = await port.ask(
@@ -364,6 +369,23 @@ async def _route(body: ChatRequest, port, user: dict,
         if lead:
             out = {**out, "answer": lead + "\n\n" + out["answer"]}
     return out
+
+
+_MODULE_DATA = {"finance": ("Finance data", "财务数据"), "budget": ("Budget data", "预算数据"),
+                "mrp": ("MRP data", "MRP 数据"), "mdm": ("Master data", "主数据")}
+
+
+async def _said_unreadable(out: dict, missing: list[str], message: str) -> dict:
+    """"I cannot answer that", when part of the data was not on offer because its
+    module could not be reached: said, so it does not read as data UniOps lacks."""
+    names = [_MODULE_DATA.get(m, (f"{m} data", f"{m} 数据")) for m in missing]
+    en = (", ".join(n for n, _ in names) + " could not be read just now, so a question "
+          "about it cannot be answered at the moment — please try again later.")
+    zh = "、".join(n for _, n in names) + "现在读不到，相关的问题暂时答不了，请稍后再试。"
+    # A code-written reply is put in the person's language whole (_finish).
+    said = en if out.get("_fixed_text") else await _in_language(en, zh, message)
+    return {**out, "answer": "\n\n".join(p for p in (out.get("answer"), said) if p),
+            "unavailable": list(missing)}
 
 
 async def _answer_pinned(port, message: str, rule_ids: list[str]) -> dict | None:

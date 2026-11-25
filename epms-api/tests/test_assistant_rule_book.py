@@ -241,6 +241,8 @@ async def test_the_schema_is_every_modules_part_in_the_registrys_order(monkeypat
     _answering(monkeypatch, handler)
     got = [e["name"] for e in (await _port("abc").ask("schema"))["entities"]]
     assert got == [n for n in REGISTRY if n in {"payment_record", "budget_plan", "purchase_request", "vendor"}]
+    assert "unavailable" not in await _port("abc").ask("schema")
+    asked = asked[:5]
     assert len(asked) == 5 and all(m == "GET" and url.endswith("/assistant-data/schema") and t == "Bearer abc"
                                    for m, url, t in asked)
 
@@ -254,7 +256,7 @@ async def test_a_module_that_is_down_is_left_out_but_not_epms(monkeypatch):
                                   else {"entities": []})
         return handler
     _answering(monkeypatch, down("finance", "8007"))
-    assert [e["name"] for e in (await _port().ask("schema"))["entities"]] == ["vendor"]
+    assert await _port().ask("schema") == {"entities": [{"name": "vendor"}], "unavailable": ["budget", "finance"]}
     _answering(monkeypatch, down(":8000"))
     with pytest.raises(assistant_port.DataUnavailable):
         await _port().ask("schema")

@@ -129,12 +129,12 @@ def owners() -> dict[str, str]:
     return _owners
 
 
-async def refresh(port: "HttpPort") -> None:
+async def refresh(port: "HttpPort", again: bool = False) -> None:
     """Read the modules' definitions again when they are old — at the start of a request.
     A module that cannot be reached keeps what it last defined; with nothing ever read
-    from EPMS there is no assistant."""
+    from EPMS there is no assistant. `again`: whatever their age."""
     global _owners, _read_at, _complete
-    if _read_at and time.monotonic() - _read_at < (_KEPT_SECONDS if _complete else _PARTIAL_KEPT_SECONDS):
+    if not again and _read_at and time.monotonic() - _read_at < (_KEPT_SECONDS if _complete else _PARTIAL_KEPT_SECONDS):
         return
 
     async def part(module: str):
@@ -236,7 +236,7 @@ class HttpPort:
 
     async def _own_schema(self, app: str | None = None) -> dict:
         """What the caller may query, each module's own part, in the registry's order.
-        A module that cannot be reached is left out: its data is not offered."""
+        A module that cannot be reached is left out, and named: its data is not offered."""
         async def part(module: str) -> list[dict]:
             try:
                 return (await self._send("GET", module, "schema",
@@ -245,12 +245,17 @@ class HttpPort:
                 if module == "epms":
                     raise
                 log.warning("assistant | %s could not say what may be queried there", module)
+                missing.append(module)
                 return []
+        missing: list[str] = []
         parts = await asyncio.gather(*(part(m) for m in _DATA_MODULES))
+        if any(e["name"] not in REGISTRY for p in parts for e in p):
+            # A module back since the definitions were read, or with something new.
+            await refresh(self, again=True)
         order = {name: n for n, name in enumerate(REGISTRY)}
-        # One defined since the definitions were read is not offered yet.
         return {"entities": sorted((e for p in parts for e in p if e["name"] in order),
-                                   key=lambda e: order[e["name"]])}
+                                   key=lambda e: order[e["name"]]),
+                **({"unavailable": sorted(missing)} if missing else {})}
 
     async def _own_rule_book(self) -> dict:
         """Every module's part of the rule book as one, and whose part is missing."""

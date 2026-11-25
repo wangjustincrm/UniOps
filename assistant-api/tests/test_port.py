@@ -128,11 +128,24 @@ async def test_the_schema_is_every_modules_part_in_order_and_one_that_is_down_is
     assert [e["name"] for e in got["entities"]] == list(REGISTRY)
     assert sorted(services.paths()) == ["schema"] * 5
     services.down = {"mdm"}
-    assert "material" not in [e["name"] for e in (await port().ask("schema", app="epms"))["entities"]]
+    assert "unavailable" not in got
+    got = await port().ask("schema", app="epms")
+    assert "material" not in [e["name"] for e in got["entities"]] and got["unavailable"] == ["mdm"]
     assert "schema?app=epms" in services.paths("epms")
     services.down = {"epms"}
     with pytest.raises(assistant_port.DataUnavailable):
         await port().ask("schema")
+
+
+async def test_a_module_that_is_back_is_offered_at_once(services):
+    services.down = {"finance"}
+    await assistant_port.refresh(port())
+    got = await port().ask("schema")
+    assert got["unavailable"] == ["finance"] and "payment_record" not in REGISTRY
+    services.down = set()
+    got = await port().ask("schema")
+    assert "unavailable" not in got and [e["name"] for e in got["entities"]] == list(REGISTRY)
+    assert "payment_record" in REGISTRY and assistant_port.owners()["payment_record"] == "finance"
 
 
 async def test_the_book_is_the_services_own_and_says_whose_part_is_missing(services):

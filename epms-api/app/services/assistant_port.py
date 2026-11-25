@@ -220,7 +220,7 @@ class HttpPort(DirectPort):
 
     async def _schema(self) -> dict:
         """What the caller may query, each module's own part, in the registry's order.
-        A module that cannot be reached is left out: its data is not offered."""
+        A module that cannot be reached is left out, and named: its data is not offered."""
         async def part(module: str) -> list[dict]:
             try:
                 return (await self._send("GET", module, "schema"))["entities"]
@@ -228,10 +228,13 @@ class HttpPort(DirectPort):
                 if module == "epms":
                     raise
                 log.warning("assistant | %s could not say what may be queried there", module)
+                missing.append(module)
                 return []
+        missing: list[str] = []
         parts = await asyncio.gather(*(part(m) for m in dict.fromkeys(owners().values())))
         order = {name: n for n, name in enumerate(REGISTRY)}
-        return {"entities": sorted((e for p in parts for e in p), key=lambda e: order[e["name"]])}
+        return {"entities": sorted((e for p in parts for e in p), key=lambda e: order[e["name"]]),
+                **({"unavailable": sorted(missing)} if missing else {})}
 
     async def _rule_book(self) -> dict:
         """Every module's part of the rule book as one, and whose part is missing."""
