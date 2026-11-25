@@ -202,8 +202,11 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
     (ISS-0001). They are marked `_fixed_text` where they are written.
     """
     port = assistant_port.of(db, user=user, token=token)
-    await rule_book.refresh(port)
-    out = await _chat(body, port, user)
+    try:
+        await rule_book.refresh(port)
+        out = await _chat(body, port, user)
+    except assistant_port.DataUnavailable as exc:
+        out = await _unreadable(exc.modules, body.message)
     return await _finish(out, body.message)
 
 
@@ -302,7 +305,7 @@ async def _route(body: ChatRequest, port, user: dict,
         # No visible entities at all. Say so rather than letting the planner
         # hallucinate against an empty schema.
         if missing:
-            raise assistant_port.DataUnavailable(", ".join(missing))
+            raise assistant_port.DataUnavailable(*missing)
         return {
             "_fixed_text": True, "answer": "You do not currently have access to any purchasing data "
                       "I can query.",
@@ -377,16 +380,28 @@ async def _route(body: ChatRequest, port, user: dict,
 
 _MODULE_DATA = {"epms": ("Procurement (EPMS) data", "采购（EPMS）数据"),
                 "finance": ("Finance data", "财务数据"), "budget": ("Budget data", "预算数据"),
-                "mrp": ("MRP data", "MRP 数据"), "mdm": ("Master data", "主数据")}
+                "mrp": ("MRP data", "MRP 数据"), "mdm": ("Master data", "主数据"),
+                "oa": ("OA data", "OA 数据")}
+
+
+def _unreadable_words(missing: list[str]) -> tuple[str, str]:
+    names = [_MODULE_DATA.get(m, (f"{m} data", f"{m} 数据")) for m in missing]
+    return (", ".join(n for n, _ in names) + " could not be read just now, so a question "
+            "about it cannot be answered at the moment — please try again later.",
+            "、".join(n for _, n in names) + "现在读不到，相关的问题暂时答不了，请稍后再试。")
+
+
+async def _unreadable(missing: list[str], message: str) -> dict:
+    """The whole reply to a question whose data could not be read, in its language."""
+    return {"answer": await _in_language(*_unreadable_words(missing), message),
+            "kind": "cannot_answer", "reason": "unavailable", "unavailable": list(missing),
+            "query": None, "sources": None}
 
 
 async def _said_unreadable(out: dict, missing: list[str], message: str) -> dict:
     """"I cannot answer that", when part of the data was not on offer because its
     module could not be reached: said, so it does not read as data UniOps lacks."""
-    names = [_MODULE_DATA.get(m, (f"{m} data", f"{m} 数据")) for m in missing]
-    en = (", ".join(n for n, _ in names) + " could not be read just now, so a question "
-          "about it cannot be answered at the moment — please try again later.")
-    zh = "、".join(n for _, n in names) + "现在读不到，相关的问题暂时答不了，请稍后再试。"
+    en, zh = _unreadable_words(missing)
     # A code-written reply is put in the person's language whole (_finish).
     said = en if out.get("_fixed_text") else await _in_language(en, zh, message)
     return {**out, "answer": "\n\n".join(p for p in (out.get("answer"), said) if p),
@@ -2004,6 +2019,8 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
         try:
             out = await _chat(one, port, user,
                               part={"index": i, "of": len(parts), "whole": body.message})
+        except assistant_port.DataUnavailable as exc:
+            out = await _unreadable(exc.modules, question)
         except HTTPException as exc:
             # One part failing must not lose the others' answers.
             out = {"_fixed_text": True, "kind": "cannot_answer", "reason": "unavailable",

@@ -198,3 +198,31 @@ async def test_without_epms_another_modules_question_is_answered(client, service
     r = await client.post(P + "/chat", headers=signed_in(), json={
         "message": "Do I need a receipt for a mileage claim? mileage receipt", "context": {"app": "oa"}})
     assert r.status_code == 200 and "No receipt." in r.json()["answer"]
+
+
+@pytest.mark.parametrize("message,said", [
+    ("How much budget is left?", "Budget data could not be read just now"),
+    ("预算还剩多少？", "预算数据现在读不到")])
+async def test_an_answer_that_could_not_be_read_is_said_in_the_questions_language(
+        client, services, db, monkeypatch, message, said):
+    services.answers[("epms", "answer/caller")] = {"name": "A", "primary_role": "Requester"}
+    services.down = {"budget"}
+
+    async def create(**kw):
+        usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        block = SimpleNamespace(type="tool_use", name="budget_vs_actual", id="1",
+                                input={"fiscal_year": 2026, "through_month": 10})
+        return SimpleNamespace(content=[block], stop_reason="tool_use", usage=usage)
+    monkeypatch.setattr(assistant_llm, "_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    r = await client.post(P + "/chat", headers=signed_in(uuid.uuid4()), json={"message": message})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["kind"], out["reason"], out["unavailable"]) == ("cannot_answer", "unavailable", ["budget"])
+    assert said in out["answer"]
+
+
+async def test_an_oa_question_with_oa_down_is_said(client, services):
+    services.down = {"oa"}
+    r = await client.post(P + "/chat", headers=signed_in(), json={
+        "message": "报里程需要收据吗？", "context": {"app": "oa"}})
+    assert r.status_code == 200 and "OA 数据现在读不到" in r.json()["answer"]

@@ -42,8 +42,9 @@ QueryTimedOut = cq.QueryTimedOut
 class DataUnavailable(HTTPException):
     """A module that should have answered could not be reached."""
 
-    def __init__(self, module: str):
-        super().__init__(status_code=503, detail=f"{module} data could not be read just now")
+    def __init__(self, *modules: str):
+        super().__init__(status_code=503, detail=f"{', '.join(modules)} data could not be read just now")
+        self.modules = list(modules)
 
 
 class DataPort(Protocol):
@@ -151,7 +152,7 @@ async def refresh(port: "HttpPort", again: bool = False) -> None:
     read = dict(await asyncio.gather(*(part(m) for m in _DATA_MODULES)))
     _owners = ontology.install({m: raw for m, raw in read.items() if raw is not None})
     if not _owners:
-        raise DataUnavailable("every module's")
+        raise DataUnavailable(*_DATA_MODULES)
     _read_at, _complete = time.monotonic(), None not in read.values()
 
 
@@ -280,7 +281,7 @@ class HttpPort:
             books.append({part: [x for x in rows if module != "epms" or x["area"] not in _RULES_OF]
                           for part, rows in book.items()})
         if not books:
-            raise DataUnavailable(", ".join(missing))
+            raise DataUnavailable(*missing)
         return {**merged(books), **({"missing": missing} if missing else {})}
 
     async def _own_rules(self, areas: list[str]) -> dict:
@@ -299,7 +300,7 @@ class HttpPort:
             found.update((a["area"], a) for a in said["areas"])
             unavailable += said["unavailable"]
         if down and not found:
-            raise DataUnavailable(", ".join(down))
+            raise DataUnavailable(*down)
         return {"areas": [found[a] for a in dict.fromkeys(areas) if a in found], "unavailable": unavailable}
 
     # ── This service's own ───────────────────────────────────────────────────

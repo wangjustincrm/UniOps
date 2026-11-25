@@ -50,8 +50,9 @@ QueryTimedOut = cq.QueryTimedOut
 class DataUnavailable(HTTPException):
     """A module that should have answered could not be reached."""
 
-    def __init__(self, module: str):
-        super().__init__(status_code=503, detail=f"{module} data could not be read just now")
+    def __init__(self, *modules: str):
+        super().__init__(status_code=503, detail=f"{', '.join(modules)} data could not be read just now")
+        self.modules = list(modules)
 
 
 class DataPort(Protocol):
