@@ -171,6 +171,11 @@ class Link:
     local: str   # column on THIS entity's model
     remote: str  # column on the target's model
     label: str
+    # Walked by anyone who may see this entity, whatever the far side needs (`open: true`
+    # in the ontology): only for what a row is booked to, named as the pages name it to
+    # the same people — a budget's cost centre code. Every other link leads only to what
+    # the caller may see (engine._refuse_unseen, ISS-0288).
+    open: bool = False
 
 
 @dataclass(frozen=True)
@@ -437,7 +442,7 @@ def _build_entity(name: str, spec: dict, models: dict[str, type],
                  f"{lspec.get('local')!r}")
         links[lname] = Link(name=lname, target=lspec["target"], cardinality=card,
                             local=lspec["local"], remote=lspec["remote"],
-                            label=lspec.get("label", lname))
+                            label=lspec.get("label", lname), open=lspec.get("open") is True)
 
     return Entity(
         name=name, model=model, label=spec["label"], perm_key=perm_keys,

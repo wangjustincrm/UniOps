@@ -82,6 +82,8 @@ entities:
         local: cost_center_id
         remote: id
         label: "The cost centre it belongs to"
+        # Open (ISS-0288): the code and name of the cost centre a row of this entity is booked to, as the Budget Dashboard shows them to the same people.
+        open: true
       lines:
         target: budget_plan_line
         cardinality: one_to_many
@@ -153,6 +155,8 @@ entities:
         local: cost_center_id
         remote: id
         label: "The cost centre"
+        # Open (ISS-0288): the code and name of the cost centre a row of this entity is booked to, as the Budget Dashboard shows them to the same people.
+        open: true
       account:
         target: budget_account
         cardinality: many_to_one

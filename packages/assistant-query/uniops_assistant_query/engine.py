@@ -886,6 +886,22 @@ def _serialise(value: Any) -> Any:
     return str(value)
 
 
+def _refuse_unseen(hops: list, scope: dict) -> None:
+    """A link leads only to what the caller may see (PRD AST-002) — the rule the schema
+    offers links by, checked where the query runs.
+
+    The row scope is not enough: an entity gated by its permission alone has none, and
+    through a link its rows came back whole. Someone without View Finance could not ask
+    for payments, but could count the payment applications with a payment of at least a
+    given amount, and so read the amounts (ISS-0288).
+    """
+    perms = scope.get("perms") or {}
+    for source, link, target in hops:
+        if not link.open and not may_view(target, perms):
+            _reject(f"'{link.name}' on {source.name} leads to {target.name}, which this "
+                    f"user has no permission to view. Leave it out.")
+
+
 async def _apply_hops(db: AsyncSession, stmt, hops: list, scope: dict):
     """LEFT JOIN each relationship, and scope the far side as its own entity.
 
@@ -1026,6 +1042,7 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
     stmt, applied_excludes = _apply_amount_excludes(stmt, entity, clauses, hops, request)
     local_clauses, many_groups = _split_many(entity, clauses)
     stmt = _apply_where(stmt, entity, local_clauses, hops)
+    _refuse_unseen([hop for path, _ in many_groups for hop in path], scope)
     stmt = await _apply_many(db, stmt, entity, many_groups, scope)
     stmt = _apply_period(stmt, entity, request.get("period"), hops)
 
@@ -1060,6 +1077,7 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
             _refuse_many(entity, name, path, "order_by")
             hops.extend(path)
 
+    _refuse_unseen(hops, scope)
     stmt = await _apply_hops(db, stmt, hops, scope)
 
     if group_cols:

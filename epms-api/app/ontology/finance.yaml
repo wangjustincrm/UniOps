@@ -188,18 +188,24 @@ entities:
         local: cost_center_id
         remote: id
         label: "The cost centre it was charged to"
+        # Open (ISS-0288): what the line is booked to, by code and name, as the Finance pages show it to the same people.
+        open: true
       department:
         target: department
         cardinality: many_to_one
         local: department_id
         remote: id
         label: "The department it was charged to"
+        # Open (ISS-0288): what the line is booked to, by code and name, as the Finance pages show it to the same people.
+        open: true
       budget_account:
         target: budget_account
         cardinality: many_to_one
         local: income_expense_item_id
         remote: id
         label: "The budget account (NC 收支项目) it counts against"
+        # Open (ISS-0288): what the line is booked to, by code and name, as the Finance pages show it to the same people.
+        open: true
 
   nc_cost_center_map:
     table: budget_actual_cc_map

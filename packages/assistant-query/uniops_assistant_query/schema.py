@@ -113,7 +113,9 @@ def definitions(only: frozenset[str] | set[str] | None = None) -> dict:
         "name": e.name, **{k: getattr(e, k) for k in _KEPT},
         "fields": {n: dataclasses.asdict(f) for n, f in e.fields.items()},
         "metrics": {n: dataclasses.asdict(m) for n, m in e.metrics.items()},
-        "links": {n: {"target": ln.target, "cardinality": ln.cardinality, "label": ln.label}
+        # `open` only where it is set: a reader that does not know it reads the rest as before.
+        "links": {n: {"target": ln.target, "cardinality": ln.cardinality, "label": ln.label,
+                      **({"open": True} if ln.open else {})}
                   for n, ln in e.links.items()},
     } for e in REGISTRY.values() if only is None or e.name in only]}
 
@@ -134,4 +136,5 @@ def entity_of(raw: dict) -> Entity:
         fields={n: _from(Field, f) for n, f in raw["fields"].items()},
         metrics={n: _from(Metric, m) for n, m in raw["metrics"].items()},
         links={n: Link(name=n, target=ln["target"], cardinality=ln["cardinality"],
-                       local="", remote="", label=ln["label"]) for n, ln in raw["links"].items()})
+                       local="", remote="", label=ln["label"], open=ln.get("open") is True)
+               for n, ln in raw["links"].items()})
