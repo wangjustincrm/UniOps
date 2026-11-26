@@ -15,6 +15,9 @@ turns") and let the model apply it — the failure we saw was CJK drifting, and
 an explicit "reply in Spanish/English" request is matched outright.
 """
 import re
+from datetime import date
+
+from app.core.display_dates import text_date
 
 _HAN = re.compile(r"[一-鿿㐀-䶿]")
 _KANA = re.compile(r"[぀-ヿ]")
@@ -28,6 +31,9 @@ _EXPLICIT = (
     (re.compile(r"(用|以)?(中文|汉语|普通话)(回答|回复|说)|in chinese", re.I), "Chinese (Simplified)"),
     (re.compile(r"en español|in spanish|(用|以)?西班牙语(回答|回复)?", re.I), "Spanish"),
     (re.compile(r"en français|in french|(用|以)?法语(回答|回复)?", re.I), "French"),
+    (re.compile(r"auf deutsch|in german|(用|以)?德语(回答|回复)?", re.I), "German"),
+    (re.compile(r"日本語で|in japanese|(用|以)?日语(回答|回复)?", re.I), "Japanese"),
+    (re.compile(r"한국어로|in korean|(用|以)?韩语(回答|回复)?", re.I), "Korean"),
 )
 
 
@@ -44,7 +50,127 @@ def detect(message: str) -> str | None:
         return "Japanese"
     if _HAN.search(text):
         return "Chinese (Simplified)"
-    return None
+    return latin_language(text)
+
+
+# Latin-script languages, told apart by their small words and their letters. An
+# English question was answered in German once, left to the model (ISS-0264).
+# Unclear (a document number alone, two words) stays None: the model decides.
+_LATIN_WORDS: dict[str, frozenset] = {
+    "English": frozenset(
+        "the an is are was were be been what which who whom how when why where does do did can "
+        "could would should will of to in on for with by from and or it this that my our your has "
+        "have had i any all there please".split()),
+    "French": frozenset(
+        "le la les des du de est sont une un pour avec quelle quel quels quelles comment pourquoi "
+        "qui que quoi mon ma mes je puis peux pas ne sur dans au aux où été être votre vos nous".split()),
+    "Spanish": frozenset(
+        "el los las del es son una un para con cómo como qué que cuál cuáles quién por mi mis "
+        "puedo está están fue se en y no al dónde cuándo".split()),
+    "German": frozenset(
+        "der die das den dem des ist sind wurde wie was wer wann warum ich mein meine meinen nicht "
+        "und mit für von auf kann können ein eine einen wo".split()),
+}
+_LATIN_LETTERS = (("French", re.compile(r"[éèêëàâçîïôûœ]", re.I)),
+                  ("Spanish", re.compile(r"[ñ¿¡áíóú]", re.I)),
+                  ("German", re.compile(r"[äöüß]", re.I)))
+
+
+def latin_language(text: str) -> str | None:
+    words = re.findall(r"[a-zà-öø-ÿß]+", (text or "").lower())
+    score = {lang: sum(1 for w in words if w in small) for lang, small in _LATIN_WORDS.items()}
+    for lang, letters in _LATIN_LETTERS:
+        if letters.search(text or ""):
+            score[lang] += 2
+    ranked = sorted(score.items(), key=lambda kv: kv[1], reverse=True)
+    best, runner = ranked[0], ranked[1]
+    return best[0] if best[1] >= 2 and best[1] > runner[1] else None
+
+
+# ── Dates as the screens show them (ISS-0266, UI-DATE-002) ────────────────────
+#
+# The sentences code writes already say 2026-NOV-12; the model wrote 2026-10-19,
+# "2026 年 9 月 28 日", "19/10/2026" or "October 19, 2026" in the same answer. A
+# document number (PR-20261023-0002, INV-2026-0631) is never a date here.
+
+_MONTH_WORD = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+               r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_MONTH_NO = {m: i for i, m in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_ISO_DATE = re.compile(
+    r"(?<![\w./-])(\d{4})-(\d{2})-(\d{2})"
+    r"(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?![\w/]|-\d)")
+_ZH_DATE = re.compile(
+    r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日"
+    r"(?:(\s*(?:至|到|~|-|–|—)\s*)(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日)?")
+_EN_MONTH_FIRST = re.compile(rf"(?<![\w])\b{_MONTH_WORD}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})(?!\d)", re.I)
+_EN_DAY_FIRST = re.compile(rf"(?<![\w/])(\d{{1,2}})(?:st|nd|rd|th)?\s+{_MONTH_WORD}\.?,?\s+(\d{{4}})(?!\d)", re.I)
+_DAY_MONTH_YEAR = re.compile(r"(?<![\w/.-])(\d{1,2})/(\d{1,2})/(\d{4})(?![\w/])")
+
+
+def _day(y, m, d) -> str | None:
+    try:
+        return text_date(date(int(y), int(m), int(d)).isoformat())
+    except ValueError:
+        return None
+
+
+def uniform_dates(text: str) -> str:
+    """Every date in `text` as 2026-NOV-12 (a time as 2026-NOV-12 14:30)."""
+    if not text:
+        return text
+
+    def iso(m):
+        day = _day(m.group(1), m.group(2), m.group(3))
+        if day is None:
+            return m.group(0)
+        return f"{day} {m.group(4)}:{m.group(5)}" if m.group(4) else day
+
+    def zh(m):
+        first = _day(m.group(1), m.group(2), m.group(3))
+        if first is None:
+            return m.group(0)
+        if not m.group(4):
+            return first
+        second = _day(m.group(5) or m.group(1), m.group(6), m.group(7))
+        return f"{first}{m.group(4).strip()}{second}" if second else m.group(0)
+
+    def month_first(m):
+        return _day(m.group(3), _MONTH_NO[m.group(1)[:3].lower()], m.group(2)) or m.group(0)
+
+    def day_first(m):
+        return _day(m.group(3), _MONTH_NO[m.group(2)[:3].lower()], m.group(1)) or m.group(0)
+
+    def dmy(m):
+        return _day(m.group(3), m.group(2), m.group(1)) or m.group(0)
+
+    text = _ISO_DATE.sub(iso, text)
+    text = _ZH_DATE.sub(zh, text)
+    text = _EN_MONTH_FIRST.sub(month_first, text)
+    text = _EN_DAY_FIRST.sub(day_first, text)
+    return _DAY_MONTH_YEAR.sub(dmy, text)
+
+
+def needs_english_route(language: str | None) -> bool:
+    """A language with no rules written in it: the question goes by its English
+    restatement and the English reply is rendered in it (ISS-0263, the plan's
+    "以英文为准")."""
+    return language not in (None, "English", "Chinese (Simplified)")
+
+
+def already_in(text: str, language: str | None) -> bool:
+    """Whether `text` is written in `language` already."""
+    text = text or ""
+    if language == "Chinese (Simplified)":
+        return bool(_HAN.search(text)) and not _KANA.search(text) and not _HANGUL.search(text)
+    if language == "Japanese":
+        return bool(_KANA.search(text))
+    if language == "Korean":
+        return bool(_HANGUL.search(text))
+    if _HAN.search(text) or _KANA.search(text) or _HANGUL.search(text):
+        return False
+    found = latin_language(text)
+    return found == language or (language == "English" and found is None)
 
 
 def is_language_only_request(message: str) -> bool:
@@ -59,11 +185,12 @@ def is_language_only_request(message: str) -> bool:
         rest = _FILLER.sub("", pattern.sub("", text))
         # Whatever is left once the request and the politeness are gone must be
         # punctuation — any word left over is a question of its own.
-        return not re.search(r"[A-Za-z一-鿿]", rest)
+        return not re.search(r"[A-Za-z一-鿿぀-ヿ가-힯]", rest)
     return False
 
 
-_FILLER = re.compile(r"请|麻烦|再|一下|吧|呢|please|again|can you|could you|answer|reply|responde|contesta|répondez|réponds", re.I)
+_FILLER = re.compile(r"请|麻烦|再|一下|吧|呢|please|again|can you|could you|answer|reply|responde|contesta|répondez|réponds|"
+                     r"bitte|antworte\w*|答えて|ください|お願いします|답해\s*주세요|해\s*주세요|답해", re.I)
 
 
 # ── Fixed Chinese terms for roles and documents (ISS-0007) ────────────────────

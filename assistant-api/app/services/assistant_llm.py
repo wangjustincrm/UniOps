@@ -2000,6 +2000,13 @@ You are helping a colleague who may never have been trained on this system.
 - Never invent a step, a role, a rule, a task, a module, or a field. If a type
   has no requirement beyond what every type has, say that plainly — "nothing
   extra" is an answer, and inventing a distinction to fill the row is not.
+- When `kind` is "rules" or "process": first write what answers the question —
+  the conclusion, the steps and who does each, the exceptions, any number, date
+  or document number. Reasons, background, rule numbers (BUD-004, PP-008 …) and
+  examples, if you give any, go together in ONE last paragraph that begins with
+  "Background:" (in Chinese "背景："; in another language its own word for it,
+  then a colon). Never put a step, a person who acts, an exception or a figure
+  in that paragraph, and write none when there is nothing of that kind.
 """
 
 
@@ -2169,6 +2176,43 @@ def conclusion_of(text: str) -> str | None:
     without a model — else None."""
     m = _CONCLUSION.match(text or "")
     return {"it depends": "depends"}.get(m.group(1).lower(), m.group(1).lower()) if m else None
+
+
+# ── A question in another language, restated in English (ISS-0263) ──────────
+#
+# The rules, the routes and the words that pick them are written in English and
+# Chinese. A French question that named a reminder in French matched none of them
+# and got the list of topics, or the right topic with nothing in it. It is
+# restated once, and goes by its English everywhere; the reply is rendered back.
+
+_RESTATE_SYSTEM = """\
+You restate a colleague's question in plain English so that it can be answered
+from rules and data that are written in English. Keep its meaning exactly: every
+condition, every "not", every question it asks, in the same order. Keep exactly
+as written every number, amount, date, document number (PR-…, PO-…, PA-…, INV-…,
+GR-…, AGR-…, EXP-…, TRA-…), code, person's or company's name, and every name of
+something on the screen (a button, a page, a status, a column). Do not answer
+it, add to it, explain it or comment on it. Write only the English question.
+"""
+
+
+async def restate_in_english(message: str) -> str:
+    """The question in English, as the person meant it; "" when none came back."""
+    import anthropic
+
+    try:
+        resp = await _client().messages.create(
+            model=MODEL, max_tokens=600, temperature=0, system=_RESTATE_SYSTEM,
+            messages=[{"role": "user", "content": message}])
+    except anthropic.APIConnectionError as exc:
+        raise LlmUnavailable(f"Could not reach the model: {exc}") from exc
+    except anthropic.RateLimitError as exc:
+        raise LlmUnavailable("The shared API quota is exhausted right now") from exc
+    except anthropic.APIStatusError as exc:
+        log.error("restating in English failed %s: %s", exc.status_code, exc.message)
+        raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
+    _log_usage("restate_in_english", resp)
+    return strip_markup("".join(b.text for b in resp.content if b.type == "text")).strip()
 
 
 async def render_fixed_reply(text: str, question: str, language: str | None,

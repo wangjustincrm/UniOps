@@ -390,7 +390,7 @@ function MessageRow({
       >
         {/* Replies are Markdown (ISS-0012: "**Issued**" and raw "| … |" tables
             were shown as typed). Errors are our own text and stay plain. */}
-        {message.error ? message.text : <Markdown text={message.text} resultRows={resultRows(reply)} />}
+        {message.error ? message.text : <AnswerText text={message.text} reply={reply} />}
       </div>
       {reply?.preflight && <GateList preflight={reply.preflight} />}
       {reply?.workflow && <Chain workflow={reply.workflow} />}
@@ -416,6 +416,47 @@ function MessageRow({
             <Evidence reply={part} />
           </div>
         ))}
+    </div>
+  )
+}
+
+/**
+ * The reply's text, with its background folded behind "More details" when the
+ * server split it into layers. Folding is display only: `text` (the whole
+ * answer) is what history and everything else keep using.
+ *
+ * Only the top-level layers apply. A reply of several parts is shown as one
+ * text (`answer` holds them all); its parts add only their evidence and export
+ * below it, so a part's own layers have no text of the part's to fold.
+ *
+ * Each message is its own instance, so every new answer starts folded.
+ */
+function AnswerText({ text, reply }: { text: string; reply?: AssistantReply }) {
+  const [open, setOpen] = React.useState(false)
+  const id = React.useId()
+  const rows = resultRows(reply)
+  const layers = reply?.layers
+  if (!layers || !layers.more?.trim()) return <Markdown text={text} resultRows={rows} />
+
+  return (
+    <div className="space-y-2">
+      <Markdown text={layers.shown} resultRows={rows} />
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={id}
+        className="flex items-center gap-1 rounded text-xs text-fg-muted hover:text-fg-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      >
+        <ChevronDown
+          className={cn('h-3 w-3 transition-transform', open && 'rotate-180')}
+          aria-hidden
+        />
+        {open ? 'Hide details' : 'More details'}
+      </button>
+      <div id={id} hidden={!open}>
+        {open && <Markdown text={layers.more} resultRows={rows} />}
+      </div>
     </div>
   )
 }

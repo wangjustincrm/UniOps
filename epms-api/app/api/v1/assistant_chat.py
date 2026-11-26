@@ -219,18 +219,84 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
     (ISS-0001). They are marked `_fixed_text` where they are written.
     """
     port = assistant_port.of(db, user=user, token=token)
+    asked, english = body, None
     try:
         await rule_book.refresh(port)
-        out = await _chat(body, port, user)
+        if (same := await _same_answer_in(body)) is not None:
+            return await _finish(same, body.message)
+        if (english := await _english_of(body)) is not None:
+            asked = body.model_copy(update={"message": english})
+        out = await _chat(asked, port, user)
     except assistant_port.DataUnavailable as exc:
-        out = await _unreadable(exc.modules, body.message)
+        out = await _unreadable(exc.modules, asked.message)
     except assistant_port.Refused as exc:
         out = _refused(exc)
     except HTTPException:
         raise
     except Exception:  # noqa: BLE001 — see _failed
         out = await _failed(port)
-    return await _finish(out, body.message)
+    out = await _finish(out, asked.message)
+    if english is not None:
+        out = await _in_their_language(out, body.message, english)
+    return out
+
+
+async def _same_answer_in(body: ChatRequest) -> dict | None:
+    """"Answer in English" / "用中文回答" and nothing else: the previous answer in
+    that language, not a new one (PRD AST-009; ISS-0264: a list of every rule of
+    the area came back, twice). None when there is no previous answer."""
+    if not reply_language.is_language_only_request(body.message):
+        return None
+    turns = _answered_exchanges(body.history or [])
+    if not turns:
+        return None
+    last = turns[-1]
+    language = reply_language.detect(body.message)
+    text = last.text
+    if not reply_language.already_in(text, language):
+        try:
+            text = (await assistant_llm.render_fixed_reply(text, body.message, language))["text"] or text
+        except assistant_llm.LlmUnavailable:
+            pass    # the answer as it was is still the answer
+    return {"answer": text, "kind": "answer", "reason": "same_answer_in_another_language",
+            "query": last.query, "sources": None}
+
+
+async def _english_of(body: ChatRequest) -> str | None:
+    """The question in English when it is in a language the rules are not written
+    in (ISS-0263, ISS-0249, ISS-0262); None to take it as it is — English, Chinese,
+    unclear, the model unreachable, or a restatement that lost a document number."""
+    if not reply_language.needs_english_route(reply_language.detect(body.message)):
+        return None
+    try:
+        english = await assistant_llm.restate_in_english(body.message)
+    except assistant_llm.LlmUnavailable:
+        return None
+    if not english or len(english) > 2000:
+        return None
+    named = {n for _p, n, *_ in doc_numbers.find_all(body.message)} | set(oa_guide.numbers(body.message))
+    kept = {n for _p, n, *_ in doc_numbers.find_all(english)} | set(oa_guide.numbers(english))
+    return english if named <= kept else None
+
+
+async def _in_their_language(out: dict, message: str, english: str) -> dict:
+    """The English reply in the asker's language: names, figures and identifiers
+    kept and the conclusion checked, paragraph by paragraph; a paragraph that
+    fails that stays in English (assistant_llm.render_fixed_reply)."""
+    language = reply_language.detect(message)
+    if isinstance(out.get("answer"), str) and out["answer"].strip():
+        # What folds is decided on the English, where "Background:" is written;
+        # a translation keeps the paragraphs, one for one.
+        flags = _fold_flags(out["answer"]) if out.get("layers") else None
+        try:
+            said = await assistant_llm.render_fixed_reply(out["answer"], message, language)
+            out["answer"] = reply_language.uniform_dates(
+                reply_language.keep_system_names(said["text"] or out["answer"]))
+        except assistant_llm.LlmUnavailable:
+            pass    # the English answer is still a right one
+        _with_layers(out, flags)
+    out["understood_as"] = english
+    return out
 
 
 async def _finish(out: dict, message: str) -> dict:
@@ -259,7 +325,56 @@ async def _finish(out: dict, message: str) -> dict:
             out.get("answer") or "", await _in_language(verdict["en"], verdict["zh"], message),
             verdict["place"], verdict.get("drops") or ())
         out["verdict"] = verdict["id"]
+    if isinstance(out.get("answer"), str):
+        # One date format, whoever wrote the sentence (ISS-0266, UI-DATE-002).
+        out["answer"] = reply_language.uniform_dates(out["answer"])
+    _with_layers(out)
     return out
+
+
+# ── An answer in layers (the plan's §8: conclusion first, background folded) ──
+#
+# `answer` stays whole — an older panel shows all of it, and the conversation
+# history carries all of it. `layers` says what a panel may fold: a paragraph the
+# narrator began with "Background:" (rules and process answers are told to put
+# reasons, rule numbers and examples there). Never a short answer, never the
+# first paragraph, never one with a table, a list of steps or a document in it:
+# when in doubt it is shown.
+
+_LAYERED_KINDS = ("rules", "process")
+_LONG_ENOUGH = 400
+_BACKGROUND = re.compile(
+    r"^\s*(?:\*\*)?\s*(?:背景|原因|依据|举例|例如|Background|Reasons?|Why|For example|Examples?|"
+    r"Contexte|Contexto|Hintergrund|Antecedentes|背景情報|배경)\s*(?:\*\*)?\s*[:：]", re.I)
+_MUST_SEE = re.compile(r"^\s*\||^\s*(?:[-*•]|\d+[.)、])\s", re.M)
+
+
+def _fold_flags(answer: str) -> list[bool] | None:
+    paragraphs = (answer or "").split("\n\n")
+    # A Chinese, Japanese or Korean character says about as much as two letters.
+    size = len(answer or "") + len(re.findall(r"[一-鿿぀-ヿ가-힯]", answer or ""))
+    if size < _LONG_ENOUGH or len(paragraphs) < 2:
+        return None
+    flags = [False] + [bool(_BACKGROUND.match(p)) and not _MUST_SEE.search(p)
+                       and not doc_numbers.find_all(p) for p in paragraphs[1:]]
+    return flags if any(flags) else None
+
+
+def layered(answer: str, flags: list[bool] | None = None) -> tuple[str, str] | None:
+    """(what is always shown, what may fold), or None when nothing folds."""
+    flags = flags or _fold_flags(answer)
+    paragraphs = (answer or "").split("\n\n")
+    if not flags or len(flags) != len(paragraphs):
+        return None
+    return ("\n\n".join(p for p, f in zip(paragraphs, flags) if not f),
+            "\n\n".join(p for p, f in zip(paragraphs, flags) if f))
+
+
+def _with_layers(out: dict, flags: list[bool] | None = None) -> None:
+    out.pop("layers", None)
+    if out.get("kind") in _LAYERED_KINDS and isinstance(out.get("answer"), str):
+        if said := layered(out["answer"], flags):
+            out["layers"] = {"shown": said[0], "more": said[1]}
 
 
 _RMB = re.compile(r"(?<![A-Za-z])RMB(?![A-Za-z])")

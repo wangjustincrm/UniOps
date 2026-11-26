@@ -341,7 +341,8 @@ async def test_how_was_this_invoices_due_date_set(test_engine, admin_client, mon
     body = (await admin_client.post(CHAT, json={
         "message": f"发票 {s.inv.internal_ref} 的到期日是怎么算的？"})).json()
     text = body["answer"]
-    assert "发票日期 2026-09-15，到期日 2026-10-15，相差 30 天" in text
+    # Dates as the screens show them (ISS-0266, UI-DATE-002).
+    assert "发票日期 2026-SEP-15，到期日 2026-OCT-15，相差 30 天" in text
     assert "NET n" in text and "默认发票日期加 30 天" in text
     assert "系统不记录这张发票的到期日是按哪一种方式得出的" in text
     s45 = await _seed(test_engine, _uid(admin_client), invoice_status="matched", with_pa=False,
@@ -355,7 +356,7 @@ async def test_how_was_this_invoices_due_date_set(test_engine, admin_client, mon
     ("What does the PO number PO-ABC-2604-03 mean?",
      ["ABC is the vendor's code", "April 2026", "3rd PO raised for that vendor"]),
     ("PO-ABC-2604-03 这个编号是什么意思？", ["ABC 是供应商代码", "2026 年 4 月", "第 3 张"]),
-    ("What does PR-20261015-0003 mean?", ["15 October 2026", "3rd of that day"]),
+    ("What does PR-20261015-0003 mean?", ["2026-OCT-15", "3rd of that day"]),     # ISS-0266
     ("PO-535-2609-02-2 是什么意思？", ["末尾的 -2", "NC"]),
 ])
 async def test_what_a_number_means(admin_client, monkeypatch, message, must):
