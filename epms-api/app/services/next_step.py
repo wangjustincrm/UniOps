@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
+from app.services import reply_language
 from app.services.assistant_constants import ROLE_LABELS, TASK_TYPE_LABELS
 
 
@@ -109,6 +111,23 @@ FLOW: tuple[Step, ...] = (
 )
 _INDEX = {s.key: i for i, s in enumerate(FLOW)}
 
+# Not a step of every purchase, so not in FLOW: what a PO with a prepayment has
+# in place of an ordinary PA (ISS-0030: "之后" named the remittance advice of a
+# paid prepayment and stopped there).
+SETTLEMENT = Step(
+    "settlement", ("confirm_settlement",),
+    "the PR requester (a PO imported from NC with no PR: an ERP PA Officer)",
+    "PR 申请人（没有 PR 的 NC 导入 PO：ERP PA Officer）",
+    "settle the prepayment: once the goods or service are received and the final invoice "
+    "is matched, press Settle on the paid prepayment PA and create ONE Settlement PA for "
+    "every prepayment on the PO (final value equal to the prepayment: no payment, settled "
+    "at once; prepayment higher: Finance BP confirms it; final value higher: the Settlement PA "
+    "pays the difference, approved and paid as usual)",
+    "Prepayment Settlement：收货 / 确认服务、最终发票匹配之后，在已付款的预付款 PA 上点 "
+    "Settle，建一张 Settlement PA，一次结清这张 PO 的全部预付款（最终金额等于预付款：0 金额，不付款，"
+    "直接结清；预付款多于最终金额：由 Finance BP 确认；最终金额更高：由 Settlement PA 支付差额，照常审批付款）",
+    "EPMS §3.15.4, PP-013, PP-015, PP-016")
+
 # Pools a task can be sent to, as people know them.
 _ROLE_NAMES = {
     **ROLE_LABELS,
@@ -117,6 +136,10 @@ _ROLE_NAMES = {
     "warehouse_staff": "Warehouse Staff", "gm": "GM", "opm": "OPM",
     "system_admin": "System Admin",
 }
+# The same pool in a Chinese reply, where the fixed term decides how it is read:
+# "Procurement Officer" came out 采购经理 here and 采购员 elsewhere (ISS-0037, AST-010).
+_POOL_ZH = {name: f"{reply_language.TERMS_ZH[name]}（{name}）"
+            for name in ("Procurement Officer", "Warehouse Staff")}
 
 
 # ── A general question: "X is done — what comes next?" ──────────────────────
@@ -174,6 +197,24 @@ _THIS_DOC = ("这张", r"这个(?!月|季|星期|礼拜|年)", "这份", "这单
 
 def asks_next(message: str) -> bool:
     return _found(_fold(message), [p for p in _ASKS_NEXT if p])
+
+
+# Asking how far a purchase is, or who is to act, in words too weak to decide the
+# route (_ASKS_NEXT) and clear enough once the chain is the answer. A question
+# about one document's status is not among them: each of three documents came
+# back with the whole "next step / after that" block (ISS-0037).
+_ASKS_PROGRESS = (
+    "从请购到付款", "完整", "全程", "全流程", "整个流程", "走到", "进行到", "卡在", "下一",
+    "之后", "以后", "然后", "后面", "后续", "还差", "还缺", "还要", "还需", "剩下", "完成了吗", "走完",
+    "谁(?:来|做|付|批|审|建|该|去|处理|负责|确认)", "该谁", "由谁", "在谁", "等谁",
+    r"\bnext\b", r"\bafter\b", r"\bprogress\b", r"\bstands?\b", r"\bup to\b", r"\boutstanding\b",
+    r"\bstuck\b", r"\bwaiting\b", r"\bleft to\b", r"\bstill (?:needs?|has) to\b", r"\bso far\b",
+    r"\bwho (?:does|will|has|should|needs?|acts?|pays?|approves?)\b", r"\bwith whom\b")
+
+
+def asks_progress(message: str) -> bool:
+    """Whether the "where it stands / next / after that" block is asked for."""
+    return asks_next(message) or _found(_fold(message), _ASKS_PROGRESS)
 
 
 def document_named(message: str) -> tuple[str, str] | None:
@@ -280,7 +321,53 @@ def open_tasks(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _derived(chain: dict) -> list[tuple[str, str, str]]:
+def _unsettled(branch: dict) -> dict | None:
+    """The branch's prepayment while no settlement covers it, else None."""
+    p = branch.get("prepayment")
+    if not p or p["settlement_raised"] or not (p["unpaid"] or p["paid_not_settled"]):
+        return None
+    return p
+
+
+def _paid(pa: dict, remittance: dict | None) -> list[tuple]:
+    """What a paid PA still needs: its remittance advice, unless Finance's log
+    says it was sent ("next: send the remittance advice" was said of one sent
+    two weeks before, ISS-0066). None for a payment of nothing — a zero-cash
+    settlement (PP-013)."""
+    try:
+        if Decimal(str(pa.get("amount") or 0)) == 0:
+            return []
+    except InvalidOperation:
+        pass
+    state = (remittance or {}).get(pa["number"], "unknown")
+    if state == "sent":
+        return [("info", pa["number"], "remittance_sent")]
+    return [("remittance", pa["number"], {"none": "processed", "failed": "remittance_failed"}.get(
+        state, "remittance_unknown"))]
+
+
+def _prepaid(branch: dict, invoices: list[dict], received: bool) -> list[tuple]:
+    """What follows a prepayment on this PO, in place of an ordinary PA: none may be
+    created while a prepayment is open (PP-008), and a paid one is settled once
+    the goods and the final invoice are in (§3.15.4)."""
+    prepaid = _unsettled(branch)
+    if not prepaid:
+        return []
+    if prepaid["unpaid"]:
+        open_ = ", ".join(p["number"] for p in prepaid["unpaid"])
+        return [("info", inv["number"],
+                 (f"is matched, but no regular PA can be created on this PO while prepayment "
+                  f"{open_} is open (PP-008); it is settled after that is paid",
+                  f"已匹配，但预付款 {open_} 还没有付完，这张 PO 不能建普通 PA（PP-008）；付完后用 Settlement PA 结算"))
+                for inv in invoices
+                if inv.get("status") == "matched" and not inv.get("on_payment_applications")]
+    if received and any(i.get("status") not in ("unmatched", "exception", "match_review",
+                                                "cancelled") for i in invoices):
+        return [("settlement", ", ".join(prepaid["paid_not_settled"]), "prepayment_not_settled")]
+    return []
+
+
+def _derived(chain: dict, remittance: dict | None = None) -> list[tuple]:
     """(step key, document, why) for what comes next, from statuses alone."""
     pr = chain.get("purchase_request") or {}
     if pr and pr.get("status") in ("draft", "returned"):
@@ -291,7 +378,7 @@ def _derived(chain: dict) -> list[tuple[str, str, str]]:
         return [("ended", pr["number"], pr["status"])]
     if not chain.get("orders") and not chain.get("agreements"):
         return [("create_po", pr.get("number"), "no_po")] if pr else []
-    out: list[tuple[str, str, str]] = []
+    out: list[tuple] = []
     for branch in chain.get("orders") or []:
         po = branch.get("purchase_order") or {}
         if po.get("not_visible"):
@@ -319,8 +406,10 @@ def _derived(chain: dict) -> list[tuple[str, str, str]]:
         for inv in invoices:
             if inv.get("status") in ("unmatched", "exception", "match_review"):
                 out.append(("match_invoice", inv["number"], inv["status"]))
-            elif inv.get("status") == "matched" and not inv.get("on_payment_applications"):
+            elif (inv.get("status") == "matched" and not inv.get("on_payment_applications")
+                  and not _unsettled(branch)):
                 out.append(("create_pa", inv["number"], "matched_no_pa"))
+        out += _prepaid(branch, invoices, received)
         if received and not invoices and (branch.get("invoices") or {}).get("count") == 0:
             out.append(("match_invoice", po["number"], "no_invoice"))
         for pa in live_pas:
@@ -330,7 +419,7 @@ def _derived(chain: dict) -> list[tuple[str, str, str]]:
             elif st == "approved":
                 out.append(("process_pa", pa["number"], st))
             elif st == "processed":
-                out.append(("remittance", pa["number"], st))
+                out += _paid(pa, remittance)
         if status == "partially_received":
             out.append(("receive", po["number"], "partially_received"))
     for branch in chain.get("agreements") or []:
@@ -341,7 +430,7 @@ def _derived(chain: dict) -> list[tuple[str, str, str]]:
             elif st == "approved":
                 out.append(("process_pa", pa["number"], st))
             elif st == "processed":
-                out.append(("remittance", pa["number"], st))
+                out += _paid(pa, remittance)
     return out
 
 
@@ -367,44 +456,110 @@ _WHY = {
     "no_invoice": ("has goods received and no invoice yet — the vendor's invoice is awaited",
                    "已收货，还没有发票——等供应商开票"),
     "processed": ("is paid", "已付款"),
+    "remittance_sent": ("is paid and its remittance advice has been sent", "已付款，汇款通知已发送"),
+    "remittance_failed": ("is paid; its remittance advice could not be sent",
+                          "已付款，汇款通知发送失败"),
+    "remittance_unknown": ("is paid", "已付款"),
+    "prepayment_not_settled": ("is a paid prepayment, not settled yet", "是已付款的预付款，还没有结算"),
     "rejected": ("was rejected — the purchase stops here", "被拒绝——流程到此结束"),
     "cancelled": ("was cancelled — the purchase stops here", "已取消——流程到此结束"),
     "closed": ("is closed", "已关闭"),
 }
 
 
-def for_chain(chain: dict, tasks: list[dict]) -> tuple[str, str]:
-    """(English, Chinese) "where it stands / next" for one document's chain."""
+def _branch_of(chain: dict, number: str) -> dict:
+    """The PO branch a document is in, or {}."""
+    for branch in chain.get("orders") or []:
+        own = [(branch.get("purchase_order") or {}).get("number")]
+        for layer in ("goods_receipts", "invoices", "payment_applications"):
+            own += [i.get("number") for i in (branch.get(layer) or {}).get("items") or []]
+        if number in own:
+            return branch
+    return {}
+
+
+def _later(chain: dict, coming: set) -> list[Step]:
+    """The steps still to come after the earliest one waiting, a PO's prepayment
+    taken into account: its settlement instead of an ordinary PA."""
+    flow = [_INDEX[k] for k in coming if k in _INDEX]
+    steps = FLOW[min(flow) + 1:] if flow else ()
+    branches = [b for b in chain.get("orders") or []
+                if (b.get("purchase_order") or {}).get("status") not in ("cancelled", "closed")]
+    prepaid = [p for p in map(_unsettled, branches) if p]
+    if prepaid and len(prepaid) == len(branches):
+        # Every order left is prepaid: the PA steps are its prepayment's own.
+        pa_steps = {"create_pa", "pa_approval", "process_pa", "remittance"}
+        unpaid = [p["status"] for b in prepaid for p in b["unpaid"]]
+        if unpaid:
+            stage = "process_pa" if all(s == "approved" for s in unpaid) else "pa_approval"
+            pa_steps -= {s.key for s in FLOW[_INDEX[stage]:]}
+        steps = [s for s in steps if s.key not in pa_steps]
+    later = [s for s in steps if s.key not in coming]
+    if prepaid and "settlement" not in coming:
+        later.append(SETTLEMENT)
+    return later
+
+
+def for_chain(chain: dict, tasks: list[dict], remittance: dict | None = None) -> tuple[str, str]:
+    """(English, Chinese) "where it stands / next" for one document's chain.
+    `remittance`: what Finance's log says per paid PA — "sent", "failed", "none";
+    one that is not in it is not known."""
     en = ["Where it stands and what happens next (from the document chain and the Task Inbox):"]
     zh = ["当前进度与下一步（系统根据单据链和任务表得出）："]
-    if tasks:
-        for t in tasks:
-            pool_en = " (anyone holding that role)" if t["pool"] else ""
-            pool_zh = "（该角色的任何人）" if t["pool"] else ""
-            en.append(f"- Next: {t['label']} on {t['document']} — {t['holder']}{pool_en}.")
-            zh.append(f"- 下一步：{t['document']} 的「{t['label']}」——由 {t['holder']}{pool_zh} 处理。")
-    derived = _derived(chain)
-    task_steps = {s.key for s in FLOW for t in tasks if t["type"] in s.task_types}
+    task_steps: set[str] = set()
+    confirming = {t["document"] for t in tasks if t["type"] == "confirm_settlement"}
+    for t in tasks:
+        pool_en = " (anyone holding that role)" if t["pool"] else ""
+        pool_zh = "（该角色的任何人）" if t["pool"] else ""
+        holder_zh = (_POOL_ZH.get(t["holder"]) if t["pool"] else None) or t["holder"]
+        prepaid = _unsettled(_branch_of(chain, t["document"])) if t["type"] == "create_pa" else None
+        if prepaid:
+            # The task is the ordinary one; what can be created is the settlement.
+            task_steps.add("settlement")
+            numbers = ", ".join([p["number"] for p in prepaid["unpaid"]]
+                                + prepaid["paid_not_settled"])
+            wait_en = "once it is paid, " if prepaid["unpaid"] else ""
+            wait_zh = "等它付款后" if prepaid["unpaid"] else ""
+            en.append(f"- Next: {t['label']} on {t['document']} — {t['holder']}{pool_en}: "
+                      f"{wait_en}as the settlement of prepayment {numbers} (Settle on that PA), "
+                      f"not a regular PA (PP-008).")
+            zh.append(f"- 下一步：{t['document']} 的「{t['label']}」——由 {holder_zh}{pool_zh} 处理："
+                      f"{wait_zh}建预付款 {numbers} 的 Settlement PA（在那张 PA 上点 Settle），"
+                      f"不是建普通 PA（PP-008）。")
+            continue
+        task_steps |= {s.key for s in (*FLOW, SETTLEMENT) if t["type"] in s.task_types}
+        en.append(f"- Next: {t['label']} on {t['document']} — {t['holder']}{pool_en}.")
+        zh.append(f"- 下一步：{t['document']} 的「{t['label']}」——由 {holder_zh}{pool_zh} 处理。")
+    derived = _derived(chain, remittance)
     for key, document, why in derived:
-        why_en, why_zh = _WHY.get(why, (why, why))
-        if key == "ended":
+        why_en, why_zh = why if isinstance(why, tuple) else _WHY.get(why, (why, why))
+        if key in ("ended", "info"):
             en.append(f"- {document} {why_en}.")
             zh.append(f"- {document} {why_zh}。")
             continue
-        if key in task_steps:
+        if key in task_steps or (key == "pa_approval" and document in confirming):
             continue  # the open task above already says it, with its holder
-        step = FLOW[_INDEX[key]]
+        step = SETTLEMENT if key == "settlement" else FLOW[_INDEX[key]]
+        if why == "remittance_unknown":
+            # Whether it was sent could not be read: said so, not "send it".
+            en.append(f"- {document} {why_en}. Next, if it has not been sent yet: {step.who_en} "
+                      f"— {step.what_en}.")
+            zh.append(f"- {document} {why_zh}。如果还没有发送，下一步：{step.who_zh}——{step.what_zh}。")
+            continue
         en.append(f"- {document} {why_en}. Next: {step.who_en} — {step.what_en}.")
         zh.append(f"- {document} {why_zh}。下一步：{step.who_zh}——{step.what_zh}。")
-    if not tasks and not derived:
+    coming = task_steps | {k for k, _, _ in derived if k not in ("ended", "info")}
+    # The rest of the purchase after the earliest step still to come.
+    later = _later(chain, coming)
+    if not tasks and not coming and not later and not any(k == "ended" for k, _, _ in derived):
         en.append("- Nothing is waiting on anyone: no open task on these documents.")
         zh.append("- 目前没有待处理的事项：这些单据上没有未完成的任务。")
-    # The rest of the purchase after the earliest step still to come.
-    coming = task_steps | {k for k, _, _ in derived if k != "ended"}
-    if coming:
-        first = min(_INDEX[k] for k in coming)
-        later = [s for s in FLOW[first + 1:] if s.key not in coming]
-        if later:
-            en.append("After that: " + "; ".join(f"{s.who_en} — {s.what_en}" for s in later) + ".")
-            zh.append("之后：" + "；".join(f"{s.who_zh}——{s.what_zh}" for s in later) + "。")
+    if later:
+        en.append("After that: " + "; ".join(f"{s.who_en} — {s.what_en}" for s in later) + ".")
+        zh.append("之后：" + "；".join(f"{s.who_zh}——{s.what_zh}" for s in later) + "。")
     return "\n".join(en), "\n".join(zh)
+
+
+def waits_on_someone(chain: dict, tasks: list[dict], remittance: dict | None = None) -> bool:
+    """Whether anything of this purchase is still to be done by anyone."""
+    return bool(tasks) or any(k not in ("ended", "info") for k, _, _ in _derived(chain, remittance))

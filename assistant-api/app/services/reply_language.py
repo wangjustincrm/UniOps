@@ -93,6 +93,11 @@ TERMS_ZH: dict[str, str] = {
     "GM/OPM": "总经理/运营经理",
     "Procurement Manager": "采购经理",
     "Purchasing Manager": "采购经理",
+    "Procurement Officer": "采购员",
+    "Warehouse Staff": "仓库人员",
+    "Service Owner": "服务负责人",
+    # Has no Chinese name in use: written in English, as the screens do.
+    "ERP PA Officer": "ERP PA Officer",
     "Finance BP": "财务BP",
     "Finance Manager": "财务经理",
     "Finance Director": "财务总监",
@@ -162,8 +167,63 @@ _NC_AS_A_PLACE = re.compile(
 
 def keep_system_names(text: str) -> str:
     """The last line of defence for ISS-0051, applied to every reply on its way
-    out: whatever the model wrote, NC comes back as NC."""
-    return _NC_AS_A_PLACE.sub("NC", text) if text else text
+    out: whatever the model wrote, NC comes back as NC — and so do the fixed
+    role names and the Notification Settings page."""
+    if not text:
+        return text
+    return _NOTIFICATION_PAGE.sub(NOTIFICATION_SETTINGS, keep_terms(_NC_AS_A_PLACE.sub("NC", text)))
+
+
+# ── The fixed role names, whatever the model wrote (ISS-0037, AST-010) ───────
+#
+# "Procurement Officer" was 采购经理 in one answer and 采购员 in the next; 采购经理
+# is the Procurement Manager, an approver. Told in `terms`, the model still
+# chose its own, so a name of its own in front of the English is put right here.
+_OTHER_NAMES_ZH: dict[str, tuple[str, ...]] = {
+    "Procurement Officer": ("采购经理", "采购主管", "采购专员", "采购官员", "采购人员", "采购负责人",
+                            "采购办事员", "采购干事", "采购官"),
+    "Warehouse Staff": ("仓库工作人员", "仓库管理人员", "仓库管理员", "仓库职员", "仓库员工", "仓库员",
+                        "仓管人员", "仓管员", "库管员"),
+    "Service Owner": ("服务所有者", "服务所有人", "服务拥有者", "服务责任人", "服务主管", "服务业主",
+                      "服务拥有人"),
+    "ERP PA Officer": ("ERP 付款申请专员", "ERP付款申请专员", "ERP 付款专员", "ERP付款专员", "ERP PA 专员",
+                       "ERP PA专员", "ERP PA 官员", "ERP PA官员", "ERP PA 主管", "ERP PA 负责人",
+                       "ERP PA Officer"),
+}
+_NAMED = {
+    english: re.compile(r"(?:" + "|".join(map(re.escape, names)) + r")\s*[（(]\s*"
+                        + re.escape(english) + r"s?\s*[)）]")
+    for english, names in _OTHER_NAMES_ZH.items()}
+# The Chinese name another role has: 采购经理 alone may be the Procurement Manager.
+_SHARED_WITH = {"Procurement Officer": ("Procurement Manager", "Purchasing Manager")}
+
+
+def keep_terms(text: str, given: str | None = None) -> str:
+    """The four role names in a Chinese reply, each by its fixed name (TERMS_ZH).
+    `given`: what the reply was written from — with it, a name standing alone
+    is put right too, when the English role is in it and no role that shares
+    the Chinese name is."""
+    if not text or not _HAN.search(text):
+        return text
+    for english, pattern in _NAMED.items():
+        term = TERMS_ZH[english]
+        text = pattern.sub(english if term == english else f"{term}（{english}）", text)
+        if given and term != english and english in given and not any(
+                other in given for other in _SHARED_WITH.get(english, ())):
+            for name in _OTHER_NAMES_ZH[english]:
+                text = re.sub(re.escape(name) + r"(?!\s*[（(])", term, text)
+    return text
+
+
+# Notification settings are in the Portal's admin pages; a reply put them in
+# "EPMS → 管理员 → 通知设置" (ISS-0022).
+NOTIFICATION_SETTINGS = "Portal → Admin → Notification Settings"
+_ARROW = r"\s*(?:→|->|>|›|»)\s*"
+_NOTIFICATION_PAGE = re.compile(
+    r"(?:(?:EPMS|Portal|UniOps|OA|MRP|VMS|Finance|门户|系统)" + _ARROW + r")?"
+    r"(?:(?:管理员(?:面板|后台|页面)?|管理(?:面板|后台|页面)?|系统管理|Admin(?:\s*Panel)?)" + _ARROW + r")"
+    r"(?:通知设置|Notification Settings)"
+    r"|(?:EPMS|Portal|UniOps|门户)" + _ARROW + r"(?:通知设置|Notification Settings)", re.I)
 
 
 def instructions(message: str) -> dict:

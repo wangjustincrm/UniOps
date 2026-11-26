@@ -2015,24 +2015,36 @@ async def _answer_trace(port, body: ChatRequest, planned: dict, context: dict,
                 "kind": "cannot_answer", "reason": "document_not_found",
                 "query": None, "sources": None}
     # Where it stands and who acts next: from the chain and the open tasks on
-    # its documents, in code, added under the narration (ISS-0030).
+    # its documents, in code, added under the narration (ISS-0030) — when the
+    # question asks for it: a status question on three documents carried three
+    # such blocks (ISS-0037).
     chain, tasks = facts["chain"], facts["tasks"]
-    english, chinese = next_step.for_chain(chain, tasks)
+    said: dict = {}
+    remittance = await answer_facts.check_chain(port, chain, body.message, said)
+    asked = next_step.asks_progress(body.message)
+    english, chinese = next_step.for_chain(chain, tasks, remittance)
+    if next_step.waits_on_someone(chain, tasks, remittance):
+        answer_facts.say_more_is_to_come(chain, said)
+    given = {**chain, "next_step_added_below": english} if asked else chain
     try:
-        told = await assistant_llm.narrate_chain(
-            body.message, {**chain, "next_step_added_below": english})
+        told = await assistant_llm.narrate_chain(body.message, given)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(port, actor, "narrate_chain", told.get("usage") or {})
     hidden = '"not_visible": true' in json.dumps(chain, default=str)
-    notes = [("next_step", english, chinese)]
+    notes = said.setdefault("said_with_this_list", [])
     pr = chain.get("purchase_request") or {}
     if answer_facts.asks("requester", body.message) and pr.get("requester"):
         # Said from the PR's Requester field, whatever the narrator read
         # (ISS-0015).
-        notes.insert(0, ("pr_requester", f"The requester on {pr['number']} is {pr['requester']}.",
-                         f"{pr['number']} 的申请人（Requester）是 {pr['requester']}。"))
-    text = await _with_listing_notes(told["text"], {"said_with_this_list": notes}, body.message)
+        notes.append(("pr_requester", f"The requester on {pr['number']} is {pr['requester']}.",
+                      f"{pr['number']} 的申请人（Requester）是 {pr['requester']}。"))
+    if asked:
+        notes.append(("next_step", english, chinese))
+    # "Procurement Officer" 采购经理 in one answer, 采购员 in the next (ISS-0037).
+    told_text = reply_language.keep_terms(told["text"], given=json.dumps(
+        [given, english, tasks], ensure_ascii=False, default=str))
+    text = await _with_listing_notes(told_text, said, body.message)
     return {
         "answer": text, "kind": "document_chain", "query": None,
         "document_chain": chain, "next_tasks": tasks,
@@ -2079,6 +2091,12 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
         return {"_fixed_text": True, "kind": "cannot_answer", "reason": "too_ambiguous",
                 "answer": "I could not tell what this part of the question asks.",
                 "query": None, "sources": None}
+    if len(parts) >= 2:
+        # Figures of the asker's own dashboard, however many: one read answers
+        # them all (ISS-0037: the fourth of four was "not looked up").
+        if (items := fact_replies.dashboard_items("\n".join(parts))) and (
+                out := await fact_replies.dashboard(port, items, body.message)) is not None:
+            return out
     if len(parts) < 2:
         # A "split" into one part is just the question.
         lone = {"index": 1, "of": 1, "whole": body.message}
@@ -2091,8 +2109,11 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
     said: dict[str, int] = {}     # rule written by code -> the part that said it
     first_out, repeats = None, 0
     seen: list[str | None] = []
+    # What was asked and answered before a part is the parts before it too: "那有可用的
+    # 贷项吗？" after "PA-… 实际付多少？" in the same message is about that PA (ISS-0056).
+    history = list(body.history or [])
     for i, question in enumerate(answered, start=1):
-        one = ChatRequest(message=question[:2000], context=body.context, history=body.history)
+        one = ChatRequest(message=question[:2000], context=body.context, history=history)
         try:
             out = await _chat(one, port, user,
                               part={"index": i, "of": len(parts), "whole": body.message})
@@ -2130,6 +2151,12 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
                 else f"See the answer to part {earlier}.",
                 code_answers.lang_of(question), pinned_rules=pinned)
         replies.append({"question": question, **await _finish(out, question)})
+        answer = replies[-1].get("answer")
+        if isinstance(answer, str) and answer.strip():
+            query = replies[-1].get("query")
+            history = [*history, ChatTurn(role="user", text=question),
+                       ChatTurn(role="assistant", text=answer,
+                                query=query if isinstance(query, dict) else None)]
 
     if not rest and repeats == len(answered) - 1 and first_out is not None:
         # Every part had the first part's answer: the message asked one thing.

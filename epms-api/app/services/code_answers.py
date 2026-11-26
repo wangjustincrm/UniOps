@@ -94,7 +94,7 @@ def _ordinal(n: int) -> str:
 def number_meaning(prefix: str, number: str, lang: str) -> str | None:
     """The parts of a number, read off the format the numbering code writes
     (doc_numbers; the pr / po / gr / pa / invoice / agreement numbering cards
-    say the same)."""
+    say the same). The date in it is the plant's, not UTC's (UI-DATE-003, AST-012)."""
     zh = lang == "zh"
     if prefix == "PO":
         m = re.match(r"^PO-([A-Z0-9]+?)-(\d{2})(\d{2})-(\d{2,})(?:-(\d+))?$", number)
@@ -106,7 +106,7 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
             return None
         if zh:
             text = (f"{number} 的格式是 PO-<供应商代码>-<年月>-<序号>：{vendor} 是供应商代码"
-                    f"（供应商的 POID），{yy}{mm} 表示 {year} 年 {month} 月创建（按创建时的 UTC 日期），"
+                    f"（供应商的 POID），{yy}{mm} 表示 {year} 年 {month} 月创建（按创建时的工厂日期），"
                     f"{seq} 表示这是当月给这个供应商开的第 {n} 张 PO。")
             if suffix:
                 text += (f"末尾的 -{suffix} 是从 NC 同步过来时加的：这张 NC 订单的号码在 EPMS 里已被"
@@ -114,7 +114,7 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
             return text
         text = (f"{number} reads PO-<vendor code>-<YYMM>-<NN>: {vendor} is the vendor's "
                 f"code (its POID), {yy}{mm} means it was created in {_MONTHS[month - 1]} "
-                f"{year} (the UTC date at creation), and {seq} means it was the "
+                f"{year} (the plant's date at creation), and {seq} means it was the "
                 f"{_ordinal(n)} PO raised for that vendor that month.")
         if suffix:
             text += (f" The -{suffix} at the end was added when it was mirrored from NC: "
@@ -129,14 +129,12 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
         word = _type_word(assistant_constants.PREFIX_TYPES[prefix], lang)
         if zh:
             return (f"{number} 的格式是 {prefix}-<年月日>-<序号>：{y}{mo}{d} 是这张{word}创建的日期"
-                    f"（{int(y)} 年 {int(mo)} 月 {int(d)} 日，按创建时的 UTC 日期——多伦多时间晚上 "
-                    f"8 点（冬令时 7 点）以后建的单会是第二天的日期），{seq} 是当天的第 {int(seq)} 张，"
+                    f"（{int(y)} 年 {int(mo)} 月 {int(d)} 日，工厂日期），{seq} 是当天的第 {int(seq)} 张，"
                     f"序号每天从 1 重新开始。")
         return (f"{number} reads {prefix}-<YYYYMMDD>-<NNNN>: {y}{mo}{d} is the date the "
-                f"{word} was created ({int(d)} {_MONTHS[int(mo) - 1]} {y}, the UTC date — "
-                f"one created after 20:00 Toronto time, 19:00 in winter, carries the next "
-                f"day's date), and {seq} means it was the {_ordinal(int(seq))} of that day; "
-                f"the sequence restarts each day.")
+                f"{word} was created ({int(d)} {_MONTHS[int(mo) - 1]} {y}, the plant's date), and "
+                f"{seq} means it was the {_ordinal(int(seq))} of that day; the sequence "
+                f"restarts each day.")
     if prefix == "INV":
         m = re.match(r"^INV-(\d{4})-(\d{4,})$", number)
         if not m:
@@ -157,9 +155,9 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
         y, mo, seq = m.groups()
         if zh:
             return (f"{number} 的格式是 AGR-<年月>-<序号>：{y}{mo} 表示 {int(y)} 年 {int(mo)} 月创建"
-                    f"（UTC），{seq} 是当月的第 {int(seq)} 份协议，序号每月从 1 重新开始。")
+                    f"（工厂日期），{seq} 是当月的第 {int(seq)} 份协议，序号每月从 1 重新开始。")
         return (f"{number} reads AGR-<YYYYMM>-<NNNN>: created in "
-                f"{_MONTHS[int(mo) - 1]} {y} (UTC), the {_ordinal(int(seq))} agreement of "
+                f"{_MONTHS[int(mo) - 1]} {y} (the plant's date), the {_ordinal(int(seq))} agreement of "
                 f"that month; the sequence restarts each month.")
     return None
 

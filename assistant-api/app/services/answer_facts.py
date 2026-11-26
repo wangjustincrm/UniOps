@@ -48,7 +48,7 @@ from decimal import Decimal
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
 from app.core.ontology import REGISTRY
-from app.services import assistant_port, assistant_words
+from app.services import assistant_constants, assistant_port, assistant_words
 
 log = logging.getLogger(__name__)
 
@@ -113,8 +113,77 @@ def settle(text: str, result: dict) -> tuple[str, set]:
     if any(o["opening"] for o in over.values()):
         text = rule_verdicts.without_opening_verdict((text or "").strip())
     text = rule_verdicts.without_sentences(text, [p for o in over.values() for p in o["drop"]])
+    first = {k for k, o in over.items() if o["first"]}
+    for key, english, chinese in result.get("said_with_this_list") or []:
+        if key in first:
+            text = without_restated(text, (english, chinese))
     text = _with_catalog_currency(text, result)
-    return text, {k for k, o in over.items() if o["first"]}
+    return text, first
+
+
+# ── The same conclusion twice (ISS-0066) ─────────────────────────────────────
+#
+# "Raise The Standard 没有设置自己的 Max Prepayment %，因此适用系统上限……100%，可以预付"
+# by the code, and the narrator's own sentence saying the same under it. Told not
+# to repeat it, it did, so a sentence of its own that adds nothing is taken out.
+
+_WORDS = re.compile(r"[A-Za-z][A-Za-z'/&-]*|\d[\d,.:-]*\d|\d|[一-鿿]+")
+_STOP = frozenset("a an the of is are it its so and or to in on at by for with that this these as "
+                  "was were be been has have had can will not".split())
+# How much of a sentence the code's own must already say. Every number, code and
+# name in it must be there as well, so a figure or a person of its own is never lost.
+_RESTATED = 0.7
+
+
+def _grams(text: str) -> tuple[set, set]:
+    """(what the text says: words and pairs of Chinese characters, its numbers and codes)."""
+    said, exact = set(), set()
+    for token in _WORDS.findall(text or ""):
+        if token[0] >= "一":
+            said.update(token[i:i + 2] for i in range(len(token) - 1))
+        elif token[0].isdigit():
+            exact.add(token.replace(",", "").rstrip(".:-"))
+        elif token.lower() not in _STOP:
+            said.add(token.lower())
+    for token in re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+", text or ""):
+        if any(c.isdigit() for c in token):
+            exact.add(token.upper())
+    return said, exact
+
+
+def _names(text: str) -> set:
+    """Its names: words with a capital, the sentence's own first word aside."""
+    return {w.lower() for w in re.findall(r"(?<!^)\b[A-Z][A-Za-z'/&-]*", text.strip())}
+
+
+def without_restated(text: str, said: tuple[str, ...]) -> str:
+    """`text` without the sentences that only say again what `said` (the code's
+    sentence, per language) says. Tables and list items stay: they are the detail
+    under a conclusion, not the conclusion."""
+    from app.services import rule_verdicts
+
+    known = [_grams(s) for s in said if s]
+    if not known or not text:
+        return text
+
+    def restates(piece: str) -> bool:
+        words, exact = _grams(piece)
+        if len(words) < 4 or piece.rstrip().endswith((":", "：", "?", "？")):
+            return False
+        return any(exact <= codes and _names(piece) <= told | _STOP
+                   and len(words & told) >= _RESTATED * len(words) for told, codes in known)
+    out = []
+    for line in text.split("\n"):
+        if line.lstrip().startswith("|") or rule_verdicts._LIST_MARKER.match(line):
+            out.append(line)
+            continue
+        pieces = [p for p in rule_verdicts._SENTENCE_END.split(line) if p]
+        kept = [p for p in pieces if not restates(p)]
+        if len(kept) == len(pieces):
+            out.append(line)
+        elif "".join(kept).strip(" \t*—-–:：，,"):
+            out.append("".join(kept).strip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
 # ISS-0057: the vendor summary is figures. "总体合作稳定，完成率很高" and "是一个
@@ -691,12 +760,70 @@ async def _paid_pa_invoices(port, message, query, result) -> None:
 async def _how_it_was_placed(port, message, query, result) -> None:
     if result.get("entity") != "purchase_order" or not _detail(result):
         return
-    if not asks("sent", message):
+    if not asks_about_placing(message):
         return
     numbers = await _numbers(port, query, result, ("number",))
     if not numbers or len(numbers) > _MAX_DOCS:
         return
     await say_how_placed(port, numbers, result)
+
+
+# "PO-079-2605-03 已经发给供应商了吗？", "供应商收到了吗？", "下单了吗？", "has the vendor
+# received it?" (ISS-0013: the English "sent" was recognised and the Chinese was not,
+# so the narrator said "已经发给供应商 …了" once and "还没有发给供应商" the next time).
+_ASKS_IF_SENT = re.compile(
+    r"(?:发|寄|送|传)(?:送|出|过|达)?(?:给|到|至)?了?\s*(?:供应商|厂商|厂家|卖家|对方|vendor|supplier)"
+    r"|通知了\s*(?:供应商|厂商|厂家|对方)|通知过?(?:供应商|厂商|厂家|对方)了"
+    r"|(?:供应商|厂商|厂家|卖家|对方)[^，。,.；;？?]{0,6}(?:收到|接到|拿到|看到)"
+    r"|(?<!能)(?<!以)(?<!再)(?<!先)下(?:过)?单了?\s*(?:吗|么|没有?(?=\s*(?:[？?。.]|$)))"
+    r"|(?:有没有|是否|是不是)\s*(?:已经?)?(?:向供应商)?下(?:过|了)?单"
+    r"|\bsent\s+(?:out\s+)?to\s+(?:the\s+|its\s+)?(?:vendor|supplier)"
+    r"|\b(?:vendor|supplier)\b[^.?]{0,20}\b(?:receiv|got\b|gotten|acknowledg)"
+    r"|\breach(?:ed)?\s+the\s+(?:vendor|supplier)", re.I)
+# ... of something else than the order.
+_NOT_THE_ORDER = re.compile(
+    r"汇款|付款|款项|收款|贷项|发票|退款|退货|样品|货|"
+    r"\bremittance|\bpayment|\bpaid\b|\bcredits?\b|\binvoice|\brefund|\bgoods\b|\bmoney\b|\bsamples?\b",
+    re.I)
+
+
+# ... or whether it would be, could be, why it was not: a rule or a reason, not the record.
+_MAY_BE_SENT = re.compile(
+    r"(?:会|能|可以|可否|应该|需要|自动|怎么|怎样|如何|为什么|为何)[^，。,.；;？?]{0,8}(?:发|寄|送|传|下单|收到)"
+    r"|\b(?:will|can|could|should|does|do|how|why|automatically)\b[^.?]{0,30}\b(?:send|sent|receive|get)\b", re.I)
+
+
+# A polite way in to the question, not part of it: "can you tell me if it was sent"
+# asks of the record, as "能帮我看看已经发给供应商了吗" does (found 26/11).
+_ASKING_FOR_HELP = re.compile(
+    r"\b(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:tell|check|confirm|see|look|let)\b(?:\s+me)?"
+    r"|\bdo\s+you\s+know\b"
+    r"|(?:能不能|可不可以|能否|可否|能|可以|麻烦)?\s*(?:请|帮我|帮忙|给我)\s*(?:查|看|确认|告诉)"
+    r"(?:一下|一查|看|查|我)?", re.I)
+
+
+def asks_if_sent(message: str) -> bool:
+    """Whether the question is if the vendor was sent, or has, the order."""
+    text = message or ""
+    return (bool(_ASKS_IF_SENT.search(text)) and not _NOT_THE_ORDER.search(text)
+            and not _MAY_BE_SENT.search(_ASKING_FOR_HELP.sub(" ", text)))
+
+
+def asks_about_placing(message: str) -> bool:
+    # 收到 / 邮件 alone is as often about the goods or an invoice.
+    return bool(_ASKS_IF_SENT.search(message or "")) or (
+        asks("sent", message) and not _NOT_THE_ORDER.search(message or ""))
+
+
+# PO statuses before the order goes out: with no placement record, one of these was
+# not placed. Any other without one is a PO EPMS has no record of placing — carried
+# over, fully received, closed — and neither sent nor not sent can be said of it.
+_NOT_PLACED_STATUSES = ("draft", "submitted", "in_review", "pending_approval", "nc_pending",
+                        "approved", "returned", "rejected")
+
+
+def not_placed(status: str | None, method: str | None, placed_at=None) -> bool:
+    return not method and not placed_at and status in _NOT_PLACED_STATUSES
 
 
 # "是的，已经发给供应商了" over a PO EPMS only records as Issued (ISS-0013 ①).
@@ -707,23 +834,57 @@ _SENT_TO_VENDOR = (
     r"\b(has|have|was|were|been)\s+(already\s+)?(sent|delivered|emailed|transmitted|issued|forwarded)"
     r"\s+to\s+the\s+(vendor|supplier)",
     r"\b(vendor|supplier)\s+(has\s+|have\s+)?(already\s+)?(received|got|acknowledged|confirmed)\b")
+# ... and its opposite, "还没有发给供应商", over one that was placed, or of which EPMS
+# has no placement record at all (ISS-0013, 12/11).
+_NOT_SENT_TO_VENDOR = (
+    r"(还没有?|没有|尚未|并未|未)(被)?(发|发送|寄|送|传)(给|到|至|出)(了)?\S{0,4}(供应商|厂商|厂家|对方|vendor|supplier)",
+    r"(供应商|厂商|厂家|对方)\S{0,4}(还没有?|没有|尚未|并未|未)(收到|接收|确认|签收|拿到)",
+    r"(还没有?|没有|尚未|并未|未)(向供应商|给供应商)?下(过)?单",
+    r"\b(not|n't|never)\s+(yet\s+)?(been\s+)?(sent|delivered|emailed|transmitted|issued|forwarded)"
+    r"\s+to\s+the\s+(vendor|supplier)",
+    r"\b(vendor|supplier)\s+(has|have)(\s+not|n't)\s+(yet\s+)?(received|got|acknowledged|confirmed)\b",
+    r"\b(not|n't)\s+(yet\s+)?(been\s+)?placed\b")
+
+
+def _sent_to(vendors) -> list[str]:
+    """The same said with the vendor's name in place of the word: "已经发给 Raise
+    The Standard 了"."""
+    out = []
+    for v in {v for v in vendors if v}:
+        name = re.escape(v)
+        out += [r"已经?(经)?(发|发送|寄|送|传)(给|到|至)(了)?\s*" + name,
+                r"\b(sent|emailed|delivered|issued|forwarded)\s+to\s+" + name,
+                name + r"\s*(已经?|已)(经)?(收到|接收|签收)", name + r"\s+(has\s+)?(already\s+)?received\b"]
+    return out
+
+
+def _not_sent_to(vendors) -> list[str]:
+    return [r"(还没有?|没有|尚未|并未|未)(被)?(发|发送|寄|送|传)(给|到|至)\s*" + re.escape(v)
+            for v in {v for v in vendors if v}]
 
 
 async def say_how_placed(port, numbers: list[str], result: dict) -> None:
     """How each PO was placed, said first; a sentence saying the vendor has
-    it is taken out — EPMS records at most that an email was sent."""
+    it is taken out — EPMS records at most that an email was sent — and so is one
+    saying it was not sent, unless the order was not placed."""
     rows = await how_placed_facts(port, numbers)
     en, zh = how_placed_sentences(rows)
     if en:
         _say(result, "issued_is_not_received", " ".join(en), "".join(zh))
-        _overrule(result, "issued_is_not_received", _SENT_TO_VENDOR, opening=True)
+        vendors = [r.get("vendor_name") for r in rows]
+        drop = [*_SENT_TO_VENDOR, *_sent_to(vendors)]
+        if not any(not_placed(r.get("status"), r.get("place_order_method"), r.get("placed_at"))
+                   for r in rows):
+            drop += [*_NOT_SENT_TO_VENDOR, *_not_sent_to(vendors)]
+        _overrule(result, "issued_is_not_received", drop, opening=True)
 
 
 async def how_placed_facts(port, numbers: list[str]) -> list[dict]:
     """Status, how and when each PO was placed, and to which email."""
     return await _rows(port, {
         "entity": "purchase_order",
-        "select": ["number", "status", "place_order_method", "place_order_email_to", "placed_at"],
+        "select": ["number", "status", "place_order_method", "place_order_email_to", "placed_at",
+                   "vendor_name"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
 
 
@@ -744,24 +905,133 @@ def how_placed_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
                       f"in EPMS; no email was sent from EPMS.")
             zh.append(f"{r['number']}：{when + ' ' if when else ''}在线下单并在 EPMS 确认，"
                       f"EPMS 没有发送邮件。")
-        elif method == "nc" or r.get("status") in ("issued", "partially_received"):
-            en.append(f"{r['number']}: status {r.get('status')} means the order was placed"
-                      f"{' (in NC)' if method == 'nc' else ''}; EPMS has no record of it being "
+        elif method == "nc" and r.get("status") == "issued":
+            en.append(f"{r['number']}: status issued means the order was placed (in NC); EPMS has "
+                      f"no record of it being sent to or received by the vendor.")
+            zh.append(f"{r['number']}：状态为已下单（Issued）只表示订单已下达（在 NC 下单），"
+                      f"EPMS 没有发送给供应商或供应商已收到的记录。")
+        elif method == "nc":
+            label = _po_status(r.get("status"))
+            en.append(f"{r['number']} ({label}) was placed in NC; EPMS has no record of it being "
                       f"sent to or received by the vendor.")
-            zh.append(f"{r['number']}：状态为已下单（Issued）只表示订单已下达"
-                      f"{'（在 NC 下单）' if method == 'nc' else ''}，EPMS 没有发送给供应商或供应商已收到的记录。")
-        else:
+            zh.append(f"{r['number']}（{label}）是在 NC 下单的，EPMS 没有发送给供应商或供应商已收到的记录。")
+        elif not_placed(r.get("status"), method, r.get("placed_at")):
             en.append(f"{r['number']} has not been placed with the vendor yet.")
             zh.append(f"{r['number']} 还没有向供应商下单。")
+        else:
+            said = no_placement_record(r["number"], r.get("status"))
+            en.append(said[0])
+            zh.append(said[1])
     return en, zh
+
+
+def _po_status(status: str | None) -> str:
+    return assistant_constants.status_label("po", status) or "—"
+
+
+def no_placement_record(number: str, status: str | None) -> tuple[str, str]:
+    """A PO EPMS has no placement record of. Whether it was sent cannot be said
+    either way: "还没有向供应商下单" of a fully received PO was wrong (ISS-0013)."""
+    label = _po_status(status)
+    return (f"{number} (status {label}) has no EPMS placement record — no method, recipient "
+            f"or send time was recorded for it (for example an order carried over from the "
+            f"old system) — so EPMS cannot say whether it was sent to the vendor.",
+            f"{number}（状态 {label}）在 EPMS 里没有下单记录——没有记录下单方式、收件人或发送时间"
+            f"（例如从旧系统迁移过来的订单），所以无法判断是否已经发给供应商。")
+
+
+# ── ISS-0013 / ISS-0066: the document chain says neither without a record ────
+
+async def check_chain(port, chain: dict, message: str, result: dict) -> dict:
+    """What a document-chain answer must not leave to the narrator: the chain has
+    no placement record and no remittance log in it, and it wrote both, either
+    way. Returns what Finance's log says per paid PA ("sent", "failed", "none"),
+    read only when it is needed; a PA that is not in it is not known."""
+    pos = [b["purchase_order"] for b in chain.get("orders") or []
+           if (b.get("purchase_order") or {}).get("number")]
+    if pos and asks_if_sent(message):
+        await say_how_placed(port, [p["number"] for p in pos[:_MAX_DOCS]], result)
+    elif pos:
+        _overrule(result, "no_placement_record",
+                  [_SENT_TO_VENDOR[0], _SENT_TO_VENDOR[1], *_SENT_TO_VENDOR[-2:],
+                   *_sent_to(p.get("vendor") for p in pos)], first=False)
+    layers = [b.get("payment_applications") or {} for key in ("orders", "agreements")
+              for b in chain.get(key) or []]
+    pas = list(dict.fromkeys(p["number"] for layer in layers for p in layer.get("items") or []))
+    paid = list(dict.fromkeys(p["number"] for layer in layers for p in layer.get("items") or []
+                              if p.get("payment") == "paid"))
+    asked = asks("remittance", message) or bool(_ACCOUNT_ASKED.search(message))
+    if asked and (paid or pas):
+        try:
+            await say_payment(port, (paid or pas)[:3], message, result)
+        except Exception:  # noqa: BLE001 — the chain is still an answer
+            log.info("answer_facts | payments of the chain not readable", exc_info=True)
+            _say(result, "pa_payment",
+                 "Finance's payment records could not be read just now, so the account and whether "
+                 "a remittance advice was sent cannot be said.",
+                 "Finance 的付款记录现在读不到，所以付款账户和汇款通知有没有发送都不能说。")
+    elif asks("remittance", message) and any(layer.get("not_visible") for layer in layers):
+        _say(result, "pa_payment",
+             "You cannot see this purchase's payment applications (they need View PA), so it "
+             "cannot be said here whether a remittance advice was sent.",
+             "你没有权限查看这笔采购的付款申请（需要 View PA），所以这里不能说汇款通知有没有发送。")
+        _overrule(result, "pa_payment", [*_REMITTANCE_SENT, *_NO_REMITTANCE_SENT], opening=True)
+    if not paid:
+        return {}
+    states: dict[str, str] = {}
+    if len(paid) <= _MAX_DOCS and (asked or _next_is_asked(message)):
+        read = {f["pa_number"]: f for f in (result.get("from_code") or {}).get("payment") or []}
+        for number in paid:
+            try:
+                f = read.get(number) or await payment_facts(port, number)
+            except Exception:  # noqa: BLE001 — not read is not known, never an error here
+                log.info("answer_facts | payment of %s not readable", number, exc_info=True)
+                f = None
+            states[number] = remittance_state(f) if f else "unknown"
+    known = set(states.values()) if len(states) == len(paid) else {"unknown"}
+    if not (asked and "pa_payment" in (result.get("overruled_by_code") or {})):
+        _overrule(result, "no_remittance_record", _remittance_drops(known), first=False)
+    return states
+
+
+_NOTHING_MORE = (
+    r"(无需|不需要|不用|无须)(再|进一步|任何|其他|更多)*\S{0,4}(操作|处理|步骤|动作)",
+    r"(没有|无)(其他|更多|任何|进一步)?(的)?(后续|下一步)(的)?(步骤|操作|事项|任务)",
+    r"\bno (further|more|other|additional) (action|step|approval)s?\b",
+    r"\bnothing (more|else|further)\b[^.]{0,20}\b(needed|required|to do|to be done)\b")
+# 建 / 创建 a payment application as the next thing, on an order whose prepayment is
+# what is settled (PP-008).
+_CREATE_A_PA = (
+    r"(需要|需|应|应该|请|可以|下一步|接下来|等待)\S{0,12}(创建|新建|建立?|提交|发起)\S{0,6}(付款申请|PA(?!-))",
+    r"\b(needs? to|should|must|can now|next)\b[^.]{0,40}\b(creat\w+|rais\w+|submit\w*)\b[^.]{0,20}"
+    r"\b(payment application|PA)\b(?!-)")
+
+
+def say_more_is_to_come(chain: dict, result: dict) -> None:
+    """"无需进一步操作" over a purchase with someone still to act (ISS-0030), and
+    "create a payment application" over a prepaid one, are taken out."""
+    drop = list(_NOTHING_MORE)
+    if any(b.get("prepayment") for b in chain.get("orders") or []):
+        drop += _CREATE_A_PA
+    _overrule(result, "more_is_to_come", drop, first=False)
+
+
+def _next_is_asked(message: str) -> bool:
+    from app.services import next_step
+
+    return next_step.asks_progress(message)
 
 
 # ── ISS-0043 / ISS-0066: when a PA was paid, from which account, remittance ──
 
 async def _pa_payment(port, message, query, result) -> None:
-    if result.get("entity") != "payment_application" or not _detail(result):
+    # A payments query answers "was the remittance sent" as often (ISS-0066) —
+    # only that: what it found is the payments themselves.
+    entity = result.get("entity")
+    if entity not in ("payment_application", "payment_record") or not _detail(result):
         return
-    if not asks("payment", message):
+    if not asks("payment", message) or (entity == "payment_record"
+                                        and not asks("remittance", message)):
         return
     numbers = await _numbers(port, query, result, ("pa_number",))
     if not numbers or len(numbers) > 3:
@@ -777,7 +1047,8 @@ async def say_payment(port, numbers: list[str], message: str, result: dict) -> N
         return
     _from_code(result, "payment", facts)
     remittance = asks("remittance", message)
-    said = [payment_sentences(f, remittance=remittance) for f in facts]
+    account = not remittance or bool(_PAYMENT_ASKED.search(message))
+    said = [payment_sentences(f, remittance=remittance, account=account) for f in facts]
     _say(result, "pa_payment", " ".join(s[0] for s in said), "".join(s[1] for s in said))
     paid = [f for f in facts if f["status"] in ("processed", "paid")]
     drop: list[str] = []
@@ -789,16 +1060,48 @@ async def say_payment(port, numbers: list[str], message: str, result: dict) -> N
                 p.get("bank_account.name") or p.get("bank_account.account_masked")
                 for p in f.get("payments") or []) for f in facts):
             drop += _NO_ACCOUNT
-        if remittance and all(f.get("finance") != "needs_view_finance" for f in facts):
-            sent = [any(s["status"] == "sent" for s in f.get("remittance") or []) for f in facts]
-            # ISS-0066 ②: "是的，汇款通知已经发给供应商了" from the payment alone.
-            drop += _NO_REMITTANCE_SENT if all(sent) else (
-                _REMITTANCE_SENT if not any(sent) else [])
-        elif remittance:
-            drop += _REMITTANCE_SENT
     elif not paid:
         drop += _PAID
+    if remittance:
+        # ISS-0066: "是的，汇款通知已经发给供应商了" from the payment alone, and "尚未发给
+        # 供应商" over one Finance shows as Sent. Not read: neither may stand.
+        states = {remittance_state(f) for f in facts}
+        drop += _remittance_drops(states)
+        if states != {"sent"}:
+            drop += _ANY_SENT
+        if not states <= {"none", "failed"}:
+            drop += _ANY_NOT_SENT
     _overrule(result, "pa_payment", drop, opening=remittance)
+
+
+# More than the remittance advice is asked about a payment.
+_PAYMENT_ASKED = re.compile(
+    r"账户|账号|银行|多少|金额|付款方式|什么时候付|何时付|几时付|哪天付|付款(?:时间|日期)|实付|"
+    r"\baccount|\bbank\b|how much|\bamount|\bmethod|\bwhen was .{0,30}\bpaid\b|\bpayment date", re.I)
+_ACCOUNT_ASKED = re.compile(r"账户|账号|银行|\baccount\b|\bbank\b", re.I)
+
+
+def remittance_state(f: dict) -> str:
+    """What Finance's log says of a PA's remittance advice: "sent", "failed", "none" —
+    or "unknown": it needs View Finance, or could not be read. A PA not paid has none."""
+    if f["status"] not in ("processed", "paid"):
+        return "none"
+    log_rows = f.get("remittance")
+    if f.get("finance") == "needs_view_finance" or log_rows is None:
+        return "unknown"
+    sent = [s for s in log_rows if s["status"] == "sent"]
+    if sent and len(f.get("payments") or []) > 1 and len(sent) == 1:
+        return "unknown"        # paid in parts: which of them it covers is not in the log row
+    return "sent" if sent else "failed" if log_rows else "none"
+
+
+def _remittance_drops(states: set) -> list[str]:
+    """The sentences about the remittance advice that cannot stand next to these."""
+    if states == {"sent"}:
+        return list(_NO_REMITTANCE_SENT)
+    if states <= {"none", "failed"}:
+        return list(_REMITTANCE_SENT)
+    return [*_REMITTANCE_SENT, *_NO_REMITTANCE_SENT]
 
 
 _NO_PAY_DATE = [
@@ -811,12 +1114,22 @@ _NO_ACCOUNT = [
     r"\b(no|not|n't)\b[^.]{0,40}\b(account|bank)\b",
     r"\b(account|bank)\b[^.]{0,30}\b(not (available|included|shown|recorded|known)|unavailable|unknown)\b"]
 _REMITTANCE_SENT = [
-    r"汇款(通知|单)?\S{0,8}(已经?|已)(经)?(发|发送|寄|送)", r"(已经?|已)(经)?(发|发送)\S{0,6}汇款",
-    r"\bremittance\b[^.]{0,40}\b(has been|was|been|were)\s+(sent|emailed|delivered)\b",
-    r"\b(sent|emailed)\b[^.]{0,20}\bremittance\b"]
+    r"汇款(通知|单)?\S{0,8}(已经?|已)(经)?(被)?(发|发送|寄|送)", r"(已经?|已)(经)?(发|发送)\S{0,6}汇款",
+    r"\bremittance\b[^.]{0,40}\b(has been|was|been|were)\s+(already\s+)?(sent|emailed|delivered)\b",
+    r"(?<!not )(?<!n't )\b(sent|emailed)\b[^.]{0,20}\bremittance\b"]
 _NO_REMITTANCE_SENT = [
-    r"汇款(通知|单)?\S{0,8}(没有|未|尚未|还没)(有)?(发|发送)", r"(没有|未|尚未)(发|发送)\S{0,6}汇款",
-    r"\bno remittance\b", r"\bremittance\b[^.]{0,40}\b(not|n't)\s+(been\s+)?(sent|emailed)\b"]
+    r"汇款(通知|单)?\S{0,8}(没有|未|尚未|还没)(有)?(被)?(发|发送|寄|送)",
+    r"(没有|未|尚未|还没)(有)?(发|发送)\S{0,6}汇款", r"汇款(通知|单)?\S{0,4}(待发|未发)",
+    r"\bno remittance\b",
+    r"\bremittance\b[^.]{0,40}\b(not|n't)\s+(yet\s+)?(been\s+)?(sent|emailed)\b",
+    r"\b(not|n't)\s+(yet\s+)?(been\s+)?(sent|emailed)\b[^.]{0,20}\bremittance\b"]
+# The same without the word, in the answer to a question about the advice.
+_ANY_SENT = [
+    r"(?<![未没])(已经?|已)(经)?(被)?(发|发送|寄|送)(给|到|至|出|达)?(了)?",
+    r"(?<!not )\b(has|have|was|were)\s+(already\s+)?(been\s+)?(sent|emailed|delivered)\b"]
+_ANY_NOT_SENT = [
+    r"(还没有?|没有|尚未|并未|未)(被)?(发|发送|寄)(给|到|至|出)?",
+    r"\b(not|n't)\s+(yet\s+)?(been\s+)?(sent|emailed|delivered)\b"]
 _PAID = [r"(?<![未没])已经?(付款|支付|付清)", r"\b(was|has been|have been)\s+paid\b"]
 
 
@@ -844,25 +1157,31 @@ def _dmy(iso: str | None) -> str:
     return text_datetime(iso)
 
 
-def payment_sentences(f: dict, remittance: bool = True) -> tuple[str, str]:
+def payment_sentences(f: dict, remittance: bool = True, account: bool = True) -> tuple[str, str]:
+    """When a PA was paid, from which account (`account`) and what Finance's log says
+    of its remittance advice (`remittance`)."""
     n = f["pa_number"]
     if f["status"] not in ("processed", "paid"):
-        return (f"{n} has not been paid yet (status {f['status']}).",
-                f"{n} 尚未付款（状态 {f['status']}）。")
+        return (f"{n} has not been paid yet (status {f['status']})"
+                + (", so no remittance advice has been sent for it." if remittance else "."),
+                f"{n} 尚未付款（状态 {f['status']}）" + ("，所以还没有汇款通知。" if remittance else "。"))
     en = [f"{n} was paid on {_dmy(f['paid_on'])}."]
     zh = [f"{n} 已于 {_dmy(f['paid_on'])} 付款。"]
     if f.get("finance") == "needs_view_finance":
         en.append("The funding account and the remittance advice are on Finance's payment "
                   "record, which needs View Finance access — ask Finance.")
         zh.append("付款账户和汇款通知记录在 Finance 的付款记录里，需要 View Finance 权限才能查看，请联系财务。")
+        if remittance:
+            en.append("So it cannot be said here whether the remittance advice was sent.")
+            zh.append("所以这里不能说汇款通知有没有发送。")
         return " ".join(en), "".join(zh)
-    for p in f.get("payments") or []:
-        account = " ".join(x for x in (p.get("bank_account.name"), p.get("bank_account.account_masked")) if x)
+    for p in (f.get("payments") or []) if account else ():
+        account_name = " ".join(x for x in (p.get("bank_account.name"), p.get("bank_account.account_masked")) if x)
         credit = Decimal(p.get("credit_applied") or 0)
-        en.append(f"Paid from {account or 'an account not recorded'} ({p.get('payment_method') or ''}), "
+        en.append(f"Paid from {account_name or 'an account not recorded'} ({p.get('payment_method') or ''}), "
                   f"{p.get('currency') or ''} {_money(p.get('amount'))}"
                   + (f" after {p.get('currency') or ''} {_money(credit)} of vendor credits" if credit else "") + ".")
-        zh.append(f"付款账户：{account or '未记录'}（{p.get('payment_method') or ''}），实付 "
+        zh.append(f"付款账户：{account_name or '未记录'}（{p.get('payment_method') or ''}），实付 "
                   f"{p.get('currency') or ''} {_money(p.get('amount'))}"
                   + (f"（已扣除供应商贷项 {p.get('currency') or ''} {_money(credit)}）" if credit else "") + "。")
     if remittance:
@@ -871,10 +1190,13 @@ def payment_sentences(f: dict, remittance: bool = True) -> tuple[str, str]:
             en.append("Whether the remittance advice was sent cannot be read here.")
             zh.append("这里读不到汇款通知是否已发送。")
         elif not sent:
-            en.append("No remittance advice has been sent for this payment (Finance sends it by hand).")
-            zh.append("这笔付款还没有发送汇款通知（汇款通知由财务手动发送）。")
+            en.append("No remittance advice has been sent for this payment: Finance's log has none "
+                      "(Finance sends it by hand).")
+            zh.append("这笔付款还没有发送汇款通知：Finance 的汇款通知记录里没有（汇款通知由财务手动发送）。")
         else:
-            for s in sent:
+            # One per send: a payment made in parts has several, and one advice
+            # can cover several payments of the PA (once, not once each).
+            for s in [s for i, s in enumerate(sent) if s not in sent[:i]]:
                 if s["status"] == "sent":
                     en.append(f"Remittance advice sent to {s['email']} on {_dmy(s['sent_at'])}.")
                     zh.append(f"汇款通知已于 {_dmy(s['sent_at'])} 发送到 {s['email']}。")
@@ -949,7 +1271,8 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
 
 
 __all__ = ["supplement", "with_year_on_year", "payment_facts", "payment_sentences",
-           "say_payment", "say_how_placed", "settle", "without_opinions", "asks", "doc_numbers",
+           "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
+           "without_restated", "without_opinions", "asks", "doc_numbers",
            # the facts half (assistant split, step 3.2)
            "receipt_lines_facts", "po_match_facts", "agreement_ceiling_facts", "part_facts",
            "prepayment_cap_facts", "paid_pa_invoices_facts", "how_placed_facts",

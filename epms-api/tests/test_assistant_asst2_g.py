@@ -67,7 +67,9 @@ async def test_issued_is_said_first_and_sent_to_the_vendor_is_taken_out(
     assert answer.startswith(f"{po.number}：状态为已下单（Issued）只表示订单已下达（在 NC 下单）")
     assert "是的" not in answer and "已经发给供应商了" not in answer
     assert "供应商已收到订单" not in answer
-    assert "状态为已下单（Issued）。" in answer, "the narrator's other sentence is kept"
+    # ISS-0013 (25/11): the Chinese question is answered whole from the placement
+    # record, so no sentence of the narrator's is left in it.
+    assert answer.endswith("EPMS 没有发送给供应商或供应商已收到的记录。")
 
     _stub(monkeypatch, {"entity": "purchase_order", "select": ["number", "status"],
                         "where": [{"field": "number", "op": "eq", "value": po.number,

@@ -24,6 +24,12 @@ each question here gets a reply written entirely by code — no narrator:
     PO in them. Answered whole from the PO's placement record and its issue
     event (ISS-0045). The email subject is not stored (decided 21/10).
   * "有几个承运商？" — counted on Freight → Carriers (ISS-0021 ③).
+  * "PO-079-2605-03 已经发给供应商了吗？" — "已经发给供应商 … 了", then "还没有发给
+    供应商", neither on record (ISS-0013). Answered from the placement record.
+  * "PA-20261013-0003 的汇款通知发给供应商了吗？" — "尚未发给供应商" twice, over Sent
+    in Finance (ISS-0066). Answered from Finance's remittance log.
+  * "总用户数、活跃用户数、部门数、各角色的用户数分别是多少？" — three of four answered,
+    the fourth "not looked up" (ISS-0037). All from the asker's own dashboard.
 
 And for lists the narrator writes itself, `complete_listing` makes the list
 as long as the count it was given (ISS-0050: "18 家" over a table of 17).
@@ -49,7 +55,8 @@ from decimal import Decimal
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
 from app.core.ontology import REGISTRY
-from app.services import assistant_port, code_answers, question_routes, rule_book
+from app.services import (answer_facts, assistant_constants, assistant_port, code_answers,
+                          question_routes, reply_language, rule_book)
 
 log = logging.getLogger(__name__)
 
@@ -125,16 +132,22 @@ async def answer(port, message: str, context: dict | None,
 
     `whole`: the message as typed (not one part of a split one). A message
     that asks several things is left to be split — except a PO placement
-    question, whose parts ("发给了谁？", "什么时候发的？") name no PO of their own.
+    question, whose parts ("发给了谁？", "什么时候发的？") name no PO of their own,
+    a remittance question, the same, and a list of dashboard figures.
     """
     numbers = doc_numbers.find_all(message)
+    if (out := await _remittance(port, message, numbers, context, history)) is not None:
+        return out
+    if whole and not numbers and (items := dashboard_items(message)):
+        if (out := await dashboard(port, items, message)) is not None:
+            return out
     parts = question_routes.split(message) if whole else [message]
     if len(parts) >= 2:
-        if all(_PLACED.search(p) for p in parts):
+        if all(_asks_placing(p) for p in parts):
             return await _placement(port, message, numbers, context)
         return None
-    if _PLACED.search(message) and (out := await _placement(port, message, numbers,
-                                                            context)) is not None:
+    if _asks_placing(message) and (out := await _placement(port, message, numbers,
+                                                           context)) is not None:
         return out
     if _CREDIT.search(message) and not rule_book.pinned_for(message):
         pas = [n for p, n, *_ in numbers if p == "PA"]
@@ -144,14 +157,18 @@ async def answer(port, message: str, context: dict | None,
         if len(pas) == 1:
             return await _pa_credits(port, message, pas[0])
         if not pas:
-            return await _vendor_credits(port, message, history)
+            return await _vendor_credits(port, message, history, context)
         return None
     if not numbers and _CARRIERS.search(message.strip()):
         return await _carriers(port, message)
     return None
 
 
-# ── ISS-0045: how a PO was placed, to whom, when ─────────────────────────────
+# ── ISS-0045 / ISS-0013: how a PO was placed, to whom, when; was it sent ─────
+
+def _asks_placing(message: str) -> bool:
+    return bool(_PLACED.search(message)) or answer_facts.asks_if_sent(message)
+
 
 async def placement_facts(port, number: str) -> dict | None:
     """How a PO was placed: its placement record and its latest issue event.
@@ -194,17 +211,23 @@ def placement_sentences(f: dict) -> tuple[str, str]:
               f"EPMS sent no email for it, so there is no recipient or send time in EPMS.")
         zh = (f"{n} 是在 NC 下单的（从 NC 同步过来的订单）{'，下单时间 ' + when if when else ''}；"
               f"EPMS 没有为它发送邮件，所以 EPMS 里没有收件人和发送时间。")
-    elif status in ("draft", "submitted", "in_review", "approved", "returned", "rejected"):
+    elif answer_facts.not_placed(status, method, f["placed_at"]):
         en = (f"{n} has not been placed with the vendor yet (status {status}), so it has no "
               f"placement method, recipient or send time.")
         zh = f"{n} 还没有向供应商下单（状态 {status}），所以还没有下单方式、收件人和发送时间。"
     else:
-        en = (f"{n} (status {status}) has no EPMS placement record — no method, recipient "
-              f"or send time was recorded for it (for example an order carried over from the "
-              f"old system).")
-        zh = (f"{n}（状态 {status}）在 EPMS 里没有下单记录——没有记录下单方式、收件人或发送时间"
-              f"（例如从旧系统迁移过来的订单）。")
+        en, zh = answer_facts.no_placement_record(n, status)
     return en, zh
+
+
+def _sent_sentences(f: dict) -> tuple[str, str]:
+    """The answer to "was it sent to the vendor?" alone — the sentence every other
+    route says first (answer_facts.say_how_placed)."""
+    en, zh = answer_facts.how_placed_sentences([{
+        "number": f["number"], "status": f["status"], "place_order_method": f["method"],
+        "place_order_email_to": f["email_to"],
+        "placed_at": f["placed_at"] or (f["issue_event_at"] if f["issued"] else None)}])
+    return en[0], zh[0]
 
 
 async def _placement(port, message, numbers, context) -> dict | None:
@@ -213,10 +236,12 @@ async def _placement(port, message, numbers, context) -> dict | None:
         return None
     if _RULE_ASKED.search(message):
         return None     # "谁可以执行 Place Order？" is a rule question, not this PO's record
+    if _REMITTANCE.search(message):
+        return None     # sent, but not the order
     if not pos and (context or {}).get("doc_type") == "po" and (context or {}).get("doc_number"):
         # Only the open page names the PO: the question must be about this
         # order's placing ("每日摘要邮件什么时候发？" asked on a PO page is not).
-        if not _PLACED_HERE.search(message):
+        if not (_PLACED_HERE.search(message) or answer_facts.asks_if_sent(message)):
             return None
         pos = [context["doc_number"]]
     if not pos:
@@ -225,9 +250,188 @@ async def _placement(port, message, numbers, context) -> dict | None:
     if facts is None:
         return None     # "not found / not yours" is said by the ordinary route
     lang = _lang(message)
-    en, zh = placement_sentences(facts)
+    en, zh = placement_sentences(facts) if _PLACED.search(message) else _sent_sentences(facts)
     return code_answers.reply(zh if lang == "zh" else en, lang, kind="answer",
                               sources={"document": facts["number"], "complete": True})
+
+
+# ── ISS-0066: the remittance advice, from Finance's log ──────────────────────
+
+_REMITTANCE = re.compile(r"汇款(?:通知|单|邮件|建议)?|\bremittance", re.I)
+# It was (not) sent: said of a payment already talked about, with no number in it.
+_SENT_ALREADY = re.compile(
+    r"(?:发|寄|送)(?:送|出|过)?(?:给|到)?[^，。,.？?]{0,8}了(?:吗|没|么)|发没发|有没有(?:发|寄|送)|"
+    r"是否(?:已经?)?(?:发|寄|送)|(?:发|寄)给了?谁|什么时候发的|"
+    r"\b(?:was|has|have|is|did)\b[^?]{0,30}\bremittance\b[^?]{0,30}\b(?:sent|emailed|go out)", re.I)
+_NOT_THE_RECORD = re.compile(
+    r"怎么|如何|怎样|为什么|为何|谁(?:可以|能|来|负责|发的?)|能不能|可不可以|可以|会(?:不会)?|自动|需要|应该|"
+    r"\bhow (?:do|can|to)\b|\bwho (?:can|sends|should)\b|\bwhy\b|\bcan i\b|\bautomatic|\bshould\b|\bwill\b", re.I)
+# What a payment answer says: a message asking anything else goes its own way, and
+# the facts are said on that route (answer_facts.say_payment).
+_OF_A_PAYMENT = re.compile(
+    r"付|账户|账号|银行|汇款|发|寄|送|收到|谁|哪|什么时候|何时|几时|多少|邮箱|邮件|供应商|"
+    r"\bpaid\b|\bpay|\baccount|\bbank|\bremittance|\bsent\b|\bsend|\bwho|\bwhen|\bwhich|"
+    r"\be-?mail|\baddress|\bvendor|\bsupplier|how much|\breceived?\b", re.I)
+_SOMETHING_ELSE = re.compile(
+    r"贷项|审批|批准|(?<!汇款通知)(?<!汇款通知的)(?<!发送)状态|进度|下一步|到哪|收货|订单|合同|协议|预算|联系人|电话|申请人|到期|"
+    r"\bcredits?\b|\bapprov|\bstatus\b|\bnext\b|\bprogress\b|\bpurchase order\b|\bbudget\b|\bdue\b|"
+    r"\bcontact\b|\brequester\b", re.I)
+
+
+def _payment_only(message: str) -> bool:
+    bare = message
+    for *_x, start, end in reversed(doc_numbers.find_all(message)):
+        bare = bare[:start] + " " + bare[end:]
+    clauses = [c for c in re.split(r"[，,；;。？?\n]|\band\b", bare) if re.search(r"\w", c)]
+    return not _SOMETHING_ELSE.search(bare) and all(_OF_A_PAYMENT.search(c) for c in clauses)
+
+
+async def _remittance(port, message: str, numbers, context: dict | None,
+                      history: list | None) -> dict | None:
+    """"Was the remittance advice sent?" of a PA — named, on the page, or asked of
+    just before — or of the purchase a PO / PR / invoice is of: what Finance's
+    log says, or that it cannot be seen here. Never from the payment, the
+    approval history or the flow."""
+    if (not _REMITTANCE.search(message) or _NOT_THE_RECORD.search(message)
+            or not _payment_only(message)):
+        return None
+    pas = list(dict.fromkeys(n for p, n, *_ in numbers if p == "PA"))
+    others = [(p, n) for p, n, *_ in numbers if p != "PA"]
+    if not pas and not others:
+        if not _SENT_ALREADY.search(message):
+            return None         # a rule question: "付款后要发汇款通知吗？"
+        page = ((context or {}).get("doc_number")
+                if (context or {}).get("doc_type") == "pa" else None)
+        pas = [n for n in [_pa_in_history(history) or page] if n]
+    if not pas and len(others) == 1:
+        pas = await _paid_pas_of(port, *others[0])
+    if not pas or len(pas) > 3 or (others and len(others) > 1):
+        return None
+    facts = await answer_facts.payments_facts(port, pas)
+    if len(facts) != len(pas):
+        return None             # "not found / not yours" is said by the ordinary route
+    account = bool(answer_facts._PAYMENT_ASKED.search(message))
+    said = [answer_facts.payment_sentences(f, remittance=True, account=account) for f in facts]
+    lang = _lang(message)
+    text = "\n\n".join(s[1 if lang == "zh" else 0] for s in said)
+    return code_answers.reply(text, lang, kind="answer", sources={
+        "document": ", ".join(f["pa_number"] for f in facts),
+        "complete": all(answer_facts.remittance_state(f) != "unknown" for f in facts)})
+
+
+async def _paid_pas_of(port, prefix: str, number: str) -> list[str]:
+    """The PAs of the purchase a document is of: the paid ones, else all."""
+    doc_type = assistant_constants.PREFIX_TYPES[prefix]
+    out = await port.ask("chain", doc_type=doc_type, number=number)
+    chain = out["chain"]
+    if not chain["found"]:
+        return []
+    pas = [p for key in ("orders", "agreements") for b in chain.get(key) or []
+           for p in (b.get("payment_applications") or {}).get("items") or []]
+    if doc_type == "invoice":
+        pas = [p for p in pas if number in (p.get("pays_invoices") or [])]
+    paid = [p["number"] for p in pas if p.get("payment") == "paid"]
+    return list(dict.fromkeys(paid or [p["number"] for p in pas]))
+
+
+# ── ISS-0037: several figures of the asker's own dashboard ──────────────────
+
+# Each card by its title on the page, and the ways it is asked for in Chinese.
+# Left out: the CFO's budget cards, which are not calculated.
+_CARDS: dict[str, str] = {
+    "Total Users": r"(?:总|全部|所有)用户(?:总)?数?|用户总数|total (?:number of )?users|number of users",
+    "Active Users": r"(?:活跃|启用|在用|激活)的?用户数?|active users",
+    "Departments": r"部门(?:总)?数|部门数量|departments|(?:total )?number of departments|total departments",
+    "Users by Role": r"(?:各|每个?|按)(?:个|种|类)?角色(?:的|分的?)?用户数?|各角色(?:的)?人数|"
+                     r"(?:number of )?users (?:by|per|for each|in each) role|user counts? (?:by|per) role",
+    "System Health": r"系统健康(?:状态|状况|度)?",
+    "Active PRs": r"进行中的?(?:请购单|PR)数?", "Pending Payments": r"待付款(?:金额|总额)?",
+    "Paid This Month": r"本月已付(?:款|金额|款金额)?", "Overdue Tasks": r"逾期(?:任务|待办)数?",
+    "Pending Approvals": r"待审批(?:数|数量|单据数)?", "Open POs": r"未(?:完成|关闭|结)的?(?:采购订单|PO)数?",
+    "Total Committed (FY)": r"total committed", "POs Pending Approval": r"待审批的?(?:采购订单|PO)数?",
+    "Open GRs": r"未完成的?(?:收货单|GR)数?", "GRs Awaiting ACK": r"待确认的?(?:收货单|GR)数?",
+    "Collection Pending": r"待领取(?:数|的?收货单数?)?", "Discrepancies": r"收货差异数?",
+    "Completed This Month": r"本月完成数?", "Invoices to Match": r"待匹配的?发票数?",
+    "Exceptions": r"(?:发票|匹配)异常数?", "PAs Pending": r"待处理的?(?:付款申请|PA)数?",
+    "Processed This Month": r"本月已?(?:处理|付款)的?(?:付款申请|PA)数?",
+    "PAs Awaiting Payment": r"(?:待|等待)付款的?(?:付款申请|PA)数?",
+    "Value Awaiting Payment": r"(?:待|等待)付款的?(?:付款申请|PA)(?:总)?金额",
+    "Value Processed This Month": r"本月已?(?:处理|付款)的?(?:付款申请|PA)?(?:总)?金额",
+    "PAs In Review": r"审批中的?(?:付款申请|PA)数?", "Approved Today": r"今天批准数?",
+    "Total PA Value Pending": r"待处理的?(?:付款申请|PA)(?:总)?金额",
+    "PAs Pending Approval": r"待审批的?(?:付款申请|PA)数?", "Over-Budget Accounts": r"超预算(?:的)?科目数?",
+    "Over-Budget Depts": r"超预算(?:的)?部门数?", "Open POs Value": r"未(?:完成|关闭|结)的?(?:采购订单|PO)(?:总)?金额",
+    "Pending Invoices": r"待处理的?发票数?", "Total PRs": r"(?:请购单|PR)总数|总(?:请购单|PR)数",
+    "Total POs": r"(?:采购订单|PO)总数|总(?:采购订单|PO)数", "Total Invoices": r"发票总数|总发票数",
+    "Total PAs": r"(?:付款申请|PA)总数|总(?:付款申请|PA)数", "Total Vendors": r"供应商总数|总供应商数",
+    "Active Vendors": r"(?:启用|活跃|在用)的?供应商数?", "Inactive Vendors": r"(?:停用|不活跃)的?供应商数?",
+    "Categories": r"供应商类别数?",
+}
+_CARD_RX = {title: re.compile(rf"(?:{re.escape(title)}|{words})", re.I) for title, words in _CARDS.items()}
+# What a card's title does not say (rules area "dashboard").
+_CARD_NOTES = {
+    "System Health": ("a fixed label, not a measurement", "固定标签，不是检测结果"),
+    "Total Committed (FY)": ("totals incl. tax of every PO that is not cancelled, closed or draft; no "
+                             "fiscal-year filter, currencies added as they are",
+                             "所有未取消、未关闭、非草稿 PO 的含税总额；没有按财年筛选，不同币种直接相加"),
+    "Overdue Tasks": ("always 0: tasks have no due date", "始终为 0：任务没有到期日"),
+}
+_LEAD = re.compile(
+    r"^\s*(?:请问|请|帮我(?:查|看)(?:一下)?|告诉我|查(?:一下|询)?|我(?:的)?|现在|目前|当前|"
+    r"系统(?:里|中)?(?:的)?|(?:dashboard|仪表盘|看板)\s*(?:上|里|中)?(?:的)?(?:显示的)?|"
+    r"what(?:'s| is| are)|how many|show me|give me|tell me|the|my|on|there (?:is|are)|[,，:：])\s*", re.I)
+_TAIL = re.compile(
+    r"\s*(?:分别|各自|各)?\s*(?:是|有|为)?\s*(?:多少|几个|几人|什么)?\s*(?:个|人)?\s*"
+    r"(?:(?:are|is) there|do (?:we|i) have|in the system|on (?:my|the) dashboard)?\s*[？?。.!！]*\s*$", re.I)
+
+
+def dashboard_items(message: str) -> list[str] | None:
+    """The figures a message lists ("总用户数、活跃用户数、部门数……分别是多少？"),
+    when there are two or more and each is the name of a dashboard card."""
+    items = []
+    for piece in re.split(r"[、，,；;？?\n]|\s+and\s+|\s*&\s*|以及|和(?!谁)|与", message or ""):
+        while (cut := _LEAD.sub("", piece, count=1)) != piece:
+            piece = cut
+        if piece := _TAIL.sub("", piece).strip():
+            items.append(piece)
+    if len(items) < 2 or not all(_card(i) for i in items):
+        return None
+    return items
+
+
+def _card(item: str) -> str | None:
+    return next((t for t, rx in _CARD_RX.items() if rx.fullmatch(" ".join(item.split()))), None)
+
+
+async def dashboard(port, items: list[str], message: str) -> dict | None:
+    """All the figures at once, from the dashboard's own code — when every one is a
+    card of the asker's own dashboard; else None, and the message is split."""
+    facts = await port.ask("dashboard")
+    own = {k["title"]: k for k in facts["kpis"]}
+    by_role = facts.get("users_by_role")
+    titles = [_card(i) for i in items]
+    if not all(t and (by_role if t == "Users by Role" else t in own) for t in titles):
+        return None
+    lang = _lang(message)
+    zh = lang == "zh"
+    lines = []
+    for item, title in zip(items, titles):
+        # The card's title as the page shows it, in Chinese too.
+        name = title
+        if title == "Users by Role":
+            lines.append(f"- {name}" + ("：" if zh else ":"))
+            for r in by_role:
+                label = assistant_constants.role_label(r["role"])
+                term = reply_language.TERMS_ZH.get(label) if zh else None
+                lines.append("  - " + (f"{term}（{label}）" if term and term != label else label)
+                             + ("：" if zh else ": ") + str(r["count"]))
+            continue
+        note = _CARD_NOTES.get(title)
+        lines.append(f"- {name}" + ("：" if zh else ": ") + str(own[title]["value"])
+                     + (f"（{note[1]}）" if note and zh else f" ({note[0]})" if note else ""))
+    lead = "您的 Dashboard 上的数字：" if zh else "On your Dashboard:"
+    return code_answers.reply(lead + "\n" + "\n".join(lines), lang, kind="dashboard", dashboard=facts,
+                              sources={"entity": "dashboard", "row_count": len(items), "complete": True})
 
 
 # ── ISS-0021 ④ / ISS-0056: vendor credits, summed by the query ───────────────
@@ -327,23 +531,39 @@ def _asked_status(message: str) -> str:
     return "available"
 
 
+# Credits of every vendor: not a follow-up about one PA.
+_EVERY_VENDOR = re.compile(
+    r"所有|全部|系统(?:里|中)|公司|各(?:个)?供应商|每(?:个|家)供应商|哪(?:些|几家?|个)供应商|一共|总共|"
+    r"\ball vendors?\b|\bevery vendor\b|\bwhich vendors?\b|\bin the system\b|\bin total\b|\boverall\b", re.I)
+
+
 def _pa_in_history(history: list | None) -> str | None:
     """A follow-up — "那 Amazon 有可用贷项吗？" is caught by its name; "有可用的
-    贷项吗？" names nothing, and is about the PA asked of just before."""
-    for turn in reversed(history or []):
-        text = getattr(turn, "text", None) if not isinstance(turn, dict) else turn.get("text")
-        pas = [n for p, n, *_ in doc_numbers.find_all(text or "") if p == "PA"]
-        if pas:
-            return pas[-1]
+    贷项吗？" names nothing, and is about the PA asked of just before. The one the
+    person named in their own words, whatever an answer listed since: a table of
+    PAs put another PA's payment in the answer (ISS-0056). One an answer named
+    counts only when it named no other."""
+    turns = [(t.get("role"), t.get("text")) if isinstance(t, dict)
+             else (getattr(t, "role", None), getattr(t, "text", None)) for t in history or []]
+    for wanted in ("user", "assistant"):
+        for role, text in reversed(turns):
+            pas = list(dict.fromkeys(n for p, n, *_ in doc_numbers.find_all(text or "") if p == "PA"))
+            if role == wanted and pas and (wanted == "user" or len(pas) == 1):
+                return pas[-1]
     return None
 
 
-async def _vendor_credits(port, message: str, history: list | None) -> dict | None:
+async def _vendor_credits(port, message: str, history: list | None,
+                          context: dict | None = None) -> dict | None:
     if not _CREDIT_WHAT.search(message):
         return None
     names = await _vendor_names_in(port, message)
     if not names:
-        pa = _pa_in_history(history)
+        if _EVERY_VENDOR.search(message):
+            return None
+        page = ((context or {}).get("doc_number")
+                if (context or {}).get("doc_type") == "pa" else None)
+        pa = _pa_in_history(history) or page
         return await _pa_credits(port, message, pa, follow_up=True) if pa else None
     figures = await _credit_figures(port, names[0])
     if figures is None:
@@ -366,10 +586,17 @@ async def pa_brief_facts(port, number: str) -> dict | None:
     return await port.ask("pa_brief", number=number)
 
 
+# Which credits there are — "有可用的贷项吗", not "扣掉贷项后实际付多少".
+_ASKS_AVAILABLE = re.compile(
+    r"可用|能用|可以用|可抵|余额|剩|(?:有没有|是否有|有哪些|有几|有多少|还有|有)[^扣抵，。,.？?]{0,6}贷项|"
+    r"贷项\s*(?:还有|有哪|有几|有多少)|\bavailable\b|\bremaining\b|\bany (?:vendor )?credits?\b|"
+    r"\bhow (?:many|much) (?:vendor )?credits?\b|\b(?:what|which) (?:vendor )?credits?\b", re.I)
+# What was paid, or is to be.
+_ASKS_NET = re.compile(r"扣|抵扣|实付|实际付|付多少|付了|支付|\bafter credits?\b|\bnet\b|\bpaid\b|\bpay\b", re.I)
+
+
 async def _pa_credits(port, message: str, number: str,
                       follow_up: bool = False) -> dict | None:
-    from app.services import answer_facts
-
     pa = await pa_brief_facts(port, number)
     if pa is None:
         return None     # found_elsewhere / the ordinary route says what is there
@@ -377,7 +604,10 @@ async def _pa_credits(port, message: str, number: str,
     paid = pa["paid"]
     gross = f"{pa['currency']} {_money(pa['payment_amount'])}"
     out: list[str] = []
-    if paid:
+    # Asked which credits there are, the vendor's are listed, paid or not: the
+    # follow-up after a paid PA got its payment read out again (ISS-0056).
+    list_credits = follow_up or not paid or bool(_ASKS_AVAILABLE.search(message))
+    if paid and not follow_up and (_ASKS_NET.search(message) or not list_credits):
         facts = await answer_facts.payment_facts(port, pa["pa_number"])
         if facts:
             en, zh = answer_facts.payment_sentences(facts, remittance=False)
@@ -387,7 +617,7 @@ async def _pa_credits(port, message: str, number: str,
                        if lang == "zh" else
                        f"{pa['pa_number']} is for {gross}; the credits applied and the net paid are "
                        f"on its payment record.")
-    else:
+    elif not paid:
         status = pa["status_label"]
         if not follow_up:
             out.append(
@@ -401,15 +631,20 @@ async def _pa_credits(port, message: str, number: str,
         rule, _ = await port.ask("rule_says", rule_ids=["vendor_credit_netting"], lang=lang)
         if rule and not follow_up:
             out.append(rule)
-    figures = await _credit_figures(port, pa["vendor_name"], pa["currency"])
-    if figures is not None and not paid:
-        listed = await _credit_list(port, pa["vendor_name"], "available", pa["currency"])
-        lead = ("该供应商同币种的可用贷项（付款时会被抵扣的就是这些）：" if lang == "zh"
-                else "The vendor's credits in the PA's currency (these are what the payment "
-                     "would net):")
-        out.append(lead + "\n" + _credit_sentences(figures, lang, "available", listed,
+    figures = await _credit_figures(port, pa["vendor_name"], pa["currency"]) if list_credits else None
+    if figures is not None:
+        listed_status = _asked_status(message) if follow_up else "available"
+        listed = await _credit_list(port, pa["vendor_name"], listed_status, pa["currency"])
+        if paid:
+            lead = (f"{pa['pa_number']} 的供应商（{pa['vendor_name']}）同币种的贷项：" if lang == "zh" else
+                    f"The credits of {pa['pa_number']}'s vendor ({pa['vendor_name']}) in its currency:")
+        else:
+            lead = ("该供应商同币种的可用贷项（付款时会被抵扣的就是这些）：" if lang == "zh"
+                    else "The vendor's credits in the PA's currency (these are what the payment "
+                         "would net):")
+        out.append(lead + "\n" + _credit_sentences(figures, lang, listed_status, listed,
                                                    currency=pa["currency"]))
-    elif figures is None and not paid:
+    elif list_credits:
         out.append("你没有查看供应商贷项的权限（Vendor Credits 需要 View Invoices），所以这里列不出可用贷项。"
                    if lang == "zh" else
                    "You cannot see vendor credits (Vendor Credits needs View Invoices), so the "
@@ -526,4 +761,4 @@ def complete_listing(text: str, query: dict, result: dict, message: str) -> str:
     return text.rstrip() + "\n\n" + lead + "\n" + lines
 
 
-__all__ = ["answer", "complete_listing", "without_not_found"]
+__all__ = ["answer", "complete_listing", "dashboard", "dashboard_items", "without_not_found"]
