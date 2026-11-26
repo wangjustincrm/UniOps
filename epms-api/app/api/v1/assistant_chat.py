@@ -219,12 +219,13 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
     (ISS-0001). They are marked `_fixed_text` where they are written.
     """
     port = assistant_port.of(db, user=user, token=token)
-    asked, english = body, None
+    asked, english, language = body, None, None
     try:
         await rule_book.refresh(port)
         if (same := await _same_answer_in(body)) is not None:
             return await _finish(same, body.message)
-        if (english := await _english_of(body)) is not None:
+        if (routed := await _english_of(body)) is not None:
+            english, language = routed
             asked = body.model_copy(update={"message": english})
         out = await _chat(asked, port, user)
     except assistant_port.DataUnavailable as exc:
@@ -237,7 +238,7 @@ async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
         out = await _failed(port)
     out = await _finish(out, asked.message)
     if english is not None:
-        out = await _in_their_language(out, body.message, english)
+        out = await _in_their_language(out, body.message, english, language)
     return out
 
 
@@ -262,28 +263,38 @@ async def _same_answer_in(body: ChatRequest) -> dict | None:
             "query": last.query, "sources": None}
 
 
-async def _english_of(body: ChatRequest) -> str | None:
-    """The question in English when it is in a language the rules are not written
-    in (ISS-0263, ISS-0249, ISS-0262); None to take it as it is — English, Chinese,
-    unclear, the model unreachable, or a restatement that lost a document number."""
-    if not reply_language.needs_english_route(reply_language.detect(body.message)):
-        return None
+async def _english_of(body: ChatRequest) -> tuple[str, str | None] | None:
+    """The question in English, and the language to answer in, when it is in a
+    language the rules are not written in (ISS-0263, ISS-0249, ISS-0262) — any
+    language: one code cannot place is restated with the model naming it
+    (reply_language.unclear). None to take it as it is — English, Chinese, too
+    short to tell, the model unreachable, or a restatement that lost a document
+    number."""
+    language = reply_language.detect(body.message)
     try:
-        english = await assistant_llm.restate_in_english(body.message)
+        if reply_language.needs_english_route(language):
+            english = await assistant_llm.restate_in_english(body.message)
+        elif reply_language.unclear(body.message):
+            language, english = await assistant_llm.restate_and_identify(body.message)
+            if not reply_language.needs_english_route(language):
+                return None     # English after all (or no language named): as before
+        else:
+            return None
     except assistant_llm.LlmUnavailable:
         return None
     if not english or len(english) > 2000:
         return None
     named = {n for _p, n, *_ in doc_numbers.find_all(body.message)} | set(oa_guide.numbers(body.message))
     kept = {n for _p, n, *_ in doc_numbers.find_all(english)} | set(oa_guide.numbers(english))
-    return english if named <= kept else None
+    return (english, language) if named <= kept else None
 
 
-async def _in_their_language(out: dict, message: str, english: str) -> dict:
+async def _in_their_language(out: dict, message: str, english: str,
+                             language: str | None = None) -> dict:
     """The English reply in the asker's language: names, figures and identifiers
     kept and the conclusion checked, paragraph by paragraph; a paragraph that
     fails that stays in English (assistant_llm.render_fixed_reply)."""
-    language = reply_language.detect(message)
+    language = language or reply_language.detect(message)
     if isinstance(out.get("answer"), str) and out["answer"].strip():
         # What folds is decided on the English, where "Background:" is written;
         # a translation keeps the paragraphs, one for one.

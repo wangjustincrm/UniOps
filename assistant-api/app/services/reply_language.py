@@ -158,6 +158,41 @@ def needs_english_route(language: str | None) -> bool:
     return language not in (None, "English", "Chinese (Simplified)")
 
 
+# Scripts that are neither Latin nor Chinese, Japanese or Korean: Greek, Cyrillic,
+# Armenian, Hebrew, Arabic, Devanagari, Thai, Georgian.
+_OTHER_SCRIPT = re.compile(r"[\u0370-\u03ff\u0400-\u052f\u0530-\u058f\u0590-\u05ff"
+                           r"\u0600-\u06ff\u0900-\u097f\u0e00-\u0e7f\u10a0-\u10ff]")
+# Fewer words than this and a question is too short to tell its language from:
+# "PO-576-2610-01 status?" is left as it is, as before.
+_UNCLEAR_MIN_WORDS = 3
+# English words of a request with no small word in it ("show me every PO", "List
+# five PRs"): enough, with plain letters, to take it as English without asking.
+_ENGLISH_REQUEST_WORDS = frozenset(
+    "show me list give find get every each open total sum count many much last next "
+    "pending approved paid unpaid overdue latest recent".split())
+
+
+def unclear(message: str) -> bool:
+    """A question code cannot place (detect gives None) that may be in a language
+    the rules are not written in — Italian, Portuguese, Dutch, Russian, … — and so
+    is restated in English first, the model naming its language (the plan's
+    "以英文为准", for every language). Not when it looks English: plain letters,
+    an English small word and no other language's; nor when it is too short."""
+    text = message or ""
+    if detect(text) is not None:
+        return False
+    if _OTHER_SCRIPT.search(text):
+        return True
+    words = re.findall(r"[a-zà-öø-ÿß]{2,}", text.lower())
+    if len(words) < _UNCLEAR_MIN_WORDS:
+        return False
+    score = {lang: sum(1 for w in words if w in small) for lang, small in _LATIN_WORDS.items()}
+    score["English"] += sum(1 for w in words if w in _ENGLISH_REQUEST_WORDS)
+    looks_english = (text.isascii() and score["English"] >= 1
+                     and not any(n for lang, n in score.items() if lang != "English"))
+    return not looks_english
+
+
 def already_in(text: str, language: str | None) -> bool:
     """Whether `text` is written in `language` already."""
     text = text or ""

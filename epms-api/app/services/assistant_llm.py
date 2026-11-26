@@ -2215,6 +2215,57 @@ async def restate_in_english(message: str) -> str:
     return strip_markup("".join(b.text for b in resp.content if b.type == "text")).strip()
 
 
+_IDENTIFY_SYSTEM = _RESTATE_SYSTEM.replace(
+    "Write only the English question.",
+    "First say which language the question is written in. Answer in exactly two\n"
+    "lines and nothing else:\n"
+    "Language: <the language's English name, e.g. Italian>\n"
+    "English: <the question in English>")
+
+
+def _language_name(said: str) -> str | None:
+    """A plain language name, as a reply language: "Chinese" is the one the rules
+    call "Chinese (Simplified)". None for anything that is not a name."""
+    name = re.sub(r"\s+", " ", (said or "").strip().strip(".")).strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z ()\-]{1,39}", name):
+        return None
+    if name.lower() in ("chinese", "mandarin", "simplified chinese", "chinese (simplified)"):
+        return "Chinese (Simplified)"
+    return name[:1].upper() + name[1:]
+
+
+def read_identified(text: str) -> tuple[str | None, str]:
+    """(language, English question) from restate_and_identify's two lines;
+    (None, "") when the reply is not in that shape."""
+    language = re.search(r"^\s*Language\s*:\s*(.+?)\s*$", text or "", re.I | re.M)
+    english = re.search(r"^\s*English\s*:\s*(.+)", text or "", re.I | re.M | re.S)
+    if not language or not english:
+        return None, ""
+    return _language_name(language.group(1)), english.group(1).strip()
+
+
+async def restate_and_identify(message: str) -> tuple[str | None, str]:
+    """For a question code cannot place (reply_language.unclear): its language
+    and the question in English, in one call. (None, "") when no usable answer
+    came back."""
+    import anthropic
+
+    try:
+        resp = await _client().messages.create(
+            model=MODEL, max_tokens=700, temperature=0, system=_IDENTIFY_SYSTEM,
+            messages=[{"role": "user", "content": message}])
+    except anthropic.APIConnectionError as exc:
+        raise LlmUnavailable(f"Could not reach the model: {exc}") from exc
+    except anthropic.RateLimitError as exc:
+        raise LlmUnavailable("The shared API quota is exhausted right now") from exc
+    except anthropic.APIStatusError as exc:
+        log.error("identifying the language failed %s: %s", exc.status_code, exc.message)
+        raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
+    _log_usage("restate_and_identify", resp)
+    language, english = read_identified("".join(b.text for b in resp.content if b.type == "text"))
+    return language, strip_markup(english).strip()
+
+
 async def render_fixed_reply(text: str, question: str, language: str | None,
                              conclusion: str | None = None) -> dict:
     """A code-written reply (a refusal, "which document do you mean") in the

@@ -165,6 +165,106 @@ async def test_english_and_chinese_are_not_restated(admin_client, monkeypatch):
     await _ask(admin_client, "怎么催审批人？")
     assert not calls.get("restate")
 
+
+# ── Any language: one code cannot place is restated, the model naming it ─────
+
+@pytest.mark.parametrize("q", [
+    "Quanto abbiamo speso questo mese?",                       # Italian
+    "Quais pedidos de compra estao abertos?",                   # Portuguese
+    "Hoeveel hebben we deze maand uitgegeven?",                 # Dutch
+    "Сколько мы потратили в этом месяце?",                      # Russian
+    "كم أنفقنا هذا الشهر؟",                                      # Arabic
+    "Mostra tutti gli ordini di acquisto aperti",               # Italian, no small word of any language
+])
+def test_a_question_code_cannot_place_is_unclear(q):
+    assert reply_language.detect(q) is None and reply_language.unclear(q), q
+
+
+@pytest.mark.parametrize("q", [
+    "PO-576-2610-01", "PO-576-2610-01 status?", "open POs",     # too short to tell: as before
+    "How much was paid last week?", "怎么催审批人？", "¿Cómo envío un recordatorio al aprobador?",
+    "承認者に催促するにはどうすればいいですか？",                    # placed by code: not "unclear"
+    "PO status for vendor Acme",                                # plain letters, an English small word
+    "show me every PO", "list every purchase order", "List five PRs",   # English requests
+])
+def test_what_code_places_or_cannot_tell_is_not_unclear(q):
+    assert not reply_language.unclear(q), q
+
+
+@pytest.mark.parametrize("said,read", [
+    ("Language: Italian\nEnglish: How much did we spend this month?", ("Italian", "How much did we spend this month?")),
+    ("language: portuguese\nEnglish: Which POs are open?\n", ("Portuguese", "Which POs are open?")),
+    ("Language: Chinese\nEnglish: x", ("Chinese (Simplified)", "x")),
+    ("Language: English\nEnglish: Show open purchase orders", ("English", "Show open purchase orders")),
+    ("How much did we spend?", (None, "")),
+    ("Language: <script>\nEnglish: x", (None, "x")),
+])
+def test_the_identified_language_is_read_or_refused(said, read):
+    assert assistant_llm.read_identified(said) == read
+
+
+def _identify(monkeypatch, calls, language, english):
+    async def identify(message):
+        calls.setdefault("identify", []).append(message)
+        return language, english
+    monkeypatch.setattr(assistant_llm, "restate_and_identify", identify)
+
+
+async def test_an_italian_question_goes_by_its_english_and_comes_back_in_italian(admin_client, monkeypatch):
+    english = "How do I remind the approver of my purchase request?"
+    calls = _stub(monkeypatch, plans=[{"kind": "rules", "areas": ["pr"]}] * 2,
+                  narration="Use Send reminder on the purchase request.")
+    _english_route(monkeypatch, calls, "never")
+    _identify(monkeypatch, calls, "Italian", english)
+    body = await _ask(admin_client, "Come posso sollecitare l'approvatore della mia richiesta d'acquisto?")
+    # Whatever answers it (the reminder rule's own answer here) answers the English.
+    asked = [c["message"] for c in calls["plan"] + calls["guide"]]
+    assert all(m == english for m in asked), asked
+    assert not calls.get("restate") and len(calls["identify"]) == 1
+    assert body["understood_as"] == english
+    assert body["answer"].startswith("[Italian] ") and "Send reminder" in body["answer"], body["answer"]
+    assert [c["language"] for c in calls["fixed"]] == ["Italian"]
+
+
+async def test_a_russian_question_goes_the_same_way(admin_client, monkeypatch):
+    calls = _stub(monkeypatch, plans=[{"kind": "rules", "areas": ["pr"]}] * 2, narration="Use Send reminder.")
+    _english_route(monkeypatch, calls, "never")
+    _identify(monkeypatch, calls, "Russian", "How do I remind the approver?")
+    body = await _ask(admin_client, "Как напомнить согласующему о моей заявке?")
+    assert body["answer"].startswith("[Russian] "), body["answer"]
+
+
+async def test_unclear_but_english_is_answered_as_it_was_asked(admin_client, monkeypatch):
+    calls = _stub(monkeypatch, plans=[{"kind": "rules", "areas": ["pr"]}] * 2, narration="Here they are.")
+    _english_route(monkeypatch, calls, "never")
+    _identify(monkeypatch, calls, "English", "Purchase orders awaiting goods receipt")
+    body = await _ask(admin_client, "purchase orders awaiting goods receipt")
+    asked = [c["message"] for c in calls["plan"] + calls["guide"]]
+    assert asked and all(m == "purchase orders awaiting goods receipt" for m in asked), asked
+    assert len(calls["identify"]) == 1 and "understood_as" not in body and calls["fixed"] == []
+
+
+async def test_no_language_named_or_no_model_takes_it_as_it_is(admin_client, monkeypatch):
+    calls = _stub(monkeypatch, plans=[{"kind": "rules", "areas": ["pr"]}] * 4, narration="ok")
+    _english_route(monkeypatch, calls, "never")
+    _identify(monkeypatch, calls, None, "")
+    q = "Quanto abbiamo speso questo mese?"
+    assert "understood_as" not in await _ask(admin_client, q)
+
+    async def down(message):
+        raise assistant_llm.LlmUnavailable("no model")
+    monkeypatch.setattr(assistant_llm, "restate_and_identify", down)
+    assert "understood_as" not in await _ask(admin_client, q)
+    asked = [c["message"] for c in calls["plan"] + calls["guide"]]
+    assert asked and all(m == q for m in asked), asked
+
+
+async def test_an_unclear_restatement_that_lost_the_document_is_not_used(admin_client, monkeypatch):
+    calls = _stub(monkeypatch, plans=[{"kind": "rules", "areas": ["po"]}] * 2, narration="ok")
+    _english_route(monkeypatch, calls, "never")
+    _identify(monkeypatch, calls, "Italian", "What is the status?")
+    body = await _ask(admin_client, "Qual e lo stato del PO-576-2610-01 adesso?")
+    assert "understood_as" not in body
 # ── Answers in layers: what may fold (plan §8, rules and process first) ──────
 
 LONG = ("不用。审批中的请购单，只要还没走到新模式不再要求的超预算审批步骤，这一步就会被自动跳过（记为 Auto-skipped），"
