@@ -86,7 +86,7 @@
      "said_with_this_list": [
       [
        "list_cut",
-       "There are 12 in total; the system says below how many are listed here and points to Export to Excel — do not state either count yourself.",
+       "There are 12 in total; the system says before your list how many are listed here and points to Export to Excel — state no count and no Export yourself.",
        ""
       ]
      ],
@@ -126,7 +126,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "Here are the first 100 (by Expected delivery date).\n\n1. PO-LA6260D-2610-00 · Issued · 2026-NOV-01\n2. PO-LA6260D-2610-01 · Issued · 2026-NOV-01\n3. PO-LA6260D-2610-02 · Issued · 2026-NOV-01\n4. PO-LA6260D-2610-03 · Issued · 2026-NOV-01\n5. PO-LA6260D-2610-04 · Issued · 2026-NOV-01\n\nThere are 12 in total; 5 are listed here — click Export to Excel below for the full list.",
+    "answer": "There are 12 in total; 5 are listed here — click Export to Excel below for the full list.\n\nThey are sorted by Expected Delivery.\n\n1. PO-LA6260D-2610-00 · Issued · 2026-NOV-01\n2. PO-LA6260D-2610-01 · Issued · 2026-NOV-01\n3. PO-LA6260D-2610-02 · Issued · 2026-NOV-01\n4. PO-LA6260D-2610-03 · Issued · 2026-NOV-01\n5. PO-LA6260D-2610-04 · Issued · 2026-NOV-01",
     "kind": "answer",
     "query": {
      "entity": "purchase_order",
@@ -242,7 +242,7 @@
      "said_with_this_list": [
       [
        "list_cut",
-       "There are 12 in total; the system says below how many are listed here and points to Export to Excel — do not state either count yourself.",
+       "There are 12 in total; the system says before your list how many are listed here and points to Export to Excel — state no count and no Export yourself.",
        ""
       ]
      ],
@@ -282,7 +282,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "共 12 张：PO-LA6260D-2610-00、PO-LA6260D-2610-01\n\n一共 12 条，这里列出了 2 条，完整列表请点击下方 Export to Excel 下载查看。",
+    "answer": "一共 12 条，这里列出了 2 条，完整列表请点击下方 Export to Excel 下载查看。\n\nPO-LA6260D-2610-00、PO-LA6260D-2610-01",
     "kind": "answer",
     "query": {
      "entity": "purchase_order",
@@ -945,10 +945,14 @@
         "(账户|账号)\\S{0,10}(不可用|无法|不详|不明|未知|没有|未(包含|显示|提供|记录))",
         "\\b(no|not|n't)\\b[^.]{0,40}\\b(account|bank)\\b",
         "\\b(account|bank)\\b[^.]{0,30}\\b(not (available|included|shown|recorded|known)|unavailable|unknown)\\b",
-        "汇款(通知|单)?\\S{0,8}(没有|未|尚未|还没)(有)?(发|发送)",
-        "(没有|未|尚未)(发|发送)\\S{0,6}汇款",
+        "汇款(通知|单)?\\S{0,8}(没有|未|尚未|还没)(有)?(被)?(发|发送|寄|送)",
+        "(没有|未|尚未|还没)(有)?(发|发送)\\S{0,6}汇款",
+        "汇款(通知|单)?\\S{0,4}(待发|未发)",
         "\\bno remittance\\b",
-        "\\bremittance\\b[^.]{0,40}\\b(not|n't)\\s+(been\\s+)?(sent|emailed)\\b"
+        "\\bremittance\\b[^.]{0,40}\\b(not|n't)\\s+(yet\\s+)?(been\\s+)?(sent|emailed)\\b",
+        "\\b(not|n't)\\s+(yet\\s+)?(been\\s+)?(sent|emailed)\\b[^.]{0,20}\\bremittance\\b",
+        "(还没有?|没有|尚未|并未|未)(被)?(发|发送|寄)(给|到|至|出)?",
+        "\\b(not|n't)\\s+(yet\\s+)?(been\\s+)?(sent|emailed|delivered)\\b"
        ],
        "first": true,
        "opening": true
@@ -1513,10 +1517,10 @@
        "drop": [
         "不(可以|能|支持|允许)\\S{0,6}(预付|建)",
         "无法\\S{0,6}(预付|建)",
-        "(需要|必须|得|应该?)先?\\S{0,12}(设置|设定|配置|填写?)",
+        "(?<![不无])(?<!不用)(?<!不是)(?<!并非)(?<!不一定)(?<!未必)(需要|必须|得先|应该|应当)先?\\S{0,12}(设置|设定|配置|填写?)",
         "没有\\S{0,6}预付(款)?(政策|策略|条款)",
         "\\b(cannot|can't|can not|not be able to|not allowed to)\\b[^.]{0,30}\\bprepa",
-        "\\b(must|needs? to|has to|have to)\\b[^.]{0,20}\\bset\\b",
+        "(?<!not )(?<!n't )(?<!no )\\b(must|needs? to|has to|have to)\\b[^.]{0,20}\\bset\\b",
         "\\bno prepayment (policy|terms)\\b"
        ],
        "first": true,
@@ -1999,143 +2003,14 @@
  ],
  "tests/test_assistant_asst2_b.py::test_issued_is_never_said_to_have_reached_the_vendor": [
   {
-   "args": [
-    {
-     "_digest": "4cd1d55ad1e3a8eb",
-     "_size": 54963
-    },
-    "PO-ICF41DA-2605-03 已经发给供应商了吗？",
-    {
-     "caller": {
-      "additional_roles": [],
-      "department": null,
-      "email": "system_admin-<tag>@example.com",
-      "name": "Test system_admin",
-      "primary_role": "System Admin"
-     },
-     "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
-     }
-    }
-   ],
-   "fn": "plan",
-   "kind": "llm",
-   "kwargs": {
-    "history": []
-   }
-  },
-  {
-   "args": [
-    "PO-ICF41DA-2605-03 已经发给供应商了吗？",
-    {
-     "entity": "purchase_order",
-     "select": [
-      "number",
-      "status"
-     ],
-     "where": [
-      {
-       "because": "po",
-       "field": "number",
-       "op": "eq",
-       "value": "PO-ICF41DA-2605-03"
-      }
-     ]
-    },
-    {
-     "denied": false,
-     "entity": "purchase_order",
-     "labels": [
-      "number",
-      "status"
-     ],
-     "overruled_by_code": {
-      "issued_is_not_received": {
-       "drop": [
-        "(已经?|已)(经)?(发|发送|寄|送|传|邮寄|转)(给|到|至|达)(了)?\\S{0,4}(供应商|厂商|厂家|对方|vendor|supplier)",
-        "(供应商|厂商|厂家|对方)\\S{0,4}(已经?|已)(经)?(收到|接收|确认|签收|拿到|收悉)",
-        "(已经?|已)(经)?(送达|发出|寄出)",
-        "送达(了)?供应商",
-        "\\b(has|have|was|were|been)\\s+(already\\s+)?(sent|delivered|emailed|transmitted|issued|forwarded)\\s+to\\s+the\\s+(vendor|supplier)",
-        "\\b(vendor|supplier)\\s+(has\\s+|have\\s+)?(already\\s+)?(received|got|acknowledged|confirmed)\\b"
-       ],
-       "first": true,
-       "opening": true
-      }
-     },
-     "row_cap": 100,
-     "row_count": 1,
-     "rows": [
-      {
-       "number": "PO-ICF41DA-2605-03",
-       "status": "issued"
-      }
-     ],
-     "said_with_this_list": [
-      [
-       "issued_is_not_received",
-       "PO-ICF41DA-2605-03: EPMS records that the order email was sent to orders@vendor.test on 2026-MAY-20; it does not record that the vendor received or read it.",
-       "PO-ICF41DA-2605-03：EPMS 记录的是订单邮件已于2026-MAY-20 发送到 orders@vendor.test，并不记录供应商是否收到或已读。"
-      ]
-     ],
-     "truncated": false,
-     "value_labels": {
-      "status": {
-       "approved": "Approved",
-       "cancelled": "Cancelled",
-       "closed": "Closed",
-       "draft": "Draft",
-       "fully_received": "Fully Received",
-       "in_review": "In Review",
-       "issued": "Issued",
-       "nc_milk": "Milk / NC",
-       "nc_pending": "NC Pending Approval",
-       "partially_received": "Partial Receipt",
-       "rejected": "Rejected",
-       "returned": "Returned",
-       "submitted": "Submitted"
-      }
-     },
-     "value_notes": {
-      "status": {
-       "issued": "The order has gone out and is still open: it was placed (place_order_method email / online, or ordered in NC). For an email order the system records that the email was sent, never that it was delivered or read — say \"status Issued\" and how it was placed, never that the vendor received it. Every open NC raw-material/packaging order sits here whatever has arrived; how much is received is on the lines, not in this status",
-       "nc_milk": "Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date",
-       "nc_pending": "Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it",
-       "returned": "Returned to its creator for changes — not rejected"
-      }
-     }
-    }
-   ],
-   "fn": "narrate",
-   "kind": "llm",
-   "kwargs": {}
-  },
-  {
    "kind": "chat",
    "reply": {
     "answer": "PO-ICF41DA-2605-03：EPMS 记录的是订单邮件已于2026-MAY-20 发送到 orders@vendor.test，并不记录供应商是否收到或已读。",
     "kind": "answer",
-    "query": {
-     "entity": "purchase_order",
-     "select": [
-      "number",
-      "status"
-     ],
-     "where": [
-      {
-       "because": "po",
-       "field": "number",
-       "op": "eq",
-       "value": "PO-ICF41DA-2605-03"
-      }
-     ]
-    },
+    "query": null,
     "sources": {
-     "entity": "purchase_order",
-     "row_count": 1,
-     "total_rows": null,
-     "truncated": false
+     "complete": true,
+     "document": "PO-ICF41DA-2605-03"
     }
    },
    "request": {
@@ -2151,7 +2026,7 @@
      "_digest": "4cd1d55ad1e3a8eb",
      "_size": 54963
     },
-    "已付款 PA 对应的发票是否都显示 paid？",
+    "今年已付款 PA 对应的发票是否都显示 paid？",
     {
      "caller": {
       "additional_roles": [],
@@ -2174,9 +2049,12 @@
   },
   {
    "args": [
-    "已付款 PA 对应的发票是否都显示 paid？",
+    "今年已付款 PA 对应的发票是否都显示 paid？",
     {
      "entity": "invoice",
+     "period": {
+      "calendar": "this_year"
+     },
      "select": [
       "internal_ref",
       "pa_number"
@@ -2196,7 +2074,8 @@
      "from_code": {
       "invoices_by_pa_kind": {
        "other": 0,
-       "prepayment": 0
+       "prepayment": 0,
+       "shown": 0
       }
      },
      "labels": [
@@ -2208,18 +2087,28 @@
        "drop": [
         "^(?=.*(部分已?付|部分付款|部分支付|partially[ _-]?paid))(?=.*(不一致|异常|没有|未|不是|inconsisten|\\bnot\\b|n't|mismatch|wrong))"
        ],
-       "first": false,
+       "first": true,
        "opening": false
       }
+     },
+     "resolved_period": {
+      "calendar": "this_year",
+      "from": "2026-01-01",
+      "to": "<today>"
      },
      "row_cap": 100,
      "row_count": 0,
      "rows": [],
      "said_with_this_list": [
       [
+       "period_used",
+       "Period used: 2026-JAN-01 – <today>.",
+       "查询期间：2026-JAN-01 – <today>。"
+      ],
+      [
        "paid_pa_invoice_status",
-       "Paying a PA marks its invoices Paid — or Partially Paid when the PA is a prepayment (PAY-005). Of the invoices matched here, 0 are on regular PAs (they should be Paid) and 0 on prepayment PAs (they should be Partially Paid).",
-       "PA 付款后，其发票应变为 Paid（已付）；预付款 PA 的发票应为 Partially Paid（部分付款）（PAY-005）。这里查到的发票中，0 张在普通 PA 上（应为 Paid），0 张在预付款 PA 上（应为 Partially Paid）。"
+       "Of the 0 invoices on Processed PAs here, 0 show the payment and 0 do not: 0 should be Paid, and 0, on Prepayment PAs, should be Partially Paid (PAY-005).",
+       "这里 Processed 的 PA 上共有 0 张发票：0 张已显示付款，0 张没有显示，其中 0 张应为 Paid，0 张在 Prepayment PA 上、应为 Partially Paid（PAY-005）。"
       ]
      ],
      "truncated": false
@@ -2232,10 +2121,13 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PA 付款后，其发票应变为 Paid（已付）；预付款 PA 的发票应为 Partially Paid（部分付款）（PAY-005）。这里查到的发票中，0 张在普通 PA 上（应为 Paid），0 张在预付款 PA 上（应为 Partially Paid）。",
+    "answer": "这里 Processed 的 PA 上共有 0 张发票：0 张已显示付款，0 张没有显示，其中 0 张应为 Paid，0 张在 Prepayment PA 上、应为 Partially Paid（PAY-005）。\n\n查询期间：2026-JAN-01 – <today>。",
     "kind": "answer",
     "query": {
      "entity": "invoice",
+     "period": {
+      "calendar": "this_year"
+     },
      "select": [
       "internal_ref",
       "pa_number"
@@ -2257,7 +2149,7 @@
     }
    },
    "request": {
-    "message": "已付款 PA 对应的发票是否都显示 paid？"
+    "message": "今年已付款 PA 对应的发票是否都显示 paid？"
    },
    "status": 200
   }
@@ -2463,101 +2355,18 @@
     {
      "denied": false,
      "entity": "invoice",
-     "from_code": {
-      "po_vs_invoices": [
-       {
-        "currency": "CAD",
-        "difference_pre_tax": "-20.00",
-        "difference_total": "-22.60",
-        "goods_receipts": [
-         "GR-TD09500-0024"
-        ],
-        "invoiced_pre_tax": "6349.71",
-        "invoiced_total": "7175.17",
-        "invoices": [
-         {
-          "matched_on": "2026-OCT-09",
-          "number": "INV-TD09500",
-          "pre_tax": "6349.71",
-          "status": "paid",
-          "status_name": "Paid",
-          "total": "7175.17"
-         }
-        ],
-        "lines": [
-         {
-          "description": "SHAFT SEAL FPM",
-          "difference": "0.00",
-          "invoiced": "2624.64",
-          "line": 1,
-          "value": "2624.64"
-         },
-         {
-          "description": "SHAFT SEAL FEP",
-          "difference": "0.00",
-          "invoiced": "1523.97",
-          "line": 2,
-          "value": "1523.97"
-         },
-         {
-          "description": "Transport fee CMB",
-          "difference": "-20.00",
-          "invoiced": "0",
-          "line": 3,
-          "value": "20.00"
-         },
-         {
-          "description": "SHAFT SEAL EPDM",
-          "difference": "0.00",
-          "invoiced": "2201.10",
-          "line": 4,
-          "value": "2201.10"
-         }
-        ],
-        "lines_not_invoiced": [
-         {
-          "description": "Transport fee CMB",
-          "difference": "-20.00",
-          "invoiced": "0",
-          "line": 3,
-          "value": "20.00"
-         }
-        ],
-        "over_the_po": false,
-        "po_number": "PO-TD09500-2609-02",
-        "po_pre_tax": "6369.71",
-        "po_total": "7197.77",
-        "three_way_matched": true
-       }
-      ]
-     },
      "labels": [
       "internal_ref",
       "po_number"
      ],
      "overruled_by_code": {
-      "po_vs_invoices": {
+      "invoice_requester": {
        "drop": [
-        "(未|没有|不|尚未|无法|没能)(能)?(成功)?(完成)?(三单|三方|3-?way)?\\s*匹配",
-        "匹配[^。.!?\\n]{0,8}(失败|未通过|不通过|没有通过|未成功|没有成功|未完成|为否|否定|不成功)",
-        "(三单|三方|3-?way)[^。.!?\\n]{0,12}(失败|未通过|不通过|没有通过|未成功|未完成|为否|否定)",
-        "\\bnot\\s+(been\\s+|yet\\s+)?(three[- ]way\\s+|3-?way\\s+|fully\\s+)?matched\\b",
-        "\\bunmatched\\b",
-        "three_way_matched\\W{0,4}(false|否)",
-        "\\bmatch\\w*\\b[^.]{0,30}\\b(failed|fails|negative|false|not passed|did not pass)\\b",
-        "结果\\S{0,4}(为否|否定)",
-        "^\\W*(原因|理由|因为|由于|这是因为)[^。.!?]{0,40}(部分收货|差\\S{0,3}\\s*\\d|差异|数量)",
-        "^\\W*(because|this is because|the reason)\\b[^.]{0,60}\\b(partially received|difference|gap|quantit)",
-        "差异\\S{0,4}?\\s*(CAD|CA\\$|\\$)?\\s*(?<![\\d.,])0(\\.00?)?(?![\\d])",
-        "完全(匹配|一致|相同|吻合)|没有(任何)?差异|无差异|零差异|差异为零|一模一样",
-        "\\bno (difference|variance|discrepancy)\\b|\\bexact(ly)?\\s+match|\\bfully matched\\b|\\bmatch(es)? exactly\\b|\\b(difference|variance)\\s+(of|is)\\s+(CAD\\s*)?0(\\.00?)?(?![\\d])",
-        "(没有|未|不)(包含|显示|返回|提供|查到|找到)?\\S{0,8}发票(的)?(数据|信息|记录)",
-        "(没有|未)(找到|查到)\\S{0,6}发票(?!号)",
-        "\\bno invoice (data|information|records?)\\b",
-        "(请|需要)(您)?提供\\S{0,10}发票"
+        "NC\\s*(系统|里|中)?\\S{0,4}(查|查看|确认)|请\\s*(到|去|在)?\\s*\\S{0,3}\\s*NC|\\b(check|look)\\b[^.]{0,20}\\bNC\\b",
+        "^(?!.*(Test\\ system_admin)).*((?<!付款)申请|requester|requested|raised)"
        ],
        "first": true,
-       "opening": true
+       "opening": false
       }
      },
      "row_cap": 100,
@@ -2569,11 +2378,6 @@
       }
      ],
      "said_with_this_list": [
-      [
-       "po_vs_invoices",
-       "Code check of PO-TD09500-2609-02: PO before tax CAD 6,369.71, invoiced before tax CAD 6,349.71 (INV-TD09500) — CAD 20.00 below the PO before tax (CAD 22.60 including tax) — not over the PO. Not invoiced: line 3 Transport fee CMB (CAD 20.00). Invoice status: INV-TD09500 Paid, matched 2026-OCT-09. Three-way matched (INV-3WM-006: an invoice matched to the PO and a goods receipt linked — GR-TD09500-0024; quantities are not compared and invoicing less than the PO passes).",
-       "系统核对 PO-TD09500-2609-02：PO 税前 CAD 6,369.71，已开票税前 CAD 6,349.71（INV-TD09500）——税前比 PO 少 CAD 20.00（含税少 CAD 22.60），没有超过 PO。未开票的行：第 3 行 Transport fee CMB（CAD 20.00）。发票状态：INV-TD09500 已付款，2026-OCT-09 匹配。三单匹配：已通过（INV-3WM-006：发票已匹配到该 PO 且有收货——GR-TD09500-0024；不比较数量，少开票也算通过）。"
-      ],
       [
        "invoice_requester",
        "INV-TD09500 bills PO-TD09500-2609-02, raised from PR-20983776-0001; the requester on PR-20983776-0001 is Test system_admin.",
@@ -2590,7 +2394,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "系统核对 PO-TD09500-2609-02：PO 税前 CAD 6,369.71，已开票税前 CAD 6,349.71（INV-TD09500）——税前比 PO 少 CAD 20.00（含税少 CAD 22.60），没有超过 PO。未开票的行：第 3 行 Transport fee CMB（CAD 20.00）。发票状态：INV-TD09500 已付款，2026-OCT-09 匹配。三单匹配：已通过（INV-3WM-006：发票已匹配到该 PO 且有收货——GR-TD09500-0024；不比较数量，少开票也算通过）。\n\n请查看 NC 系统。\n\nINV-TD09500 对应 PO-TD09500-2609-02，来自请购单 PR-20983776-0001；PR-20983776-0001 的申请人（Requester）是 Test system_admin。",
+    "answer": "INV-TD09500 对应 PO-TD09500-2609-02，来自请购单 PR-20983776-0001；PR-20983776-0001 的申请人（Requester）是 Test system_admin。",
     "kind": "answer",
     "query": {
      "entity": "invoice",
@@ -2656,7 +2460,6 @@
       "number": "INV-TD09500"
      },
      "found": true,
-     "next_step_added_below": "Where it stands and what happens next (from the document chain and the Task Inbox):\n- PO-TD09500-2609-02 is only partly received — more receipts may follow. Next: the warehouse records the goods receipt; then the PR requester acknowledges and collects it (a service or project PO: the PR's Service Owner, else the requester, confirms the service) — receive the goods or confirm the service.\nAfter that: AP (the AP user the invoice is assigned to; exceptions go to the AP Clerk pool) — upload the vendor's invoice and match it to the PO; the PR requester (for a PO imported from NC with no PR: the ERP PA Officer pool) — create and submit the payment application (PA) — the system raises a Create Payment Application task once the invoice is matched on a received PO; the approvers of the PA's chain, step by step — approve the payment application; the Payment Officer pool (a Finance Manager or Finance BP may also pay; never the person who created the PA) — pay the PA (Mark as Processed). The system sets no payment date: the approved PA waits as a Process Payment Application task until it is paid; Finance (an AP Clerk or whoever executed the payment) — send the remittance advice email to the vendor from the system (Finance → Payments, or the payment batch); it is not sent automatically.",
      "orders": [
       {
        "goods_receipts": {
@@ -2728,7 +2531,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "Kristupas.\n\nThe requester on PR-20983776-0001 is Test system_admin.\n\nWhere it stands and what happens next (from the document chain and the Task Inbox):\n- PO-TD09500-2609-02 is only partly received — more receipts may follow. Next: the warehouse records the goods receipt; then the PR requester acknowledges and collects it (a service or project PO: the PR's Service Owner, else the requester, confirms the service) — receive the goods or confirm the service.\nAfter that: AP (the AP user the invoice is assigned to; exceptions go to the AP Clerk pool) — upload the vendor's invoice and match it to the PO; the PR requester (for a PO imported from NC with no PR: the ERP PA Officer pool) — create and submit the payment application (PA) — the system raises a Create Payment Application task once the invoice is matched on a received PO; the approvers of the PA's chain, step by step — approve the payment application; the Payment Officer pool (a Finance Manager or Finance BP may also pay; never the person who created the PA) — pay the PA (Mark as Processed). The system sets no payment date: the approved PA waits as a Process Payment Application task until it is paid; Finance (an AP Clerk or whoever executed the payment) — send the remittance advice email to the vendor from the system (Finance → Payments, or the payment batch); it is not sent automatically.",
+    "answer": "Kristupas.\n\nThe requester on PR-20983776-0001 is Test system_admin.",
     "document_chain": {
      "agreements": [],
      "asked_about": {
@@ -2884,6 +2687,18 @@
       "__matched_rows"
      ],
      "matched_rows": 1,
+     "overruled_by_code": {
+      "year_on_year": {
+       "drop": [
+        "(无法|不能|没法|没有办法|无从)(直接)?\\S{0,4}(计算|得出|算出|比较|对比|判断|给出)",
+        "\\b(cannot|can't|can not|could not|couldn't|unable to)\\b[^.]{0,30}\\b(calculat|comput|compar|determin|work)",
+        "(?<![\\d,.\\-A-Za-z])(?!2025|2026)20\\d\\d(?![\\d,]|\\.\\d|\\s*(?:张|个|条|份|笔))",
+        "^[\\s*•\\-–—]*Total\\ ordered\\ amount\\ including\\ tax\\b"
+       ],
+       "first": true,
+       "opening": false
+      }
+     },
      "previous_year": {
       "resolved_period": {
        "calendar": "this_month",
@@ -2913,14 +2728,9 @@
      ],
      "said_with_this_list": [
       [
-       "period_used",
-       "Period used: 2026-NOV-01 – <today>. Same period last year: 2025-NOV-01 – 2025-NOV-23.",
-       "查询期间：2026-NOV-01 – <today>。去年同期：2025-NOV-01 – 2025-NOV-23。"
-      ],
-      [
        "year_on_year",
        "Total ordered amount including tax: CAD 300.00 this period (2026-NOV-01 – <today>) against CAD 200.00 a year earlier (2025-NOV-01 – 2025-NOV-23), a change of +CAD 100.00 (+50.0%).",
-       "Total ordered amount including tax：本期（2026-NOV-01 – <today>）CAD 300.00，去年同期（2025-NOV-01 – 2025-NOV-23）CAD 200.00，变化 +CAD 100.00（+50.0%）。"
+       "PO 含税总额：本期（2026-NOV-01 – <today>）CAD 300.00，去年同期（2025-NOV-01 – 2025-NOV-23）CAD 200.00，变化 +CAD 100.00（+50.0%）。"
       ]
      ],
      "truncated": false
@@ -2933,7 +2743,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "无法计算增长幅度。\n\n查询期间：2026-NOV-01 – <today>。去年同期：2025-NOV-01 – 2025-NOV-23。\n\nTotal ordered amount including tax：本期（2026-NOV-01 – <today>）CAD 300.00，去年同期（2025-NOV-01 – 2025-NOV-23）CAD 200.00，变化 +CAD 100.00（+50.0%）。",
+    "answer": "PO 含税总额：本期（2026-NOV-01 – <today>）CAD 300.00，去年同期（2025-NOV-01 – 2025-NOV-23）CAD 200.00，变化 +CAD 100.00（+50.0%）。",
     "kind": "answer",
     "query": {
      "entity": "purchase_order",
@@ -3436,8 +3246,8 @@
      "said_with_this_list": [
       [
        "period_used",
-       "Period used: 2026-NOV-01 – <today> (by Submitted at).",
-       "查询期间：2026-NOV-01 – <today>（按 Submitted at）。"
+       "Period used: 2026-NOV-01 – <today> (by Submitted).",
+       "查询期间：2026-NOV-01 – <today>（按 Submitted）。"
       ]
      ],
      "truncated": false
@@ -3450,7 +3260,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "Here is the answer.\n\n查询期间：2026-NOV-01 – <today>（按 Submitted at）。",
+    "answer": "Here is the answer.\n\n查询期间：2026-NOV-01 – <today>（按 Submitted）。",
     "kind": "answer",
     "query": {
      "entity": "purchase_request",
@@ -3523,7 +3333,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "上一个回答查询的是 Invoice，条件如下：\n- Matching status 不属于 Paid (paid), Cancelled (cancelled)\n- Payment due date：2026-NOV-01 – 2026-NOV-30",
+    "answer": "上一个回答查询的是 Invoice，条件如下：\n- Status 不属于 Paid (paid), Cancelled (cancelled)\n- Due Date：2026-NOV-01 – 2026-NOV-30",
     "kind": "conditions",
     "query": null,
     "sources": null
@@ -4070,7 +3880,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "该请购单已获得所有必需批准，无需进一步操作。\n\nPR-CH-<tag> 的申请人（Requester）是 Test system_admin。\n\n当前进度与下一步（系统根据单据链和任务表得出）：\n- 下一步：PA-CH-<tag> 的「Process Payment Application」——由 Payment Officer（该角色的任何人） 处理。\n- PO-CH-<tag> 只收了部分货——后面可能还有收货。下一步：仓库登记收货单（GR）；之后由 PR 申请人确认（Acknowledge）并领取（Collect）（服务 / 项目类 PO：由 PR 的 Service Owner，没有则由申请人确认服务）——收货 / 确认服务。\n之后：应付（AP：发票指派到的 AP 人员；匹配异常由 AP Clerk 处理）——上传供应商发票并与 PO 匹配；PR 申请人（没有 PR 的 NC 导入 PO：ERP PA Officer）——建付款申请（PA）并提交——发票与已收货的 PO 三单匹配后，系统给他派 Create Payment Application 任务；PA 审批链上的审批人（逐级）——审批付款申请；财务（AP Clerk 或执行付款的人）——在系统里给供应商发汇款通知邮件（Finance → Payments 或付款批次）；系统不会自动发送。",
+    "answer": "PR-CH-<tag> 的申请人（Requester）是 Test system_admin。\n\n当前进度与下一步（系统根据单据链和任务表得出）：\n- 下一步：PA-CH-<tag> 的「Process Payment Application」——由 Payment Officer（该角色的任何人） 处理。\n- PO-CH-<tag> 只收了部分货——后面可能还有收货。下一步：仓库登记收货单（GR）；之后由 PR 申请人确认（Acknowledge）并领取（Collect）（服务 / 项目类 PO：由 PR 的 Service Owner，没有则由申请人确认服务）——收货 / 确认服务。\n之后：应付（AP：发票指派到的 AP 人员；匹配异常由 AP Clerk 处理）——上传供应商发票并与 PO 匹配；PR 申请人（没有 PR 的 NC 导入 PO：ERP PA Officer）——建付款申请（PA）并提交——发票与已收货的 PO 三单匹配后，系统给他派 Create Payment Application 任务；PA 审批链上的审批人（逐级）——审批付款申请；财务（AP Clerk 或执行付款的人）——在系统里给供应商发汇款通知邮件（Finance → Payments 或付款批次）；系统不会自动发送。",
     "document_chain": {
      "agreements": [],
      "asked_about": {
@@ -4762,8 +4572,8 @@
    "args": [
     "项目类请购单提交前必须填哪些内容？",
     {
-     "_digest": "8554439050e48545",
-     "_size": 19072
+     "_digest": "32b9f5db7dd2ce4a",
+     "_size": 19118
     }
    ],
    "fn": "narrate_guide",
@@ -4773,10 +4583,10 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "项目类请购单需要：供应商、成本中心、预算科目、完成日期、项目号。\n\n另外，服务类（类型 4）和项目类（类型 6）请购单还必须有 Service/Project Owner：默认是你本人， 可以改成任何在职用户，不能留空。",
+    "answer": "项目类请购单需要：供应商、成本中心、预算科目、完成日期、项目号。\n\n另外，服务类（类型 4）和项目类（类型 6）请购单还必须有 Service/Project Owner：默认是你本人，可以改成任何在职用户，不能留空。",
     "document_types": {
-     "_digest": "d6b859059ea93d99",
-     "_size": 19013
+     "_digest": "b163b9fc719e23d3",
+     "_size": 19059
     },
     "kind": "document_types",
     "query": null,
@@ -5120,8 +4930,8 @@
    "args": [
     "货还没收到，发票可以先匹配吗？",
     {
-     "_digest": "8a2ca79ab2c1fdc3",
-     "_size": 13536
+     "_digest": "35b95d1d42938202",
+     "_size": 13524
     }
    ],
    "fn": "narrate_guide",
@@ -5131,12 +4941,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "可以。匹配只比较金额（发票对每个 PO 行开的金额和该行金额比），不比较收货数量， 所以货还没收到，发票也可以匹配成 Matched；收货是在之后建付款申请（PA）时才检查。\n\n收货单完全不参与匹配的比较，所以发票可以在没有收到任何货物的情况下被匹配。",
+    "answer": "可以。匹配只比较金额（发票对每个 PO 行开的金额和该行金额比），不比较收货数量，所以货还没收到，发票也可以匹配成 Matched；收货是在之后建付款申请（PA）时才检查。\n\n收货单完全不参与匹配的比较，所以发票可以在没有收到任何货物的情况下被匹配。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "fcab1d16bba68f27",
-     "_size": 13205
+     "_digest": "4fb7534db080d8c1",
+     "_size": 13193
     },
     "sources": {
      "areas": [
@@ -5158,8 +4968,8 @@
    "args": [
     "Can an invoice be matched before the goods are received?",
     {
-     "_digest": "b9d91f24db09fb34",
-     "_size": 13577
+     "_digest": "ff297658013aff71",
+     "_size": 13565
     }
    ],
    "fn": "narrate_guide",
@@ -5173,8 +4983,8 @@
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "fcab1d16bba68f27",
-     "_size": 13205
+     "_digest": "4fb7534db080d8c1",
+     "_size": 13193
     },
     "sources": {
      "areas": [
@@ -5248,8 +5058,8 @@
    "args": [
     "已经全部收货的采购订单还能再建收货单吗？",
     {
-     "_digest": "36152c1fda8f3cf6",
-     "_size": 10895
+     "_digest": "00bcc241cbe485d4",
+     "_size": 11020
     }
    ],
    "fn": "narrate_guide",
@@ -5259,12 +5069,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "不能。实物（货物）PO 只有在 Issued 或 Partial Receipt 状态时才能建收货单，服务/项目 PO 是 Approved、Issued 或 Partial Receipt；其他状态都会被拒绝，包括 Fully Received、Closed、Cancelled、 NC Pending Approval 和 Milk / NC。",
+    "answer": "不能。实物（货物）PO 只有在 Issued 或 Partial Receipt 状态时才能建收货单，服务/项目 PO 是 Approved、Issued 或 Partial Receipt；其他状态都会被拒绝，包括 Fully Received、Closed、Cancelled、NC Pending Approval 和 Milk / NC。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f6299f23c582d203",
-     "_size": 10511
+     "_digest": "3feccfd3c6119e6a",
+     "_size": 10636
     },
     "sources": {
      "areas": [
@@ -5286,8 +5096,8 @@
    "args": [
     "我能把不同供应商的几张发票放进同一张付款申请吗？",
     {
-     "_digest": "000c7355f5e50080",
-     "_size": 13215
+     "_digest": "32e70218195ac18f",
+     "_size": 13286
     }
    ],
    "fn": "narrate_guide",
@@ -5297,12 +5107,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "不能。一张付款申请只付一个供应商：PO 路线的付款申请上所有 PO 必须是同一供应商、 同一币种，Direct PA 上的发票也必须是同一供应商、同一币种。不同供应商的发票要分别建付款申请。\n\n但是发票必须同一供应商。",
+    "answer": "不能。一张付款申请只付一个供应商：PO 路线的付款申请上所有 PO 必须是同一供应商、同一币种，Direct PA 上的发票也必须是同一供应商、同一币种。不同供应商的发票要分别建付款申请。\n\n但是发票必须同一供应商。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f4a190cb6e88e032",
-     "_size": 12888
+     "_digest": "3e2b84c24f2577cc",
+     "_size": 12959
     },
     "sources": {
      "areas": [
@@ -5330,7 +5140,7 @@
        "label": "How approval chains behave",
        "rules": [
         {
-         "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+         "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
          "id": "approve_only_in_the_system"
         },
         {
@@ -5359,7 +5169,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "需要。提交时不会做\"同一审批人自动通过\"：申请人自己就是第一步的审批人时，提交后仍要在 Task Inbox 或单据页面上自己批这一步。批完以后，如果他本人还持有下一步，下一步才会自动通过， 记为 \"Auto-approved (same approver holds both roles)\"。\n\n提交时不会自动批准。",
+    "answer": "需要。提交时不会做\"同一审批人自动通过\"：申请人自己就是第一步的审批人时，提交后仍要在 Task Inbox 或单据页面上自己批这一步。批完以后，如果他本人还持有下一步，下一步才会自动通过，记为 \"Auto-approved (same approver holds both roles)\"。\n\n提交时不会自动批准。",
     "kind": "rules",
     "query": null,
     "rules": {
@@ -5369,7 +5179,7 @@
        "label": "How approval chains behave",
        "rules": [
         {
-         "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+         "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
          "id": "approve_only_in_the_system"
         },
         {
@@ -5407,8 +5217,8 @@
    "args": [
     "服务做完了，我是申请人但不是服务负责人，我可以确认收货吗？",
     {
-     "_digest": "67c1ae04aa6af2c1",
-     "_size": 10800
+     "_digest": "9d414b24f5846adb",
+     "_size": 10925
     }
    ],
    "fn": "narrate_guide",
@@ -5422,8 +5232,8 @@
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f6299f23c582d203",
-     "_size": 10511
+     "_digest": "3feccfd3c6119e6a",
+     "_size": 10636
     },
     "sources": {
      "areas": [
@@ -5442,33 +5252,32 @@
  ],
  "tests/test_assistant_asst2_d.py::test_the_opposite_opening_is_replaced[\\u8d85\\u9884\\u7b97\\u6a21\\u5f0f\\u6539\\u4e86\\u4ee5\\u540e\\uff0c\\u5ba1\\u6279\\u4e2d\\u7684\\u8bf7\\u8d2d\\u5355\\u4f1a\\u53d7\\u5f71\\u54cd\\u5417\\uff1f-\\u4e0d\\u4f1a\\u3002\\u540e\\u6765\\u6539\\u53d8\\u7684\\u6a21\\u5f0f\\u4e0d\\u4f1a\\u5e94\\u7528\\u5230\\u5b83\\u8eab\\u4e0a\\u3002-\\u4f1a\\uff0c\\u4f46\\u53ea\\u4f1a\\u53d8\\u8f7b]": [
   {
-   "args": [
-    "超预算模式改了以后，审批中的请购单会受影响吗？",
-    {
-     "_digest": "951c50fd89d82183",
-     "_size": 12001
-    }
-   ],
-   "fn": "narrate_guide",
-   "kind": "llm",
-   "kwargs": {}
-  },
-  {
    "kind": "chat",
    "reply": {
-    "answer": "会，但只会变轻。改成更宽松的模式（例如改成 Allow，或从 Finance Manager + GM/OPM 改成 Finance Manager only）后，审批中的请购单还没走到的超预算审批步骤会被自动跳过（记为 Auto-skipped），单子转到下一个审批人；改成更严格的模式，不会给已经提交的请购单加步骤； 改成 Hard block 也不会取消已经在等待的超预算步骤，只拒绝新的提交和重新提交。\n\n后来改变的模式不会应用到它身上。",
+    "answer": "会，但只会变轻。改成更宽松的模式（例如改成 Allow，或从 Finance Manager + GM/OPM 改成 Finance Manager only）后，审批中的请购单还没走到的超预算审批步骤会被自动跳过（记为 Auto-skipped），单子转到下一个审批人；改成更严格的模式，不会给已经提交的请购单加步骤；改成 Hard block 也不会取消已经在等待的超预算步骤，只拒绝新的提交和重新提交。之后新提交的请购单按新模式走。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "e8bdb9f7e41ae1d0",
-     "_size": 11559
+     "areas": [
+      {
+       "area": "pr",
+       "label": "Purchase requests",
+       "rules": [
+        {
+         "answer": "Yes, but only ever to make it lighter. A looser mode skips the over-budget steps an in-flight PR has not yet passed (they are recorded as Auto-skipped and the PR moves on to its next approver); a stricter mode never adds steps to a PR already submitted; Hard block does not cancel steps already waiting and only refuses new submissions and resubmissions. PRs submitted after the change get the new mode in full.",
+         "id": "over_budget_mode_change_in_flight"
+        }
+       ]
+      }
+     ],
+     "unavailable": []
     },
     "sources": {
      "areas": [
       "Purchase requests"
      ],
      "complete": true,
-     "rules": 25
+     "rules": 1
     },
     "verdict": "mode_change_reaches_in_flight_prs"
    },
@@ -5489,7 +5298,7 @@
        "label": "How approval chains behave",
        "rules": [
         {
-         "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+         "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
          "id": "approve_only_in_the_system"
         },
         {
@@ -5518,7 +5327,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "需要。提交时不会做\"同一审批人自动通过\"：申请人自己就是第一步的审批人时，提交后仍要在 Task Inbox 或单据页面上自己批这一步。批完以后，如果他本人还持有下一步，下一步才会自动通过， 记为 \"Auto-approved (same approver holds both roles)\"。",
+    "answer": "需要。提交时不会做\"同一审批人自动通过\"：申请人自己就是第一步的审批人时，提交后仍要在 Task Inbox 或单据页面上自己批这一步。批完以后，如果他本人还持有下一步，下一步才会自动通过，记为 \"Auto-approved (same approver holds both roles)\"。",
     "kind": "rules",
     "query": null,
     "rules": {
@@ -5528,7 +5337,7 @@
        "label": "How approval chains behave",
        "rules": [
         {
-         "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+         "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
          "id": "approve_only_in_the_system"
         },
         {
@@ -5730,7 +5539,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "No. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -5761,7 +5570,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "Milk / NC（nc_milk）是从 NC 镜像过来的奶类订单（原奶等非原料/包材的贸易类型）：收货在 NC 里做、 再镜像成 EPMS 的收货单，所以在 EPMS 里不能建收货单；但它的发票可以在 EPMS 匹配，也可以建付款申请付款， 和其他已开出的 NC 订单一样。NC Pending Approval（nc_pending）是还没在 NC 审批通过的订单： 在 NC 批准前不能收货、不能匹配发票、也不能付款。",
+    "answer": "Milk / NC（nc_milk）是从 NC 镜像过来的奶类订单（原奶等非原料/包材的贸易类型）：收货在 NC 里做、再镜像成 EPMS 的收货单，所以在 EPMS 里不能建收货单；但它的发票可以在 EPMS 匹配，也可以建付款申请付款，和其他已开出的 NC 订单一样。NC Pending Approval（nc_pending）是还没在 NC 审批通过的订单：在 NC 批准前不能收货、不能匹配发票、也不能付款。",
     "kind": "rules",
     "query": null,
     "rules": {
@@ -5783,7 +5592,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "No. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -5823,8 +5632,8 @@
    "args": [
     "Service/Project Owner 可以不填吗？可以选其他部门的人吗？",
     {
-     "_digest": "224d05e033c077f8",
-     "_size": 11894
+     "_digest": "cc028f9d083102e7",
+     "_size": 11940
     }
    ],
    "fn": "narrate_guide",
@@ -5834,12 +5643,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "服务类（类型 4）和项目类（类型 6）请购单的 Service/Project Owner 是必填的，不能为空：默认是申请人本人， 也可以改选任何在职用户，包括其他部门的人。",
+    "answer": "服务类（类型 4）和项目类（类型 6）请购单的 Service/Project Owner 是必填的，不能为空：默认是申请人本人，也可以改选任何在职用户，包括其他部门的人。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "e8bdb9f7e41ae1d0",
-     "_size": 11559
+     "_digest": "c580f773139253a5",
+     "_size": 11605
     },
     "sources": {
      "areas": [
@@ -5861,8 +5670,8 @@
    "args": [
     "为什么这几张发票不能放在同一张 PA 里？",
     {
-     "_digest": "3428ef729369ac08",
-     "_size": 13552
+     "_digest": "19e069f272eed90f",
+     "_size": 13623
     }
    ],
    "fn": "narrate_guide",
@@ -5872,12 +5681,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "发票不能放进同一张付款申请，常见原因有这几种： ① 发票所属的 PO 供应商或币种不同； ② 有发票不属于这张付款申请所选的 PO； ③ 发票的到期日相差超过 7 天（PO 路线和 Direct PA 都有这个限制，协议付款申请没有）； ④ 有 PO 还没有三单匹配的发票，也没有获授权的收货覆盖（override）； ⑤ 发票已经在另一张未取消、未拒绝的付款申请上——表单不会列出它，服务器也会拒绝。 把发票号或 PO 号发给我，我可以帮你查具体是哪一条。",
+    "answer": "发票不能放进同一张付款申请，常见原因有这几种：①发票所属的 PO 供应商或币种不同；②有发票不属于这张付款申请所选的 PO；③发票的到期日相差超过 7 天（PO 路线和 Direct PA 都有这个限制，协议付款申请没有）；④有 PO 还没有三单匹配的发票，也没有获授权的收货覆盖（override）；⑤发票已经在另一张未取消、未拒绝的付款申请上——表单不会列出它，服务器也会拒绝。把发票号或 PO 号发给我，我可以帮你查具体是哪一条。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f4a190cb6e88e032",
-     "_size": 12888
+     "_digest": "3e2b84c24f2577cc",
+     "_size": 12959
     },
     "sources": {
      "areas": [
@@ -5899,8 +5708,8 @@
    "args": [
     "实物收货的流程是怎样的？",
     {
-     "_digest": "cbd9083bbf97438f",
-     "_size": 10888
+     "_digest": "529ecb459935fc2e",
+     "_size": 11013
     }
    ],
    "fn": "narrate_guide",
@@ -5910,12 +5719,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "共三步，其中两步是申请人的：① 仓库（有收货权限的人）在 EPMS 建收货单，申请人收到 \"Acknowledge Goods Receipt\" 任务；② 申请人确认到货（Acknowledge），然后收到 \"Collect Goods\" 任务； ③ 申请人领取货物（Collect），收货数量才计入 PO。",
+    "answer": "共三步，其中两步是申请人的：①仓库（有收货权限的人）在 EPMS 建收货单，申请人收到 \"Acknowledge Goods Receipt\" 任务；②申请人确认到货（Acknowledge），然后收到 \"Collect Goods\" 任务；③申请人领取货物（Collect），收货数量才计入 PO。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f6299f23c582d203",
-     "_size": 10511
+     "_digest": "3feccfd3c6119e6a",
+     "_size": 10636
     },
     "sources": {
      "areas": [
@@ -5968,7 +5777,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "由系统管理员（System Admin）在 Portal 里设置，不在 EPMS 里（EPMS 的菜单没有这个页面）： Portal → Admin → \"More admin pages\" → Approval Delegation（系统管理员在 Portal 左侧栏 ADMIN 下也能找到），选被代理的人、代理人和起止日期。",
+    "answer": "由系统管理员（System Admin）在 Portal 里设置，不在 EPMS 里（EPMS 的菜单没有这个页面）：Portal → Admin → \"More admin pages\" → Approval Delegation（系统管理员在 Portal 左侧栏 ADMIN 下也能找到），选被代理的人、代理人和起止日期。",
     "kind": "rules",
     "query": null,
     "rules": {
@@ -6012,8 +5821,8 @@
    "args": [
     "服务类 PO 谁来确认？怎么确认？",
     {
-     "_digest": "8369486ae1126049",
-     "_size": 10833
+     "_digest": "414e47e3fc44cbee",
+     "_size": 10958
     }
    ],
    "fn": "narrate_guide",
@@ -6023,12 +5832,12 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "由请购单（PR）上的 Service/Project Owner 确认——PR 没另外指定时就是申请人本人；申请人也随时可以确认。 在 PO 页面点 Confirm Service / Confirm Completion 确认。这不是 PO 的审批链，审批人不负责确认服务。",
+    "answer": "由请购单（PR）上的 Service/Project Owner 确认——PR 没另外指定时就是申请人本人；申请人也随时可以确认。在 PO 页面点 Confirm Service / Confirm Completion 确认。这不是 PO 的审批链，审批人不负责确认服务。",
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f6299f23c582d203",
-     "_size": 10511
+     "_digest": "3feccfd3c6119e6a",
+     "_size": 10636
     },
     "sources": {
      "areas": [
@@ -6121,8 +5930,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -6134,7 +5943,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "我收藏了哪些问题？",
+      "role": "user"
+     },
+     {
+      "content": "您收藏了 1 个问题（每人最多 10 个），最近收藏的在前：\n\n1. PO 未收货清单\n\n在您提的问题旁点星标即可收藏或取消收藏；点面板右上角的「Marked」可以一键再问其中任何一个。",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -7017,10 +6835,10 @@
        "drop": [
         "不(可以|能|支持|允许)\\S{0,6}(预付|建)",
         "无法\\S{0,6}(预付|建)",
-        "(需要|必须|得|应该?)先?\\S{0,12}(设置|设定|配置|填写?)",
+        "(?<![不无])(?<!不用)(?<!不是)(?<!并非)(?<!不一定)(?<!未必)(需要|必须|得先|应该|应当)先?\\S{0,12}(设置|设定|配置|填写?)",
         "没有\\S{0,6}预付(款)?(政策|策略|条款)",
         "\\b(cannot|can't|can not|not be able to|not allowed to)\\b[^.]{0,30}\\bprepa",
-        "\\b(must|needs? to|has to|have to)\\b[^.]{0,20}\\bset\\b",
+        "(?<!not )(?<!n't )(?<!no )\\b(must|needs? to|has to|have to)\\b[^.]{0,20}\\bset\\b",
         "\\bno prepayment (policy|terms)\\b"
        ],
        "first": true,
@@ -7087,8 +6905,8 @@
    "args": [
     "没有设置 Max Prepayment % 的供应商，能不能建预付款 PA？",
     {
-     "_digest": "e21b5386ab92ca8e",
-     "_size": 13179
+     "_digest": "cc5d534234d8233f",
+     "_size": 13250
     }
    ],
    "fn": "narrate_guide",
@@ -7102,8 +6920,8 @@
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f4a190cb6e88e032",
-     "_size": 12888
+     "_digest": "3e2b84c24f2577cc",
+     "_size": 12959
     },
     "sources": {
      "areas": [
@@ -7122,66 +6940,14 @@
  ],
  "tests/test_assistant_asst2_g.py::test_issued_from_the_approval_route_is_not_sent_either": [
   {
-   "args": [
-    {
-     "_digest": "7d3242c380c7be5b",
-     "_size": 54983
-    },
-    "PO-GF7497D-2605-03 已经发给供应商了吗？",
-    {
-     "caller": {
-      "additional_roles": [],
-      "department": null,
-      "email": "system_admin-<tag>@example.com",
-      "name": "Test system_admin",
-      "primary_role": "System Admin"
-     },
-     "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
-     }
-    }
-   ],
-   "fn": "plan",
-   "kind": "llm",
-   "kwargs": {
-    "history": []
-   }
-  },
-  {
-   "args": [
-    "PO-GF7497D-2605-03 已经发给供应商了吗？",
-    {
-     "document_number": "PO-GF7497D-2605-03",
-     "history": [],
-     "status": "issued",
-     "steps": [],
-     "steps_available": true
-    }
-   ],
-   "fn": "narrate_workflow",
-   "kind": "llm",
-   "kwargs": {}
-  },
-  {
    "kind": "chat",
    "reply": {
     "answer": "PO-GF7497D-2605-03：EPMS 记录的是订单邮件已于2026-MAY-20 发送到 orders@vendor.test，并不记录供应商是否收到或已读。",
-    "kind": "workflow",
+    "kind": "answer",
     "query": null,
     "sources": {
      "complete": true,
-     "document": "PO-GF7497D-2605-03",
-     "events": 0,
-     "status": "issued",
-     "steps": 0
-    },
-    "workflow": {
-     "document_number": "PO-GF7497D-2605-03",
-     "history": [],
-     "status": "issued",
-     "steps": [],
-     "steps_available": true
+     "document": "PO-GF7497D-2605-03"
     }
    },
    "request": {
@@ -7192,143 +6958,14 @@
  ],
  "tests/test_assistant_asst2_g.py::test_issued_is_said_first_and_sent_to_the_vendor_is_taken_out": [
   {
-   "args": [
-    {
-     "_digest": "7d3242c380c7be5b",
-     "_size": 54983
-    },
-    "PO-G1F3C1E-2605-03 已经发给供应商了吗？",
-    {
-     "caller": {
-      "additional_roles": [],
-      "department": null,
-      "email": "system_admin-<tag>@example.com",
-      "name": "Test system_admin",
-      "primary_role": "System Admin"
-     },
-     "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
-     }
-    }
-   ],
-   "fn": "plan",
-   "kind": "llm",
-   "kwargs": {
-    "history": []
-   }
-  },
-  {
-   "args": [
-    "PO-G1F3C1E-2605-03 已经发给供应商了吗？",
-    {
-     "entity": "purchase_order",
-     "select": [
-      "number",
-      "status"
-     ],
-     "where": [
-      {
-       "because": "po",
-       "field": "number",
-       "op": "eq",
-       "value": "PO-G1F3C1E-2605-03"
-      }
-     ]
-    },
-    {
-     "denied": false,
-     "entity": "purchase_order",
-     "labels": [
-      "number",
-      "status"
-     ],
-     "overruled_by_code": {
-      "issued_is_not_received": {
-       "drop": [
-        "(已经?|已)(经)?(发|发送|寄|送|传|邮寄|转)(给|到|至|达)(了)?\\S{0,4}(供应商|厂商|厂家|对方|vendor|supplier)",
-        "(供应商|厂商|厂家|对方)\\S{0,4}(已经?|已)(经)?(收到|接收|确认|签收|拿到|收悉)",
-        "(已经?|已)(经)?(送达|发出|寄出)",
-        "送达(了)?供应商",
-        "\\b(has|have|was|were|been)\\s+(already\\s+)?(sent|delivered|emailed|transmitted|issued|forwarded)\\s+to\\s+the\\s+(vendor|supplier)",
-        "\\b(vendor|supplier)\\s+(has\\s+|have\\s+)?(already\\s+)?(received|got|acknowledged|confirmed)\\b"
-       ],
-       "first": true,
-       "opening": true
-      }
-     },
-     "row_cap": 100,
-     "row_count": 1,
-     "rows": [
-      {
-       "number": "PO-G1F3C1E-2605-03",
-       "status": "issued"
-      }
-     ],
-     "said_with_this_list": [
-      [
-       "issued_is_not_received",
-       "PO-G1F3C1E-2605-03: status issued means the order was placed (in NC); EPMS has no record of it being sent to or received by the vendor.",
-       "PO-G1F3C1E-2605-03：状态为已下单（Issued）只表示订单已下达（在 NC 下单），EPMS 没有发送给供应商或供应商已收到的记录。"
-      ]
-     ],
-     "truncated": false,
-     "value_labels": {
-      "status": {
-       "approved": "Approved",
-       "cancelled": "Cancelled",
-       "closed": "Closed",
-       "draft": "Draft",
-       "fully_received": "Fully Received",
-       "in_review": "In Review",
-       "issued": "Issued",
-       "nc_milk": "Milk / NC",
-       "nc_pending": "NC Pending Approval",
-       "partially_received": "Partial Receipt",
-       "rejected": "Rejected",
-       "returned": "Returned",
-       "submitted": "Submitted"
-      }
-     },
-     "value_notes": {
-      "status": {
-       "issued": "The order has gone out and is still open: it was placed (place_order_method email / online, or ordered in NC). For an email order the system records that the email was sent, never that it was delivered or read — say \"status Issued\" and how it was placed, never that the vendor received it. Every open NC raw-material/packaging order sits here whatever has arrived; how much is received is on the lines, not in this status",
-       "nc_milk": "Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date",
-       "nc_pending": "Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it",
-       "returned": "Returned to its creator for changes — not rejected"
-      }
-     }
-    }
-   ],
-   "fn": "narrate",
-   "kind": "llm",
-   "kwargs": {}
-  },
-  {
    "kind": "chat",
    "reply": {
-    "answer": "PO-G1F3C1E-2605-03：状态为已下单（Issued）只表示订单已下达（在 NC 下单），EPMS 没有发送给供应商或供应商已收到的记录。\n\n状态为已下单（Issued）。",
+    "answer": "PO-G1F3C1E-2605-03：状态为已下单（Issued）只表示订单已下达（在 NC 下单），EPMS 没有发送给供应商或供应商已收到的记录。",
     "kind": "answer",
-    "query": {
-     "entity": "purchase_order",
-     "select": [
-      "number",
-      "status"
-     ],
-     "where": [
-      {
-       "because": "po",
-       "field": "number",
-       "op": "eq",
-       "value": "PO-G1F3C1E-2605-03"
-      }
-     ]
-    },
+    "query": null,
     "sources": {
-     "entity": "purchase_order",
-     "row_count": 1,
-     "total_rows": null,
-     "truncated": false
+     "complete": true,
+     "document": "PO-G1F3C1E-2605-03"
     }
    },
    "request": {
@@ -8686,7 +8323,8 @@
      "from_code": {
       "invoices_by_pa_kind": {
        "other": 1,
-       "prepayment": 0
+       "prepayment": 0,
+       "shown": 0
       }
      },
      "labels": [
@@ -8697,9 +8335,12 @@
      "overruled_by_code": {
       "paid_pa_invoice_status": {
        "drop": [
+        "(都|全部|均)(已经?)?\\S{0,4}(显示|标记|标|为|是|变)\\S{0,4}\\s*(paid|已付|已支付)",
+        "(都|全部|均|所有)[^。\\n]{0,40}(为|=|是)\\s*true",
+        "\\ball\\b[^.]{0,40}\\b(show|shown|marked|are|display)\\w*\\b[^.]{0,15}\\b(paid|true)\\b",
         "^(?=.*(部分已?付|部分付款|部分支付|partially[ _-]?paid))(?=.*(不一致|异常|没有|未|不是|inconsisten|\\bnot\\b|n't|mismatch|wrong))"
        ],
-       "first": false,
+       "first": true,
        "opening": false
       }
      },
@@ -8715,8 +8356,8 @@
      "said_with_this_list": [
       [
        "paid_pa_invoice_status",
-       "Paying a PA marks its invoices Paid — or Partially Paid when the PA is a prepayment (PAY-005). Of the invoices matched here, 1 are on regular PAs (they should be Paid) and 0 on prepayment PAs (they should be Partially Paid).",
-       "PA 付款后，其发票应变为 Paid（已付）；预付款 PA 的发票应为 Partially Paid（部分付款）（PAY-005）。这里查到的发票中，1 张在普通 PA 上（应为 Paid），0 张在预付款 PA 上（应为 Partially Paid）。"
+       "Of the 1 invoices on Processed PAs here, 0 show the payment and 1 do not: 1 should be Paid, and 0, on Prepayment PAs, should be Partially Paid (PAY-005).",
+       "这里 Processed 的 PA 上共有 1 张发票：0 张已显示付款，1 张没有显示，其中 1 张应为 Paid，0 张在 Prepayment PA 上、应为 Partially Paid（PAY-005）。"
       ]
      ],
      "truncated": false,
@@ -8748,7 +8389,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "这 1 张都不是预付款 PA 的发票。\n\nPA 付款后，其发票应变为 Paid（已付）；预付款 PA 的发票应为 Partially Paid（部分付款）（PAY-005）。这里查到的发票中，1 张在普通 PA 上（应为 Paid），0 张在预付款 PA 上（应为 Partially Paid）。",
+    "answer": "这里 Processed 的 PA 上共有 1 张发票：0 张已显示付款，1 张没有显示，其中 1 张应为 Paid，0 张在 Prepayment PA 上、应为 Partially Paid（PAY-005）。\n\n这 1 张都不是预付款 PA 的发票。",
     "kind": "answer",
     "query": {
      "entity": "invoice",
@@ -8870,10 +8511,12 @@
         "(账户|账号)\\S{0,10}(不可用|无法|不详|不明|未知|没有|未(包含|显示|提供|记录))",
         "\\b(no|not|n't)\\b[^.]{0,40}\\b(account|bank)\\b",
         "\\b(account|bank)\\b[^.]{0,30}\\b(not (available|included|shown|recorded|known)|unavailable|unknown)\\b",
-        "汇款(通知|单)?\\S{0,8}(已经?|已)(经)?(发|发送|寄|送)",
+        "汇款(通知|单)?\\S{0,8}(已经?|已)(经)?(被)?(发|发送|寄|送)",
         "(已经?|已)(经)?(发|发送)\\S{0,6}汇款",
-        "\\bremittance\\b[^.]{0,40}\\b(has been|was|been|were)\\s+(sent|emailed|delivered)\\b",
-        "\\b(sent|emailed)\\b[^.]{0,20}\\bremittance\\b"
+        "\\bremittance\\b[^.]{0,40}\\b(has been|was|been|were)\\s+(already\\s+)?(sent|emailed|delivered)\\b",
+        "(?<!not )(?<!n't )\\b(sent|emailed)\\b[^.]{0,20}\\bremittance\\b",
+        "(?<![未没])(已经?|已)(经)?(被)?(发|发送|寄|送)(给|到|至|出|达)?(了)?",
+        "(?<!not )\\b(has|have|was|were)\\s+(already\\s+)?(been\\s+)?(sent|emailed|delivered)\\b"
        ],
        "first": true,
        "opening": true
@@ -8885,8 +8528,8 @@
      "said_with_this_list": [
       [
        "pa_payment",
-       "PA-TEA6F57 was paid on 2026-OCT-19. Paid from RBC EA6F57 (bank_transfer), CAD 7,175.17. No remittance advice has been sent for this payment (Finance sends it by hand).",
-       "PA-TEA6F57 已于 2026-OCT-19 付款。付款账户：RBC EA6F57（bank_transfer），实付 CAD 7,175.17。这笔付款还没有发送汇款通知（汇款通知由财务手动发送）。"
+       "PA-TEA6F57 was paid on 2026-OCT-19. No remittance advice has been sent for this payment: Finance's log has none (Finance sends it by hand).",
+       "PA-TEA6F57 已于 2026-OCT-19 付款。这笔付款还没有发送汇款通知：Finance 的汇款通知记录里没有（汇款通知由财务手动发送）。"
       ]
      ],
      "truncated": false,
@@ -8925,7 +8568,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PA-TEA6F57 已于 2026-OCT-19 付款。付款账户：RBC EA6F57（bank_transfer），实付 CAD 7,175.17。这笔付款还没有发送汇款通知（汇款通知由财务手动发送）。",
+    "answer": "PA-TEA6F57 已于 2026-OCT-19 付款。这笔付款还没有发送汇款通知：Finance 的汇款通知记录里没有（汇款通知由财务手动发送）。",
     "kind": "answer",
     "query": {
      "entity": "payment_application",
@@ -9789,7 +9432,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "共 3 家：\n| 供应商 |\n|---|\n| Inactive F91E37 A |\n| Inactive F91E37 B |\n\n上面漏列了 1 条，补在这里（共 3 条）：\n- Inactive F91E37 C",
+    "answer": "共 3 条：\n\n| Vendor Name | Active |\n|---|---|\n| Inactive F91E37 A | 否 |\n| Inactive F91E37 B | 否 |\n| Inactive F91E37 C | 否 |",
     "kind": "answer",
     "query": {
      "entity": "vendor",
@@ -11219,94 +10862,34 @@
  ],
  "tests/test_assistant_asst2_routes.py::test_gr_escalation_asked_with_other_questions": [
   {
-   "args": [
-    {
-     "_digest": "fcec11bab82d96e8",
-     "_size": 55061
-    },
-    "怎么在 Teams 里审批？",
-    {
-     "caller": {
-      "additional_roles": [],
-      "department": null,
-      "email": "system_admin-<tag>@example.com",
-      "name": "Test system_admin",
-      "primary_role": "System Admin"
-     },
-     "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
-     },
-     "question_part": {
-      "index": 1,
-      "of": 3,
-      "whole": "怎么在 Teams 里审批？怎么回复邮件来审批？GR 确认超时会升级给谁？"
-     }
-    }
-   ],
-   "fn": "plan",
-   "kind": "llm",
-   "kwargs": {
-    "history": []
-   }
-  },
-  {
-   "args": [
-    {
-     "_digest": "fcec11bab82d96e8",
-     "_size": 55061
-    },
-    "怎么回复邮件来审批？",
-    {
-     "caller": {
-      "additional_roles": [],
-      "department": null,
-      "email": "system_admin-<tag>@example.com",
-      "name": "Test system_admin",
-      "primary_role": "System Admin"
-     },
-     "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
-     },
-     "question_part": {
-      "index": 2,
-      "of": 3,
-      "whole": "怎么在 Teams 里审批？怎么回复邮件来审批？GR 确认超时会升级给谁？"
-     }
-    }
-   ],
-   "fn": "plan",
-   "kind": "llm",
-   "kwargs": {
-    "history": []
-   }
-  },
-  {
    "kind": "chat",
    "reply": {
-    "answer": "**1. 怎么在 Teams 里审批？**\n\nteams\n\n**2. 怎么回复邮件来审批？**\n\nemail\n\n**3. GR 确认超时会升级给谁？**\n\n实物收货单（GR）：登记后超过 1 天仍未确认的，每天提醒一次需要确认的人（请购单的负责人）；已经提醒过、并且等满 3 天后，给申请人所在部门的部门经理发一封升级邮件，抄送申请人。天数在 EPMS → Admin → GR Notification SLA 设置。这个提醒目前已关闭，所以现在不会发出这类提醒。\n\n服务类和项目类 PO：系统每天（UTC 08:00）检查请购单上预计完成日期已过去超过 1 天、但还没有登记收货的订单；请购单的 Service/Project Owner（没指定时就是申请人）会收到 Confirm Goods Receipt 任务和一封提醒邮件。完成日期过去 3 天或更久、并且已经提醒过的，给负责人的部门经理发一封升级邮件。天数在 Admin → Service GR SLA 设置。这个提醒目前已关闭（Portal → Admin → Notification Settings → Service Completion Reminder），所以现在不会发出这类提醒。",
+    "answer": "**1. 怎么在 Teams 里审批？**\n\n审批、退回和拒绝只能在 UniOps 系统里做：在 Task Inbox 的任务里，或者在单据页面上。Teams 和邮件只是通知你有单据在等：Teams 卡片上的按钮只是打开这张单据，回复通知邮件不会有任何作用。\n\n**2. 怎么回复邮件来审批？**\n\n见第 1 部分的回答。\n\n**3. GR 确认超时会升级给谁？**\n\n实物收货单（GR）：登记后超过 1 天仍未确认的，每天提醒一次需要确认的人（请购单的负责人）；已经提醒过、并且等满 3 天后，给申请人所在部门的部门经理发一封升级邮件，抄送申请人。天数在 EPMS → Admin → GR Notification SLA 设置。这个提醒目前已关闭，所以现在不会发出这类提醒。\n\n服务类和项目类 PO：系统每天（工厂时间 08:00）检查请购单上预计完成日期已过去超过 1 天、但还没有登记收货的订单；请购单的 Service/Project Owner（没指定时就是申请人）会收到 Confirm Goods Receipt 任务和一封提醒邮件。完成日期过去 3 天或更久、并且已经提醒过的，给负责人的部门经理发一封升级邮件。天数在 EPMS → Admin → Service GR SLA 设置。这个提醒目前已关闭（Portal → Admin → Notification Settings → Service Completion Reminder），所以现在不会发出这类提醒。",
     "kind": "parts",
     "not_looked_up": [],
     "parts": [
      {
-      "answer": "teams",
-      "kind": "cannot_answer",
+      "answer": "审批、退回和拒绝只能在 UniOps 系统里做：在 Task Inbox 的任务里，或者在单据页面上。Teams 和邮件只是通知你有单据在等：Teams 卡片上的按钮只是打开这张单据，回复通知邮件不会有任何作用。",
+      "kind": "rules",
+      "pinned_rules": [
+       "approve_only_in_the_system"
+      ],
       "query": null,
       "question": "怎么在 Teams 里审批？",
-      "reason": "too_ambiguous",
       "sources": null
      },
      {
-      "answer": "email",
-      "kind": "cannot_answer",
+      "answer": "见第 1 部分的回答。",
+      "kind": "rules",
+      "pinned_rules": [
+       "approve_only_in_the_system"
+      ],
       "query": null,
       "question": "怎么回复邮件来审批？",
-      "reason": "too_ambiguous",
       "sources": null
      },
      {
-      "answer": "实物收货单（GR）：登记后超过 1 天仍未确认的，每天提醒一次需要确认的人（请购单的负责人）；已经提醒过、并且等满 3 天后，给申请人所在部门的部门经理发一封升级邮件，抄送申请人。天数在 EPMS → Admin → GR Notification SLA 设置。这个提醒目前已关闭，所以现在不会发出这类提醒。\n\n服务类和项目类 PO：系统每天（UTC 08:00）检查请购单上预计完成日期已过去超过 1 天、但还没有登记收货的订单；请购单的 Service/Project Owner（没指定时就是申请人）会收到 Confirm Goods Receipt 任务和一封提醒邮件。完成日期过去 3 天或更久、并且已经提醒过的，给负责人的部门经理发一封升级邮件。天数在 Admin → Service GR SLA 设置。这个提醒目前已关闭（Portal → Admin → Notification Settings → Service Completion Reminder），所以现在不会发出这类提醒。",
+      "answer": "实物收货单（GR）：登记后超过 1 天仍未确认的，每天提醒一次需要确认的人（请购单的负责人）；已经提醒过、并且等满 3 天后，给申请人所在部门的部门经理发一封升级邮件，抄送申请人。天数在 EPMS → Admin → GR Notification SLA 设置。这个提醒目前已关闭，所以现在不会发出这类提醒。\n\n服务类和项目类 PO：系统每天（工厂时间 08:00）检查请购单上预计完成日期已过去超过 1 天、但还没有登记收货的订单；请购单的 Service/Project Owner（没指定时就是申请人）会收到 Confirm Goods Receipt 任务和一封提醒邮件。完成日期过去 3 天或更久、并且已经提醒过的，给负责人的部门经理发一封升级邮件。天数在 EPMS → Admin → Service GR SLA 设置。这个提醒目前已关闭（Portal → Admin → Notification Settings → Service Completion Reminder），所以现在不会发出这类提醒。",
       "kind": "rules",
       "pinned_rules": [
        "gr_acknowledgement_reminders",
@@ -11375,8 +10958,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -11388,7 +10971,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "PO-079-2605-03 是什么状态",
+      "role": "user"
+     },
+     {
+      "content": "PO",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -11440,7 +11032,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "INV-2099-33459：发票日期 2026-09-15，到期日 2026-10-15，相差 30 天。\n\n上传发票时到期日这样确定：发票上写了到期日，就用发票上的；没写但写了 NET n 付款条款，就是发票日期加 n 天；上传时这一栏还空着，就默认发票日期加 30 天。上传人也可以自己填写或修改。\n\n系统不记录这张发票的到期日是按哪一种方式得出的，所以只能比较这两个日期：相差 30 天，和「留空时默认加 30 天」一致，但也可能是发票上本来写的到期日、NET 30 条款，或上传人手动填写的。",
+    "answer": "INV-2099-33459：发票日期 2026-SEP-15，到期日 2026-OCT-15，相差 30 天。\n\n上传发票时到期日这样确定：发票上写了到期日，就用发票上的；没写但写了 NET n 付款条款，就是发票日期加 n 天；上传时这一栏还空着，就默认发票日期加 30 天。上传人也可以自己填写或修改。\n\n系统不记录这张发票的到期日是按哪一种方式得出的，所以只能比较这两个日期：相差 30 天，和「留空时默认加 30 天」一致，但也可能是发票上本来写的到期日、NET 30 条款，或上传人手动填写的。",
     "kind": "invoice_check",
     "query": null,
     "sources": {
@@ -11456,7 +11048,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "INV-2099-23914: invoice date 2026-09-01, due date 2026-10-16 — 45 days apart.\n\nWhen an invoice is uploaded its due date is: the due date read off the invoice itself, if it shows one; otherwise, when the invoice states NET n terms, the invoice date + n days; and if the field is still empty at upload, the invoice date + 30 days. The uploader can also type or change it.\n\nThe system does not record which of these gave this invoice its due date, so only the two dates can be compared: 45 days apart is not the 30-day default, so it came from a due date on the invoice, NET 45 terms, or a date typed by the uploader.",
+    "answer": "INV-2099-23914: invoice date 2026-SEP-01, due date 2026-OCT-16 — 45 days apart.\n\nWhen an invoice is uploaded its due date is: the due date read off the invoice itself, if it shows one; otherwise, when the invoice states NET n terms, the invoice date + n days; and if the field is still empty at upload, the invoice date + 30 days. The uploader can also type or change it.\n\nThe system does not record which of these gave this invoice its due date, so only the two dates can be compared: 45 days apart is not the 30-day default, so it came from a due date on the invoice, NET 45 terms, or a date typed by the uploader.",
     "kind": "invoice_check",
     "query": null,
     "sources": {
@@ -11954,8 +11546,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -11967,7 +11559,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "PO-576-2610-01 的状态是什么？",
+      "role": "user"
+     },
+     {
+      "content": "part 1",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -11986,8 +11587,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 2,
+      "shown_questions": 2
      },
      "question_part": {
       "index": 3,
@@ -11999,7 +11600,24 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "PO-576-2610-01 的状态是什么？",
+      "role": "user"
+     },
+     {
+      "content": "part 1",
+      "role": "assistant"
+     },
+     {
+      "content": "PO-535-2609-02 的金额是什么？",
+      "role": "user"
+     },
+     {
+      "content": "part 2",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -12065,7 +11683,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PO-535-2609-02-2 的格式是 PO-<供应商代码>-<年月>-<序号>：535 是供应商代码（供应商的 POID），2609 表示 2026 年 9 月创建（按创建时的 UTC 日期），02 表示这是当月给这个供应商开的第 2 张 PO。末尾的 -2 是从 NC 同步过来时加的：这张 NC 订单的号码在 EPMS 里已被另一张 PO 用了，所以加上下一个空着的后缀（-2、-3……最多到 -50）。",
+    "answer": "PO-535-2609-02-2 的格式是 PO-<供应商代码>-<年月>-<序号>：535 是供应商代码（供应商的 POID），2609 表示 2026 年 9 月创建（按创建时的工厂日期），02 表示这是当月给这个供应商开的第 2 张 PO。末尾的 -2 是从 NC 同步过来时加的：这张 NC 订单的号码在 EPMS 里已被另一张 PO 用了，所以加上下一个空着的后缀（-2、-3……最多到 -50）。",
     "kind": "rules",
     "query": null,
     "sources": null
@@ -12080,7 +11698,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PO-ABC-2604-03 的格式是 PO-<供应商代码>-<年月>-<序号>：ABC 是供应商代码（供应商的 POID），2604 表示 2026 年 4 月创建（按创建时的 UTC 日期），03 表示这是当月给这个供应商开的第 3 张 PO。",
+    "answer": "PO-ABC-2604-03 的格式是 PO-<供应商代码>-<年月>-<序号>：ABC 是供应商代码（供应商的 POID），2604 表示 2026 年 4 月创建（按创建时的工厂日期），03 表示这是当月给这个供应商开的第 3 张 PO。",
     "kind": "rules",
     "query": null,
     "sources": null
@@ -12095,7 +11713,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PR-20261015-0003 reads PR-<YYYYMMDD>-<NNNN>: 20261015 is the date the purchase request was created (15 October 2026, the UTC date — one created after 20:00 Toronto time, 19:00 in winter, carries the next day's date), and 0003 means it was the 3rd of that day; the sequence restarts each day.",
+    "answer": "PR-20261015-0003 reads PR-<YYYYMMDD>-<NNNN>: 20261015 is the date the purchase request was created (2026-OCT-15, the plant's date), and 0003 means it was the 3rd of that day; the sequence restarts each day.",
     "kind": "rules",
     "query": null,
     "sources": null
@@ -12110,7 +11728,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PO-ABC-2604-03 reads PO-<vendor code>-<YYMM>-<NN>: ABC is the vendor's code (its POID), 2604 means it was created in April 2026 (the UTC date at creation), and 03 means it was the 3rd PO raised for that vendor that month.",
+    "answer": "PO-ABC-2604-03 reads PO-<vendor code>-<YYMM>-<NN>: ABC is the vendor's code (its POID), 2604 means it was created in April 2026 (the plant's date at creation), and 03 means it was the 3rd PO raised for that vendor that month.",
     "kind": "rules",
     "query": null,
     "sources": null
@@ -12473,8 +12091,8 @@
    "args": [
     "why can't I submit PO-1?",
     {
-     "_digest": "2bdfc81023f7c7b7",
-     "_size": 10077
+     "_digest": "deb3c1d49f3eecf9",
+     "_size": 10094
     }
    ],
    "fn": "narrate_guide",
@@ -12488,8 +12106,8 @@
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "c697ecee90695ac7",
-     "_size": 10020
+     "_digest": "5110897dd4513205",
+     "_size": 10037
     },
     "sources": {
      "areas": [
@@ -13564,7 +13182,7 @@
      "doc_type": "pr",
      "how_approvals_are_given": [
       {
-       "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+       "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
        "id": "approve_only_in_the_system"
       }
      ],
@@ -13588,12 +13206,12 @@
        "topic": "over_budget"
       },
       {
-       "answer": "Yes, but only ever to make it lighter. The mode is recorded on a PR when it is submitted. Changed later in Budget Config: a looser mode (to Allow, or Finance Manager + GM/OPM to Finance Manager only) skips the over-budget steps an in-flight PR has not yet passed — saving Budget Config re-aligns every such PR at once, the step is recorded as Auto-skipped and the PR moves on to its next approver; a stricter mode never adds steps to a PR already submitted; Hard block does not cancel over-budget steps already waiting (those PRs keep their approvals), it only refuses new submissions and resubmissions. PRs submitted after the change get the new mode in full.",
+       "answer": "Changing the over-budget mode reaches PRs already in approval, but only ever to make them lighter. The mode is recorded on a PR when it is submitted. Changed later in Budget Config: a looser mode (to Allow, or Finance Manager + GM/OPM to Finance Manager only) skips the over-budget steps an in-flight PR has not yet passed — saving Budget Config re-aligns every such PR at once, the step is recorded as Auto-skipped and the PR moves on to its next approver; a stricter mode never adds steps to a PR already submitted; Hard block does not cancel over-budget steps already waiting (those PRs keep their approvals), it only refuses new submissions and resubmissions. PRs submitted after the change get the new mode in full.",
        "id": "over_budget_mode_change_in_flight",
        "topic": "over_budget"
       },
       {
-       "answer": "No. A PR whose total is zero or negative is never over budget.",
+       "answer": "A PR whose total is zero or negative is never over budget.",
        "id": "negative_total_is_never_over_budget",
        "topic": "over_budget"
       },
@@ -13604,7 +13222,8 @@
       }
      ],
      "steps": [],
-     "steps_available": false
+     "steps_available": false,
+     "steps_unavailable": "unreachable"
     }
    ],
    "fn": "narrate_guide",
@@ -13620,7 +13239,7 @@
      "doc_type": "pr",
      "how_approvals_are_given": [
       {
-       "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+       "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
        "id": "approve_only_in_the_system"
       }
      ],
@@ -13642,12 +13261,12 @@
        "topic": "over_budget"
       },
       {
-       "answer": "Yes, but only ever to make it lighter. The mode is recorded on a PR when it is submitted. Changed later in Budget Config: a looser mode (to Allow, or Finance Manager + GM/OPM to Finance Manager only) skips the over-budget steps an in-flight PR has not yet passed — saving Budget Config re-aligns every such PR at once, the step is recorded as Auto-skipped and the PR moves on to its next approver; a stricter mode never adds steps to a PR already submitted; Hard block does not cancel over-budget steps already waiting (those PRs keep their approvals), it only refuses new submissions and resubmissions. PRs submitted after the change get the new mode in full.",
+       "answer": "Changing the over-budget mode reaches PRs already in approval, but only ever to make them lighter. The mode is recorded on a PR when it is submitted. Changed later in Budget Config: a looser mode (to Allow, or Finance Manager + GM/OPM to Finance Manager only) skips the over-budget steps an in-flight PR has not yet passed — saving Budget Config re-aligns every such PR at once, the step is recorded as Auto-skipped and the PR moves on to its next approver; a stricter mode never adds steps to a PR already submitted; Hard block does not cancel over-budget steps already waiting (those PRs keep their approvals), it only refuses new submissions and resubmissions. PRs submitted after the change get the new mode in full.",
        "id": "over_budget_mode_change_in_flight",
        "topic": "over_budget"
       },
       {
-       "answer": "No. A PR whose total is zero or negative is never over budget.",
+       "answer": "A PR whose total is zero or negative is never over budget.",
        "id": "negative_total_is_never_over_budget",
        "topic": "over_budget"
       },
@@ -13658,7 +13277,8 @@
       }
      ],
      "steps": [],
-     "steps_available": false
+     "steps_available": false,
+     "steps_unavailable": "unreachable"
     },
     "query": null,
     "sources": {
@@ -15156,8 +14776,8 @@
    "args": [
     "who confirms a GR when the PO has no PR?",
     {
-     "_digest": "4eb7407bf6906aff",
-     "_size": 14096
+     "_digest": "71b844c18f645875",
+     "_size": 14221
     }
    ],
    "fn": "narrate_guide",
@@ -15169,8 +14789,8 @@
    "reply": {
     "answer": "guide answer",
     "document_types": {
-     "_digest": "25f7c7e0b2efe743",
-     "_size": 14014
+     "_digest": "a13f58f55d42aa1f",
+     "_size": 14139
     },
     "kind": "document_types",
     "query": null,
@@ -19342,6 +18962,18 @@
       "__matched_rows"
      ],
      "matched_rows": 1,
+     "overruled_by_code": {
+      "year_on_year": {
+       "drop": [
+        "(无法|不能|没法|没有办法|无从)(直接)?\\S{0,4}(计算|得出|算出|比较|对比|判断|给出)",
+        "\\b(cannot|can't|can not|could not|couldn't|unable to)\\b[^.]{0,30}\\b(calculat|comput|compar|determin|work)",
+        "(?<![\\d,.\\-A-Za-z])(?!2098|2099)20\\d\\d(?![\\d,]|\\.\\d|\\s*(?:张|个|条|份|笔))",
+        "^[\\s*•\\-–—]*Total\\ ordered\\ amount\\ including\\ tax\\b"
+       ],
+       "first": true,
+       "opening": false
+      }
+     },
      "previous_year": {
       "resolved_period": {
        "from": "2098-03-01",
@@ -19368,14 +19000,9 @@
      ],
      "said_with_this_list": [
       [
-       "period_used",
-       "Period used: 2099-MAR-01 – 2099-MAR-31. Same period last year: 2098-MAR-01 – 2098-MAR-31.",
-       "查询期间：2099-MAR-01 – 2099-MAR-31。去年同期：2098-MAR-01 – 2098-MAR-31。"
-      ],
-      [
        "year_on_year",
        "Total ordered amount including tax: CAD 250.00 this period (2099-MAR-01 – 2099-MAR-31) against CAD 100.00 a year earlier (2098-MAR-01 – 2098-MAR-31), a change of +CAD 150.00 (+150.0%).",
-       "Total ordered amount including tax：本期（2099-MAR-01 – 2099-MAR-31）CAD 250.00，去年同期（2098-MAR-01 – 2098-MAR-31）CAD 100.00，变化 +CAD 150.00（+150.0%）。"
+       "PO 含税总额：本期（2099-MAR-01 – 2099-MAR-31）CAD 250.00，去年同期（2098-MAR-01 – 2098-MAR-31）CAD 100.00，变化 +CAD 150.00（+150.0%）。"
       ]
      ],
      "truncated": false
@@ -19388,7 +19015,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "ok\n\n查询期间：2099-MAR-01 – 2099-MAR-31。去年同期：2098-MAR-01 – 2098-MAR-31。\n\nTotal ordered amount including tax：本期（2099-MAR-01 – 2099-MAR-31）CAD 250.00，去年同期（2098-MAR-01 – 2098-MAR-31）CAD 100.00，变化 +CAD 150.00（+150.0%）。",
+    "answer": "PO 含税总额：本期（2099-MAR-01 – 2099-MAR-31）CAD 250.00，去年同期（2098-MAR-01 – 2098-MAR-31）CAD 100.00，变化 +CAD 150.00（+150.0%）。\n\nok",
     "kind": "answer",
     "query": {
      "entity": "purchase_order",
@@ -20062,8 +19689,8 @@
       "primary_role": "Requester"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -20075,7 +19702,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "a?",
+      "role": "user"
+     },
+     {
+      "content": "Here is the answer.\n\n[query that ran: {\"entity\": \"purchase_order\", \"select\": [\"number\", \"status\"], \"where\": [{\"field\": \"number\", \"op\": \"eq\", \"value\": \"PO-CH-<tag>\", \"because\": \"asked\"}]}]",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -20331,8 +19967,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -20344,7 +19980,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "x?",
+      "role": "user"
+     },
+     {
+      "content": "I could not tell what this part of the question asks.",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -20494,8 +20139,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -20507,7 +20152,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "PO-CH-<tag> 是什么状态",
+      "role": "user"
+     },
+     {
+      "content": "Here is the answer.\n\n[query that ran: {\"entity\": \"purchase_order\", \"select\": [\"number\", \"status\"], \"where\": [{\"field\": \"number\", \"op\": \"eq\", \"value\": \"PO-CH-<tag>\", \"because\": \"asked\"}]}]",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -20566,8 +20220,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 2,
+      "shown_questions": 2
      },
      "question_part": {
       "index": 3,
@@ -20579,7 +20233,24 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "PO-CH-<tag> 是什么状态",
+      "role": "user"
+     },
+     {
+      "content": "Here is the answer.\n\n[query that ran: {\"entity\": \"purchase_order\", \"select\": [\"number\", \"status\"], \"where\": [{\"field\": \"number\", \"op\": \"eq\", \"value\": \"PO-CH-<tag>\", \"because\": \"asked\"}]}]",
+      "role": "assistant"
+     },
+     {
+      "content": "INV-CH-<tag> 金额多少",
+      "role": "user"
+     },
+     {
+      "content": "Here is the answer.\n\n[query that ran: {\"entity\": \"invoice\", \"select\": [\"internal_ref\", \"total_amount\"], \"where\": [{\"field\": \"internal_ref\", \"op\": \"eq\", \"value\": \"INV-CH-<tag>\", \"because\": \"asked\"}]}]",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -21125,8 +20796,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -21138,7 +20809,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "what is waiting for me?",
+      "role": "user"
+     },
+     {
+      "content": "This part could not be answered just now (Could not reach the model).",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -22268,8 +21948,8 @@
       "primary_role": "System Admin"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -22281,18 +21961,61 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "我是谁？",
+      "role": "user"
+     },
+     {
+      "content": "Here is the answer.",
+      "role": "assistant"
+     }
+    ]
    }
+  },
+  {
+   "args": [
+    "Something went wrong while I was answering, so I have no answer to give. Please ask it again, or in other words. If it keeps happening, tell the System Admin what you asked and when.",
+    "我有哪些角色？",
+    "Chinese (Simplified)"
+   ],
+   "fn": "render_fixed_reply",
+   "kind": "llm",
+   "kwargs": {}
   },
   {
    "kind": "chat",
    "reply": {
-    "detail": "Internal server error"
+    "answer": "**1. 我是谁？**\n\nHere is the answer.\n\n**2. 我有哪些角色？**\n\nSomething went wrong while I was answering, so I have no answer to give. Please ask it again, or in other words. If it keeps happening, tell the System Admin what you asked and when.",
+    "kind": "parts",
+    "not_looked_up": [],
+    "parts": [
+     {
+      "answer": "Here is the answer.",
+      "kind": "tasks",
+      "query": null,
+      "question": "我是谁？",
+      "sources": {
+       "open_tasks": 0
+      },
+      "tasks": []
+     },
+     {
+      "answer": "Something went wrong while I was answering, so I have no answer to give. Please ask it again, or in other words. If it keeps happening, tell the System Admin what you asked and when.",
+      "kind": "cannot_answer",
+      "query": null,
+      "question": "我有哪些角色？",
+      "reason": "error",
+      "sources": null
+     }
+    ],
+    "query": null,
+    "sources": null
    },
    "request": {
     "message": "我是谁？我有哪些角色？"
    },
-   "status": 500
+   "status": 200
   }
  ],
  "tests/test_assistant_iss_batch4.py::test_who_am_i_names_the_person_and_every_role": [
@@ -22360,8 +22083,8 @@
       "primary_role": "Requester"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -22373,7 +22096,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "who am I?",
+      "role": "user"
+     },
+     {
+      "content": "You are signed in as **Test requester** (requester-<tag>@example.com).\n\n- Department: Oversea aba6\n- Primary role: Requester\n- Additional roles: Director (set as a department's Director in Approval Routing), Finance BP",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -22478,8 +22210,8 @@
       "primary_role": "Requester"
      },
      "conversation": {
-      "earlier_questions": 0,
-      "shown_questions": 0
+      "earlier_questions": 1,
+      "shown_questions": 1
      },
      "question_part": {
       "index": 2,
@@ -22491,7 +22223,16 @@
    "fn": "plan",
    "kind": "llm",
    "kwargs": {
-    "history": []
+    "history": [
+     {
+      "content": "我是谁？",
+      "role": "user"
+     },
+     {
+      "content": "You are signed in as **Test requester** (requester-<tag>@example.com).\n\n- Department: Oversea aba6\n- Primary role: Requester\n- Additional roles: Director (set as a department's Director in Approval Routing), Finance BP",
+      "role": "assistant"
+     }
+    ]
    }
   },
   {
@@ -23255,7 +22996,18 @@
         "(已经?|已)(经)?(送达|发出|寄出)",
         "送达(了)?供应商",
         "\\b(has|have|was|were|been)\\s+(already\\s+)?(sent|delivered|emailed|transmitted|issued|forwarded)\\s+to\\s+the\\s+(vendor|supplier)",
-        "\\b(vendor|supplier)\\s+(has\\s+|have\\s+)?(already\\s+)?(received|got|acknowledged|confirmed)\\b"
+        "\\b(vendor|supplier)\\s+(has\\s+|have\\s+)?(already\\s+)?(received|got|acknowledged|confirmed)\\b",
+        "已经?(经)?(发|发送|寄|送|传)(给|到|至)(了)?\\s*Qualtech\\ 4F88D2",
+        "\\b(sent|emailed|delivered|issued|forwarded)\\s+to\\s+Qualtech\\ 4F88D2",
+        "Qualtech\\ 4F88D2\\s*(已经?|已)(经)?(收到|接收|签收)",
+        "Qualtech\\ 4F88D2\\s+(has\\s+)?(already\\s+)?received\\b",
+        "(还没有?|没有|尚未|并未|未)(被)?(发|发送|寄|送|传)(给|到|至|出)(了)?\\S{0,4}(供应商|厂商|厂家|对方|vendor|supplier)",
+        "(供应商|厂商|厂家|对方)\\S{0,4}(还没有?|没有|尚未|并未|未)(收到|接收|确认|签收|拿到)",
+        "(还没有?|没有|尚未|并未|未)(向供应商|给供应商)?下(过)?单",
+        "\\b(not|n't|never)\\s+(yet\\s+)?(been\\s+)?(sent|delivered|emailed|transmitted|issued|forwarded)\\s+to\\s+the\\s+(vendor|supplier)",
+        "\\b(vendor|supplier)\\s+(has|have)(\\s+not|n't)\\s+(yet\\s+)?(received|got|acknowledged|confirmed)\\b",
+        "\\b(not|n't)\\s+(yet\\s+)?(been\\s+)?placed\\b",
+        "(还没有?|没有|尚未|并未|未)(被)?(发|发送|寄|送|传)(给|到|至)\\s*Qualtech\\ 4F88D2"
        ],
        "first": true,
        "opening": true
@@ -23272,8 +23024,8 @@
      "said_with_this_list": [
       [
        "issued_is_not_received",
-       "PO-T4F88D2-2609-02: status partially_received means the order was placed; EPMS has no record of it being sent to or received by the vendor.",
-       "PO-T4F88D2-2609-02：状态为已下单（Issued）只表示订单已下达，EPMS 没有发送给供应商或供应商已收到的记录。"
+       "PO-T4F88D2-2609-02 (status Partially Received) has no EPMS placement record — no method, recipient or send time was recorded for it (for example an order carried over from the old system) — so EPMS cannot say whether it was sent to the vendor.",
+       "PO-T4F88D2-2609-02（状态 Partially Received）在 EPMS 里没有下单记录——没有记录下单方式、收件人或发送时间（例如从旧系统迁移过来的订单），所以无法判断是否已经发给供应商。"
       ]
      ],
      "total_rows": 276,
@@ -23312,7 +23064,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "PO-T4F88D2-2609-02：状态为已下单（Issued）只表示订单已下达，EPMS 没有发送给供应商或供应商已收到的记录。\n\nok",
+    "answer": "PO-T4F88D2-2609-02（状态 Partially Received）在 EPMS 里没有下单记录——没有记录下单方式、收件人或发送时间（例如从旧系统迁移过来的订单），所以无法判断是否已经发给供应商。\n\nok",
     "kind": "answer",
     "query": {
      "entity": "purchase_order",
@@ -35414,7 +35166,7 @@
      "_digest": "ac7b1243c2f27b38",
      "_size": 62515
     },
-    "能在 Teams 里审批吗？",
+    "能在微信里审批吗？",
     {
      "caller": {
       "additional_roles": [],
@@ -35445,7 +35197,7 @@
     "sources": null
    },
    "request": {
-    "message": "能在 Teams 里审批吗？"
+    "message": "能在微信里审批吗？"
    },
    "status": 200
   }
@@ -38827,113 +38579,12 @@
     {
      "denied": false,
      "entity": "invoice",
-     "from_code": {
-      "po_vs_invoices": [
-       {
-        "currency": "CAD",
-        "difference_pre_tax": "0.00",
-        "difference_total": "10.00",
-        "goods_receipts": [],
-        "invoiced_pre_tax": "10.00",
-        "invoiced_total": "10.00",
-        "invoices": [
-         {
-          "matched_on": null,
-          "number": "INV-RC-<tag>-po-none",
-          "pre_tax": "10.00",
-          "status": "matched",
-          "status_name": "Matched",
-          "total": "10.00"
-         }
-        ],
-        "lines": [
-         {
-          "description": "x",
-          "difference": "-10.00",
-          "invoiced": "0",
-          "line": 1,
-          "value": "10.00"
-         }
-        ],
-        "lines_not_invoiced": [
-         {
-          "description": "x",
-          "difference": "-10.00",
-          "invoiced": "0",
-          "line": 1,
-          "value": "10.00"
-         }
-        ],
-        "over_the_po": false,
-        "po_number": "PO-RC-<tag>-0",
-        "po_pre_tax": "10.00",
-        "po_total": "0",
-        "three_way_matched": false
-       },
-       {
-        "currency": "CAD",
-        "difference_pre_tax": "0.00",
-        "difference_total": "10.00",
-        "goods_receipts": [],
-        "invoiced_pre_tax": "10.00",
-        "invoiced_total": "10.00",
-        "invoices": [
-         {
-          "matched_on": null,
-          "number": "INV-RC-<tag>-po-recv",
-          "pre_tax": "10.00",
-          "status": "matched",
-          "status_name": "Matched",
-          "total": "10.00"
-         }
-        ],
-        "lines": [
-         {
-          "description": "x",
-          "difference": "-10.00",
-          "invoiced": "0",
-          "line": 1,
-          "value": "10.00"
-         }
-        ],
-        "lines_not_invoiced": [
-         {
-          "description": "x",
-          "difference": "-10.00",
-          "invoiced": "0",
-          "line": 1,
-          "value": "10.00"
-         }
-        ],
-        "over_the_po": false,
-        "po_number": "PO-RC-<tag>-1",
-        "po_pre_tax": "10.00",
-        "po_total": "0",
-        "three_way_matched": true
-       }
-      ]
-     },
      "labels": [
       "vendor_invoice_number",
       "billed_against",
       "po_receipt_recorded",
       "gr_number"
      ],
-     "overruled_by_code": {
-      "po_vs_invoices": {
-       "drop": [
-        "差异\\S{0,4}?\\s*(CAD|CA\\$|\\$)?\\s*(?<![\\d.,])0(\\.00?)?(?![\\d])",
-        "完全(匹配|一致|相同|吻合)|没有(任何)?差异|无差异|零差异|差异为零|一模一样",
-        "\\bno (difference|variance|discrepancy)\\b|\\bexact(ly)?\\s+match|\\bfully matched\\b|\\bmatch(es)? exactly\\b|\\b(difference|variance)\\s+(of|is)\\s+(CAD\\s*)?0(\\.00?)?(?![\\d])",
-        "(没有|未|不)(包含|显示|返回|提供|查到|找到)?\\S{0,8}发票(的)?(数据|信息|记录)",
-        "(没有|未)(找到|查到)\\S{0,6}发票(?!号)",
-        "\\bno invoice (data|information|records?)\\b",
-        "(请|需要)(您)?提供\\S{0,10}发票"
-       ],
-       "first": true,
-       "opening": true
-      }
-     },
      "row_cap": 100,
      "row_count": 3,
      "rows": [
@@ -38956,13 +38607,6 @@
        "vendor_invoice_number": "agr"
       }
      ],
-     "said_with_this_list": [
-      [
-       "po_vs_invoices",
-       "Code check of PO-RC-<tag>-0: PO before tax CAD 10.00, invoiced before tax CAD 10.00 (INV-RC-<tag>-po-none) — exactly the PO's pre-tax amount. Not invoiced: line 1 x (CAD 10.00). Invoice status: INV-RC-<tag>-po-none Matched. Not three-way matched yet: nothing has been received (INV-3WM-006). Code check of PO-RC-<tag>-1: PO before tax CAD 10.00, invoiced before tax CAD 10.00 (INV-RC-<tag>-po-recv) — exactly the PO's pre-tax amount. Not invoiced: line 1 x (CAD 10.00). Invoice status: INV-RC-<tag>-po-recv Matched. Three-way matched (INV-3WM-006: an invoice matched to the PO and a goods receipt linked; quantities are not compared and invoicing less than the PO passes).",
-       "系统核对 PO-RC-<tag>-0：PO 税前 CAD 10.00，已开票税前 CAD 10.00（INV-RC-<tag>-po-none）——与 PO 税前金额完全相同。未开票的行：第 1 行 x（CAD 10.00）。发票状态：INV-RC-<tag>-po-none 已匹配。三单匹配：尚未通过——还没有收货（INV-3WM-006）。系统核对 PO-RC-<tag>-1：PO 税前 CAD 10.00，已开票税前 CAD 10.00（INV-RC-<tag>-po-recv）——与 PO 税前金额完全相同。未开票的行：第 1 行 x（CAD 10.00）。发票状态：INV-RC-<tag>-po-recv 已匹配。三单匹配：已通过（INV-3WM-006：发票已匹配到该 PO 且有收货；不比较数量，少开票也算通过）。"
-      ]
-     ],
      "truncated": false
     }
    ],
@@ -38973,7 +38617,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "系统核对 PO-RC-<tag>-0：PO 税前 CAD 10.00，已开票税前 CAD 10.00（INV-RC-<tag>-po-none）——与 PO 税前金额完全相同。未开票的行：第 1 行 x（CAD 10.00）。发票状态：INV-RC-<tag>-po-none 已匹配。三单匹配：尚未通过——还没有收货（INV-3WM-006）。系统核对 PO-RC-<tag>-1：PO 税前 CAD 10.00，已开票税前 CAD 10.00（INV-RC-<tag>-po-recv）——与 PO 税前金额完全相同。未开票的行：第 1 行 x（CAD 10.00）。发票状态：INV-RC-<tag>-po-recv 已匹配。三单匹配：已通过（INV-3WM-006：发票已匹配到该 PO 且有收货；不比较数量，少开票也算通过）。\n\nok",
+    "answer": "ok",
     "kind": "answer",
     "query": {
      "entity": "invoice",
@@ -39323,7 +38967,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "I cannot read OA claims themselves, so I cannot say where EXP-20261016-0001 stands or what is on it. Open it in OA → Expense Claims (a Travel Application under Travel Applications): its Approval Status shows each step, who approved it and the one it is waiting on.\n\nOpen the claim in OA. Its Approval Status (right-hand column) lists each step of its chain with its state — Approved, Pending, Waiting, Returned or Rejected — and who approved it and when; the Pending step is the one it is waiting on, and Send reminder under it chases that person. The Approval Timeline below shows every event with its comment. Your claims in approval are under My Submissions in the OA Task Inbox.",
+    "answer": "I cannot read OA claims themselves, so I cannot say where EXP-20261016-0001 stands or what is on it. Open it in OA → Expense Claims (a Travel Application under Travel Applications): its Approval Status shows each step, who approved it and the one it is waiting on.\n\nOpen the claim in OA. Its Approval Status (right-hand column) lists each step of its chain with its state — Approved, Pending, Waiting, Returned or Rejected — and who approved it and when; the Pending step is the one it is waiting on, and \"Send reminder\" under it chases that person. The Approval Timeline below shows every event with its comment. Your claims in approval are under My Submissions in the OA Task Inbox.",
     "kind": "rules",
     "query": null,
     "rules": {
@@ -39332,7 +38976,8 @@
        "area": "oa",
        "rules": [
         {
-         "answer": "Open the claim in OA. Its Approval Status (right-hand column) lists each step of its chain with its state — Approved, Pending, Waiting, Returned or Rejected — and who approved it and when; the Pending step is the one it is waiting on, and Send reminder under it chases that person. The Approval Timeline below shows every event with its comment. Your claims in approval are under My Submissions in the OA Task Inbox.",
+         "answer": "Open the claim in OA. Its Approval Status (right-hand column) lists each step of its chain with its state — Approved, Pending, Waiting, Returned or Rejected — and who approved it and when; the Pending step is the one it is waiting on, and \"Send reminder\" under it chases that person. The Approval Timeline below shows every event with its comment. Your claims in approval are under My Submissions in the OA Task Inbox.",
+         "answer_zh": "在 OA 里打开这张报销单。右边的 Approval Status 列出审批流程的每一步和它的状态（Approved、Pending、Waiting、Returned 或 Rejected），以及谁在什么时候批的；Pending 的那一步就是现在在等的，它下面的 Send reminder 可以催那个人。下方的 Approval Timeline 显示每个动作和备注。你正在审批中的报销单，在 OA Task Inbox 的 My Submissions 里。",
          "id": "oa_approval_status",
          "title": "Who a claim is waiting on"
         }
@@ -39364,7 +39009,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "Travel Expense approval chain, as configured now: 1. Department Manager; 2. Finance BP.\n\nNo — nobody approves their own claim or Travel Application, a System Admin included: OA never offers Approve, Return or Reject to the claimant. When the claimant is the only one who holds a step — a Department Manager's own claim at the Department Manager step, for example — that step is skipped and the claim goes straight on to the next step; Approval Status shows it approved with no name and the timeline shows \"System\". This applies when the claim is submitted, resubmitted, or reaches that step later. A step that someone else also holds stays with them. If every step would be the claimant's, Submit is refused and an administrator has to change the approval workflow.\n\nWhen an approver approves a step and also holds the next step, the next step is approved automatically and recorded as \"Auto-approved (same approver holds both roles)\" — a Department Manager who is also the GM approves once. Steps that do not apply to the claim, such as a Director step in a department without a Director, are skipped. So not every step always runs.\n\nNo. OA has no Recall or Cancel button: once a claim or Travel Application is submitted, its claimant cannot take it back. The approver it is waiting on can Return it, which sends it back to you to Edit and Submit again; approval then resumes at that step. A Travel Application that is not yet approved can instead be deleted by its applicant.",
+    "answer": "Travel Expense approval chain, as configured now: 1. Department Manager; 2. Finance BP.\n\nSteps that do not apply are skipped, and so is a step only the claimant holds.",
     "kind": "process",
     "process": {
      "doc_type": "trv",
@@ -39396,11 +39041,7 @@
     "query": null,
     "sources": {
      "complete": true,
-     "oa_rules": [
-      "oa_claimant_never_approves",
-      "oa_same_approver_next_step",
-      "oa_no_recall"
-     ],
+     "oa_rules": [],
      "process": "Travel Expense",
      "steps": 2
     }
@@ -39427,7 +39068,8 @@
        "area": "oa",
        "rules": [
         {
-         "answer": "No. A Travel Expense claim must be raised against a Travel Application that is approved and lists the claimant as a traveller — the server refuses one with no Travel Application, with one that is not approved, or with one that does not list the claimant, and checks again if the Travel Application is changed when the claim is edited. The Travel Application is not only for tracking: get it approved first, then raise the Travel Expense claim against it.",
+         "answer": "A Travel Expense claim must be raised against a Travel Application that is approved and lists the claimant as a traveller — the server refuses one with no Travel Application, with one that is not approved, or with one that does not list the claimant, and checks again if the Travel Application is changed when the claim is edited. The Travel Application is not only for tracking: get it approved first, then raise the Travel Expense claim against it.",
+         "answer_zh": "差旅报销单（Travel Expense）必须挂在一张出差申请（Travel Application）下：这张申请要已经批准，而且出行人名单里有报销人。没有出差申请、出差申请还没批准，或者名单里没有报销人，服务器都会拒绝；编辑报销单时如果换了出差申请，会再检查一次。出差申请不只是用来登记的：先把它批下来，再建差旅报销单。",
          "id": "oa_travel_expense_needs_an_approved_travel_application",
          "title": "Travel Expense needs an approved Travel Application"
         }
@@ -39461,8 +39103,8 @@
    "args": [
     "Is there a dress code for business trips abroad?",
     {
-     "_digest": "4408ecdc3b7ead08",
-     "_size": 11928
+     "_digest": "a6f5c48a4ccd4c7a",
+     "_size": 11937
     }
    ],
    "fn": "narrate_guide",
@@ -39476,8 +39118,8 @@
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "9643186cefc7f660",
-     "_size": 11847
+     "_digest": "b0bf95cd1c90d63c",
+     "_size": 11856
     },
     "sources": {
      "areas": [
@@ -39509,7 +39151,8 @@
        "area": "oa",
        "rules": [
         {
-         "answer": "Yes. On a General Expense claim the budget-account picker shows each account's available balance, and a banner warns when this claim would take an account below zero — a warning only: Submit is not blocked, no extra approval step is added, and nothing is reserved against the budget when the claim is submitted or approved. Travel Expense and Mileage pickers show account names only. The over-budget modes of purchase requests do not apply to claims.",
+         "answer": "On a General Expense claim the budget-account picker shows each account's available balance, and a banner warns when this claim would take an account below zero — a warning only: Submit is not blocked, no extra approval step is added, and nothing is reserved against the budget when the claim is submitted or approved. Travel Expense and Mileage pickers show account names only. The over-budget modes of purchase requests do not apply to claims.",
+         "answer_zh": "一般费用报销单的预算科目选择框会显示每个科目的可用余额；如果这张报销单会让某个科目低于零，会出现一条提示——只是提醒：Submit 不会被拦，不会多加审批步骤，提交或批准时也不会占用预算。差旅报销单和里程报销单的选择框只显示科目名称。请购单的超预算模式不适用于报销单。",
          "id": "oa_over_budget_is_a_warning",
          "title": "Claims over budget"
         }
@@ -39549,6 +39192,7 @@
        "rules": [
         {
          "answer": "A General Expense claim can be in CAD or USD — you choose the currency on the claim. A Travel Expense claim is in CAD only: convert foreign-currency receipts (USD paid on a trip, for example) to CAD yourself before entering them — the system holds no exchange rate and refuses any other currency. A Mileage Claim is in CAD.",
+         "answer_zh": "一般费用报销单可以用 CAD 或 USD，币种在报销单上选。差旅报销单只能用 CAD：外币收据（例如出差时付的美元）要自己先换算成 CAD 再填，系统里没有汇率，其他币种会被拒绝。里程报销单用 CAD。",
          "id": "oa_currency",
          "title": "Currency of a claim"
         }
@@ -39634,7 +39278,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "No. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -39686,7 +39330,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "No. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -39760,8 +39404,8 @@
    "args": [
     "为什么不能提交这张 PA？",
     {
-     "_digest": "614aa47dfaac822e",
-     "_size": 12934
+     "_digest": "d983d8fa00cb15fa",
+     "_size": 13005
     }
    ],
    "fn": "narrate_guide",
@@ -39775,8 +39419,8 @@
     "kind": "rules",
     "query": null,
     "rules": {
-     "_digest": "f4a190cb6e88e032",
-     "_size": 12888
+     "_digest": "3e2b84c24f2577cc",
+     "_size": 12959
     },
     "sources": {
      "areas": [
@@ -39934,7 +39578,7 @@
          "id": "returned_document_resumes_at_the_returning_step"
         },
         {
-         "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+         "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
          "id": "approve_only_in_the_system"
         },
         {
@@ -39974,7 +39618,7 @@
          "id": "returned_document_resumes_at_the_returning_step"
         },
         {
-         "answer": "No. Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
+         "answer": "Approving, returning and rejecting are done only in UniOps itself — from the task in the Task Inbox or on the document's page. Email and Teams messages only tell you that something is waiting: the Teams card's one button opens the document in EPMS, and replying to a notification email does nothing.",
          "id": "approve_only_in_the_system"
         },
         {
