@@ -306,8 +306,9 @@ async def test_a_list_the_narrator_cut_short_is_completed_by_code(test_engine, a
             "order_by": {"field": "name"}}
     _stub(monkeypatch, plan, narration=f"共 3 家：\n| 供应商 |\n|---|\n| {names[0]} |\n| {names[1]} |")
     answer = (await _ask(admin_client, "有哪些供应商已经停用？"))["answer"]
-    assert "上面漏列了 1 条，补在这里（共 3 条）：" in answer
-    assert answer.count(names[2]) == 1 and answer.count(names[0]) == 1
+    # The whole list, in the table (ISS-0020: not the missing ones as text under it).
+    assert answer.startswith("共 3 条：\n\n| Vendor Name | Active |")
+    assert all(answer.count(f"| {n} | 否 |") == 1 for n in names)
     # Listed in full: nothing added.
     _stub(monkeypatch, plan, narration="、".join(names))
     answer = (await _ask(admin_client, "有哪些供应商已经停用？"))["answer"]

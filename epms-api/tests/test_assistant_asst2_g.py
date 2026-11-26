@@ -138,7 +138,7 @@ async def test_partially_paid_is_not_blamed_when_none_is_a_prepayment(
     assert "部分已付" not in answer and "可能是数据不一致" not in answer
     assert "这 1 张都不是预付款 PA 的发票。" in answer
     # Counted over the invoices this query matched, not the whole system.
-    assert "1 张在普通 PA 上（应为 Paid），0 张在预付款 PA 上" in answer
+    assert "其中 1 张应为 Paid，0 张在 Prepayment PA 上" in answer
 
 
 # ── ISS-0036 / ISS-0016: match result and difference ─────────────────────────

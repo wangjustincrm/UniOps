@@ -54,9 +54,10 @@ from decimal import Decimal
 
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
-from app.core.ontology import REGISTRY
-from app.services import (answer_facts, assistant_constants, assistant_port, code_answers,
-                          question_routes, reply_language, rule_book)
+from app.core.ontology import BOOL, DATE, DATETIME, ENUM, MONEY, REGISTRY
+from app.core.plant_time import plant_today
+from app.services import (answer_facts, assistant_constants, assistant_port, code_answers, period_words,
+                          query_conditions, question_routes, reply_language, rule_book)
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +137,8 @@ async def answer(port, message: str, context: dict | None,
     a remittance question, the same, and a list of dashboard figures.
     """
     numbers = doc_numbers.find_all(message)
+    if not numbers and (out := _which_dates(message, history)) is not None:
+        return out      # "这里的'上周'是哪几天？按什么日期算的？" — before any split (ISS-0072)
     if (out := await _remittance(port, message, numbers, context, history)) is not None:
         return out
     if whole and not numbers and (items := dashboard_items(message)):
@@ -161,6 +164,8 @@ async def answer(port, message: str, context: dict | None,
         return None
     if not numbers and _CARRIERS.search(message.strip()):
         return await _carriers(port, message)
+    if not numbers and asks_paid_pa_invoices(message):
+        return await _paid_pa_invoices(port, message)
     return None
 
 
@@ -681,6 +686,137 @@ async def _carriers(port, message: str) -> dict | None:
                               sources={"entity": "freight_carrier", "row_count": len(rows)})
 
 
+# ── ISS-0072: which dates a period covers ────────────────────────────────────
+
+def _last_query_over_a_period(history: list | None) -> dict | None:
+    for turn in reversed(history or []):
+        role, query = ((turn.get("role"), turn.get("query")) if isinstance(turn, dict)
+                       else (getattr(turn, "role", None), getattr(turn, "query", None)))
+        if role == "assistant" and isinstance(query, dict) and isinstance(query.get("period"), dict) \
+                and query["period"]:
+            return query
+    return None
+
+
+def _which_dates(message: str, history: list | None) -> dict | None:
+    if not period_words.asks_which_dates(message):
+        return None
+    lang = _lang(message)
+    text = period_words.which_dates(message, lang, plant_today(), _last_query_over_a_period(history))
+    return code_answers.reply(text, lang, kind="conditions") if text else None
+
+
+# ── ISS-0059: do the invoices of paid PAs all show paid ──────────────────────
+#
+# Answered from a query filtered on status Paid ("是的，都显示为 Paid", 207 that are not),
+# from its first page, and with internal text in it. Counted and written here (PAY-005).
+
+_PA = r"(?<![A-Za-z])PAs?(?![A-Za-z])|付款申请|payment applications?"
+_PA_IS_PAID = re.compile(
+    rf"(?:已经?付款?|付过款|付了款|付完款?|已支付|已处理|\bpaid\b|\bprocessed\b)\s*的?\s*.{{0,6}}?(?:{_PA})|"
+    rf"(?:{_PA}).{{0,8}}?(?:已经?付|付了款|已支付|已处理|\b(?:is|are|was|were|been)\s+(?:paid|processed)\b)", re.I)
+_PA_INVOICE = re.compile(r"发票|\binvoices?\b", re.I)
+_SHOWS = re.compile(
+    r"(?:都|全部?|均|是否|是不是|有没有|有无|没有?|未|不).{0,12}?(?:显示|标记|标为|标成|状态|是|为|成|变|更新)?\s*"
+    r".{0,4}?(?:\bpaid\b|已付|已支付|付款状态|partially)|"
+    r"\b(?:all|each|every|any|which|not|n't|whether)\b.{0,60}?\b(?:show|shown|shows|marked|status|display\w*|flagged)\b"
+    r".{0,20}?\b(?:paid|payment)\b|\b(?:all|not|n't)\s+(?:\w+\s+)?paid\b", re.I)
+# How it works, or why: a rule question, or one for the planner.
+_SHOWS_NOT = re.compile(
+    r"会变|会怎么|会怎样|变成什么|什么状态|为什么|为何|怎么|如何|什么时候|"
+    r"\bwhat status\b|\bwhat happens\b|\bwhy\b|\bhow\b|\bwhen\b|\bwill\b", re.I)
+# The PA types as the PA list names them; other: what the list shows under another name.
+_PA_KINDS = (("regular", "Regular", "Regular"), ("prepayment", "Prepayment", "Prepayment"),
+             ("settlement", "Settlement", "Settlement"), ("other", "other PAs", "其他 PA"))
+_PAID_PA_COLUMNS = ("internal_ref", "vendor_name", "status", "pa_number", "pa_type", "currency", "total_amount")
+_PAID_PA_LISTED = 10
+
+
+def asks_paid_pa_invoices(message: str) -> bool:
+    """"已付款 PA 对应的发票是否都显示 paid？" — of the PAs in general: one naming a document,
+    a period or a written date is its own query."""
+    text = message or ""
+    if (not _PA_INVOICE.search(text) or not _PA_IS_PAID.search(text) or _SHOWS_NOT.search(text)
+            or doc_numbers.find_all(text) or period_words.calendar_words(text)
+            or period_words.is_rolling(text) or period_words._WRITTEN_DATE.search(text)):
+        return False
+    # What is left once "paid PAs" is taken out must still ask whether paid is shown.
+    return bool(_SHOWS.search(_PA_IS_PAID.sub(" ", text, count=1)))
+
+
+async def paid_pa_invoices_facts(port, vendor: str | None) -> dict | None:
+    """The invoices of paid (processed) PAs: how many, how many do not show the payment,
+    by kind of PA, and the first of those. None: the caller may not see invoices."""
+    only = [{"field": "vendor_name", "op": "eq", "value": vendor, "because": "vendor"}] if vendor else []
+    query = {"entity": "invoice", "select": list(_PAID_PA_COLUMNS),
+             "where": [*only, {"field": "pa_payment_shown", "op": "eq", "value": False,
+                               "because": "on a paid PA, its payment not shown"}],
+             "order_by": {"field": "internal_ref"}}
+    listed = await port.query(query)
+    if listed.get("denied"):
+        return None
+
+    async def count(*extra) -> int:
+        out = await port.query({"entity": "invoice", "metrics": ["count"], "where": [*only, *extra]})
+        return int(((out.get("rows") or [{}])[0] or {}).get("count") or 0)
+    rows = listed.get("rows") or []
+    missing = int(listed.get("total_rows") or len(rows))
+    not_shown = {"field": "pa_payment_shown", "op": "eq", "value": False}
+    kinds = {}
+    for kind in ("regular", "prepayment", "settlement"):
+        kinds[kind] = (sum(1 for r in rows if r.get("pa_type") == kind) if not listed.get("truncated")
+                       else await count(not_shown, {"field": "pa_type", "op": "eq", "value": kind}))
+    kinds["other"] = missing - sum(kinds.values())
+    shown = await count({"field": "pa_payment_shown", "op": "eq", "value": True})
+    return {"total": shown + missing, "shown": shown, "missing": missing, "kinds": kinds,
+            "rows": rows, "truncated": bool(listed.get("truncated")), "query": query,
+            "value_labels": listed.get("value_labels") or {}}
+
+
+async def _paid_pa_invoices(port, message: str) -> dict | None:
+    names = await _vendor_names_in(port, message)
+    try:
+        f = await paid_pa_invoices_facts(port, names[0] if names else None)
+    except assistant_port.QueryTimedOut:
+        await port.abandon()
+        log.warning("fact_replies | the invoices of paid PAs: timed out")
+        return None
+    if f is None:
+        return None
+    lang = _lang(message)
+    en, zh = paid_pa_invoices_sentences(f, names[0] if names else None)
+    text = zh if lang == "zh" else en
+    if f["rows"]:
+        text += "\n\n" + _table(list(_PAID_PA_COLUMNS), f["rows"][:_PAID_PA_LISTED],
+                                {"entity": "invoice", "value_labels": f["value_labels"]}, lang)
+    return {**code_answers.reply(text, lang, kind="answer"), "query": f["query"],
+            "sources": {"entity": "invoice", "row_count": len(f["rows"]), "truncated": f["truncated"],
+                        "total_rows": f["missing"] if f["truncated"] else None}}
+
+
+def paid_pa_invoices_sentences(f: dict, vendor: str | None) -> tuple[str, str]:
+    """(English, Chinese) reply for paid_pa_invoices_facts, without its table."""
+    of_en, of_zh = (f" of {vendor}", f"{vendor} 的") if vendor else ("", "")
+    rule_en = "An invoice on a Processed PA should be Paid, or Partially Paid when the PA is a Prepayment (PAY-005)."
+    rule_zh = "Processed 的 PA，其发票应为 Paid；Prepayment PA 的发票应为 Partially Paid（PAY-005）。"
+    if not f["total"]:
+        return (f"There are no invoices{of_en} on Processed PAs.", f"{of_zh}Processed 的 PA 上没有发票。")
+    if not f["missing"]:
+        return (f"Yes. All {f['total']} invoices{of_en} on Processed PAs show the payment. {rule_en}",
+                f"是的。{of_zh}Processed 的 PA 上共有 {f['total']} 张发票，都已显示付款。{rule_zh}")
+    kinds_en = ", ".join(f"{en} {f['kinds'][k]}" for k, en, _zh in _PA_KINDS if f["kinds"].get(k))
+    kinds_zh = "，".join(f"{zh} {f['kinds'][k]} 张" for k, _en, zh in _PA_KINDS if f["kinds"].get(k))
+    first = min(len(f["rows"]), _PAID_PA_LISTED)
+    more_en = (f"The first {first} of the {f['missing']} are below — click Export to Excel for the full list."
+               if f["missing"] > first else f"The {f['missing']}:")
+    more_zh = (f"这 {f['missing']} 张中的前 {first} 张如下，完整列表请点击下方 Export to Excel 下载查看。"
+               if f["missing"] > first else f"这 {f['missing']} 张：")
+    return (f"Not all of them. Of the {f['total']} invoices{of_en} on Processed PAs, {f['shown']} show the "
+            f"payment and {f['missing']} do not (by PA type: {kinds_en}). {rule_en} {more_en}",
+            f"没有全部显示。{of_zh}Processed 的 PA 上共有 {f['total']} 张发票：{f['shown']} 张已显示付款，"
+            f"{f['missing']} 张没有显示（按 PA Type：{kinds_zh}）。{rule_zh}{more_zh}")
+
+
 # ── ISS-0056: "not found" of a document that exists ─────────────────────────
 
 _NOT_FOUND = re.compile(
@@ -722,43 +858,158 @@ def without_not_found(text: str, found: list[dict]) -> str:
 # ── ISS-0050: a list as long as its count ────────────────────────────────────
 
 _KEYS = ("number", "internal_ref", "pa_number", "credit_number", "name", "code")
-_MAX_COMPLETED = 50
+# A list under the row cap is listed whole (AST-015).
+_MAX_COMPLETED = 100
 
 
 def _squeeze(text: str) -> str:
     return re.sub(r"[\s\\*`_|]+", "", str(text or "")).lower()
 
 
+def _cell(entity, result: dict, label: str, value, lang: str) -> str:
+    """A value of the result as the pages show it."""
+    if value in (None, ""):
+        return ""
+    coded = (result.get("value_labels") or {}).get(label) or {}
+    if str(value) in coded:
+        return coded[str(value)]
+    f = period_words.field_of(entity, label)
+    kind = f.kind if f is not None else None
+    if kind == BOOL:
+        words = query_conditions.yes_no(value, lang)
+        return words if lang == "zh" else words.capitalize()
+    if kind in (DATE, DATETIME):
+        return text_date(value) or str(value)
+    if kind == ENUM:
+        return str(value).replace("_", " ").title()     # collection_pending: Collection Pending
+    if kind == MONEY:
+        try:
+            return f"{Decimal(str(value)):,f}"
+        except ArithmeticError:
+            return str(value)
+    return " ".join(str(value).replace("|", "/").split())
+
+
+def _table(labels: list[str], rows: list[dict], result: dict, lang: str) -> str:
+    entity = REGISTRY.get(result.get("entity") or "")
+
+    def head(label):
+        f = period_words.field_of(entity, label)
+        return f.words(lang) if f is not None else label
+    lines = ["| " + " | ".join(head(label) for label in labels) + " |",
+             "|" + "---|" * len(labels)]
+    lines += ["| " + " | ".join(_cell(entity, result, label, r.get(label), lang) for label in labels) + " |"
+              for r in rows]
+    return "\n".join(lines)
+
+
+# What the narrator says about how much of a list it shows, and the pointer to Export.
+_EXPORT = re.compile(
+    r"export to excel|\bexport\b.{0,30}\b(?:excel|full list|list|all)\b|导出|下载.{0,8}(?:excel|完整|全部)|"
+    r"(?:完整|全部)\s*(?:的)?\s*(?:列表|清单|名单|数据|结果).{0,12}(?:excel|点击|下方|查看|下载)", re.I)
+_UNIT = r"(?:条|张|个|份|笔|行|项|家|款|名|批|单|份)"
+_FIRST_N = re.compile(
+    rf"(?:前|最近的?|最新的?|头|开头的?)\s*[\d,]+\s*{_UNIT}|"
+    r"\b(?:first|latest|most recent|top)\s+[\d,]+\b", re.I)
+_COUNTED = re.compile(
+    rf"(?:一?共|总共|共有|合计|总计|共计|总数)\S{{0,6}}?\s*([\d,]+)|([\d,]+)\s*{_UNIT}|"
+    r"\b(?:there (?:are|were)|a total of|total of|showing|listing|found|here are)\s+(?:the\s+)?([\d,]+)\b|"
+    r"\b([\d,]+)\s+(?:in total|records?|rows?|results?|of them|match\w*)\b", re.I)
+_ITEM = re.compile(r"^\s*(?:[-*•]|\d+[.)、])\s+")
+_SENTENCE_PIECES = re.compile(r"(?<=[。！？!?；;])|(?<=\.)(?=\s)")
+
+
+def without_list_counts(text: str, keys: list[str], counts: set[int] | None,
+                        first_n: bool = True) -> str:
+    """The narrator's own "here are the first 100", "共 12 张" and "click Export to Excel"
+    taken out: code says it once, with the numbers that are true of this reply
+    (ISS-0013, ISS-0059, ISS-0072). `counts`: the numbers that are about the list (any other
+    number stays); None leaves every count alone. A table row is never touched, and a
+    sentence that lists rows only loses what stands before its colon."""
+    def about_the_list(piece: str) -> bool:
+        if _EXPORT.search(piece) or (first_n and _FIRST_N.search(piece)):
+            return True
+        if counts is None or re.search(r"其中|\bof which\b|\bamong\b", piece, re.I):
+            return False
+        return any(int(n.replace(",", "")) in counts
+                   for m in _COUNTED.finditer(piece) for n in m.groups() if n and n.strip(","))
+
+    def only_the_rows(piece: str) -> str:
+        head, colon, rest = piece.partition("：" if "：" in piece else ":")
+        if colon and not any(k in head for k in keys):
+            piece = rest.lstrip()
+        if export := _EXPORT.search(piece):
+            # "… — click Export to Excel below" at the end of the sentence.
+            cut = max(piece.rfind(s, 0, export.start()) for s in ("，", ",", "—", "–", "；", ";", "（", "("))
+            if cut > 0 and not any(k in piece[cut:] for k in keys):
+                piece = piece[:cut].rstrip(" —–，,；;（(")
+        return piece
+    out = []
+    for line in (text or "").split("\n"):
+        if line.lstrip().startswith("|"):
+            out.append(line)
+            continue
+        pieces = [p for p in _SENTENCE_PIECES.split(line) if p]
+        kept = []
+        for piece in pieces:
+            if not about_the_list(piece):
+                kept.append(piece)
+            elif any(k in piece for k in keys):
+                kept.append(only_the_rows(piece))
+        rest = "".join(kept).strip() if len(kept) != len(pieces) else "".join(kept)
+        if len(kept) == len(pieces) or rest.strip(" \t*_#>-•—–:：，,.。"):
+            out.append(rest)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
 def complete_listing(text: str, query: dict, result: dict, message: str) -> str:
-    """A list the narrator wrote that leaves rows out: the missing ones are
-    added by code, so what is listed adds up to what was found. "有哪些供应商已经
-    停用？" — "18 家" and a table of 17 names (ISS-0050). Only an uncut detail
-    list, of which the reply names at least one row (a reply that only gives
-    the count is left as it is)."""
+    """A list the narrator wrote that leaves rows out is written again by code with
+    every row, so what is listed adds up to what was found. "有哪些供应商已经停用？" —
+    "18 家" and a table of 17 names (ISS-0050); 20 PRs as a table of ten, the other
+    ten as text under it and a pointer to Export for "the full list" (ISS-0020). Only
+    an uncut detail list, of which the reply names at least one row (a reply that only
+    gives the count is left as it is); a list that is not cut needs no Export (AST-015)."""
     rows = result.get("rows") or []
     if (query.get("metrics") or query.get("group_by") or result.get("truncated")
-            or not 2 <= len(rows) <= _MAX_COMPLETED):
+            or not 1 <= len(rows) <= _MAX_COMPLETED):
         return text
+
     labels = result.get("labels") or []
     entity = REGISTRY.get(result.get("entity") or "")
     key = next((label for label in labels if entity is not None and label in entity.fields
                 and entity.fields[label].doc_number), None) or next(
                     (k for k in _KEYS if k in labels), None)
-    if key is None:
+    keys = [str(r[key]) for r in rows if key and r.get(key) not in (None, "")]
+    text = without_list_counts(text, keys, None, first_n=False) or text
+    if key is None or len(rows) < 2:
         return text
     body = _squeeze(text)
     named = [r for r in rows if r.get(key) not in (None, "") and _squeeze(r[key]) in body]
     missing = [r for r in rows if r.get(key) not in (None, "") and r not in named]
     if not named or not missing:
         return text
-    shown = [k for k in labels if k == key or k in ("status", "vendor_name", "currency")]
-    lines = "\n".join("- " + " · ".join(str(r[k]) for k in shown if r.get(k) not in (None, ""))
-                      for r in missing)
-    if _lang(message) == "zh":
-        lead = f"上面漏列了 {len(missing)} 条，补在这里（共 {len(rows)} 条）："
-    else:
-        lead = f"The list above leaves out {len(missing)} of the {len(rows)}; here they are:"
-    return text.rstrip() + "\n\n" + lead + "\n" + lines
+    lang = _lang(message)
+    lead = f"共 {len(rows)} 条：" if lang == "zh" else f"All {len(rows)}:"
+    table = lead + "\n\n" + _table(labels, rows, result, lang)
+    before, after = _around_the_list(text, [_squeeze(r[key]) for r in named])
+    counts = {len(rows), len(named), len(missing)}
+    return "\n\n".join(p for p in (without_list_counts(before, keys, counts), table,
+                                   without_list_counts(after, keys, counts)) if p)
+
+
+def _around_the_list(text: str, names: list[str]) -> tuple[str, str]:
+    """What the narrator wrote before its list and after it: the list is its tables and
+    the list items that name a row, from the first to the last of them. A sentence that
+    names one ("the largest is PO-1") is not a list, and stays."""
+    lines = text.rstrip().split("\n")
+    listing = [i for i, line in enumerate(lines)
+               if line.lstrip().startswith("|") or (_ITEM.match(line) and any(n in _squeeze(line) for n in names))]
+    if not listing:
+        return text, ""
+    end = listing[-1] + 1
+    while end < len(lines) and lines[end][:1] in (" ", "\t") and lines[end].strip():
+        end += 1        # what hangs under the last item
+    return "\n".join(lines[:listing[0]]).strip(), "\n".join(lines[end:]).strip()
 
 
 __all__ = ["answer", "complete_listing", "dashboard", "dashboard_items", "without_not_found"]

@@ -30,7 +30,7 @@ from app.core import doc_numbers
 from app.core.plant_time import plant_today as local_today
 from app.core.display_dates import text_date
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
-from app.core.ontology import REGISTRY
+from app.core.ontology import BOOL, REGISTRY
 from app.services import assistant_constants, assistant_port
 from app.services import assistant_llm
 from app.services import reply_language
@@ -128,6 +128,8 @@ async def _compare_with_previous_year(port, query: dict) -> dict:
     for the budget comparison instead (ISS-0021 #5). The subtraction is done
     here, per currency, so the model never does it.
     """
+    # Never a period already moved back: the comparison moves it itself, and moved
+    # twice "去年同期" was the year before last (ISS-0020; answer_facts.with_year_on_year).
     period = {k: v for k, v in query["period"].items() if k != "compare_previous_year"}
     if query.get("group_by"):
         raise assistant_port.QueryRejected(
@@ -656,7 +658,8 @@ async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(port, actor, "narrate", told.get("usage") or {})
 
-    text = _without_field_names(_without_internal_notes(told["text"], result), result)
+    text = _without_field_names(_without_internal_notes(told["text"], result), result,
+                                code_answers.lang_of(body.message))
     if cut:
         text = _listing_footer(text, result)
     else:
@@ -687,9 +690,32 @@ def _query_to_run(planned: dict, message: str, exchanges: list[ChatTurn]) -> tup
     """The planned query as it will run — its shape checked first (QueryRejected,
     ISS-0101), then what the code decides about it — and whether only orders that can
     be received are counted."""
-    query = _period_from_the_words(cq.tidy(planned), message, exchanges)
+    query = answer_facts.with_spend_from_orders(message, cq.tidy(planned), _question_before(exchanges))
+    query = answer_facts.with_due_period_only(message, query)
+    query = _period_from_the_words(query, message, exchanges)
     query = answer_facts.with_year_on_year(message, query)
     return answer_facts.with_receivable_orders_only(query)
+
+
+def _question_before(exchanges: list[ChatTurn]) -> str | None:
+    return next((t.text for t in reversed(exchanges) if t.role == "user"), None)
+
+
+def _carried_period(exchanges: list[ChatTurn]) -> dict | None:
+    """The period the conversation was about: the last answer's that had one. One that
+    was itself 去年同期 is given as the period it was moved back from, so asking again
+    gives the same dates and not a year earlier each time (ISS-0020)."""
+    for question, answer in zip(exchanges[-2::-2], exchanges[-1::-2]):
+        period = answer.query.get("period") if isinstance(answer.query, dict) else None
+        if not isinstance(period, dict) or not period:
+            continue
+        if not period.get("calendar") and period_words.same_period_alone(question.text):
+            try:
+                return period_words.moved(period, 1)
+            except (TypeError, ValueError):
+                return None
+        return period
+    return None
 
 
 def _period_from_the_words(query: dict, message: str, exchanges: list[ChatTurn]) -> dict:
@@ -698,14 +724,8 @@ def _period_from_the_words(query: dict, message: str, exchanges: list[ChatTurn])
     entity = REGISTRY.get(str(query.get("entity") or ""))
     if entity is None:
         return query
-    carried = None
-    for turn in reversed(exchanges):
-        if turn.role == "assistant" and isinstance(turn.query, dict):
-            period = turn.query.get("period")
-            carried = period.get("calendar") if isinstance(period, dict) else None
-            break
     fixed, changed = period_words.enforce(query, message, entity, local_today(),
-                                          carried=carried)
+                                          carried=_carried_period(exchanges))
     if changed:
         log.info("assistant | period set from the question | %s", "; ".join(changed))
     return fixed
@@ -834,8 +854,8 @@ def _say_listing_placeholder(result: dict) -> None:
     sentence itself depends on what the reply lists (_listing_footer)."""
     result.setdefault("said_with_this_list", []).append((
         _LISTING_KEY,
-        f"There are {result['total_rows']} in total; the system says below how many are "
-        f"listed here and points to Export to Excel — do not state either count yourself.",
+        f"There are {result['total_rows']} in total; the system says before your list how many "
+        f"are listed here and points to Export to Excel — state no count and no Export yourself.",
         ""))
 
 
@@ -872,8 +892,12 @@ def _listing_footer(text: str, result: dict) -> str:
     result["said_with_this_list"] = listed
     rows = result.get("rows") or []
     key = _row_key(result)
-    shown = sum(1 for r in rows if key and r.get(key) is not None
-                and str(r.get(key)) in text)
+    keys = [str(r[key]) for r in rows if key and r.get(key) not in (None, "")]
+    shown = sum(1 for k in keys if k in text)
+    # Its own counts and its own pointer go: "here are the first 100" over ten rows,
+    # and the Export sentence said twice.
+    text = fact_replies.without_list_counts(
+        text, keys, {result["total_rows"], len(rows), result.get("row_count"), shown, _LIST_SHOWN})
     if shown == 0 and rows:
         labels = result.get("labels") or []
         text = text.rstrip() + "\n\n" + "\n".join(
@@ -885,24 +909,32 @@ def _listing_footer(text: str, result: dict) -> str:
                    f"There are {total} in total; {shown} are listed here — click Export to "
                    f"Excel below for the full list.",
                    f"一共 {total} 条，这里列出了 {shown} 条，完整列表请点击下方 Export to Excel 下载查看。"))
+    # The only sentence about it, and the first.
+    answer_facts._overrule(result, _LISTING_KEY, ())
     return text
 
 
-def _without_field_names(text: str, result: dict) -> str:
+def _without_field_names(text: str, result: dict, lang: str = "en") -> str:
     """A column's internal name copied into the reply ("placed_at and
-    expected_delivery", ISS-0013) becomes the field's name in words."""
+    expected_delivery", ISS-0013) becomes the field's name in words — its short
+    one: "For an invoice on a paid" was the start of a label (ISS-0059)."""
     entity = REGISTRY.get(result.get("entity") or "")
     if entity is None:
         return text
     for label in sorted(result.get("labels") or [], key=len, reverse=True):
-        if "_" not in label or label not in text:
-            continue
         f = entity.fields.get(label)
-        if f is None:
+        if f is None or label not in text and f.kind != BOOL:
             continue
-        words = re.split(r" \(| —|\. |: |, ", f.label, maxsplit=1)[0].strip().rstrip(".")
-        text = re.sub(rf"`?(?<![A-Za-z0-9_.]){re.escape(label)}(?![A-Za-z0-9_])`?",
-                      words, text)
+        if "_" in label:
+            text = re.sub(rf"`?(?<![A-Za-z0-9_.]){re.escape(label)}(?![A-Za-z0-9_])`?",
+                          lambda _m, words=f.words(lang): words, text)
+        if f.kind == BOOL:
+            # "… 为 true", and a column of true / false: yes and no (ISS-0059).
+            text = re.sub(rf"({re.escape(f.words(lang))}`?\s*(?:为|是|=|:|：|is|are)?\s*)(true|false)\b",
+                          lambda m: m.group(1) + query_conditions.yes_no(m.group(2), lang), text, flags=re.I)
+            text = re.sub(r"(?<=\|)(\s*)(true|false)(\s*)(?=\|)",
+                          lambda m: m.group(1) + query_conditions.yes_no(m.group(2), lang) + m.group(3),
+                          text, flags=re.I)
     return text
 
 
@@ -919,6 +951,7 @@ async def _with_listing_notes(text: str, result: dict, message: str) -> str:
     text, first = answer_facts.settle(text, result)
     if not notes:
         return text
+    text = _without_copies(text, notes)
     language = reply_language.detect(message)
     said = []
     for _rule, english, chinese in notes:
@@ -935,6 +968,35 @@ async def _with_listing_notes(text: str, result: dict, message: str) -> str:
     before = [x for n, x in zip(notes, said) if n[0] in first]
     after = [x for n, x in zip(notes, said) if n[0] not in first]
     return "\n\n".join(p for p in [*before, (text or "").strip(), *after] if p)
+
+
+_SAID_PIECES = re.compile(r"(?<=[。！？!?；;])|(?<=\.)(?=\s)")
+
+
+def _plain_words(text: str) -> str:
+    return re.sub(r"[\s*_`>#.。;；:：,，\-–—•]+", "", text).lower()
+
+
+def _without_copies(text: str, notes: list) -> str:
+    """The narrator's copies of the sentences code adds: it is told not to repeat them
+    and pasted them, in English, at the end of a Chinese answer (ISS-0021)."""
+    copies = {c for _key, *said in notes for s in said for c in (
+        _plain_words(s), *(_plain_words(p) for p in _SAID_PIECES.split(s or ""))) if len(c) >= 12}
+    if not copies:
+        return text
+    out = []
+    for line in (text or "").split("\n"):
+        if not line.lstrip().startswith("|"):
+            if _plain_words(line) in copies:
+                continue
+            pieces = [p for p in _SAID_PIECES.split(line) if p]
+            kept = [p for p in pieces if _plain_words(p) not in copies]
+            if len(kept) != len(pieces):
+                line = "".join(kept).rstrip()
+                if not line.strip(" \t*_#>-•"):
+                    continue
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
 async def _with_document_number(port, context: dict | None) -> dict | None:

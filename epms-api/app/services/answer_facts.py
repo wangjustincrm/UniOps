@@ -48,7 +48,8 @@ from decimal import Decimal
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
 from app.core.ontology import REGISTRY
-from app.services import assistant_constants, assistant_port, assistant_words
+from app.core.plant_time import plant_today
+from app.services import assistant_constants, assistant_port, assistant_words, period_words, reply_language
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,6 @@ log = logging.getLogger(__name__)
 _MAX_DOCS = 5
 
 _ASKS = {
-    "invoice": re.compile(r"发票|invoice|匹配|match|三单|3-?way|three[- ]way|超过|差异|exceed|over the po", re.I),
     "ceiling": re.compile(r"额度|剩|上限|余额|remaining|left|ceiling|\bNTE\b|not to exceed|limit|consumed|用了多少", re.I),
     "sent": re.compile(r"发给|发送|发出|寄|sent|send|e-?mail|邮件|收到", re.I),
     "payment": re.compile(r"付|账户|账号|account|paid|pay|汇款|remittance|bank|银行", re.I),
@@ -376,6 +376,25 @@ _NO_QUANTITIES = (
 
 _PO_FIELDS = {"purchase_order": ("number",), "invoice": ("po_number", "order.number"),
               "invoice_allocation": ("order.number",), "po_line": ("order.number",)}
+# Does it match, is it over, how far apart. The word 发票 / invoice alone put the check of
+# a PO that happened to be on every row on top of "本月到期待付款的发票总额" (ISS-0035).
+_COMPARES_PO = re.compile(
+    r"匹配|对得上|对不上|三单|三方|超过|超出|超了|超额|多开|少开|差异|差额|差多少|相差|差了|一致|相符|吻合|"
+    r"match|3-?way|three[- ]way|exceed|over the (?:po|order|purchase order)|over-?(?:invoic|bill)|"
+    r"differ|varian|discrepan|mismatch|(?:more|less|higher|lower) than", re.I)
+_NAMES_IT = ("PO", "INV")
+
+
+def _about_one_document(message: str, query: dict) -> bool:
+    """The question names a PO or an invoice, or the query is filtered on one (the page's)."""
+    if any(p in _NAMES_IT for p, *_ in doc_numbers.find_all(message or "")):
+        return True
+    entity = REGISTRY.get(query.get("entity") or "")
+    for c in query.get("where") or []:
+        f = period_words.field_of(entity, c.get("field"))
+        if f is not None and f.doc_number in _NAMES_IT and c.get("op") in ("eq", "in"):
+            return True
+    return False
 
 
 async def po_match_facts(port, numbers: list[str]) -> list[dict]:
@@ -391,15 +410,11 @@ async def _po_match(port, message, query, result) -> None:
         return
     selected = set(query.get("select") or []) | {
         c.get("field") for c in query.get("where") or []}
-    if entity in ("purchase_order", "po_line") and not (
-            asks("invoice", message) or selected & {"three_way_matched", "invoiced",
-                                                    "order.three_way_matched"}):
+    if not (_COMPARES_PO.search(message or "")
+            or selected & {"three_way_matched", "order.three_way_matched"}):
+        # "Has this invoice been paid?" is not a PO comparison.
         return
-    if entity == "invoice" and not any(
-            c.get("field") in fields for c in query.get("where") or []) and not asks(
-                "invoice", message):
-        # An invoice question not framed by its PO ("has this invoice been
-        # paid?") is not a PO comparison.
+    if not _about_one_document(message, query):
         return
     numbers = await _numbers(port, query, result, fields)
     if not numbers or len(numbers) > 2:
@@ -515,7 +530,7 @@ def _year_on_year(port, message, query, result) -> None:
         return f"{fmt(f)} – {fmt(t)}" if f and t else ""
     en, zh = [], []
     for c in comparison:
-        label = entity.metrics[c["metric"]].label if entity and c["metric"] in entity.metrics else c["metric"]
+        label, label_zh = _metric_words(entity, c["metric"])
         cur = (c.get(split) or "") if split else ""
         change = Decimal(c["change"])
         sign = "+" if change > 0 else ""
@@ -527,19 +542,103 @@ def _year_on_year(port, message, query, result) -> None:
         en.append(f"{label}: {cur} {fmt(c['current'])} this period ({span(now)}) against "
                   f"{cur} {fmt(c['previous_year'])} a year earlier ({span(before)}), a change of "
                   f"{sign}{cur} {fmt(change)}{pct}.".replace("  ", " "))
-        zh.append(f"{label}：本期（{span(now)}）{cur} {fmt(c['current'])}，去年同期（{span(before)}）"
+        zh.append(f"{label_zh}：本期（{span(now)}）{cur} {fmt(c['current'])}，去年同期（{span(before)}）"
                   f"{cur} {fmt(c['previous_year'])}，变化 {sign}{cur} {fmt(change)}{pct_zh}。".replace("  ", " "))
     _say(result, "year_on_year", " ".join(en), "".join(zh))
+    drop = [*_CANNOT_COMPARE, *_another_year(now, before)]
+    if reply_language.detect(message) == "Chinese (Simplified)":
+        # The English of it, copied or reworded, at the end of a Chinese answer (ISS-0021).
+        drop += [rf"^[\s*•\-–—]*{re.escape(_metric_words(entity, c['metric'])[0])}\b" for c in comparison]
+    _overrule(result, "year_on_year", drop)
+    _dates_said(result)
+
+
+def _dates_said(result: dict) -> None:
+    """The dates are in the code's own sentence: not once more under the reply."""
+    result["said_with_this_list"] = [n for n in result.get("said_with_this_list") or []
+                                     if n[0] != "period_used"]
+
+
+_CANNOT_COMPARE = (
+    r"(无法|不能|没法|没有办法|无从)(直接)?\S{0,4}(计算|得出|算出|比较|对比|判断|给出)",
+    r"\b(cannot|can't|can not|could not|couldn't|unable to)\b[^.]{0,30}\b(calculat|comput|compar|determin|work)")
+
+
+def _metric_words(entity, name: str) -> tuple[str, str]:
+    metric = entity.metrics.get(name) if entity else None
+    return (metric.words("en"), metric.words("zh")) if metric is not None else (name, name)
+
+
+def _another_year(*periods: dict) -> list[str]:
+    """A sentence naming a year none of these periods is in: "去年同期（2024年7月至9月）"
+    over a query of 2025 (ISS-0020). Not the year in a document number or an amount."""
+    years = {str(p[k])[:4] for p in periods for k in ("from", "to") if p.get(k)}
+    if not years:
+        return []
+    return [rf"(?<![\d,.\-A-Za-z])(?!{'|'.join(sorted(years))})20\d\d(?![\d,]|\.\d|\s*(?:张|个|条|份|笔))"]
+
+
+# ── ISS-0020: the same period last year, asked alone ─────────────────────────
+
+def _same_period_total(port, message, query, result) -> None:
+    """"去年同期的采购额是多少？": the figures and the dates they are of, by code. The
+    narrator named another year, or said there had been none."""
+    if not period_words.same_period_alone(message) or result.get("comparison"):
+        return
+    metrics = query.get("metrics") or []
+    covered = result.get("resolved_period") or {}
+    rows = result.get("rows") or []
+    split = result.get("currency_split")
+    if not metrics or not covered.get("from") or not covered.get("to") or any(
+            g != split for g in query.get("group_by") or []):
+        return
+    entity = REGISTRY.get(result.get("entity") or "")
+    span = f"{text_date(covered['from'])} – {text_date(covered['to'])}"
+    en, zh = [], []
+    for row in rows:
+        cur = (row.get(split) or "") if split else ""
+        for name in metrics:
+            if row.get(name) is None or name not in (entity.metrics if entity else {}):
+                continue
+            count = entity.metrics[name].fn in ("count", "count_distinct")
+            label, label_zh = _metric_words(entity, name)
+            figure = _qty(row[name]) if count else _money(row[name])
+            if cur and not count:
+                figure = f"{cur} {figure}"
+            en.append(f"{label}{f' ({cur})' if cur and count else ''} {figure}")
+            zh.append(f"{label_zh}{f'（{cur}）' if cur and count else ''} {figure}")
+    if not en:
+        en, zh = ["nothing was found"], ["没有符合条件的记录"]
+    by = period_words._field_label(entity, covered.get("field"))
+    by_zh = period_words._field_label(entity, covered.get("field"), "zh")
+    _say(result, "same_period_last_year",
+         f"Same period last year ({span}{f', by {by}' if by else ''}): " + "; ".join(en) + ".",
+         f"去年同期（{span}{f'，按 {by_zh}' if by_zh else ''}）：" + "；".join(zh) + "。")
+    _dates_said(result)
+    drop = _another_year(covered)
+    if result.get("matched_rows"):
+        drop += [r"没有(任何|发生|产生)?\S{0,6}(采购|记录|订单|数据)", r"\bno (purchas|order|record|data|spend)"]
+    _overrule(result, "same_period_last_year", drop)
 
 
 def with_year_on_year(message: str, query: dict) -> dict:
     """A "same period last year" question planned as a plain total gets the
     comparison anyway: the planner left the flag off and the reply was "cannot
-    calculate the growth" (ISS-0021 #5). Only a total with a period qualifies."""
+    calculate the growth" (ISS-0021 #5). Only a total with a period qualifies.
+
+    Not one already moved back a year: "去年同期的采购额" was moved to 2025 by the
+    period words and compared with the year before that, 2024 (ISS-0020)."""
     period = query.get("period") or {}
-    if (not asks("yoy", message) or period.get("compare_previous_year")
+    if period.get("compare_previous_year") and period.get("shift_years") == -1 \
+            and not re.search(r"前年|two years|year before last", message or "", re.I):
+        # Both at once, from the planner: the comparison is with the year before already.
+        return {**query, "period": {k: v for k, v in period.items() if k != "shift_years"}}
+    if (not asks("yoy", message) or period.get("compare_previous_year") or period.get("shift_years")
             or not query.get("metrics") or not (period.get("calendar") or (
                 period.get("from") and period.get("to")))):
+        return query
+    if period_words.same_period_alone(message) and (
+            not period_words._WRITTEN_DATE.search(message or "") or _moved_already(message, period)):
         return query
     # The currency is split off anyway; grouping by anything else is not a
     # total any more, and the comparison refuses it.
@@ -549,6 +648,215 @@ def with_year_on_year(message: str, query: dict) -> dict:
         return query
     return {**{k: v for k, v in query.items() if k != "group_by"},
             "period": {**period, "compare_previous_year": True}}
+
+
+def _moved_already(message: str, period: dict) -> bool:
+    """"2026 年 9 月的去年同期": the planner's dates are already those of 2025."""
+    if period.get("calendar"):
+        return False
+    written = [int(y) for y in re.findall(r"(?<!\d)(20\d\d)(?!\d)", message or "")]
+    return int(str(period["from"])[:4]) < (max(written) if written else plant_today().year)
+
+
+# ── ISS-0020 / ISS-0021: spend is purchase orders ────────────────────────────
+#
+# "采购额" was a total of purchase requests one time and of purchase orders the next:
+# "no purchases in the same period last year" against 190 POs. Decided 2026-11-25: the
+# total of purchase orders including tax, by PO creation date, without cancelled,
+# rejected and draft orders (what amount_excludes leaves out).
+
+_SPEND = re.compile(
+    r"采购额|采购金额|采购总额|采购总金额|采购支出|采购花费|"
+    r"\bpurchas(?:e|es|ing)\s+(?:amounts?|values?|spend|spending|totals?|volume)\b|\btotal purchases\b|"
+    r"\bamount (?:purchased|of purchases)\b|\bvalue of purchases\b|\bspen[dt]\b|\bspending\b", re.I)
+# The question is about another document, or about the budget: as planned.
+_SPEND_NOT = re.compile(
+    r"请购|采购申请|预算|报销|(?<![A-Za-z])PRs?(?![A-Za-z])|\brequisitions?\b|\bpurchase requests?\b|"
+    r"\bbudget|\bexpenses?\b|\bclaims?\b", re.I)
+_OTHER_DOCUMENT = {
+    "invoice": re.compile(r"发票|账单|开票|已开|\binvoic|\bbill", re.I),
+    "payment_application": re.compile(
+        r"付|账单|(?<![A-Za-z])PAs?(?![A-Za-z])|\bpaid\b|\bpay", re.I),
+    "po_line": re.compile(r"行|物料|零件|料号|\blines?\b|\bitems?\b|\bparts?\b|\bmaterials?\b", re.I),
+}
+_PRE_TAX = re.compile(r"税前|不含税|未税|\bbefore tax|\bpre-?tax|\bexcl\w* tax|\bwithout tax|\bnet of tax", re.I)
+_ORDER_STATE = re.compile(
+    r"状态|草稿|取消|拒绝|驳回|批准|审批|关闭|收货|收完|未收|已下单|奶|"
+    r"\bstatus\b|\bdrafts?\b|\bcancel|\breject|\bapprov|\bissued\b|\bclosed\b|\breceived\b|\bopen\b|"
+    r"\bpending\b|\bmilk\b", re.I)
+_ORDER_DATE = re.compile(r"下单日|下单时间|交货|交期|到货|\bplaced\b|\bdeliver|\barriv", re.I)
+
+# metric and field names of each entity, as they are on purchase_order
+_AS_ORDER_METRICS = {
+    "purchase_request": {"amount": "amount", "count": "count", "avg_amount": "avg_amount"},
+    "pr_line": {"value": "amount"}, "po_line": {"value": "amount"},
+    "invoice": {"total": "amount", "pre_tax": "amount", "count": "count", "avg_total": "avg_amount"},
+    "payment_application": {"amount": "amount", "count": "count", "avg_amount": "avg_amount"}}
+_AS_ORDER_FIELDS = {
+    "purchase_request": {
+        **{f: f for f in ("vendor_name", "currency", "type", "budget_code", "created_at", "title")},
+        "submitted_at": "created_at", "approved_at": "created_at",
+        # An order has none of these itself; they are on the requisition it came from.
+        **{f: f"originating_pr.{f}" for f in ("department_name", "cost_center_name", "project_code",
+                                              "requester_full_name")}},
+    "pr_line": {**{f"request.{f}": f for f in ("vendor_name", "currency", "type", "budget_code", "created_at")},
+                **{f"request.{f}": f"originating_pr.{f}" for f in ("department_name", "cost_center_name",
+                                                                     "project_code")}},
+    "po_line": {f"order.{f}": f for f in ("vendor_name", "currency", "type", "budget_code", "created_at")},
+    "invoice": {"vendor_name": "vendor_name", "currency": "currency", "invoice_date": "created_at",
+                "created_at": "created_at"},
+    "payment_application": {"vendor_name": "vendor_name", "currency": "currency", "created_at": "created_at",
+                            "submitted_at": "created_at", "approved_at": "created_at", "paid_on": "created_at"}}
+_STATUS_FIELDS = ("status", "request.status", "order.status")
+
+
+def asks_spend(message: str, earlier: str | None = None) -> bool:
+    """A question about spend: in its own words, or "那上个月呢？" / "去年同期呢？" after
+    one (`earlier`, the question before it)."""
+    text = message or ""
+    if _SPEND_NOT.search(text):
+        return False
+    if _SPEND.search(text):
+        return True
+    return bool(earlier and len(text) <= 30 and _SPEND.search(earlier) and not _SPEND_NOT.search(earlier)
+                and (period_words.calendar_words(text) or period_words.same_period_last_year(text))
+                and not re.search(r"发票|订单|收货|付|供应商|\bPOs?\b|invoice|order|paid|pay|receipt|vendor",
+                                  text, re.I))
+
+
+def with_spend_from_orders(message: str, query: dict, earlier: str | None = None) -> dict:
+    """The planned query of a spend question, run on purchase orders. A total planned on
+    another document is rewritten; one on purchase requests that cannot be is sent back
+    for the one retry (QueryRejected). A question that names requests, the budget or
+    one document is left as planned."""
+    entity = query.get("entity") or ""
+    if not asks_spend(message, earlier) or doc_numbers.find_all(message or ""):
+        return query
+    if entity == "purchase_order":
+        return _order_total(query, message)
+    if entity not in _AS_ORDER_METRICS:
+        return query
+    requests = entity in ("purchase_request", "pr_line")
+    if not requests and (_OTHER_DOCUMENT[entity].search(message) or query.get("group_by")):
+        return query
+    for c in query.get("where") or []:
+        f = period_words.field_of(REGISTRY.get(entity), c.get("field"))
+        if f is not None and f.doc_number and c.get("op") in ("eq", "in"):
+            return query        # the document on the page
+    mapped = _as_order_total(query, entity)
+    if mapped is not None:
+        log.info("assistant | spend planned on %s, run on purchase_order", entity)
+        return _order_total(mapped, message)
+    if not requests:
+        return query
+    raise assistant_port.QueryRejected(
+        "Spend / purchase amount (采购额) is the total of purchase orders, never of purchase "
+        "requests: query purchase_order with metric amount (total including tax), by created_at; "
+        "a department or cost centre is originating_pr.department_name / originating_pr.cost_center_name.")
+
+
+def _as_order_total(query: dict, entity: str) -> dict | None:
+    """The same total asked of purchase_order, or None when part of it has no counterpart."""
+    metrics, fields = _AS_ORDER_METRICS[entity], _AS_ORDER_FIELDS[entity]
+
+    def field(name):
+        base, sep, grain = str(name or "").partition(":")
+        return f"{fields[base]}{sep}{grain}" if base in fields else None
+
+    asked = query.get("metrics") or []
+    if (not asked or query.get("select") or any(m not in metrics for m in asked)
+            or not {metrics[m] for m in asked} & {"amount", "avg_amount"}):
+        return None
+    out = {"entity": "purchase_order", "metrics": list(dict.fromkeys(metrics[m] for m in asked))}
+    if query.get("group_by"):
+        groups = [field(g) for g in query["group_by"]]
+        if None in groups:
+            return None
+        out["group_by"] = groups
+    where = []
+    for c in query.get("where") or []:
+        if c.get("field") in _STATUS_FIELDS:
+            continue        # a request's own status says nothing about the order
+        name = field(c.get("field"))
+        if name is None:
+            return None
+        where.append({**c, "field": name})
+    if where:
+        out["where"] = where
+    if query.get("period"):
+        out["period"] = {k: v for k, v in query["period"].items() if k != "field"}
+    order = query.get("order_by")
+    if order:
+        name = metrics.get(order.get("field")) or field(order.get("field"))
+        if name is None:
+            return None
+        out["order_by"] = {**order, "field": name}
+    if query.get("limit"):
+        out["limit"] = query["limit"]
+    return out
+
+
+def _order_total(query: dict, message: str) -> dict:
+    """The total including tax, by creation date, with the statuses an amount leaves out
+    left to the query layer — unless the question says otherwise."""
+    metrics = query.get("metrics") or []
+    if not set(metrics) & {"amount", "subtotal", "avg_amount"}:
+        return query
+    out = dict(query)
+    if "subtotal" in metrics and not _PRE_TAX.search(message or ""):
+        out["metrics"] = list(dict.fromkeys("amount" if m == "subtotal" else m for m in metrics))
+        order = query.get("order_by")
+        if order and order.get("field") == "subtotal":
+            out["order_by"] = {**order, "field": "amount"}
+    if not _ORDER_STATE.search(message or "") and "status" not in (query.get("group_by") or []):
+        kept = [c for c in query.get("where") or [] if c.get("field") != "status"]
+        if kept != list(query.get("where") or []):
+            out["where"] = kept
+    period = query.get("period") or {}
+    if period.get("field") and not _ORDER_DATE.search(message or ""):
+        out["period"] = {k: v for k, v in period.items() if k != "field"}
+    return out if out != query else query
+
+
+# ── ISS-0035 / ISS-0015: "due this month" is not "overdue" ───────────────────
+
+_OVERDUE_ASKED = re.compile(
+    r"逾期|过期|超期|拖欠|已到期|已经到期|到期未付|到期了|过了到期|之前|以前|截至|截止|为止|"
+    r"\boverdue\b|\bpast[- ]due\b|\blate\b|\bbefore\b|\balready due\b|\bup to\b|\buntil\b|"
+    r"\bby (?:the )?(?:end|today|tomorrow|now|\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|"
+    r"wed|thu|fri|sat|sun)", re.I)
+_UNPAID_ASKED = re.compile(
+    r"待付|未付|没付|还没付|要付|应付|需付|需要付|待支付|未支付|"
+    r"\bunpaid\b|\bto (?:be )?pa(?:y|id)\b|\bnot (?:yet )?(?:been )?paid\b|\boutstanding\b|\bpayable\b|\bowe", re.I)
+_INVOICE_STATE = re.compile(
+    r"匹配|异常|审核|复核|部分付|状态|\bmatch|\bexception|\breview|\bpartial|\bstatus", re.I)
+_NOT_OWED = ["paid", "cancelled"]
+
+
+def with_due_period_only(message: str, query: dict) -> dict:
+    """"本月到期待付款的发票总额" asks for what is due in the month, not for what is late:
+    the planner added `overdue` (due before today), and invoices due later in the month
+    were left out (INV-2026-0795, ISS-0035). Dropped when the question names a due period
+    and not lateness; paid and cancelled invoices stay out, as `overdue` had it."""
+    entity = REGISTRY.get(query.get("entity") or "")
+    text = message or ""
+    if entity is None or entity.name != "invoice" or _OVERDUE_ASKED.search(text) \
+            or period_words.event_field(entity, text) != "due_date":
+        return query
+    if not (period_words.calendar_words(text) or period_words.is_rolling(text)
+            or re.search(r"未来|接下来|今后|下周|下个?月|下季|\bnext\b|\bcoming\b", text, re.I)
+            or period_words._WRITTEN_DATE.search(text)):
+        return query
+    where = list(query.get("where") or [])
+    kept = [c for c in where if c.get("field") != "overdue"]
+    dropped = len(kept) != len(where)
+    if (dropped or _UNPAID_ASKED.search(text)) and not _INVOICE_STATE.search(text):
+        # Whichever way the planner wrote "not paid yet", it is the same invoices.
+        kept = [c for c in kept if c.get("field") != "status"]
+        kept.append({"field": "status", "op": "not_in", "value": list(_NOT_OWED), "because": "unpaid"})
+    elif dropped and not any(c.get("field") == "status" for c in kept):
+        kept.append({"field": "status", "op": "not_in", "value": list(_NOT_OWED), "because": "unpaid"})
+    return query if kept == where else {**query, "where": kept}
 
 
 # ── ISS-0013 ③: "past its expected delivery" counts only orders that can receive
@@ -713,22 +1021,25 @@ async def _prepayment_cap(port, message, query, result) -> None:
 # ── ISS-0059: invoices of paid PAs ───────────────────────────────────────────
 
 async def paid_pa_invoices_facts(port, query: dict) -> dict:
-    """Of the invoices this query matched (its own filters — a vendor, a period
-    — not every invoice), how many are on prepayment PAs and how many on
-    others: {"prepayment": n, "other": m}."""
-    where = list(query.get("where") or [])
-    if not any(c.get("field") == "pa_payment_shown" for c in where):
-        where = [*where, {"field": "pa_payment_shown", "op": "eq", "value": False}]
-    # Counted twice rather than grouped: pa_type is a correlated subquery,
+    """The invoices of paid PAs within this query's other filters (a vendor, a
+    period — not every invoice): how many show the payment, and of those that do
+    not, how many are on prepayment PAs and how many on others. The query's own
+    status is left out: filtered on Paid, every row shows paid (ISS-0059)."""
+    where = [c for c in query.get("where") or []
+             if c.get("field") not in ("pa_payment_shown", "status", "pa_status")]
+
+    # Counted one by one rather than grouped: pa_type is a correlated subquery,
     # which Postgres will not group by.
     async def count(extra):
         rows = await _rows(port, {"entity": "invoice", "metrics": ["count"],
                                        "where": [*where, *extra],
                                        **({"period": query["period"]} if query.get("period") else {})})
         return int((rows[0] if rows else {}).get("count") or 0)
-    total = await count([])
-    prepay = await count([{"field": "pa_type", "op": "eq", "value": "prepayment"}])
-    return {"prepayment": prepay, "other": total - prepay}
+    not_shown = {"field": "pa_payment_shown", "op": "eq", "value": False}
+    total = await count([not_shown])
+    prepay = await count([not_shown, {"field": "pa_type", "op": "eq", "value": "prepayment"}])
+    shown = await count([{"field": "pa_payment_shown", "op": "eq", "value": True}])
+    return {"prepayment": prepay, "other": total - prepay, "shown": shown}
 
 
 async def _paid_pa_invoices(port, message, query, result) -> None:
@@ -738,15 +1049,23 @@ async def _paid_pa_invoices(port, message, query, result) -> None:
     if "pa_payment_shown" not in used:
         return
     by_kind = await paid_pa_invoices_facts(port, query)
-    prepay, regular = by_kind["prepayment"], by_kind["other"]
+    prepay, regular, shown = by_kind["prepayment"], by_kind["other"], by_kind["shown"]
+    missing = prepay + regular
     _from_code(result, "invoices_by_pa_kind", by_kind)
+    _overrule(result, "paid_pa_invoice_status", ())     # the conclusion, first
     _say(result, "paid_pa_invoice_status",
-         f"Paying a PA marks its invoices Paid — or Partially Paid when the PA is a prepayment "
-         f"(PAY-005). Of the invoices matched here, {regular} are on regular PAs (they should "
-         f"be Paid) and {prepay} on prepayment PAs (they should be Partially Paid).",
-         f"PA 付款后，其发票应变为 Paid（已付）；预付款 PA 的发票应为 Partially Paid（部分付款）"
-         f"（PAY-005）。这里查到的发票中，{regular} 张在普通 PA 上（应为 Paid），{prepay} 张在预付款 "
-         f"PA 上（应为 Partially Paid）。")
+         f"Of the {shown + missing} invoices on Processed PAs here, {shown} show the payment and "
+         f"{missing} do not: {regular} should be Paid, and {prepay}, on Prepayment PAs, should be "
+         f"Partially Paid (PAY-005).",
+         f"这里 Processed 的 PA 上共有 {shown + missing} 张发票：{shown} 张已显示付款，{missing} 张没有显示，"
+         f"其中 {regular} 张应为 Paid，{prepay} 张在 Prepayment PA 上、应为 Partially Paid（PAY-005）。")
+    if missing:
+        # "是的，已付款 PA 对应的发票都显示为 Paid" over 207 that do not (ISS-0059).
+        _overrule(result, "paid_pa_invoice_status", [
+            r"(都|全部|均)(已经?)?\S{0,4}(显示|标记|标|为|是|变)\S{0,4}\s*(paid|已付|已支付)",
+            r"(都|全部|均|所有)[^。\n]{0,40}(为|=|是)\s*true",
+            r"\ball\b[^.]{0,40}\b(show|shown|marked|are|display)\w*\b[^.]{0,15}\b(paid|true)\b"],
+            opening=bool(re.search(r"是否|都|全部|\ball\b|\bwhether\b", message or "", re.I)))
     if prepay == 0:
         # "没有将它们标记为部分已付，这可能是数据不一致" (ISS-0059): none is on a
         # prepayment PA, so not one of them should be Partially Paid.
@@ -1220,6 +1539,14 @@ async def _invoice_requester(port, message, query, result) -> None:
     en, zh = invoice_requester_sentences(rows)
     if en:
         _say(result, "invoice_requester", " ".join(en), "".join(zh))
+        # The conclusion; the narrator's own name for the requester (a name from the PR
+        # title, "Kristupas") and "look in NC" go (ISS-0015). Said first since the PO check
+        # no longer opens this reply (ISS-0035).
+        names = [r.get("order.originating_pr.requester_full_name") for r in rows]
+        drop = [r"NC\s*(系统|里|中)?\S{0,4}(查|查看|确认)|请\s*(到|去|在)?\s*\S{0,3}\s*NC|\b(check|look)\b[^.]{0,20}\bNC\b"]
+        if all(names):
+            drop.append(r"^(?!.*(" + "|".join(re.escape(n) for n in names) + r")).*((?<!付款)申请|requester|requested|raised)")
+        _overrule(result, "invoice_requester", drop)
 
 
 async def invoice_requester_facts(port, numbers: list[str]) -> list[dict]:
@@ -1249,7 +1576,7 @@ def invoice_requester_sentences(rows: list[dict]) -> tuple[list[str], list[str]]
 
 _SUPPLEMENTS = (_receipt_lines, _po_match, _agreement_ceiling, _prepayment_cap,
                 _paid_pa_invoices, _how_it_was_placed, _pa_payment, _invoice_requester)
-_PLAIN = (_year_on_year, _did_you_mean, _catalog_prices)
+_PLAIN = (_year_on_year, _same_period_total, _did_you_mean, _catalog_prices)
 
 
 async def supplement(port, message: str, query: dict, result: dict) -> dict | None:
@@ -1270,7 +1597,8 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
     return None
 
 
-__all__ = ["supplement", "with_year_on_year", "payment_facts", "payment_sentences",
+__all__ = ["supplement", "with_year_on_year", "with_spend_from_orders", "with_due_period_only",
+           "payment_facts", "payment_sentences",
            "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
            "without_restated", "without_opinions", "asks", "doc_numbers",
            # the facts half (assistant split, step 3.2)

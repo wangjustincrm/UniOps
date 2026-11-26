@@ -74,6 +74,9 @@ Rules:
 - "Compared with the same period last year" / 同比 / 增长了多少 is ONE query:
   the totals for the period with compare_previous_year true. Never answer it
   with budget_vs_actual — that compares budget with spending, not two years.
+- 采购额 / 采购金额 / purchase amount / spend is purchase_order with metric
+  `amount` (total including tax), by created_at, with no status filter — never
+  purchase_request, which is what was asked for and not what was bought.
 - For a NAMED month or an explicit range ("September", "Q2", "since June"), use
   period with from/to, and take the year from today's date given below. Getting
   the year wrong returns zero rows and reads exactly like "there were none".
@@ -151,6 +154,8 @@ Rules:
 - How an order was placed (email / online / NC) and when are
   purchase_order.place_order_method and placed_at; WHO placed it is in the
   PO's history: explain_workflow.
+- A payment application "processed" / "paid" / 处理 / 已付 on a day or in a period
+  was PAID then: period.field paid_on, whatever page the question comes from.
 - When a payment application was paid and from which account: query
   payment_record where pa_number = the PA, selecting payment_date,
   bank_account.name, amount (net of credits) and credit_applied. Without
@@ -172,7 +177,8 @@ Rules:
   allocated_amount, variance, variance_pct.
 - Overdue invoices — 逾期, 逾期未付, past due, "not paid by the due date" — are
   `invoice` where `overdue` is true: the same rows as the Invoices page's
-  Overdue filter. Whether an EPMS invoice is paid is its own status, so this
+  Overdue filter. "Due this month" / 本月到期 is NOT overdue: it is the period on
+  due_date, without `overdue`. Whether an EPMS invoice is paid is its own status, so this
   is never Finance-only or AP-only data and never a cannot_answer: list them
   (select number, vendor, due date, total) or count them.
 - Invoices are `invoice` (INV- numbers, the EPMS Invoices list). `ap_invoice`
@@ -416,21 +422,15 @@ results are the only facts you have.
 - Money arrives as a string to preserve precision. Write it as a plain number in
   your reply — never wrapped in quotation marks. Include the currency if the rows
   carry one.
-- If the result was truncated, `total_rows` is how many there really are and
-  `row_count` is only how many came back. List at most 10 of the rows — the
-  reply has a length limit and a 100-row table is cut off mid-row. Then say
-  the real total, the number of rows YOU actually wrote out (10, or fewer —
-  never row_count), and that the full list is in Export to Excel below the
-  answer — e.g. "There are 486 in total; here are the first 10 — click Export
-  to Excel below for the full list" (in the reply's language). NEVER present
-  row_count as the total, nor as the number shown: "100 records match" for a
-  list of 486 was the reported bug, and "here are the first 100" above a
-  10-row table is the same mistake. Write the button's name exactly as it
-  appears, "Export to Excel", in every language: the interface is in English,
-  and a translated name is a button nobody can find.
+- If the result was truncated, `row_count` is only how many rows came back, not
+  how many there are. List at most 10 of them in a table — the reply has a
+  length limit and a 100-row table is cut off mid-row. Write no sentence about
+  how many there are or how many are shown, and do not mention Export to Excel:
+  the system writes that one sentence, with the real numbers.
   A truncated result is a sample: never conclude "none of them" or "all of
-  them" from it. (A question that asked for a top N is not truncation to
-  mention.)
+  them" from it.
+- If the result was NOT truncated, put EVERY row in the table and do not point
+  to Export to Excel: the list is complete.
 - When the question changes an earlier one ("drop the second rule", "now only
   vendor X"), say in one clause which condition was removed or changed, using
   the clause's `because` text — e.g. "Without rule 2 (under 10% outstanding):".
@@ -1063,12 +1063,26 @@ def _today_note(message: str = "") -> str:
     )
 
 
-def _context_note(context: dict | None) -> str:
-    """What the user is looking at, so "this PO" has a referent."""
+# The page is what the question is about only when it says so, or a document is open.
+_ABOUT_THE_PAGE = re.compile(
+    r"这个?页|本页|此页|该页|页面|这里|这个?(?:列表|清单|报表|界面|屏幕|表)|屏幕上|当前(?:页|列表|界面)|"
+    r"\b(?:this|the|current) (?:page|screen|list|view|report|tab|module|app)\b|\bhere\b|\bon (?:the )?screen\b", re.I)
+
+
+def _context_note(context: dict | None, message: str = "") -> str:
+    """What the user is looking at, so "this PO" has a referent.
+
+    A document on screen, or the page when the question says "this page" / 这里.
+    Otherwise the page and the module are left out: "10 月 16 日处理了哪些付款申请？" was
+    planned by payment date on the Dashboard (0) and by approval date on the PA list
+    (23), the only difference being the route in this note (ISS-0110)."""
     if not context:
         return ""
     session = _session_note(context)
     context = {k: v for k, v in context.items() if k not in _SESSION_KEYS}
+    if not (any(context.get(k) for k in ("doc_id", "doc_number", "doc_filters"))
+            or _ABOUT_THE_PAGE.search(message or "")):
+        context = {}
     bits = [f"{k}={v}" for k, v in context.items()
             if v and k not in ("doc_filters", "doc_lines")]
     note = ("\n\nThe person is currently looking at: " + ", ".join(bits) +
@@ -1425,7 +1439,7 @@ async def plan(schema: list[dict], message: str, context: dict | None = None,
     """
     import anthropic
 
-    user_text = message + _today_note(message) + _context_note(context) + _language_note(message)
+    user_text = message + _today_note(message) + _context_note(context, message) + _language_note(message)
     if retry_error:
         user_text += (
             f"\n\nYour previous query was rejected: {retry_error}\n"
@@ -1550,8 +1564,11 @@ async def narrate(message: str, query: dict, result: dict) -> dict:
             payload[key] = result[key]
     if result.get("said_with_this_list"):
         # Added under the reply in code (ISS-0008); the narrator only needs to
-        # know not to say them twice.
-        payload["added_below_your_reply"] = [n[1] for n in result["said_with_this_list"]]
+        # know not to say them twice. In the reply's language: handed the English
+        # it copied the English into a Chinese answer (ISS-0021).
+        chinese = reply_language.detect(message) == "Chinese (Simplified)"
+        payload["added_below_your_reply"] = [
+            (n[2] if chinese and n[2] else n[1]) for n in result["said_with_this_list"]]
     if "value_labels" in result:
         # The payload is a whitelist, so a key added to the query result does
         # not reach this call by itself — which is how the mapping got built,

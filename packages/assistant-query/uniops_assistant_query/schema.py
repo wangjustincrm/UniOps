@@ -111,13 +111,29 @@ def definitions(only: frozenset[str] | set[str] | None = None) -> dict:
     which metric is a sum); what a caller may query is describe()."""
     return {"entities": [{
         "name": e.name, **{k: getattr(e, k) for k in _KEPT},
-        "fields": {n: dataclasses.asdict(f) for n, f in e.fields.items()},
-        "metrics": {n: dataclasses.asdict(m) for n, m in e.metrics.items()},
+        "fields": {n: _without_words(f) for n, f in e.fields.items()},
+        "metrics": {n: _without_words(m) for n, m in e.metrics.items()},
         # `open` only where it is set: a reader that does not know it reads the rest as before.
         "links": {n: {"target": ln.target, "cardinality": ln.cardinality, "label": ln.label,
                       **({"open": True} if ln.open else {})}
                   for n, ln in e.links.items()},
+        "words": {"fields": _words_of(e.fields), "metrics": _words_of(e.metrics)},
     } for e in REGISTRY.values() if only is None or e.name in only]}
+
+
+# The names people are shown travel beside the fields, not inside them: a reader built
+# before they existed takes every key of a field and would refuse one it does not know,
+# and a service that sends none is read as having none.
+_WORDS = ("short", "zh")
+
+
+def _without_words(spec) -> dict:
+    return {k: v for k, v in dataclasses.asdict(spec).items() if k not in _WORDS}
+
+
+def _words_of(specs: dict) -> dict:
+    out = {n: {k: getattr(s, k) for k in _WORDS if getattr(s, k, None)} for n, s in specs.items()}
+    return {n: w for n, w in out.items() if w}
 
 
 def _tuples(value):
@@ -130,11 +146,15 @@ def _from(cls, raw: dict):
 
 def entity_of(raw: dict) -> Entity:
     """The Entity a definition describes: nothing can be queried through it."""
+    words = raw.get("words") or {}
+    named = {k: words.get(k) or {} for k in ("fields", "metrics")}
     return Entity(
         name=raw["name"], model=None, perm_key=(), apply_scope=None,
         **{k: _tuples(raw[k]) for k in _KEPT},
-        fields={n: _from(Field, f) for n, f in raw["fields"].items()},
-        metrics={n: _from(Metric, m) for n, m in raw["metrics"].items()},
+        fields={n: _from(Field, {**f, **named["fields"].get(n, {})})
+                for n, f in raw["fields"].items()},
+        metrics={n: _from(Metric, {**m, **named["metrics"].get(n, {})})
+                 for n, m in raw["metrics"].items()},
         links={n: Link(name=n, target=ln["target"], cardinality=ln["cardinality"],
                        local="", remote="", label=ln["label"], open=ln.get("open") is True)
                for n, ln in raw["links"].items()})

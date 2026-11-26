@@ -25,9 +25,10 @@ is left as planned.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from app.core.ontology import DATE, DATETIME, REGISTRY, Entity
+from app.services import controlled_query as cq
 
 # (calendar name, patterns). Longer phrases first so 上个月 is not read as 月.
 _CALENDAR_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -48,8 +49,14 @@ _SAME_PERIOD_LAST_YEAR = ("去年同期", "上年同期", r"\bsame period last y
                           r"\bsame time last year\b")
 # Asked as a comparison, both periods are wanted (compare_previous_year).
 _COMPARISON = ("同比", "增长", "增加了多少", "减少了多少", "相比", "对比", "比去年",
-               r"\bcompared?\b", r"\bvs\.?\b", r"\byear[- ]on[- ]year\b", r"\byoy\b",
-               r"\bgrowth\b", r"\bgrew\b")
+               "比上年", "变化", "差多少", "差额", "差异", "多了多少", "少了多少", "涨", "跌", "降了", "升了",
+               r"\bcompar", r"\bvs\.?\b", r"\bversus\b", r"\bagainst\b", r"\byear[- ]on[- ]year\b", r"\byoy\b",
+               r"\bgrowth\b", r"\bgrew\b", r"\bincreased?\b", r"\bdecreased?\b", r"\bchanged?\b",
+               r"\bdifferen", r"\b(?:more|less|higher|lower)\b.*\bthan\b")
+# The period and the same period last year asked side by side ("本季度和去年同期的采购额",
+# "本季度采购额是多少？去年同期呢？"): both are wanted. Written straight after it ("本季度
+# 去年同期的采购额") it only says which period is moved back.
+_BOTH = re.compile(r"[，,。；;？?！!、]|和|与|跟|及|\band\b|\bwith\b")
 # A rolling window is a different question, planned as last_n_months/days.
 _ROLLING = ("最近", "过去", "近一", "近两", "近三", r"近\d", r"\blast \d+", r"\bpast \d+",
             r"\bpast (?:few|several|couple)", r"\brecent", r"\bprevious \d+")
@@ -66,6 +73,31 @@ _EVENT_FIELDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ("due_date", ("到期", r"\bdue\b")),
     ),
 }
+
+# A PA "处理 / 已付 / processed / paid" in a period is one PAID in it (PAY-005), on every
+# page and however the planner read it: on one page it counted by the approval date (23)
+# and on another by the payment date (0) — ISS-0110. The 付款 of 付款申请 is not a
+# payment, and 待付款 / 未付 / to be paid is the opposite of one.
+_PA_NAMED = re.compile(
+    r"付款申请单?|付款单|付款(?:方式|条件|条款|类型|状态)|预付款?|"
+    r"\bpayment applications?\b|\bpayment (?:type|status|method|terms)\b|\bprepay\w*")
+_PA_UNPAID = re.compile(
+    r"待处理|待付|待支付|未付|未支付|未处理|没付|没有付|没处理|没有处理|还没|尚未|等待|应付|需要付|需付|"
+    r"\bunpaid\b|\bunprocessed\b|\bnot\b|n't\b|\bawaiting\b|\bwaiting\b|\bpending\b|\bto be (?:paid|processed)\b|\bto pay\b|"
+    r"\bpayable\b|\boutstanding\b")
+_PA_PAID = re.compile(r"处理|付款|已付|支付|付了|付过|付出|付清|付给|付的|"
+                      r"\bprocess(?:ed)?\b|\bpaid\b|\bpay\b|\bpayments?\b")
+# Another event of the PA in the same question: which one the period is on is the planner's.
+_PA_OTHER_EVENT = re.compile(
+    r"提交|创建|新建|建的|建了|批准|审批|审核|批了|退回|驳回|拒绝|取消|到期|"
+    r"\bsubmit|\bcreat|\bapprov|\breject|\breturn|\bcancel|\braised\b|\bdue\b")
+PA_PAID_STATUSES = ("processed", "paid")
+
+
+def _asks_when_paid(text: str) -> bool:
+    text = _PA_NAMED.sub(" ", text)
+    return bool(_PA_PAID.search(text)) and not _PA_UNPAID.search(text) \
+        and not _PA_OTHER_EVENT.search(text)
 # Statuses that only restate the event: a PR submitted this week and approved
 # since is still one submitted this week. Dropped unless the question also asks
 # about the state ("还在审批中的").
@@ -177,8 +209,36 @@ def the_day(message: str, today: date) -> date | None:
     return days.pop()
 
 
+def both_periods(message: str) -> bool:
+    """A named period AND the same period last year are each asked for."""
+    text = _fold(message)
+    spl = next((m for p in _SAME_PERIOD_LAST_YEAR if (m := re.search(p, text))), None)
+    if spl is None:
+        return False
+    for _name, patterns in _CALENDAR_WORDS:
+        for p in patterns:
+            for m in re.finditer(p, text):
+                if m.end() <= spl.start():
+                    between = text[m.end():spl.start()]
+                elif m.start() >= spl.end():
+                    between = text[spl.end():m.start()]
+                else:
+                    continue        # the 去年 of 去年同期 itself
+                if _BOTH.search(between):
+                    return True
+    return False
+
+
+def same_period_alone(message: str) -> bool:
+    """"去年同期的采购额是多少？" — that period only, not a comparison with this one."""
+    return same_period_last_year(message) and not is_comparison(message) \
+        and not both_periods(message)
+
+
 def event_field(entity: Entity, message: str) -> str | None:
     text = _fold(message)
+    if entity.name == "payment_application":
+        return "paid_on" if "paid_on" in entity.fields and _asks_when_paid(text) else None
     for field, patterns in _EVENT_FIELDS.get(entity.name, ()):
         if field in entity.fields and _found(text, patterns):
             return field
@@ -194,20 +254,60 @@ def _looks_like_a_date(value) -> bool:
     return isinstance(value, str) and bool(re.match(r"^\d{4}-\d{2}-\d{2}", value))
 
 
+def _date_clauses(entity: Entity, where: list) -> list[dict]:
+    """The planner's own comparisons of a date field with a date."""
+    return [c for c in where
+            if isinstance(c, dict) and _date_kind(entity, str(c.get("field") or ""))
+            and (c.get("op") or "eq") in ("lt", "lte", "gt", "gte", "eq", "between")
+            and all(_looks_like_a_date(v) for v in (c.get("value") if isinstance(c.get("value"), list)
+                                                    else [c.get("value")]))]
+
+
+def _on_the_payment_date(query: dict, entity: Entity, message: str) -> tuple[dict, list[str]]:
+    """A PA question about what was paid, put on the payment date whatever date the
+    planner chose, written days and ranges included (ISS-0110). Its status clause goes
+    when it names PAs that are not paid: what has a payment date in the period is paid."""
+    if event_field(entity, message) != "paid_on":
+        return query, []
+    period = dict(query.get("period") or {})
+    where = list(query.get("where") or [])
+    dated = _date_clauses(entity, where)
+    fields = {c["field"] for c in dated}
+    if not period and not fields:
+        return query, []
+    if period and (period.get("field") or entity.date_field) != "paid_on":
+        period["field"] = "paid_on"
+    if len(fields) == 1 and not period:
+        where = [{**c, "field": "paid_on",
+                  "value": ([v[:10] for v in c["value"]] if isinstance(c["value"], list)
+                            else c["value"][:10])} if c in dated else c for c in where]
+    kept = []
+    for c in where:
+        value = c.get("value") if isinstance(c, dict) else None
+        values = set(value) if isinstance(value, list) else {value}
+        if (isinstance(c, dict) and c.get("field") == "status" and (c.get("op") or "eq") in ("eq", "in")
+                and not values <= set(PA_PAID_STATUSES)):
+            c = {**c, "op": "in", "value": list(PA_PAID_STATUSES)}
+        kept.append(c)
+    out = {**query, **({"period": period} if period else {}), **({"where": kept} if kept else {})}
+    if out == query:
+        return query, []
+    return out, ["counted by the payment date (PAY-005)"]
+
+
 def _on_the_day(query: dict, entity: Entity, period: dict, where: list,
-                day: date) -> tuple[dict, list[str]]:
+                day: date, event: str | None = None) -> tuple[dict, list[str]]:
     """The planned query on the one day the question names. However the planner wrote
     it (a period, "from the 10th", from and up to it, the wrong year), it is the same
-    day; a query with no date in it, or with dates on two fields, is left alone."""
-    clauses = [c for c in where
-               if isinstance(c, dict) and _date_kind(entity, str(c.get("field") or ""))
-               and (c.get("op") or "eq") in ("lt", "lte", "gt", "gte", "eq", "between")
-               and all(_looks_like_a_date(v) for v in (c.get("value") if isinstance(c.get("value"), list)
-                                                       else [c.get("value")]))]
+    day; a query with no date in it, or with dates on two fields, is left alone —
+    unless the question says which date it is about (`event`)."""
+    clauses = _date_clauses(entity, where)
     fields = {c["field"] for c in clauses}
     dated = bool(period.get("from") or period.get("to") or period.get("calendar"))
     if dated:
         fields.add(period.get("field") or entity.date_field)
+    if event:
+        fields = {event}
     if len(fields) != 1:
         return query, []
     (field,) = fields
@@ -223,12 +323,38 @@ def _on_the_day(query: dict, entity: Entity, period: dict, where: list,
     return out, [f"day read as {iso}"]
 
 
+def _base_period(carried, today: date) -> dict:
+    """The period 去年同期 is the same period of, asked alone: the conversation's
+    (a calendar name, or the period of its last query), else this month to date
+    (decided 2026-11-25). Never the planner's own choice: that was this year one
+    time and this month the next (ISS-0020)."""
+    if isinstance(carried, str):
+        return {"calendar": carried}
+    if isinstance(carried, dict):
+        if carried.get("calendar"):
+            return {"calendar": carried["calendar"]}
+        if carried.get("from") and carried.get("to"):
+            return {"from": str(carried["from"])[:10], "to": str(carried["to"])[:10]}
+        days = carried.get("last_n_days") or (
+            31 * carried["last_n_months"] if carried.get("last_n_months") else None)
+        if days:        # a rolling window, as the engine counts it
+            return {"from": (today - timedelta(days=int(days))).isoformat(), "to": today.isoformat()}
+    return {"calendar": "this_month"}
+
+
+def moved(period: dict, years: int) -> dict:
+    """A from/to period moved by whole years."""
+    return {**period, **{k: cq._shift_years(date.fromisoformat(str(period[k])[:10]), years).isoformat()
+                         for k in ("from", "to") if period.get(k)}}
+
+
 def enforce(query: dict, message: str, entity: Entity, today: date,
-            carried: str | None = None) -> tuple[dict, list[str]]:
+            carried: str | dict | None = None) -> tuple[dict, list[str]]:
     """The planned query with its period set from the words of the message.
 
-    `carried` is the calendar period of the previous answer's query, for a
-    follow-up that names none of its own ("去年同期的呢？" after "本季度的采购额").
+    `carried` is the period the conversation was about (the previous answer's
+    query), for a follow-up that names none of its own ("去年同期的呢？" after
+    "本季度的采购额").
 
     Returns (query, what was changed). A message that names no calendar period
     and no single day, names two periods, or asks for a rolling window comes
@@ -236,20 +362,23 @@ def enforce(query: dict, message: str, entity: Entity, today: date,
     """
     if not entity.date_field and not any(_date_kind(entity, n) for n in entity.fields):
         return query, []
+    query, first = _on_the_payment_date(query, entity, message)
     words = calendar_words(message)
     spl = same_period_last_year(message)
     if is_rolling(message) or len(words) > 1:
-        return query, []
+        return query, first
     if (words or spl) and _WRITTEN_DATE.search(message or ""):
-        return query, []
+        return query, first
     period = dict(query.get("period") or {})
     where = list(query.get("where") or [])
-    changed: list[str] = []
+    changed: list[str] = list(first)
 
     if not words and not spl:
         day = the_day(message, today)
         if day is not None:
-            return _on_the_day(query, entity, period, where, day)
+            event = event_field(entity, message) if entity.name == "payment_application" else None
+            out, done = _on_the_day(query, entity, period, where, day, event)
+            return out, first + done
         days = {d for _, d in explicit_days(message, today)}
         if len(days) == 1 and period.get("from") and period.get("to") \
                 and period["from"] == period["to"] and not period.get("calendar"):
@@ -258,15 +387,12 @@ def enforce(query: dict, message: str, entity: Entity, today: date,
                 period["from"] = period["to"] = day.isoformat()
                 changed.append(f"day read as {day.isoformat()}")
                 return {**query, "period": period}, changed
-        return query, []
+        return query, first
 
     # Which date the period is on: the event the question names, else a date
     # the planner filtered on itself, else what it chose, else the default.
     event = event_field(entity, message)
-    date_clauses = [c for c in where
-                    if isinstance(c, dict) and _date_kind(entity, str(c.get("field") or ""))
-                    and c.get("op") in ("lt", "lte", "gt", "gte", "eq")
-                    and _looks_like_a_date(c.get("value"))]
+    date_clauses = _date_clauses(entity, where)
     field = (event or (date_clauses[0]["field"] if date_clauses else None)
              or period.get("field"))
     if field:
@@ -287,19 +413,14 @@ def enforce(query: dict, message: str, entity: Entity, today: date,
             kept.append(c)
         where = kept
 
-    compare = bool(period.get("compare_previous_year"))
-    if spl and is_comparison(message):
-        compare = True
-    if words:
-        name = words[0]
-    else:
-        # 去年同期 alone: of the period the conversation was about, else of
-        # this year to date — never this year itself (ISS-0020 #3).
-        name = carried or period.get("calendar") or "this_year"
-    shift = -1 if (spl and not compare) else 0
-
-    wanted = {"calendar": name, **({"field": field} if field else {}),
-              **({"shift_years": shift} if shift else {}),
+    # 去年同期 alone is that period only; a comparison, or both asked for, runs both.
+    alone = same_period_alone(message)
+    compare = not alone and (spl or bool(period.get("compare_previous_year")))
+    base = {"calendar": words[0]} if words else _base_period(carried, today)
+    if alone and not base.get("calendar"):
+        base = moved(base, -1)
+    wanted = {**base, **({"field": field} if field else {}),
+              **({"shift_years": -1} if alone and base.get("calendar") else {}),
               **({"compare_previous_year": True} if compare else {})}
     if period != wanted:
         changed.append(f"period {period or None} -> {wanted}")
@@ -324,18 +445,27 @@ def _ddmmyyyy(iso: str | None) -> str:
     return text_date(str(iso)[:10]) or "…"
 
 
-def _field_label(entity: Entity | None, name: str | None) -> str | None:
-    if entity is None or not name or name == entity.date_field:
+def field_of(entity: Entity | None, name: str | None):
+    """The Field behind a name, following its links; None when there is none."""
+    if entity is None or not name:
         return None
-    parts = name.split(".")
+    parts = name.partition(":")[0].split(".")
     current = entity
     for step in parts[:-1]:
         link = current.links.get(step)
-        if link is None:
+        if link is None or link.target not in REGISTRY:
             return None
         current = REGISTRY[link.target]
-    f = current.fields.get(parts[-1])
-    return f.label if f is not None else None
+    return current.fields.get(parts[-1])
+
+
+def _field_label(entity: Entity | None, name: str | None, lang: str = "en") -> str | None:
+    """The date a period is on, when it is not the entity's usual one. The short
+    name: "Payment date", not the planner's paragraph about it (ISS-0110)."""
+    if entity is None or not name or name == entity.date_field:
+        return None
+    f = field_of(entity, name)
+    return f.words(lang) if f is not None else None
 
 
 def stated(resolved: dict | None, entity: Entity | None = None,
@@ -345,10 +475,146 @@ def stated(resolved: dict | None, entity: Entity | None = None,
         return None
     span = f"{_ddmmyyyy(resolved.get('from'))} – {_ddmmyyyy(resolved.get('to'))}"
     label = _field_label(entity, resolved.get("field"))
+    label_zh = _field_label(entity, resolved.get("field"), "zh")
     en = f"Period used: {span}" + (f" (by {label})" if label else "") + "."
-    zh = f"查询期间：{span}" + (f"（按 {label}）" if label else "") + "。"
+    zh = f"查询期间：{span}" + (f"（按 {label_zh}）" if label_zh else "") + "。"
     if previous and (previous.get("from") or previous.get("to")):
         before = f"{_ddmmyyyy(previous.get('from'))} – {_ddmmyyyy(previous.get('to'))}"
         en += f" Same period last year: {before}."
         zh += f"去年同期：{before}。"
     return en, zh
+
+# ── "Which dates does last week cover?" (ISS-0072) ───────────────────────────
+#
+# Answered "上一个自然周（周一至周日）" with no dates, "19/01/2025 – 25/01/2025" and
+# "16/12/2024 – 22/12/2024" in October 2026, or "ask your system administrator". The
+# dates are the same ones the query layer uses, so they are said by code.
+
+_WHICH_DATES = re.compile(
+    r"哪几天|哪几日|哪些天|哪些日期|哪天到哪天|哪一天到哪一天|几号到几号|几号至几号|从几号|从哪天|到几号|到哪天|"
+    r"什么日期|哪个日期|哪些日子|日期范围|起止日期|时间范围|哪段时间|哪一段时间|什么时间段|"
+    r"which (?:dates?|days?)|what (?:are the |is the )?(?:exact )?(?:dates?|days?)|date range|"
+    r"(?:what|which) period")
+# "本月是什么意思" / "What does last week mean?": of a period the message names only.
+_WHAT_IT_MEANS = re.compile(r"什么意思|指(?:的)?(?:是)?什么|怎么算|\bwhat does\b|\bwhat is\b|\bwhat's\b")
+_BY_WHICH_DATE = re.compile(
+    r"按(?:照)?(?:的)?(?:是)?(?:什么|哪个|哪种|哪一个|哪一种)(?:日期|时间)(?:字段)?|"
+    r"根据(?:什么|哪个)(?:日期|时间)|(?:by|on) (?:which|what) date")
+# What such a question may say besides: anything else in it makes it a question about
+# data ("上周收货的是哪几天？", "Which days last week had receipts?").
+_NOT_A_SUBJECT = re.compile(
+    r"这里|里面|所说|所指|你说|我说|你用|您用|用的|上面|刚才|前面|这些|那些|这个|那个|结果|回答|答案|数字|包括|包含|涵盖|覆盖|"
+    r"具体|到底|究竟|请问|请|指|统计|计算|计|算|怎么|如何|日期|时间|范围|什么|意思|分别|各|"
+    r"[的是从到至在里中吗呢啊按照和又都了一下这那它为有]|"
+    r"\b(?:which|what|dates?|days?|does|do|did|is|are|was|were|the|an?|exact|exactly|here|mean|means|"
+    r"meant|covers?|covered|includes?|included|refers?|to|in|this|that|it|these|those|answer|result|number|total|you|use|"
+    r"used|using|by|on|for|of|and|from|counted|calculated|measured|based|range|period|time|please|tell|me|"
+    r"above|span|run|runs|start|starts|end|ends|as|s)\b")
+_PERIOD_NAMES = {
+    "today": ("Today", "今天"), "yesterday": ("Yesterday", "昨天"),
+    "this_week": ("This week", "本周"), "last_week": ("Last week", "上周"),
+    "this_month": ("This month", "本月"), "last_month": ("Last month", "上个月"),
+    "this_quarter": ("This quarter", "本季度"), "last_quarter": ("Last quarter", "上季度"),
+    "this_year": ("This year", "今年"), "last_year": ("Last year", "去年")}
+_WEEKDAY = (("Monday", "周一"), ("Tuesday", "周二"), ("Wednesday", "周三"), ("Thursday", "周四"),
+            ("Friday", "周五"), ("Saturday", "周六"), ("Sunday", "周日"))
+
+
+def _bare(text: str) -> str:
+    """What the question says besides the period and the asking words."""
+    for p in _SAME_PERIOD_LAST_YEAR:
+        text = re.sub(p, " ", text)
+    for _name, patterns in _CALENDAR_WORDS:
+        for p in patterns:
+            text = re.sub(p, " ", text)
+    for rx in (_BY_WHICH_DATE, _WHICH_DATES, _NOT_A_SUBJECT):
+        text = rx.sub(" ", text)
+    return re.sub(r"[\W_]+", "", text)
+
+
+def asks_which_dates(message: str) -> bool:
+    """Only which dates a period covers (or which date it is counted by) is asked."""
+    text = _fold(message).replace("’", "'")
+    named = bool(calendar_words(message) or same_period_last_year(message))
+    return bool(_WHICH_DATES.search(text) or _BY_WHICH_DATE.search(text)
+                or (named and _WHAT_IT_MEANS.search(text))) and not _bare(text)
+
+
+def _range_words(frm: date, to: date, lang: str, weekday: bool) -> str:
+    def one(d: date) -> str:
+        day = _ddmmyyyy(d.isoformat())
+        if not weekday:
+            return day
+        en, zh = _WEEKDAY[d.weekday()]
+        return f"{day}（{zh}）" if lang == "zh" else f"{day} ({en})"
+    return one(frm) if frm == to else f"{one(frm)} – {one(to)}"
+
+
+def which_dates(message: str, lang: str, today: date,
+                asked_before: dict | None = None) -> str | None:
+    """The dates, or None when nothing says which period is meant. `asked_before` is
+    the query of the last answer over a period: which date it counted by is read from
+    it, and it is the period meant when the message names none."""
+    zh = lang == "zh"
+    words = calendar_words(message)
+    spl = same_period_last_year(message)
+    period = (asked_before or {}).get("period") if isinstance(asked_before, dict) else None
+    period = period if isinstance(period, dict) else {}
+    entity = REGISTRY.get(str((asked_before or {}).get("entity") or "")) if asked_before else None
+    out: list[str] = []
+    if spl:
+        base = {"calendar": words[0]} if words else _base_period(period, today)
+        if base.get("calendar"):
+            frm, to = cq.calendar_range(base["calendar"], -1, today=today)
+        else:
+            back = moved(base, -1)
+            frm, to = date.fromisoformat(back["from"]), date.fromisoformat(back["to"])
+        span = _range_words(frm, to, lang, False)
+        out.append(f"“去年同期”是 {span}。" if zh else f"The same period last year is {span}.")
+    else:
+        for name in words:
+            frm, to = cq.calendar_range(name, today=today)
+            en_name, zh_name = _PERIOD_NAMES[name]
+            span = _range_words(frm, to, lang, name.endswith("week"))
+            so_far = name.startswith("this_")
+            out.append(f"“{zh_name}”是 {span}" + ("（到今天为止）" if so_far else "") + "。" if zh else
+                       f"{en_name} is {span}" + (" (to today)" if so_far else "") + ".")
+    by_asked = bool(_BY_WHICH_DATE.search(_fold(message)))
+    used = _period_of(period, entity, today) if (
+        not words or period.get("calendar") in words or spl) else None
+    if used:
+        first, last, field = used
+        f = field_of(entity, field)
+        by = f.words(lang) if f is not None else None
+        span = _range_words(first, last, lang, False)
+        if out and (first, last) == (frm, to):
+            if by_asked and by:
+                out.append(f"上一个回答按 {by} 统计。" if zh else f"The previous answer counted by {by}.")
+        elif zh:
+            out.append(f"上一个回答的查询期间是 {span}" + (f"，按 {by} 统计。" if by else "。"))
+        else:
+            out.append(f"The previous answer covered {span}" + (f", counted by {by}." if by else "."))
+    elif by_asked and out:
+        out.append("按工厂本地日期计算" + ("，一周从周一到周日。" if any(n.endswith("week") for n in words) else "。")
+                   if zh else "It is worked out in the plant's local dates"
+                   + (", a week running from Monday to Sunday." if any(n.endswith("week") for n in words) else "."))
+    return "".join(out) if zh and out else " ".join(out) or None
+
+
+def _period_of(period: dict, entity: Entity | None, today: date):
+    """(first day, last day, date field) of a query's period, or None."""
+    if entity is None or not period:
+        return None
+    field = period.get("field") or entity.date_field
+    f = field_of(entity, field)
+    try:
+        if period.get("calendar"):
+            frm, to = cq.calendar_range(period["calendar"], int(period.get("shift_years") or 0),
+                                        today=today, whole=bool(f is not None and f.scheduled))
+        elif period.get("from") and period.get("to"):
+            frm, to = (date.fromisoformat(str(period[k])[:10]) for k in ("from", "to"))
+        else:
+            return None
+    except (ValueError, TypeError, cq.QueryRejected):
+        return None
+    return frm, to, field

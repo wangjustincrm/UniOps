@@ -13,6 +13,7 @@ have, a metric over an undeclared field, a link pointing at nothing: all of them
 raise at import time. The alternative is a confusing 422 the first time someone
 happens to ask a question that touches the mistake, which could be months later.
 """
+import re
 from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 from typing import Callable
@@ -143,6 +144,25 @@ class Field:
     # on it is the whole calendar month, not the month to today (ISS-0035);
     # see controlled_query.calendar_range(whole=...).
     scheduled: bool = False
+    # What a person is shown for this field. `label` is written for the planner
+    # and can be a paragraph: cut at its first clause it became "overdue = true =
+    # True" and "For an invoice on a paid" in answers (ISS-0035, ISS-0059).
+    # `short` is the name on the screen, which stays as shown in a Chinese text
+    # too; `zh` is for a field no screen names. Both optional, see words().
+    short: str | None = None
+    zh: str | None = None
+
+    def words(self, lang: str = "en") -> str:
+        """The field's name in text a person reads."""
+        if lang == "zh" and self.zh:
+            return self.zh
+        return self.short or _first_clause(self.label)
+
+
+def _first_clause(label: str) -> str:
+    """The start of a label written for the planner, when no short name is given."""
+    words = " ".join((label or "").split())
+    return re.split(r" \(| —|\. |: |; |, ", words, maxsplit=1)[0].strip().rstrip(".")
 
 
 @dataclass(frozen=True)
@@ -155,6 +175,12 @@ class Metric:
     # different currencies are never added together (ISS-0035). Declared, not
     # inferred from the field kind: quantities are stored as `money` too.
     currency: str | None = None
+    # The metric's name in Chinese: a Chinese answer gave the change under
+    # "Total ordered amount including tax" (ISS-0021).
+    zh: str | None = None
+
+    def words(self, lang: str = "en") -> str:
+        return self.zh if lang == "zh" and self.zh else self.label
 
 
 @dataclass(frozen=True)
@@ -339,6 +365,7 @@ def _build_entity(name: str, spec: dict, models: dict[str, type],
             when_listed=((raw_listed["rule"], " ".join(str(raw_listed["note"]).split()),
                           str(raw_listed["zh"]).strip()) if raw_listed else None),
             scheduled=bool(fspec.get("scheduled")),
+            short=fspec.get("short"), zh=fspec.get("zh"),
         )
     _require(bool(fields), f"{where}: needs at least one field")
 
@@ -430,7 +457,7 @@ def _build_entity(name: str, spec: dict, models: dict[str, type],
                 f"{where}.metrics.{mname}: currency {currency!r} is neither a "
                 f"declared field nor a many-to-one link path")
         metrics[mname] = Metric(fn=fn, field=target, label=mspec.get("label", mname),
-                                currency=currency)
+                                currency=currency, zh=mspec.get("zh"))
 
     links: dict[str, Link] = {}
     for lname, lspec in (spec.get("links") or {}).items():
