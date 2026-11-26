@@ -88,7 +88,9 @@ def test_every_rule_card_is_derived_or_pinned_by_a_test_that_exists():
             if name:
                 assert name in _defined_tests(path), f"{where}: no {name} in {file}"
     # Every card was looked at; only the files of unmounted trees were not.
-    assert all("/tests/" in u or u.endswith(".test.ts") for u in unchecked)
+    # A front-end test is .test.ts or .test.tsx (assistant.answer_tables_sort_and_fold
+    # points at packages/shell/src/assistant/table.test.tsx; found 26/11).
+    assert all("/tests/" in u or u.endswith((".test.ts", ".test.tsx")) for u in unchecked), unchecked
 
 
 def test_rule_ids_are_unique_and_areas_match_their_files():
