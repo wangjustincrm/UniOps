@@ -312,7 +312,7 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
         </div>
       </div>
 
-      <div className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
+      <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
         <Button variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
         <Button size="sm" onClick={onSave}>
           <Check className="h-3.5 w-3.5" />

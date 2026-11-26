@@ -284,7 +284,7 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
         </div>
       </div>
 
-      <div className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
+      <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
         <Button variant="secondary" size="sm" onClick={onCancel}>
           Cancel
         </Button>

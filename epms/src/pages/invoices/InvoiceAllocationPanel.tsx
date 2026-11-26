@@ -276,7 +276,7 @@ export function InvoiceAllocationPanel({ invoice, pos, onSubmit, submitting, def
         )}
         {blockedReason && <span className="text-2xs text-fg-muted">{blockedReason}</span>}
         {/* title on the wrapper: a disabled button fires no hover events */}
-        <span title={blockedReason ?? undefined}>
+        <span data-assistant-clear title={blockedReason ?? undefined}>
           <Button onClick={submit} disabled={!canSubmit || submitting}>
             {submitting ? 'Matching...' : 'Confirm allocation & match'}
           </Button>

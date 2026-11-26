@@ -1824,7 +1824,7 @@ function PoPaCreate() {
           )}
 
           {/* Actions */}
-          <div className="flex justify-end gap-3">
+          <div data-assistant-clear className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => replaceTab('/pa')}>Cancel</Button>
             <Button
               onClick={handleSubmit}

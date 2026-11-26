@@ -966,6 +966,28 @@ async def _gate_facts(port, user, number: str | None,
         "gate", number=number, context=context)
 
 
+# The narrator's "nothing is in the way", under a list that says otherwise. Not "once it
+# is filled in, it can be submitted": a sentence with a condition stays.
+_NOTHING_IN_THE_WAY = [
+    r"^(?!.*\b(?:once|after|before|until|unless|when|if|then|not|cannot|can't|and then)\b).*"
+    r"(?:nothing (?:is |else )?(?:blocking|in the way|prevent\w*|stopping)|no (?:blockers?|obstacles?)\b|"
+    r"can (?:now )?be submitted|ready (?:to submit|to be submitted|for submission)|you can submit)",
+    r"^(?!.*(?:才|后|就|再|先|如果|只要|不能|不可以|不可|还不|无法)).*"
+    r"(?:没有(?:任何|什么)?(?:阻碍|阻挡|障碍)|可以(?:直接|正常)?提交|随时(?:可以)?提交|能(?:够)?(?:直接|正常)提交)"]
+
+
+async def _with_gate_conclusion(text: str, number: str, result: dict, message: str) -> str:
+    """A PR the checks refuse: that it cannot be submitted, and why, is said first and in
+    code (ISS-0269: "nothing is blocking it" over a draft the form refuses). A complete
+    list only — a partial one settles nothing."""
+    failed = [c["message"] for c in result.get("checks") or [] if not c.get("passed") and c.get("message")]
+    if result.get("allowed") or not result.get("complete") or not failed:
+        return text
+    why = "; ".join(m.rstrip(".") for m in failed)
+    said = await _in_language(f"{number} cannot be submitted yet: {why}.", f"{number} 现在还不能提交：{why}。", message)
+    return rule_verdicts.place(text, said, "first", _NOTHING_IN_THE_WAY)
+
+
 async def _answer_gate_question(port, user, body, planned) -> dict:
     """Run the real gates and explain them. No guessing at the reason."""
     doc_type = planned.get("doc_type", "pr")
@@ -1002,7 +1024,7 @@ async def _answer_gate_question(port, user, body, planned) -> dict:
         "narrate_preflight", told.get("usage") or {})
 
     return {
-        "answer": told["text"],
+        "answer": await _with_gate_conclusion(told["text"], number, result, body.message),
         "kind": "preflight",
         "query": None,
         # The receipt for a gate question is the gate list itself.

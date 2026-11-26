@@ -102,6 +102,11 @@ export function Assistant({
   const [busy, setBusy] = React.useState(false)
   const [scope, setScope] = React.useState<string[] | null>(null)
   const marked = useMarked(saved, open)
+  // The examples are for someone with no questions of their own (ISS-0103):
+  // under a Marked list they looked like more marked questions. While that list
+  // is still loading it is not known which applies, so neither is shown yet.
+  const showSuggestions =
+    !saved || (marked.list ? marked.list.items.length === 0 : !!marked.loadError)
   const [showMarked, setShowMarked] = React.useState(false)
   const listRef = React.useRef<HTMLDivElement>(null)
   const inputRef = React.useRef<HTMLTextAreaElement>(null)
@@ -246,18 +251,20 @@ export function Assistant({
               {saved && (
                 <MarkedList marked={marked} disabled={busy} onAsk={send} hideWhenEmpty />
               )}
-              <div className="space-y-1.5">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => send(s)}
-                    className="block w-full rounded-lg border border-line px-3 py-2 text-left text-xs text-fg-secondary transition-colors hover:border-accent hover:bg-accent-soft"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              {showSuggestions && (
+                <div className="space-y-1.5">
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => send(s)}
+                      className="block w-full rounded-lg border border-line px-3 py-2 text-left text-xs text-fg-secondary transition-colors hover:border-accent hover:bg-accent-soft"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

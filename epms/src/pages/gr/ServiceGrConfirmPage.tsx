@@ -388,7 +388,7 @@ export default function ServiceGrConfirmPage() {
       )}
 
       {/* Actions */}
-      <div className="flex items-center justify-between pb-6">
+      <div data-assistant-clear className="flex items-center justify-between pb-6">
         <Link to={`/gr/${gr.id}`}>
           <Button variant="secondary">Cancel</Button>
         </Link>

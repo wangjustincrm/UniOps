@@ -576,7 +576,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
         />
       </FormField>
 
-      <div className="flex items-center justify-end gap-3">
+      <div data-assistant-clear className="flex items-center justify-end gap-3">
         {submitError && <p className="text-sm text-danger-fg" role="alert">{submitError}</p>}
         {!submitError && refError && <p className="text-sm text-danger-fg">{refError}</p>}
         <Button type="submit" size="sm" disabled={isPending} className={cn(isPending && 'cursor-not-allowed')}>

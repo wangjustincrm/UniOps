@@ -295,7 +295,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
             <p className="flex items-center gap-1 text-xs text-danger-fg"><AlertTriangle className="h-3.5 w-3.5" /> The ticked invoices are from different vendors or currencies.</p>
           )}
           {error && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{error}</p>}
-          <Button onClick={submit} disabled={createPa.isPending || missing.length > 0 || mixed} className="gap-2">
+          <Button data-assistant-clear onClick={submit} disabled={createPa.isPending || missing.length > 0 || mixed} className="gap-2">
             <CreditCard className="h-4 w-4" />
             {createPa.isPending ? 'Creating…' : 'Create Direct PA'}
           </Button>

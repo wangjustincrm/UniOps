@@ -4,6 +4,8 @@ Two services hold the gates. epms-api owns the document's field rules; the
 approval engine owns the state machine, budget mode, and approver routing.
 Neither half is the answer on its own, and a person who gets them one at a time
 gets sent around twice — so this endpoint asks both and returns the merged list.
+The PR form's own checks, which no service makes, are in it too (AST-004: the
+same checks the Submit button runs; ISS-0269).
 
 Read-only throughout: nothing here submits anything, and a caller can ask as
 often as it likes.
@@ -15,6 +17,7 @@ from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.crud import pr as pr_crud
 from app.services import approval_client
 from app.services.doc_preflight import field_checks_for
+from app.services.pr_form_checks import pr_form_checks
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -62,7 +65,8 @@ async def preflight(
         {"id": c.id, "layer": c.layer, "passed": c.passed, "message": c.message,
          "fixable_by_user": c.fixable_by_user, "owner": c.owner,
          "fix_route": c.fix_route}
-        for c in field_checks_for(doc_type, doc)
+        for c in [*field_checks_for(doc_type, doc),
+                  *await pr_form_checks(db, doc, user, token)]
     ]
 
     # The engine's half. Its gates are reported even when a field gate already

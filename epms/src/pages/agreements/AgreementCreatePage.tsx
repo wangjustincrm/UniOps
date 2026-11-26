@@ -682,7 +682,7 @@ export default function AgreementCreatePage() {
             <Link to="/agreements">
               <Button variant="ghost">Cancel</Button>
             </Link>
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               {saveError && <p role="alert" className="text-sm text-danger-fg">{saveError}</p>}
               <Button
                 variant="secondary"

@@ -122,7 +122,7 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
           amount={Number(pa.subtotal)} currency={pa.currency} />
       </Card>
 
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => replaceTab(`/pa/${pa.id}`)} disabled={busy}>Cancel</Button>
         <Button variant="secondary" onClick={() => save(false)} disabled={busy || !complete}>
           {updatePa.isPending && !submitting ? 'Saving…' : 'Save Draft'}

@@ -121,7 +121,7 @@ export function InvoiceTotalMatchPanel({ invoice, pos, onSubmit, submitting }: P
         </Card>
       </div>
 
-      <div className="flex justify-end">
+      <div data-assistant-clear className="flex justify-end">
         <Button onClick={submit} disabled={!canSubmit || submitting}>
           {submitting ? 'Matching...' : 'Confirm total-amount match'}
         </Button>

@@ -231,7 +231,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
               className="w-full resize-none" />
           </div>
           {error && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{error}</p>}
-          <Button onClick={submit} disabled={createPa.isPending || selectedIds.length === 0 || currencies.size > 1} className="gap-2">
+          <Button data-assistant-clear onClick={submit} disabled={createPa.isPending || selectedIds.length === 0 || currencies.size > 1} className="gap-2">
             <CreditCard className="h-4 w-4" />
             {createPa.isPending ? 'Creating…' : 'Create Freight PA'}
           </Button>

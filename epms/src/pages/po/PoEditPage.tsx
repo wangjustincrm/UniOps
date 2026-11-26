@@ -478,7 +478,7 @@ export default function PoEditPage() {
             {submitError && (
               <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
             )}
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               <Button variant="secondary" onClick={() => handleSave(false)} disabled={isSubmitting}>
                 Save Draft
               </Button>

@@ -1039,7 +1039,7 @@ export default function PrCreatePage() {
                   {submitError && (
                     <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
                   )}
-                  <div className="flex items-center gap-3">
+                  <div data-assistant-clear className="flex items-center gap-3">
                     <Button type="button" variant="secondary" disabled={isSubmitting} onClick={handleDraftSave}>Save as Draft</Button>
                     <Button type="submit" disabled={!selectedType || isSubmitting || isHardBlock}>
                       {isSubmitting ? 'Submitting…' : 'Submit for Approval'}
@@ -1055,7 +1055,7 @@ export default function PrCreatePage() {
                 <Link to="/pr">
                   <Button variant="secondary">Cancel</Button>
                 </Link>
-                <Button type="submit" disabled>Submit for Approval</Button>
+                <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
               </Card>
             )}
           </div>

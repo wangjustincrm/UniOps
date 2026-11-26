@@ -121,7 +121,7 @@ export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
         </FormField>
       </Card>
 
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => replaceTab(`/pa/${pa.id}`)} disabled={busy}>Cancel</Button>
         <Button variant="secondary" onClick={() => save(false)} disabled={busy || !title.trim()}>
           {updatePa.isPending && !submitting ? 'Saving…' : 'Save Draft'}

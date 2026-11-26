@@ -474,7 +474,7 @@ export default function PoImportedEditPage() {
         </p>
       )}
 
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <BackLink to={`/po/${po.id}`}>
           <Button variant="secondary" type="button">Cancel</Button>
         </BackLink>

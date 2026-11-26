@@ -663,7 +663,7 @@ export default function GrCreatePage() {
           )}
 
           {/* Actions */}
-          <div className="flex items-center justify-between pt-2 pb-6">
+          <div data-assistant-clear className="flex items-center justify-between pt-2 pb-6">
             <Link to="/gr">
               <Button variant="secondary">Cancel</Button>
             </Link>

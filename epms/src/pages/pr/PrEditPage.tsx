@@ -804,7 +804,7 @@ export default function PrEditPage() {
             {submitError && (
               <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
             )}
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               <Button type="button" variant="secondary" disabled={isSubmitting || !title.trim()} onClick={handleSaveDraft}>
                 Save as Draft
               </Button>

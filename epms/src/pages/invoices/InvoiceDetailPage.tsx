@@ -1195,7 +1195,7 @@ export default function InvoiceDetailPage() {
                   {editError}
                 </div>
               )}
-              <div className="flex justify-end gap-3">
+              <div data-assistant-clear className="flex justify-end gap-3">
                 <Button variant="secondary" size="sm" onClick={cancelEdit} disabled={updateInvoice.isPending}>
                   Cancel
                 </Button>

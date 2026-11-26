@@ -86,3 +86,64 @@ describe('Marked questions', () => {
       expect(screen.queryByText(/Could not load your marked questions/)).toBeNull())
   })
 })
+
+describe('Default example questions (ISS-0103)', () => {
+  beforeAll(() => {
+    Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo
+  })
+
+  const EXAMPLES = [
+    'How many purchase orders do we have?',
+    'Top 5 vendors by spend in the last 3 months',
+    'Which invoices are still unmatched?',
+  ]
+  const shown = () => EXAMPLES.filter((e) => screen.queryByText(e) !== null)
+  const one: AssistantSavedList = { items: [{ id: 'q1', question: 'PO-576 status?' }], limit: 10 }
+  const none: AssistantSavedList = { items: [], limit: 10 }
+  const api = (list: AssistantSavedApi['list'], more: Partial<AssistantSavedApi> = {}): AssistantSavedApi =>
+    ({ list, add: vi.fn(), remove: vi.fn(), ...more })
+  const open = (saved?: AssistantSavedApi) => {
+    render(<Assistant ask={vi.fn().mockResolvedValue(reply)} saved={saved} />)
+    fireEvent.click(screen.getByLabelText('Open assistant'))
+  }
+
+  it('are hidden when the user has marked questions', async () => {
+    open(api(vi.fn().mockResolvedValue(one)))
+    await screen.findByText('PO-576 status?')
+    expect(shown()).toEqual([])
+  })
+
+  it('are shown when no question is marked', async () => {
+    open(api(vi.fn().mockResolvedValue(none)))
+    await screen.findByText(EXAMPLES[0])
+    expect(shown()).toEqual(EXAMPLES)
+  })
+
+  it('are shown when the app has no marked questions at all', () => {
+    open()
+    expect(shown()).toEqual(EXAMPLES)
+  })
+
+  it('are shown when the marked list could not be loaded', async () => {
+    open(api(vi.fn().mockRejectedValue(new Error('Failed to fetch'))))
+    await screen.findByText(/Could not load your marked questions/)
+    expect(shown()).toEqual(EXAMPLES)
+  })
+
+  it('do not flash while the marked list is loading', async () => {
+    let arrive: (l: AssistantSavedList) => void = () => {}
+    open(api(() => new Promise<AssistantSavedList>((resolve) => { arrive = resolve })))
+    await screen.findByPlaceholderText('Ask a question…')
+    expect(shown()).toEqual([])
+    await act(async () => { arrive(one) })
+    expect(screen.queryByText('PO-576 status?')).not.toBeNull()
+    expect(shown()).toEqual([])
+  })
+
+  it('come back when the last marked question is unmarked', async () => {
+    open(api(vi.fn().mockResolvedValue(one), { remove: vi.fn().mockResolvedValue(none) }))
+    const x = await screen.findByLabelText('Unmark: PO-576 status?')
+    await act(async () => { fireEvent.click(x) })
+    expect(shown()).toEqual(EXAMPLES)
+  })
+})

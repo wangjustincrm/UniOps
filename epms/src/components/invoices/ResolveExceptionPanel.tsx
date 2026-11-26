@@ -87,7 +87,7 @@ export function ResolveExceptionPanel({ inv, onClose }: { inv: ApiInvoice; onClo
             : 'Failed to resolve exception'}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <Button variant="secondary" size="sm" onClick={onClose} disabled={resolveExceptionMutation.isPending}>Cancel</Button>
         <Button size="sm" onClick={handleResolve} disabled={resolveExceptionMutation.isPending}>
           {resolveExceptionMutation.isPending ? 'Submitting…' : 'Submit Resolution'}

@@ -777,7 +777,7 @@ export default function AgreementEditPage() {
             <Link to={`/agreements/${id}`}>
               <Button variant="ghost">Cancel</Button>
             </Link>
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               {milestonesLoading && (
                 <p className="text-xs text-fg-muted">Loading stages before Save can be used…</p>
               )}

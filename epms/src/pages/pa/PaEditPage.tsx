@@ -1045,7 +1045,7 @@ function PoPaEditPage() {
           )}
 
           {/* Actions */}
-          <div className="flex justify-end gap-3">
+          <div data-assistant-clear className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => replaceTab(`/pa/${id}`)}>Cancel</Button>
             <Button variant="secondary" onClick={() => handleSave(false)} disabled={updatePa.isPending}>
               Save Draft
