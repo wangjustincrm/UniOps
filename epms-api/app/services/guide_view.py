@@ -309,11 +309,15 @@ async def process_steps(doc_type: str, token: str) -> dict:
     steps: list[dict] = []
     over_budget = None
     available = True
+    # Why it could not be read: refused (asking again gives the same) or not
+    # reached (it may be in a minute). ISS-0284.
+    why = "unreachable"
     try:
         status, body = await approval_client.forward(
             "GET", f"/workflows/{doc_type}", token)
         if status >= 400:
             available = False
+            why = "refused" if status < 500 else "unreachable"
         else:
             steps = (body or {}).get("steps", []) if isinstance(body, dict) else []
             over_budget = (body or {}).get("over_budget") if isinstance(body, dict) else None
@@ -334,7 +338,8 @@ async def process_steps(doc_type: str, token: str) -> dict:
 
     return {
         "doc_type": doc_type,
-        "label": PROCESS_LABELS.get(doc_type, doc_type.upper()),
+        # A custom form has no task label of its own in PROCESS_LABELS.
+        "label": "Custom Form" if doc_type == "cfm" else PROCESS_LABELS.get(doc_type, doc_type.upper()),
         **({"engine_rules": [{"id": r["id"], "answer": r["answer"]} for r in engine
                              if r.get("area") == "approval_engine"]}
            if engine is not None else {}),
@@ -349,6 +354,7 @@ async def process_steps(doc_type: str, token: str) -> dict:
             "condition": s.get("condition"),
         } for i, s in enumerate(steps)],
         "steps_available": available,
+        **({} if available else {"steps_unavailable": why}),
         "how_approvals_are_given": approval_rules(),
         # PR only — the over-budget rule as Budget Config stands, from the
         # engine. Without it "现在超预算的审批模式是什么？" had nothing to read

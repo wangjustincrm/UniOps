@@ -56,8 +56,8 @@ TESTER_QUESTIONS = [
     # C2
     ("oa", "I forgot a receipt after submitting. What can I do?",
      ["oa_attachments_only_while_editable"]),
-    ("oa", "I paid in USD on a trip. How do I claim?",
-     ["oa_travel_expense_needs_an_approved_travel_application", "oa_currency"]),
+    # Not the Travel Application gate in front of it (ISS-0262).
+    ("oa", "I paid in USD on a trip. How do I claim?", ["oa_currency"]),
     ("oa", "Why can't I see my Travel Application when I create a Travel Expense?",
      ["oa_travel_application_picker"]),
     ("oa", "Can I claim a refund or a negative amount?", ["oa_negative_lines"]),
@@ -248,9 +248,9 @@ async def test_an_oa_chain_carries_the_claimant_skip_written_by_code(admin_clien
     answer = r.json()["answer"]
     assert answer.startswith("Travel Expense approval chain, as configured now: "
                              "1. Department Manager; 2. Finance BP.")
-    assert "that step is skipped and the claim goes straight on to the next step" in answer
-    assert "Auto-approved (same approver holds both roles)" in answer
-    assert "OA has no Recall or Cancel button" in answer
+    # One sentence, not three whole rules (ISS-0285).
+    assert "Steps that do not apply are skipped, and so is a step only the claimant holds." in answer
+    assert "Auto-approved" not in answer and "Recall" not in answer
     assert "must still approve" not in answer and "always runs;" not in answer
     assert calls == {"plan": 0, "narrate_guide": 0}
 
@@ -270,8 +270,8 @@ async def test_the_planners_oa_process_route_gets_the_same_answer(admin_client, 
     out = await assistant_chat._answer_process(
         assistant_port.of(None, token="t"), {}, SimpleNamespace(message="TRA flow?"), {"doc_type": "tra"}, None)
     assert out["answer"].startswith("Travel Application approval chain")
-    assert "nobody approves their own claim or Travel Application" in out["answer"]
-    assert "OA has no Recall" in out["answer"]
+    assert "so is a step only the claimant holds" in out["answer"]
+    assert "OA has no Recall" not in out["answer"]          # not asked (ISS-0285)
 
 
 async def test_the_oa_rules_area_is_said_by_code(admin_client, monkeypatch):

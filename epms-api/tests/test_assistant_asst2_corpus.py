@@ -171,6 +171,9 @@ SPLIT_WHEN_PASSED = {
 # Passed with a route the code chose — kept.
 ROUTED_WHEN_PASSED = {
     "PR 退回后重新提交会从第一步重新审批吗": {"pinned": ["resubmitted_after_return"]},
+    # Written by code since ISS-0019: the planner's route went on to the PR chain.
+    "能在 Teams 里或者回复邮件来审批吗？": {"pinned": ["approve_only_in_the_system"]},
+    "怎么在 Teams 里审批？怎么回复邮件来审批？": {"pinned": ["approve_only_in_the_system"]},
     "GR 确认超时会升级给谁？":
         {"pinned": ["gr_acknowledgement_reminders", "service_completion_reminders"]},
     "收货确认超时会升级给经理吗？":
@@ -234,7 +237,9 @@ def test_a_passed_question_keeps_its_route(iss, q):
 def test_the_parts_of_a_passed_split_keep_their_routes():
     assert rule_book.pinned_for("我能连续催审批人两次吗？") == ["send_reminder"]
     assert rule_book.pinned_for("PA 能催办吗？") == ["send_reminder"]
-    for part in ("怎么在 Teams 里审批？", "怎么回复邮件来审批？", "我是谁？", "我有哪些角色？"):
+    for part in ("怎么在 Teams 里审批？", "怎么回复邮件来审批？"):
+        assert rule_book.pinned_for(part) == ["approve_only_in_the_system"]        # ISS-0019
+    for part in ("我是谁？", "我有哪些角色？"):
         assert _routes(part) == dict.fromkeys(_routes(part)), part
 
 

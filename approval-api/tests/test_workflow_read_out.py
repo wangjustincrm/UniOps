@@ -45,7 +45,7 @@ async def _config(db, *, mode="fm_gm_opm", workflow_defs=None):
 
 
 @pytest.mark.parametrize("doc_type", ["agr", "exp", "mil", "trv", "tra", "budget_plan",
-                                      "posign", "pa_dir"])
+                                      "posign", "pa_dir", "cfm"])
 async def test_chains_the_assistant_could_not_explain_are_now_served(engine_db_session, doc_type):
     await _config(engine_db_session)
     async with _client() as c:

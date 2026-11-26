@@ -23,6 +23,8 @@ not a default — and it is not a config option on purpose: a settings key is an
 invitation to raise it "just for this one case", and one such case is enough to
 exhaust the shared quota and take invoice OCR down with it.
 """
+import asyncio
+import functools
 import json
 import re
 import logging
@@ -30,6 +32,7 @@ from datetime import date, timezone
 from typing import Any
 
 from app.core.config import settings
+from app.core.ontology import REGISTRY
 from app.core.plant_time import plant_now
 from app.services.controlled_query import _OPS_BY_KIND as cq_ops
 
@@ -1604,7 +1607,7 @@ async def narrate(message: str, query: dict, result: dict) -> dict:
         raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
 
     _log_usage("narrate", resp)
-    text = _reply_text(resp, message)
+    text = _reply_text(resp, message, rows=True)
     return {"text": text, "usage": _usage(resp)}
 
 
@@ -2031,29 +2034,186 @@ async def narrate_guide(message: str, payload: dict) -> dict:
 
 _FIXED_REPLY_SYSTEM = """\
 You pass on a short message the system wrote, to a colleague who asked a
-question in another language.
+question in another language. Call `pass_on` with:
 
-- Write the message in `reply_in`, keeping its meaning exactly. Do not add an
-  explanation, an apology, an offer or a suggestion that is not in it.
-- Document numbers, codes, product names and people's names are identifiers:
-  keep them exactly as written.
-- Reply with the message only.
+- `message`: the message in `reply_in`, keeping its meaning exactly: every
+  sentence of it, every condition and every "not", in the same order, and
+  nothing that is not in it — no explanation, apology, offer or suggestion.
+  Tokens like ⟦1⟧ stand for a figure, an identifier or a name on the screen.
+  Copy each of them, once, where it belongs in the sentence; never translate,
+  change or leave out one. Document numbers, codes, product names and people's
+  names are identifiers: keep them exactly as written.
+- `conclusion`: what the `message` you wrote answers to the question — yes, no,
+  depends, or none when it states no such conclusion.
 """
 
+_FIXED_REPLY_TOOL = {
+    "name": "pass_on",
+    "description": "The message in the colleague's language, and the conclusion it states.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "message": {"type": "string"},
+            "conclusion": {"type": "string", "enum": ["yes", "no", "depends", "none"]},
+        },
+        "required": ["message", "conclusion"],
+    },
+}
 
-async def render_fixed_reply(text: str, question: str, language: str | None) -> dict:
+# What a translation must bring back unchanged: it is taken out of the text
+# before the model sees it, put back after, and missed when it is gone. Left in,
+# "approved with no name" became "without the claimant's name", and a button or
+# "24 hours" could come back as anything (ISS-0262, ISS-0285). Nothing is listed
+# by hand: the names are what the English text itself shows to be one — quoted,
+# a path of pages, in capitals, capitalised inside a sentence — and the labels
+# of the data (columns, statuses).
+_NAME_WORD = r"[A-Z][\w/&%-]*"
+_SMALL_WORD = r"(?:of|and|to|for|as|on|in|by)"
+_PLACE = rf"{_NAME_WORD}(?: (?:{_SMALL_WORD} )?{_NAME_WORD})*"
+_QUOTED = r"[\"“][^\"”\n]{1,160}[\"”]"
+_KEPT_FORMS = (
+    ("quoted", _QUOTED),
+    ("path", rf"{_PLACE}(?: → (?:{_QUOTED}|{_PLACE}))+"),
+    ("identifier", r"\b[A-Z]{2,}[A-Z0-9_]*(?:-[A-Z0-9]+)+\b"),
+    ("date", r"\b\d{4}-[A-Z]{3}-\d{2}(?: \d{2}:\d{2})?\b"),
+    ("label", None),
+    ("name", _PLACE),
+    ("figure", r"\d[\d.,:/-]*\d%?|\d%?"),
+)
+# English words that only begin a sentence: grammar, never part of a name.
+_GRAMMAR = frozenset(
+    "A An The This That These Those It Its He She They We You Your My Our Their I In On At By For From With "
+    "Without Of To Into Under Over After Before Until While During Since When Where Whether Which Who What Why "
+    "How If Once Only Not No Yes Nor Or And But So Then Each Every Any Some All Both One Two Nobody Nothing "
+    "There Here As Because Right Also Either".split())
+_KEPT_TOKEN = re.compile(r"⟦\s*(\d+)\s*⟧")
+# A label longer than this is an explanation, not what a page shows.
+_LABEL_WORDS = 4
+
+
+@functools.lru_cache(maxsize=4)
+def _kept_pattern(labels: frozenset[str]) -> re.Pattern:
+    listed = "|".join(re.escape(x) for x in sorted(labels, key=len, reverse=True))
+    return re.compile("|".join(
+        f"(?P<{kind}>{form})" if form else f"(?P<{kind}>" + (rf"\b(?:{listed})(?!\w)" if listed else r"(?!)") + ")"
+        for kind, form in _KEPT_FORMS))
+
+
+def _page_labels() -> frozenset[str]:
+    """The columns and statuses the data is shown with, of more than one word (a
+    single one is caught by its capital inside a sentence)."""
+    labels: set[str] = set()
+    for entity in REGISTRY.values():
+        labels.add(entity.label)
+        for f in entity.fields.values():
+            labels.add(f.label)
+            labels.update(name for _code, name in f.value_labels)
+    return frozenset(x for x in labels if x and x[0].isupper() and 2 <= len(x.split()) <= _LABEL_WORDS)
+
+
+def _with_tokens(text: str, chinese: bool = False) -> tuple[str, list[str]]:
+    """The text with what must not change as ⟦n⟧, and each ⟦n⟧'s own text."""
+    kept: list[str] = []
+
+    def token(m: re.Match) -> str:
+        said, before = m.group(0), ""
+        if m.lastgroup == "name":
+            starts = re.search(r"(?:^|[.!?:;]\s+|\n\s*(?:[-*•]\s+)?|\*\*|[“\"(])$", text[:m.start()]) is not None
+            words = said.split(" ")
+            if starts:
+                while words and words[0] in _GRAMMAR:
+                    before += words.pop(0) + " "
+                said = " ".join(words)
+                # One capitalised word that begins a sentence may be any word.
+                if len(words) < 2 and not re.fullmatch(r"[A-Z]{2,}s?", said) and not before:
+                    return m.group(0)
+            if not said or said == "I":
+                return m.group(0)
+        if chinese and _has_chinese_term(said):
+            return m.group(0)
+        kept.append(said)
+        return f"{before}⟦{len(kept)}⟧"
+    return _kept_pattern(_page_labels()).sub(token, text), kept
+
+
+def _has_chinese_term(name: str) -> bool:
+    """A role or document with a fixed Chinese name (AST-010): `terms` gives it."""
+    terms = reply_language.TERMS_ZH
+    return name in terms or (name.endswith("s") and name[:-1] in terms)
+
+
+# "1." of a list: kept, but not a figure anyone has to find.
+_LIST_NUMBER = re.compile(r"⟦\s*\d+\s*⟧(?=\.\s)")
+
+
+def _without_tokens(said: str, kept: list[str], chinese: bool = False) -> str | None:
+    """The translation with what was taken out put back — in bold, outside
+    Chinese — or None when a token is missing, changed or there twice."""
+    if sorted(int(n) for n in _KEPT_TOKEN.findall(said)) != list(range(1, len(kept) + 1)):
+        return None
+
+    def put_back(m: re.Match) -> str:
+        own = kept[int(m.group(1)) - 1]
+        in_bold = said[:m.start()].endswith("**") and said[m.end():].startswith("**")
+        listed = own.isdigit() and _LIST_NUMBER.match(said, m.start())
+        return own if chinese or in_bold or listed else f"**{own}**"
+    said = _KEPT_TOKEN.sub(put_back, said)
+    return None if "⟦" in said or "⟧" in said else said
+
+
+_CONCLUSION = re.compile(r"\W*(yes|no|it depends)(?=\s*[.,;:—–-])", re.I)
+
+
+def conclusion_of(text: str) -> str | None:
+    """yes / no / depends when a text written in English opens with one — known
+    without a model — else None."""
+    m = _CONCLUSION.match(text or "")
+    return {"it depends": "depends"}.get(m.group(1).lower(), m.group(1).lower()) if m else None
+
+
+async def render_fixed_reply(text: str, question: str, language: str | None,
+                             conclusion: str | None = None) -> dict:
     """A code-written reply (a refusal, "which document do you mean") in the
     asker's language. Only those replies come here — model-written ones already
-    follow reply_language."""
+    follow reply_language.
+
+    Paragraph by paragraph: one limit for a whole reply cut it off in the middle
+    (ISS-0285), and a long text lost rules on the way (ISS-0262). A paragraph
+    stays in English when its translation was cut, lost a figure, an identifier
+    or a name, or states another conclusion than it does. `conclusion` (yes, no,
+    depends) is the first paragraph's where the caller knows one that its English
+    does not open with; `conclusion` of the result is the first paragraph's as
+    the model reported it — the same word in every language."""
+    paragraphs = text.split("\n\n")
+    known = [conclusion or conclusion_of(paragraphs[0]), *(conclusion_of(p) for p in paragraphs[1:])]
+    said = await asyncio.gather(*(_render_paragraph(p, question, language, c)
+                                  for p, c in zip(paragraphs, known)))
+    usage: dict = {}
+    for one in said:
+        for key, n in one["usage"].items():
+            usage[key] = usage.get(key, 0) + (n or 0)
+    return {"text": "\n\n".join(one["text"] for one in said), "usage": usage,
+            "conclusion": said[0]["conclusion"]}
+
+
+async def _render_paragraph(text: str, question: str, language: str | None, known: str | None) -> dict:
     import anthropic
 
-    payload = {"message": text, "question": question,
+    if not text.strip():
+        return {"text": text, "usage": {}, "conclusion": None}
+    chinese = language == "Chinese (Simplified)"
+    masked, kept = _with_tokens(text, chinese)
+    payload = {"message": masked, "question": question,
                **reply_language.instructions(question)}
     try:
         resp = await _client().messages.create(
             model=MODEL,
-            max_tokens=400,
+            # Enough for the longest script: a character is at most about a token.
+            max_tokens=min(4096, max(400, 2 * len(text))),
+            temperature=0,
             system=reply_language.LANGUAGE_RULES + _FIXED_REPLY_SYSTEM,
+            tools=[_FIXED_REPLY_TOOL],
+            tool_choice={"type": "tool", "name": "pass_on"},
             messages=[{"role": "user",
                        "content": json.dumps(payload, ensure_ascii=False, default=str)}],
         )
@@ -2066,9 +2226,20 @@ async def render_fixed_reply(text: str, question: str, language: str | None) -> 
         raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
 
     _log_usage("render_fixed_reply", resp)
-    return {"text": _reply_text(resp, question),
-            "usage": _usage(resp)}
-
+    out, marker, why = None, None, None
+    got = next((b.input for b in resp.content if b.type == "tool_use" and isinstance(b.input, dict)), {})
+    if getattr(resp, "stop_reason", None) == "max_tokens":
+        why = "cut"
+    else:
+        marker = got.get("conclusion") if got.get("conclusion") in ("yes", "no", "depends", "none") else None
+        out = _without_tokens(strip_markup(str(got.get("message") or "")), kept, chinese)
+        if not out:
+            why = "incomplete"
+        elif known and marker != known:
+            out, why = None, f"of another conclusion ({marker}, not {known})"
+    if why:
+        log.warning("assistant | a code-written paragraph stays in English: its translation was %s", why)
+    return {"text": out or text, "usage": _usage(resp), "conclusion": marker if out else known}
 
 # Tool-call markup the model sometimes writes INTO a text field: one refusal
 # ended "…不在我能查询的数据范围内。\n</explanation>\n</invoke>" and was shown to
@@ -2093,16 +2264,24 @@ _CUT_NOTE = {
 _CUT_NOTE_DEFAULT = ("(The answer was too long and was cut off here. Ask a narrower "
                      "question or for fewer rows; for a list, Export to Excel below "
                      "has all of it.)")
+# An answer in words has no Export to Excel below it (ISS-0285).
+_CUT_TEXT_NOTE = {
+    "Chinese (Simplified)": "（回答过长，在这里被截断了。请把问题问得更具体，或分开来问。）",
+}
+_CUT_TEXT_NOTE_DEFAULT = ("(The answer was too long and was cut off here. Ask a narrower "
+                          "question, or ask its parts one by one.)")
 
 
-def _reply_text(resp: Any, question: str | None = None) -> str:
+def _reply_text(resp: Any, question: str | None = None, rows: bool = False) -> str:
+    """`rows`: the answer lists a query's rows, which Export to Excel has in full."""
     text = strip_markup("".join(b.text for b in resp.content if b.type == "text"))
     if getattr(resp, "stop_reason", None) == "max_tokens":
         # Drop the line that was being written when the limit hit — half a
         # table row or an unclosed **bold** reads as data — and say so.
         head, sep, _ = text.rstrip().rpartition("\n")
         text = (head if sep else text).rstrip()
-        note = _CUT_NOTE.get(reply_language.detect(question or ""), _CUT_NOTE_DEFAULT)
+        notes, default = (_CUT_NOTE, _CUT_NOTE_DEFAULT) if rows else (_CUT_TEXT_NOTE, _CUT_TEXT_NOTE_DEFAULT)
+        note = notes.get(reply_language.detect(question or ""), default)
         text = f"{text}\n\n{note}"
     return text
 

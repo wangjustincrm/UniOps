@@ -522,7 +522,7 @@ modules:
         title.
       - >-
         Whether a new task emails the person it is assigned to is also a
-        setting, per kind of task (Admin → Notification Settings → Task
+        setting, per kind of task (Portal → Admin → Notification Settings → Task
         Notifications): off, sent the moment the task is created, or listed in
         a once-a-day digest of that person's open tasks. It covers tasks from
         every module, applies to tasks created after it is changed, and someone

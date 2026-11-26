@@ -12,7 +12,7 @@ import functools
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from app.services import assistant_port
 
@@ -39,6 +39,10 @@ class Verdict:
     drops: tuple[str, ...] = field(default_factory=tuple)
 
 
+# A service updated before this one may say more of a verdict than is known here.
+_VERDICT_FIELDS = frozenset(f.name for f in fields(Verdict))
+
+
 class Book:
     def __init__(self, raw: dict):
         self.areas: list[dict] = raw["areas"]
@@ -50,7 +54,8 @@ class Book:
 
     @functools.cached_property
     def verdicts(self) -> tuple[Verdict, ...]:
-        return tuple(Verdict(**{**v, "asks": tuple(tuple(g) for g in v["asks"]),
+        return tuple(Verdict(**{**{k: x for k, x in v.items() if k in _VERDICT_FIELDS},
+                                "asks": tuple(tuple(g) for g in v["asks"]),
                                 "unless": tuple(v["unless"]), "drops": tuple(v["drops"])})
                      for v in self._raw["verdicts"])
 
@@ -64,7 +69,8 @@ class Book:
         if "oa" in (self._raw.get("missing") or ()):
             # Not "no OA rule answers that": they could not be read.
             raise assistant_port.DataUnavailable("oa")
-        return {c["id"]: {**c, "match": tuple(re.compile(p, re.I) for p in c["match"])}
+        return {c["id"]: {**c, "match": tuple(re.compile(p, re.I) for p in c["match"]),
+                          "match_last": tuple(re.compile(p, re.I) for p in c.get("match_last") or ())}
                 for c in self._raw["matched"]}
 
 

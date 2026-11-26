@@ -658,6 +658,13 @@ function Evidence({ reply }: { reply: AssistantReply }) {
                 : reply.kind === 'document_chain'
                   ? `${s?.document ?? 'document'} — chain of ${plural(s?.documents ?? 0, 'document')}${
                       s?.complete === false ? ' (some not visible to you)' : ''}`
+                : reply.kind === 'process'
+                  // An approval chain or the rules: no query ran (ISS-0284).
+                  ? `approval chain — ${s?.process ?? 'process'}${
+                      s?.complete === false ? ' (not all could be read)' : ` — ${plural(s?.steps ?? 0, 'step')}`}`
+                : reply.kind === 'rules'
+                  ? `${s?.areas?.length ? `${s.areas.join(', ')} — ` : ''}${plural(s?.rules ?? 0, 'rule')}${
+                      s?.complete === false ? ' (some could not be read)' : ''}`
                 : `${s?.entity ?? 'query'} — ${
                     // "100 of 486 rows" — 100 alone read as the total (ISS-0013).
                     s?.truncated && s?.total_rows != null

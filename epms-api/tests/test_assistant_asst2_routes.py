@@ -205,7 +205,10 @@ async def test_gr_escalation_asked_with_other_questions(admin_client, monkeypatc
         {"kind": "cannot", "reason": "too_ambiguous", "explanation": "email"}])
     body = (await admin_client.post(CHAT, json={
         "message": "怎么在 Teams 里审批？怎么回复邮件来审批？GR 确认超时会升级给谁？"})).json()
-    assert len(calls["plan"]) == 2
+    # Teams and email are answered by code too since ISS-0019 (25/11): the
+    # planner's route added a PR approval chain.
+    assert len(calls["plan"]) == 0
+    assert body["parts"][0]["answer"].startswith("审批、退回和拒绝只能在 UniOps 系统里做")
     gr = body["parts"][2]["answer"]
     assert "GR Notification SLA" in gr and "Service GR SLA" in gr and "部门经理" in gr
     assert "没有关于" not in gr and "{" not in gr

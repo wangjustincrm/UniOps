@@ -177,10 +177,51 @@ async def test_a_chain_is_the_engines_under_the_callers_token(requester_client, 
     assert engine[0] == [(f"{settings.approval_engine_url}/workflows/exp", requester_client.headers["Authorization"])]
 
 
-@pytest.mark.parametrize("bad", [httpx.Response(400, json={"detail": "x"}), httpx.Response(503), httpx.Response(200, text="not json"),
-                                 httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
-async def test_a_chain_that_cannot_be_read_is_said_to_be(requester_client, enabled, engine, bad):
+@pytest.mark.parametrize("bad,why", [
+    (httpx.Response(400, json={"detail": "x"}), "refused"), (httpx.Response(503), "unreachable"),
+    (httpx.Response(200, text="not json"), "unreachable"),
+    (httpx.ConnectError("refused"), "unreachable"), (httpx.ReadTimeout("slow"), "unreachable")])
+async def test_a_chain_that_cannot_be_read_is_said_to_be(requester_client, enabled, engine, bad, why):
+    """… and whether asking again may help (ISS-0284)."""
     engine[1]["next"] = bad
     r = await requester_client.post(URL + "process", json={"doc_type": "tra"})
     assert r.status_code == 200
-    assert r.json() == {"doc_type": "tra", "label": "Travel Application", "steps": [], "steps_available": False}
+    assert r.json() == {"doc_type": "tra", "label": "Travel Application", "steps": [], "steps_available": False,
+                        "steps_unavailable": why}
+
+
+async def test_a_custom_form_chain_has_its_name(requester_client, enabled, engine):
+    r = await requester_client.post(URL + "process", json={"doc_type": "cfm"})
+    assert r.json()["label"] == "Custom Form"
+
+
+# ── The cards in Chinese (ISS-0285: no model translates them) ────────────────
+
+def test_every_card_is_written_in_chinese_with_the_same_settings():
+    for c in CARDS:
+        assert c.get("title_zh") and c.get("answer_zh"), c["id"]
+        assert set(re.findall(r"\{([a-z_]+?)(?:_zh)?\}", c["answer_zh"])) == set(
+            re.findall(r"\{([a-z_]+)\}", c["answer"])), c["id"]
+        if c["provenance"] == "derived":
+            assert c.get("fallback_zh") and "{" not in c["fallback_zh"], c["id"]
+
+
+async def test_filled_gives_the_chinese_text_with_its_settings(requester_client, enabled, policy, monkeypatch):
+    async def values(name, token):
+        return {"oa_reminder": {"hours": 24}, "oa_email_policy": {
+            **{f"approve_{t}": "no email" for t in ("exp", "mil", "trv", "tra")},
+            **{f"approve_{t}_zh": "不发邮件" for t in ("exp", "mil", "trv", "tra")}}}[name]
+    monkeypatch.setattr(assistant_answers, "_epms_values", values)
+    filled, missing = (await requester_client.post(URL + "rules_filled", json={
+        "ids": [c["id"] for c in CARDS]})).json()
+    assert missing == [] and all(f["answer_zh"] for f in filled)
+    said = " ".join(f["answer_zh"] for f in filled)
+    assert "早餐 11.10、午餐 22.20" in said and "过去 24 小时内" in said and "一般费用报销单，不发邮件" in said
+    assert not re.search(r"\{[a-z_]+\}", said)
+
+
+async def test_an_epms_without_the_chinese_words_leaves_the_english(requester_client, enabled, policy, epms):
+    """EPMS not updated yet: its values have no _zh, and the card still stands."""
+    (got,), missing = (await requester_client.post(
+        URL + "rules_filled", json={"ids": ["oa_task_emails"]})).json()
+    assert missing == [] and "sends sent at once" in got["answer"] and "answer_zh" not in got

@@ -86,7 +86,7 @@ rules:
       - PO 签署可以被拒绝吗？
       - can a PO sign-off be rejected
     answer: >
-      No. A PO sign-off has no Reject: a signer can only Sign, or Return it to
+      A PO sign-off has no Reject: a signer can only Sign, or Return it to
       the person who raised it, who can fix and resubmit it. Resubmitting
       clears the signatures already given, so every step signs again.
     enforced_in: "epms-api app/api/v1/po_signoff.py (submit / sign / return / note routes only); clear_signatures on resubmit after return"
@@ -99,7 +99,7 @@ rules:
       - PO 签署完成后 PO 的状态会变吗？
       - does the PO status change after sign-off
     answer: >
-      No. Sign-off is a separate approval with its own status; completing it
+      Sign-off is a separate approval with its own status; completing it
       does not change the PO's own status. When the last step signs, the PO
       PDF is regenerated with the signatures and a completion email is sent.
     enforced_in: "approval-api engine _DOC_META['posign'] (signoff_status column, not in _POST_APPROVE); epms-api app/api/v1/po_signoff.py sign (PDF regenerated)"
@@ -165,10 +165,10 @@ rules:
       - is Incoterms required on a PO
       - where are the Incoterms codes set up
     answer: >
-      Yes on an NC raw-material / packaging order: Edit Details cannot be
-      saved without an Incoterms code, because it decides whether freight and
+      On an NC raw-material / packaging order Incoterms is required: Edit
+      Details cannot be saved without an Incoterms code, because it decides whether freight and
       customs invoices are expected. Milk orders do not need one. The code is
-      picked from the list in Admin → Incoterms Settings, where a System Admin
+      picked from the list in EPMS → Admin → Incoterms Settings, where a System Admin
       sets for each code whether it needs freight and customs; a code can be
       deactivated there but not removed. The named place (e.g. "Arbuckle,
       CA") is a separate, optional field. NC has no Incoterms field, so it is

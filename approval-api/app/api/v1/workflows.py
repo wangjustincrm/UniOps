@@ -14,8 +14,10 @@ router = APIRouter(prefix="/workflows", tags=["workflows"])
 _DOC_TYPES = ("pr", "po", "pa", "vms_visit", "posign")
 # What the per-type read-out can describe: every document type the engine runs
 # a chain for. Wider than _DOC_TYPES, which the single-step lookup below keeps.
+# cfm: the custom forms' default chain (OA.md 7.1, ISS-0284). A form's own
+# cfm_<code> chain is not read out: which codes exist is OA's to say.
 _READ_OUT_TYPES = ("pr", "po", "posign", "agr", "pa", "pa_frt", "pa_dir", "exp", "mil",
-                   "trv", "tra", "budget_plan", "vms_visit")
+                   "trv", "tra", "cfm", "budget_plan", "vms_visit")
 
 
 @router.get("", response_model=AllWorkflowDefs)

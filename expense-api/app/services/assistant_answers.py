@@ -82,9 +82,9 @@ async def _rules_filled(c: Caller, ids: Ids):
 
 # ── Approval chains ──────────────────────────────────────────────────────────
 
-# As epms-api's guide_view names them; a custom form has no name of its own there.
+# As epms-api's guide_view names them.
 _PROCESSES = {"exp": "Expense Claim", "mil": "Mileage Claim", "trv": "Travel Expense",
-              "tra": "Travel Application", "cfm": "CFM"}
+              "tra": "Travel Application", "cfm": "Custom Form"}
 
 
 @serves("process", scoped=False, remote=True)
@@ -93,12 +93,16 @@ async def _process(c: Caller, doc_type: Literal["exp", "mil", "trv", "tra", "cfm
     token. Steps marked conditional are skipped per claim, so it is the shape of the
     process rather than a promise about any one claim."""
     steps, available = [], True
+    # Why it could not be read: the engine would not serve it (asking again gives the
+    # same), or could not be reached (it may in a minute). ISS-0284.
+    why = "unreachable"
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             r = await client.get(f"{settings.approval_engine_url}/workflows/{doc_type}",
                                  headers={"Authorization": f"Bearer {c.token}"})
         if r.status_code >= 400:
             available = False
+            why = "refused" if r.status_code < 500 else "unreachable"
         else:
             steps = r.json().get("steps") or []
     except (httpx.HTTPError, ValueError, AttributeError):
@@ -111,4 +115,5 @@ async def _process(c: Caller, doc_type: Literal["exp", "mil", "trv", "tra", "cfm
                    "conditional": bool(s.get("conditional")), "condition": s.get("condition")}
                   for n, s in enumerate(steps, start=1)],
         "steps_available": available,
+        **({} if available else {"steps_unavailable": why}),
     }

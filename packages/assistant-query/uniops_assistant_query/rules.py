@@ -45,6 +45,15 @@ def normalise(text: str | None) -> str:
 _CJK_GAP = re.compile(r"(?<=[^\x00-\x7f])\s+(?=[^\x00-\x7f])")
 
 
+def normalise_zh(text: str | None) -> str:
+    """As normalise; a folded line break after a Chinese character or mark is no
+    space ("Waiting、 Returned")."""
+    return _ZH_MARK_GAP.sub("", _CJK_GAP.sub("", normalise(text)))
+
+
+_ZH_MARK_GAP = re.compile(r"(?<=[，。、；：！？（）“”])\s+")
+
+
 def _public(card: dict) -> dict:
     out = {"id": card["id"], "answer": normalise(card.get("answer"))}
     if card.get("topic"):
@@ -113,7 +122,7 @@ class RuleSet:
                     "id": v["id"], "area": path.stem, "rule": v["rule"],
                     "asks": [[str(t) for t in group] for group in v.get("asks") or ()],
                     "unless": [str(t) for t in v.get("unless") or ()],
-                    "says_en": normalise(says.get("en")), "says_zh": normalise(says.get("zh")),
+                    "says_en": normalise(says.get("en")), "says_zh": normalise_zh(says.get("zh")),
                     "place": v.get("place") or "first", "route": v.get("route") or "rules",
                     "derive": v.get("derive"), "drops": [str(x) for x in v.get("drops") or ()],
                     "test": list(v.get("test") or ()),
@@ -150,10 +159,20 @@ class RuleSet:
                 out.append(r)
                 continue
             try:
-                out.append({**r, "answer": r["answer"].format(**await read.of(src["derive"]))})
+                values_read = await read.of(src["derive"])
+                got = {**r, "answer": r["answer"].format(**values_read)}
             except Exception:  # noqa: BLE001 — one unreadable setting must not lose the rest
                 log.exception("assistant: could not derive rule %s", r["id"])
                 unavailable.append(r["id"])
+                continue
+            if "answer_zh" in r:
+                try:
+                    got["answer_zh"] = r["answer_zh"].format(**values_read)
+                except (KeyError, IndexError):
+                    # The service that gives the values has no Chinese words for one yet:
+                    # the English answer still stands.
+                    del got["answer_zh"]
+            out.append(got)
         return out, unavailable
 
     def _known(self, rule_id: str) -> dict:
@@ -163,9 +182,11 @@ class RuleSet:
 
     async def filled(self, ids: list[str], values: Values) -> tuple[list[dict], list[str]]:
         """These cards' answers with their settings filled in, and the ids whose
-        settings could not be read."""
+        settings could not be read. A card written in Chinese as well has `answer_zh`."""
         return await self.resolve(
-            [{"id": i, "answer": normalise(self._known(i)["answer"])} for i in ids], values)
+            [{"id": i, "answer": normalise(self._known(i)["answer"]),
+              **({"answer_zh": normalise_zh(self._known(i)["answer_zh"])}
+                 if self._known(i).get("answer_zh") else {})} for i in ids], values)
 
     async def build(self, area_list: list[str], values: Values,
                     remote_rules: Callable[[], Awaitable[list[dict] | None]] | None = None) -> dict:
@@ -197,7 +218,8 @@ class RuleSet:
         parts, unavailable, read = [], [], _Read(values)
         for rid in rule_ids:
             src = self._known(rid)
-            text = normalise((src.get("says") or {}).get(lang))
+            text = (src.get("says") or {}).get(lang)
+            text = normalise(text)
             if lang == "zh":
                 # A folded line break between two Chinese characters is not a space.
                 text = _CJK_GAP.sub("", text)
@@ -225,8 +247,14 @@ class RuleSet:
             "said_when": [{"area": a, "pattern": pattern, "id": c["id"]} for a, c in self.all_cards()
                           for pattern in c.get("said_when") or ()],
             "verdicts": [{k: x for k, x in v.items() if k != "test"} for v in self.verdicts],
+            # Past `fallback`: not known to an assistant that has not been updated, and
+            # not given by a service that has not.
             "matched": [{"area": self._matched_area, "id": c["id"], "title": c.get("title") or c["id"],
-                         "match": list(c.get("match") or ()), "fallback": normalise(c.get("fallback"))}
+                         "match": list(c.get("match") or ()), "fallback": normalise(c.get("fallback")),
+                         "title_zh": c.get("title_zh") or "", "fallback_zh": normalise_zh(c.get("fallback_zh")),
+                         "match_last": list(c.get("match_last") or ()),
+                         "opens": [{k: str(o[k]) for k in ("when", "unless", "en", "zh") if o.get(k)}
+                                   for o in c.get("opens") or ()]}
                         for c in matched],
         }
 

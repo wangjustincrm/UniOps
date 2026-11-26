@@ -291,6 +291,13 @@ async def _in_language(english: str, chinese: str, message: str) -> str:
         return english
 
 
+# More than one question in a message: a question mark with more after it, or a
+# second question word after a comma ("…, and what happens to pending PRs?").
+_ANOTHER_QUESTION = re.compile(
+    r"[?？]\s*\S|[,，;；]\s*(?:and\s+)?(?:how|what|where|who|when|which|why)\b|"
+    r"(?:并且|还有|另外|以及|同时).{0,10}(?:怎么|哪里|在哪|谁|什么|如何)", re.I)
+
+
 async def _chat(body: ChatRequest, port, user: dict,
                 part: dict | None = None) -> dict:
     """Answer one question. A question with a verdict (services/rule_verdicts)
@@ -305,7 +312,22 @@ async def _chat(body: ChatRequest, port, user: dict,
         return await _answer_oa(port, body, user)
     verdict = rule_verdicts.match(body.message)
     said = await rule_verdicts.sentences(verdict, port) if verdict else None
-    if verdict and verdict.route == "rules":
+    # Another question beside the verdict's ("…还要走超预算审批吗？这个在哪里改？"): the
+    # verdict alone would answer only its own, so the area's rules answer the
+    # message, the verdict first (found 26/11).
+    alone = bool(verdict and verdict.route == "alone"
+                 and not _ANOTHER_QUESTION.search((body.message or "").strip()))
+    if alone:
+        # The verdict is the whole answer: the narrator's body under it said the
+        # opposite of its opening on every attempt (ISS-0025).
+        area = next((a for a in rule_book.catalogue() if a["area"] == verdict.area),
+                    {"area": verdict.area, "label": verdict.area})
+        return {"answer": "", "kind": "rules", "query": None, "_verdict": said,
+                "rules": {"areas": [{"area": area["area"], "label": area["label"],
+                                     "rules": [{"id": verdict.rule, "answer": said["en"]}]}],
+                          "unavailable": []},
+                "sources": {"rules": 1, "areas": [area["label"]], "complete": True}}
+    if verdict and verdict.route in ("rules", "alone"):
         actor = _uuid.UUID(str(user.get("sub"))) if user.get("sub") else None
         out = await _answer_rules(port, body, [verdict.area], actor, conclusion=said)
     else:
@@ -1789,23 +1811,30 @@ async def _rules_instead(port, body, actor) -> dict | None:
 # answers it; the reply is written here from the rule cards. The model is used
 # only for an OA question no card answers, and what it says then is guarded.
 
+def _oa_said(message: str, said: list[tuple[str, str | None]]) -> dict:
+    """An OA reply the code wrote, its paragraphs in both languages: the Chinese
+    ones for a Chinese question — nothing then is translated by a model
+    (ISS-0262, ISS-0285) — else the English ones, as a fixed reply. A paragraph
+    with no Chinese (an OA service not updated yet) makes it the English."""
+    if code_answers.lang_of(message) == "zh" and all(zh for _, zh in said):
+        return {"answer": "\n\n".join(zh for _, zh in said)}
+    return {"_fixed_text": True, "answer": "\n\n".join(en for en, _ in said)}
+
+
 async def _answer_oa(port, body, user) -> dict:
     message = body.message
     nums = oa_guide.numbers(message)
-    said: list[str] = []
+    said: list[tuple[str, str | None]] = []
     if nums:
         said.append(oa_guide.not_readable(nums))
-    chains = oa_guide.process_types(message)
+    if chains := oa_guide.process_types(message):
+        return await _answer_oa_chains(port, body, chains, before=said)
     ids = oa_guide.pick(message)
-    if chains:
-        chain = await _answer_oa_chains(port, body, chains, extra=ids)
-        if said:
-            chain["answer"] = "\n\n".join(said + [chain["answer"]])
-        return chain
     picked = await oa_guide.cards(port, ids[:oa_guide.MAX_CARDS])
-    said += [c["answer"] for c in picked]
+    said += [(c["answer"], c["answer_zh"])
+             for c in (picked if said else oa_guide.with_opening(picked, message))]
     if said:
-        return {"_fixed_text": True, "answer": "\n\n".join(said),
+        return {**_oa_said(message, said),
                 "kind": "rules", "query": None,
                 "rules": {"areas": [{"area": oa_guide.AREA, "rules": picked}]},
                 "sources": {"rules": len(picked), "areas": ["OA"], "oa_rules": ids,
@@ -1819,29 +1848,33 @@ async def _answer_oa(port, body, user) -> dict:
         raise HTTPException(status_code=503, detail=str(exc))
     actor = _uuid.UUID(str(user.get("sub"))) if user and user.get("sub") else None
     await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
-    text = oa_guide.guarded(told["text"])
-    return {"answer": text, "_fixed_text": text != told["text"],
-            "kind": "rules", "query": None, "rules": rules,
+    if oa_guide.acceptable(told["text"]):
+        said_so = {"answer": told["text"], "_fixed_text": False}
+    else:
+        said_so = _oa_said(message, [(oa_guide.what_i_can_answer(),
+                                      oa_guide.what_i_can_answer_zh())])
+    return {**said_so, "kind": "rules", "query": None, "rules": rules,
             "sources": {"rules": sum(len(a["rules"]) for a in rules["areas"]),
                         "areas": ["OA"], "complete": not rules["unavailable"]}}
 
 
 async def _answer_oa_chains(port, body, doc_types: list[str],
-                            extra: list[str] = ()) -> dict:
-    """OA approval chains, written by code: the engine's steps, then OA's
-    approval facts — the claimant never approves and their only step is
-    skipped (OA.md §7.1, WF-SELF-001), one approver on two steps approves
-    once, OA has no Recall. The engine's general rules are not given here:
-    "a requester who is also the first approver must still approve" and
-    "the submitter can recall" are EPMS's, and were said of OA (ISS-0213)."""
+                            before: list[tuple[str, str | None]] = ()) -> dict:
+    """OA approval chains, written by code: the engine's steps and one sentence
+    on the steps that are skipped (OA.md §7.1, WF-SELF-001). Three whole rules
+    used to follow every chain, and only its first line answered the question
+    (ISS-0285): a rule card is added when the question asks for it. The
+    engine's general rules are not given here: "a requester who is also the
+    first approver must still approve" and "the submitter can recall" are
+    EPMS's, and were said of OA (ISS-0213)."""
     processes = [await port.ask("process", doc_type=dt) for dt in doc_types]
-    facts = list(oa_guide.CHAIN_FACTS) + [i for i in extra if i not in oa_guide.CHAIN_FACTS]
-    picked = await oa_guide.cards(port, facts[:len(oa_guide.CHAIN_FACTS) + 2])
-    answer = "\n\n".join([oa_guide.chain_text(p) for p in processes]
-                           + [c["answer"] for c in picked])
-    return {"_fixed_text": True, "answer": answer, "kind": "process", "query": None,
+    picked = await oa_guide.cards(port, oa_guide.pick_beside_a_chain(body.message))
+    chains = [(oa_guide.chain_text(p), oa_guide.chain_text(p, chinese=True)) for p in processes]
+    said = [*before, *chains, *oa_guide.chain_notes(processes),
+            *((c["answer"], c["answer_zh"]) for c in picked)]
+    return {**_oa_said(body.message, said), "kind": "process", "query": None,
             "process": processes[0] if len(processes) == 1 else processes,
-            "sources": {"process": ", ".join(p["label"] for p in processes),
+            "sources": {"process": ", ".join(oa_guide.label_of(p) for p in processes),
                         "steps": sum(len(p["steps"]) for p in processes),
                         "complete": all(p["steps_available"] for p in processes),
                         "oa_rules": [c["id"] for c in picked]}}

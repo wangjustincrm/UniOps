@@ -23,7 +23,14 @@ area file of the rule it rests on (app/knowledge/rules/<area>.yaml,
            verdict. last: added under the reply (a "must also say").
   route    rules (default): the question is answered from this area's rules
            whatever the planner would have picked. keep: the planner's route
-           answers and the verdict is placed on its reply.
+           answers and the verdict is placed on its reply. alone: the sentence
+           is the whole answer, and no model adds to it.
+  drops    patterns of the sentences that say the opposite, in English and in
+           Chinese: the narrator's that match one are taken out of the body.
+           The opening alone did not stop "已经提交的请购单不会受影响" further
+           down (ISS-0025). A pattern must leave a true sentence of the rule
+           standing: what it says of another case is kept out of it by its
+           `(?!…)`.
   derive   optional rule_facts function (EPMS) whose values fill the
            sentence's {placeholders}, as for a derived card.
 
@@ -38,7 +45,7 @@ from app.services import rule_book
 from app.services.rule_book import Verdict
 
 PLACES = ("first", "last")
-ROUTES = ("rules", "keep")
+ROUTES = ("rules", "keep", "alone")
 
 
 def verdicts() -> tuple[Verdict, ...]:
@@ -79,7 +86,8 @@ def match(message: str) -> Verdict | None:
     goes to the first declared."""
     if not message or names_a_document(message):
         return None
-    lowered = " ".join(message.lower().split())
+    # A typed ’ is the ' the terms are written with ("hasn’t arrived").
+    lowered = " ".join(message.lower().replace("’", "'").split())
     squeezed = "".join(lowered.split())
     best = None
     for v in verdicts():

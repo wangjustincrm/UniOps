@@ -54,6 +54,11 @@ export interface AssistantSources {
   status?: string | null
   steps?: number
   events?: number
+  /** The kind(s) of document an approval-chain answer described. */
+  process?: string
+  /** How many rules a rules answer was read from, and their areas. */
+  rules?: number
+  areas?: string[]
 }
 
 export type AssistantKind =
@@ -61,6 +66,8 @@ export type AssistantKind =
   | 'preflight'
   | 'workflow'
   | 'document_types'
+  | 'process'
+  | 'rules'
   | 'modules'
   | 'report_lineage'
   | 'producible'

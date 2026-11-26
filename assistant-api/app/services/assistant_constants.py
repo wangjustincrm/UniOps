@@ -198,10 +198,11 @@ PO_ACTIONS = ("create_pa", "create_gr", "submit_signoff")
 
 CANNOT_PREPAY_PATTERNS = (
     r"不(可以|能|支持|允许)\S{0,6}(预付|建)", r"无法\S{0,6}(预付|建)",
-    r"(需要|必须|得|应该?)先?\S{0,12}(设置|设定|配置|填写?)",
+    # "不需要先设置" says the opposite, and 应该? also took the 应 of 供应商 (found 26/11).
+    r"(?<![不无])(?<!不用)(?<!不是)(?<!并非)(?<!不一定)(?<!未必)(需要|必须|得先|应该|应当)先?\S{0,12}(设置|设定|配置|填写?)",
     r"没有\S{0,6}预付(款)?(政策|策略|条款)",
     r"\b(cannot|can't|can not|not be able to|not allowed to)\b[^.]{0,30}\bprepa",
-    r"\b(must|needs? to|has to|have to)\b[^.]{0,20}\bset\b",
+    r"(?<!not )(?<!n't )(?<!no )\b(must|needs? to|has to|have to)\b[^.]{0,20}\bset\b",
     r"\bno prepayment (policy|terms)\b",
 )
 CAN_PREPAY_PATTERNS = (
