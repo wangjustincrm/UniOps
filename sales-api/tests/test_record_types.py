@@ -11,6 +11,7 @@ from app.domain import status
 from app.models.config import Item, Partner
 from app.models.documents import Document
 from app.models.invoices import Invoice, InvoiceLine
+from app.models.lots import LotRow
 from app.models.orders import Order, OrderLine
 from app.models.shipments import Shipment
 from app.models.stock import StockCount
@@ -33,6 +34,7 @@ EXPECTED = {
     "sales.partner": (Partner, "Partner", "sales.read", "sales.config", None, "code", "str"),
     "sales.item": (Item, "Item", "sales.read", "sales.config", None, "item_code", "str"),
     "sales.stock_count": (StockCount, "Stock count", "sales.read", "sales.inventory.adjust", None, "id", "int"),
+    "sales.lot": (LotRow, "Lot", "sales.read", None, None, "lot", "str"),  # the lot, named by its number
 }
 
 

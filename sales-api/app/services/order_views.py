@@ -130,8 +130,8 @@ ORDER_STATE_SQL = case(
 class OrderRepository(Repository[Order]):
     model = Order
     # Its own Order ref is a link too (to the order's tab), as an order ref is in every other list (user 2026-11-27).
-    refs = {"parent_order_id": Ref("order"), "source_reference": Ref("order", "id")}
-    detail_refs = ("item", "lot")  # its lines name items; its packing, lots
+    refs = {"parent_order_id": Ref("sales.order"), "source_reference": Ref("sales.order", "id")}
+    detail_refs = ("sales.item", "sales.lot")  # its lines name items; its packing, lots
 
     def base_query(self):
         """An order as the Orders pages show it: with its facts (models/orders.py order_fact)."""
@@ -341,7 +341,7 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
     repo_cls = OrderRepository
     read_schema = OrderRead
     read_permission = READ
-    record_type = "order"  # a page of its own (platform/record_types.py)
+    record_type = "sales.order"  # a page of its own (platform/record_types.py)
     # Everyone who sees Orders may export them (user 2026-11-24); the full export is the list's fields and whatever else
     # the page or a view of it shows (tests/test_list_resources.py: never less than the page).
     resource = Resource(path="/orders", detail=OrderDetail, timeline=TIMELINES["order"], attachments=RECORDS["order"], actions=lambda: _order_actions(),

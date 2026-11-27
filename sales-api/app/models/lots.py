@@ -16,6 +16,7 @@ from app.models.config import Partner
 from app.models.orders import Order, OrderLine
 from app.models.shipments import Shipment, ShipmentRow
 from app.platform.clock import business_date_sql
+from app.platform.records import Record
 
 
 def _ship_to(key: str):
@@ -59,8 +60,9 @@ def _trace(*extra):
 _TRACE = _trace().subquery("sales_lot_trace")
 
 
-class LotRow(Base):
-    """One 945 row as a recall sees it (columns: _TRACE's labels)."""
+class LotRow(Record, Base, record_type="sales.lot", label="Lot", read="sales.read", write=None, key_field="lot"):
+    """One 945 row as a recall sees it (columns: _TRACE's labels). The record type is the lot itself: a lot is named
+    by its number, and these are the rows that carry it (so `lot` is not unique per row)."""
     __table__ = _TRACE
     __mapper_args__ = {"primary_key": [_TRACE.c.id]}
 

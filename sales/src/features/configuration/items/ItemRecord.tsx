@@ -57,7 +57,7 @@ export function ItemRecord({ row, close }: { row: ItemRead; close: () => void })
   ]
   return (
     <>
-      <RecordSheet title={code} subtitle={item.description ?? undefined} record={{ type: 'item', key: code }} size="xl"
+      <RecordSheet title={code} subtitle={item.description ?? undefined} record={{ type: 'sales.item', key: code }} size="xl"
         badges={!item.active ? <Badge variant="neutral">Inactive</Badge> : undefined}
         refresh={refresh} facts={facts} bar={bar} tabs={tabs} {...(host ? {} : { tab: ownTab, onTabChange: setOwnTab })} />
       <ConfirmAction open={deactivating} onOpenChange={setDeactivating} title={`Deactivate ${code}?`} destructive confirmLabel="Deactivate"

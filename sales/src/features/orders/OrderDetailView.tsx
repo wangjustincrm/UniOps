@@ -168,7 +168,7 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
           {live.historical && <Badge variant="neutral">Historical</Badge>}
         </>}
         size="xl" loading={q.isLoading} error={q.error}
-        refresh={sheetRefresh} record={{ type: 'order', key: o.id }} {...(host ? {} : { tab: ownTab, onTabChange: setOwnTab })}
+        refresh={sheetRefresh} record={{ type: 'sales.order', key: o.id }} {...(host ? {} : { tab: ownTab, onTabChange: setOwnTab })}
         facts={facts} bar={bar} actions={extraActions} panel={draft.panel} tabs={tabs}
         more={[
           { label: 'Purchase order (PDF)', onSelect: () => view(poPdf(live)), opensDialog: true },

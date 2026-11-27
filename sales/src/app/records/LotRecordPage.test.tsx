@@ -19,7 +19,7 @@ function answer(allowed: boolean) {
   return async (url: string) => {
     const [path, query = ''] = url.split('?')
     const p = new URLSearchParams(query)
-    if (path === '/shipped/meta') return { version: 1, fields: [], searchable: false, default_sort: [], refs: { item: { readable: true } },
+    if (path === '/shipped/meta') return { version: 1, fields: [], searchable: false, default_sort: [], refs: { 'sales.item': { readable: true } },
       capabilities: { export: null, suggest: false, actions: [], files: [{ path: 'recall/customers.csv', media_type: 'text/csv', over: 'list', allowed }] } }
     if (path.endsWith('/meta')) return { version: 1, fields: [], searchable: false, default_sort: [] }
     if (p.getAll('scope').join() !== 'lot:eq:L1') throw new Error(`read without the lot's scope: ${url}`)

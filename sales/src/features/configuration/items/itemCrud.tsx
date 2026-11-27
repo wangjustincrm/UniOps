@@ -31,5 +31,5 @@ export const itemCrud: CrudPageProps<ItemRead, ItemCreate, ItemUpdate> = {
   csvImport: true, errorMessages,
   recordTitle: (i) => i.item_code,
   recordSubtitle: (i) => [i.description, i.units.map((u) => `${u.unit} ${Number(u.factor_ea)} EA`).join(' · ')].filter(Boolean).join(' — '),
-  recordKey: (i) => ({ type: 'item', key: i.item_code }),
+  recordKey: (i) => ({ type: 'sales.item', key: i.item_code }),
 }

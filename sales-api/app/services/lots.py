@@ -27,7 +27,7 @@ CSV_COLUMNS = ("lot", "item_code", "expiry", "qty_shipped_ea", "ship_date", "ord
 
 class LotRepository(Repository[LotRow]):
     model = LotRow
-    refs = {"lot": Ref("lot"), "item_code": Ref("item"), "order_id": Ref("order"), "order_ref": Ref("order", "order_id"), "order_number": Ref("order", "order_id")}
+    refs = {"lot": Ref("sales.lot"), "item_code": Ref("sales.item"), "order_id": Ref("sales.order"), "order_ref": Ref("sales.order", "order_id"), "order_number": Ref("sales.order", "order_id")}
     search_fields = ("lot", "item_code", "order_ref", "partner_name", "tracking", "sscc", "ship_to_postal")
     search_numbers = ("order_number",)  # the Internal no., matched exactly
     list_fields = ("lot", "item_code", "expiry", "days_to_expiry", "qty_shipped_ea", "sscc", "tracking", "ship_date",
@@ -56,7 +56,7 @@ class LotService(ReadOnlyService[LotRow, LotRead]):
     repo_cls = LotRepository
     read_schema = LotRead
     read_permission = READ
-    record_type = "lot"  # a page of its own (platform/record_types.py)
+    record_type = "sales.lot"  # a page of its own (platform/record_types.py)
     resource = Resource(path="/lots", tags=("lots",), get=False)
 
     async def enrich(self, rows: list[LotRead], entities) -> None:

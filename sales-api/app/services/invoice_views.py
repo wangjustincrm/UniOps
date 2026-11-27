@@ -31,7 +31,7 @@ OPERATE = "sales.order.operate"  # delivery and returns are order work (FR-OB-61
 
 class InvoiceRepository(Repository[Invoice]):
     model = Invoice
-    refs = {"order_id": Ref("order"), "order_ref": Ref("order", "order_id"), "order_number": Ref("order", "order_id")}
+    refs = {"order_id": Ref("sales.order"), "order_ref": Ref("sales.order", "order_id"), "order_number": Ref("sales.order", "order_id")}
     search_fields = ("invoice_number", "order_ref_sql", "partner_name_sql", "delivery_number")
     suggestable = ("invoice_number", "order_ref", "partner_name")
     search_numbers = ("order_number_sql",)  # the Internal no., matched exactly

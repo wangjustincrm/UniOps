@@ -16,19 +16,19 @@ import { withTabActivity } from '@/components/layout/tabRoutes'
 // from nowhere (a typed address, a link from outside), Back goes to the record's list.
 
 function Orders() {
-  return <p>Order SHP-9649: <RefLink record={{ type: 'item', key: 'CF0093' }}>CF0093</RefLink></p>
+  return <p>Order SHP-9649: <RefLink record={{ type: 'sales.item', key: 'CF0093' }}>CF0093</RefLink></p>
 }
 function OrdersWithSheet() {
   return (
     <>
-      <RecordSheet title="SHP-9650" record={{ type: 'order', key: 50 }} open onOpenChange={() => {}}
-        tabs={[{ id: 'l', label: 'Lines', render: () => <RefLink record={{ type: 'item', key: 'CF0092' }}>CF0092</RefLink> }]} />
+      <RecordSheet title="SHP-9650" record={{ type: 'sales.order', key: 50 }} open onOpenChange={() => {}}
+        tabs={[{ id: 'l', label: 'Lines', render: () => <RefLink record={{ type: 'sales.item', key: 'CF0092' }}>CF0092</RefLink> }]} />
     </>
   )
 }
 function Item() {
   const code = useParams().code ?? ''
-  return <RecordRoute type="item" title={code}>{() => <RecordSheet title={code} record={{ type: 'item', key: code }} tabs={[]} />}</RecordRoute>
+  return <RecordRoute type="sales.item" title={code}>{() => <RecordSheet title={code} record={{ type: 'sales.item', key: code }} tabs={[]} />}</RecordRoute>
 }
 const routes: RouteDef[] = [
   { path: '/sheet', element: <OrdersWithSheet />, tab: { title: 'Orders', keyStrategy: 'static' } },

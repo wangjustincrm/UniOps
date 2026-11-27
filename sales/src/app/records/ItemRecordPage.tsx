@@ -11,7 +11,7 @@ export default function ItemRecordPage() {
   const row = q.data?.items[0]
   const missing = q.data && !row ? new Error(`No item ${code}`) : null
   return (
-    <RecordRoute type="item" title={row?.item_code}>
+    <RecordRoute type="sales.item" title={row?.item_code}>
       {(close) => (row
         ? <ItemRecord row={row} close={close} />
         : <RecordSheet title={code} loading={!q.error && !missing} error={q.error ?? missing} tabs={[]} />)}

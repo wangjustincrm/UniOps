@@ -11,7 +11,7 @@ export default function OrderRecordPage() {
   // The same read as the view's own (one query key): read once.
   const q = useRecord(ordersClient, id, fetchOrder, { errors: 'inline' })
   return (
-    <RecordRoute type="order" title={q.data ? orderName(q.data) : undefined}>
+    <RecordRoute type="sales.order" title={q.data ? orderName(q.data) : undefined}>
       {(close) => (q.data
         ? <OrderSheet o={q.data} close={close} />
         : <RecordSheet title={`Order #${id}`} loading={!q.error} error={q.error} tabs={[]} />)}

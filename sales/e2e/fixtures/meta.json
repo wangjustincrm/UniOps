@@ -192,7 +192,7 @@
     "suggestable": true,
     "group": "Order",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "id"
     }
    },
@@ -1081,7 +1081,7 @@
     "in_row": true,
     "group": "Order",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "parent_order_id"
     }
    },
@@ -1845,13 +1845,13 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    },
-   "lot": {
+   "sales.lot": {
     "readable": true
    },
-   "order": {
+   "sales.order": {
     "readable": true
    }
   }
@@ -1919,7 +1919,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -1947,7 +1947,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -2985,7 +2985,7 @@
    }
   ],
   "refs": {
-   "order": {
+   "sales.order": {
     "readable": true
    }
   }
@@ -3029,7 +3029,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "item",
+     "type": "sales.item",
      "key": "item_code"
     }
    },
@@ -3490,7 +3490,7 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    }
   }
@@ -3534,7 +3534,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "item",
+     "type": "sales.item",
      "key": "item_code"
     }
    },
@@ -3562,7 +3562,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "lot",
+     "type": "sales.lot",
      "key": "lot"
     }
    },
@@ -4065,10 +4065,10 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    },
-   "lot": {
+   "sales.lot": {
     "readable": true
    }
   }
@@ -4112,7 +4112,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "lot",
+     "type": "sales.lot",
      "key": "lot"
     }
    },
@@ -4140,7 +4140,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "item",
+     "type": "sales.item",
      "key": "item_code"
     }
    },
@@ -4446,7 +4446,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -4474,7 +4474,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -4502,7 +4502,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -4688,13 +4688,13 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    },
-   "lot": {
+   "sales.lot": {
     "readable": true
    },
-   "order": {
+   "sales.order": {
     "readable": true
    }
   }
@@ -5087,7 +5087,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "lot",
+     "type": "sales.lot",
      "key": "lot"
     }
    },
@@ -5115,7 +5115,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "item",
+     "type": "sales.item",
      "key": "item_code"
     }
    },
@@ -5381,7 +5381,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -5409,7 +5409,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -5437,7 +5437,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -5639,13 +5639,13 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    },
-   "lot": {
+   "sales.lot": {
     "readable": true
    },
-   "order": {
+   "sales.order": {
     "readable": true
    }
   }
@@ -5725,7 +5725,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -6019,7 +6019,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -6071,7 +6071,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -6261,7 +6261,7 @@
    }
   ],
   "refs": {
-   "order": {
+   "sales.order": {
     "readable": true
    }
   }
@@ -6884,7 +6884,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "item",
+     "type": "sales.item",
      "key": "item_code"
     }
    },
@@ -6912,7 +6912,7 @@
     "suggestable": true,
     "group": "Other",
     "ref": {
-     "type": "lot",
+     "type": "sales.lot",
      "key": "lot"
     }
    },
@@ -7058,7 +7058,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "order",
+     "type": "sales.order",
      "key": "order_id"
     }
    },
@@ -7194,13 +7194,13 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    },
-   "lot": {
+   "sales.lot": {
     "readable": true
    },
-   "order": {
+   "sales.order": {
     "readable": true
    }
   }
@@ -7289,7 +7289,7 @@
     "in_row": true,
     "group": "Other",
     "ref": {
-     "type": "item",
+     "type": "sales.item",
      "key": "item_code"
     }
    },
@@ -7424,7 +7424,7 @@
    }
   ],
   "refs": {
-   "item": {
+   "sales.item": {
     "readable": true
    }
   }

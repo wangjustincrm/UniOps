@@ -197,7 +197,7 @@ class RunService(ReadOnlyService[Run, RunRead]):
 
 class LogRepository(Repository[LogEntry]):
     model = LogEntry
-    refs = {"order_id": Ref("order")}
+    refs = {"order_id": Ref("sales.order")}
     search_fields = ("message",)
     list_fields = ("id", "at", "run_id", "level", "step", "connection_id", "document_id", "order_id",
                    "transfer_id", "message")

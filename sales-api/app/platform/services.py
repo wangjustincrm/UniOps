@@ -96,8 +96,9 @@ class ReadOnlyService(Service, Generic[T, R]):
     # The zone a "Visible columns" export writes date-times in, as people read them ("2026-11-17 15:54",
     # the zone named in the header); None: as stored (ISO, UTC). The business code sets it once.
     export_timezone: ClassVar[str | None] = None
-    # The record type this list holds, when its records have a page of their own (platform/record_types.py):
-    # its read_permission is then what every link to such a record goes by.
+    # The record type this list holds, when its records have a page of their own (a key of records.py's
+    # RECORD_TYPES; platform/record_types.py): its read_permission is that type's `read` (a guard test holds them
+    # equal), which every link to such a record goes by.
     record_type: ClassVar[str | None] = None
 
     def __init_subclass__(cls, **kw: Any) -> None:
@@ -283,7 +284,7 @@ class ReadOnlyService(Service, Generic[T, R]):
                 "capabilities": await self.capabilities(), "refs": await self.ref_access()}
 
     async def ref_access(self) -> dict[str, dict[str, bool]]:
-        """Per record type this list's fields name: whether this person may read it (its own list's key), so a
+        """Per record type this list's fields name: whether this person may read it (the type's `read`), so a
         link is offered only to whom it would open for — the others see the text."""
         types = sorted({r.type for r in self.repo_cls.refs.values()} | set(self.repo_cls.detail_refs))
         return {t: {"readable": await may(self.uow, read_permission_of(t))} for t in types}

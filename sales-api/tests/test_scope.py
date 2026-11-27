@@ -111,7 +111,7 @@ async def test_shipped_over_http_is_read_with_sales_read(api):  # noqa: F811
     meta = (await api.get("/api/v1/shipped/meta", headers=READER)).json()
     names = {f["name"] for f in meta["fields"]}
     assert {"customer", "delivery_confirmed", "lot", "item_code"} <= names and not {"applied", "shadow"} & names
-    assert meta["refs"] == {"item": {"readable": True}, "lot": {"readable": True}, "order": {"readable": True}}
+    assert meta["refs"] == {"sales.item": {"readable": True}, "sales.lot": {"readable": True}, "sales.order": {"readable": True}}
     assert (await api.get("/api/v1/shipped?scope=item_code:eq:CF0092", headers=READER)).status_code == 200
 
 

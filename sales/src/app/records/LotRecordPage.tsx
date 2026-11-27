@@ -30,7 +30,7 @@ export default function LotRecordPage() {
   const shipped = byOrder.data?.totals?.[0]?.sums.qty_shipped_ea
   const onHand = stock.data?.items[0]?.on_hand_ea
   const facts: RecordFact[] = !byOrder.data ? [] : [
-    { label: 'Item', value: first?.item_code ? <RefLink record={{ type: 'item', key: first.item_code }} from={shippedClient}>{first.item_code}</RefLink> : '—' },
+    { label: 'Item', value: first?.item_code ? <RefLink record={{ type: 'sales.item', key: first.item_code }} from={shippedClient}>{first.item_code}</RefLink> : '—' },
     { label: 'Expiry', value: first?.expiry ? formatDate(first.expiry) : '—' },
     { label: 'Shipped EA', value: shipped != null ? formatNumber(Number(shipped)) : '0', hint: 'applied 945s' },
     { label: 'Customers', value: byCustomer.data?.groups?.length ?? '—', hint: `${byOrder.data.groups?.length ?? 0} orders` },
@@ -42,9 +42,9 @@ export default function LotRecordPage() {
       hint: 'Every customer and order this lot went to: customer, order, ship date, EA, delivery', onSelect: () => downloadRecall([lot]) },
   ]
   return (
-    <RecordRoute type="lot" title={`Lot ${lot}`}>
+    <RecordRoute type="sales.lot" title={`Lot ${lot}`}>
       {() => (
-        <RecordSheet title={lot} subtitle="Lot" record={{ type: 'lot', key: lot }} loading={byOrder.isLoading} error={byOrder.error}
+        <RecordSheet title={lot} subtitle="Lot" record={{ type: 'sales.lot', key: lot }} loading={byOrder.isLoading} error={byOrder.error}
           facts={facts} bar={bar}
           tabs={[
             { id: 'customers', label: 'Customers', count: byOrder.data?.total, empty: byOrder.data?.total === 0 && 'No applied 945 has shipped this lot.',

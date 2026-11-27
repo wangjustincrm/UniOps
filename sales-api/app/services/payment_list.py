@@ -24,7 +24,7 @@ def _by_settlement(key: str, method: str) -> Preset:
 
 class PaymentRowRepository(Repository[PaymentRow]):
     model = PaymentRow
-    refs = {"order_id": Ref("order"), "order_ref": Ref("order", "order_id")}
+    refs = {"order_id": Ref("sales.order"), "order_ref": Ref("sales.order", "order_id")}
     search_fields = ("order_ref", "customer", "gateway_ref", "shopify_payment_id")
     suggestable = ("order_ref",)  # never a personal field (tests/test_suggestions.py)
     list_fields = ("id", "order_id", "order_ref", "customer", "processed_at", "processed_week", "processed_month", "method", "gateway",
