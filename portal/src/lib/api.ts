@@ -10,6 +10,11 @@ function extractDetail(detail: unknown, status: number): string {
       return loc ? `${loc}: ${d.msg}` : d.msg
     }).join(' · ')
   }
+  // An object detail that carries its own readable `message` (e.g. identity's
+  // post conflict: { conflict: {...}, message }) shows that message.
+  if (detail && typeof detail === 'object' && typeof (detail as { message?: unknown }).message === 'string') {
+    return (detail as { message: string }).message
+  }
   return `HTTP ${status}`
 }
 

@@ -103,8 +103,13 @@ const ALL_ROLES = [
   'warehouse_staff','ap_clerk','finance_manager','finance_bp','cfo','auditor',
   'vendor_manager','system_admin',
 ]
+// User Management's primary-role picker and role filter: the roles above plus
+// Department Admin (PORTAL.md USR-006 — this selector omits only Finance Director,
+// Payment Officer and ERP PA Officer). ALL_ROLES itself still drives the Role
+// Shared Mailboxes list, unchanged here.
+const USER_ROLES = ['requester', 'dept_admin', ...ALL_ROLES.slice(1)]
 const ROLE_LABELS: Record<string,string> = {
-  requester:'Requester', dept_manager:'Dept Manager', gm:'GM', opm:'OPM',
+  requester:'Requester', dept_admin:'Department Admin', dept_manager:'Dept Manager', gm:'GM', opm:'OPM',
   procurement_officer:'Procurement Officer', procurement_manager:'Procurement Manager',
   warehouse_staff:'Warehouse Staff', ap_clerk:'AP Clerk', finance_manager:'Finance Manager',
   finance_bp:'Finance BP', cfo:'CFO', auditor:'Auditor', vendor_manager:'Vendor Manager',
@@ -705,7 +710,7 @@ export function UserManagement() {
         <Select value={roleFilter} onChange={(e) => handleRole(e.target.value)}
          >
           <option value="">All roles</option>
-          {ALL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+          {USER_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </Select>
 
         <div className="flex items-center gap-2 ml-auto">
@@ -874,7 +879,7 @@ export function UserManagement() {
               <Field label="Role">
                 <Select value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))}
                   className="w-full">
-                  {ALL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                  {USER_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                 </Select>
               </Field>
               <Field label="Department">

@@ -146,6 +146,12 @@ async def test_post_role_singleton_conflicts(seeded, db_session):
         assert r2.status_code == 409
         assert r2.json()["detail"]["conflict"]["role"] == "gm"
         assert r2.json()["detail"]["conflict"]["held_by"] == str(a)
+        # PORTAL.md ROLE-002: the readable message names the holder and the
+        # post's label (Access Control → User Roles shows `message`)
+        assert r2.json()["detail"]["conflict"]["held_by_name"] == "U"
+        assert r2.json()["detail"]["conflict"]["role_label"] == "General Manager"
+        assert r2.json()["detail"]["message"].startswith("General Manager is already held by U.")
+        assert str(a) not in r2.json()["detail"]["message"]
         # finance_bp is NOT a singleton — both may hold it
         assert (await c.put(f"{BASE}/authz/users/{a}/roles",
                             json={"primary": "requester", "additional": ["finance_bp"]})).status_code == 200
@@ -168,6 +174,7 @@ async def test_post_role_singleton_checks_primary_role_too(seeded, db_session):
                         json={"primary": "requester", "additional": ["gm"]})
     assert r.status_code == 409
     assert r.json()["detail"]["conflict"]["held_by"] == str(a)
+    assert r.json()["detail"]["message"].startswith("General Manager is already held by Primary GM.")
     # cleanup: `a`'s primary role was set via raw SQL (bypassing the API), so
     # nothing else releases its permanent claim on 'gm' — this test DB/engine
     # is session-scoped with no reset between tests, so a stale claim here

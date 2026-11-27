@@ -168,15 +168,32 @@ async def _post_conflict(db, user_id: uuid.UUID, wanted: set[str]) -> dict | Non
     posts = wanted & _POST_ROLES
     if not posts:
         return None
-    holder = (await db.execute(select(User.id, User.role).where(
+    holder = (await db.execute(select(User.id, User.role, User.full_name, User.email).where(
         User.role.in_(posts), User.id != user_id))).first()
     if holder is not None:
-        return {"role": holder[1], "held_by": str(holder[0])}
-    row = (await db.execute(select(UserRole.role_code, UserRole.user_id).where(
-        UserRole.role_code.in_(posts), UserRole.user_id != user_id))).first()
+        return {"role": holder[1], "held_by": str(holder[0]),
+                "held_by_name": holder[2] or holder[3] or str(holder[0])}
+    # outer join: a user_roles row counts even without its users row, as before
+    row = (await db.execute(
+        select(UserRole.role_code, UserRole.user_id, User.full_name, User.email)
+        .outerjoin(User, User.id == UserRole.user_id)
+        .where(UserRole.role_code.in_(posts), UserRole.user_id != user_id))).first()
     if row is not None:
-        return {"role": row[0], "held_by": str(row[1])}
+        return {"role": row[0], "held_by": str(row[1]),
+                "held_by_name": row[2] or row[3] or str(row[1])}
     return None
+
+
+def _post_conflict_detail(conflict: dict, defs: dict) -> dict:
+    """The 409 body for a post conflict. `conflict` keeps its machine-readable
+    fields; `message` is what the Portal shows (ROLE-002: name the holder, and
+    the post by its §4.2 label rather than its code)."""
+    rd = defs.get(conflict["role"])
+    label = rd.label if rd is not None else conflict["role"]
+    holder = conflict["held_by_name"]
+    return {"conflict": {**conflict, "role_label": label},
+            "message": (f"{label} is already held by {holder}. Only one active user can "
+                        f"hold this post; remove it from {holder} first.")}
 
 
 async def _resync_inflight_approvals(db, authorization: str | None) -> str:
@@ -229,7 +246,7 @@ async def put_user_roles(user_id: uuid.UUID, body: UserRolesPut,
         raise HTTPException(status_code=422, detail=f"Unknown roles {bad}")
     conflict = await _post_conflict(db, user_id, {body.primary, *body.additional})
     if conflict is not None:
-        raise HTTPException(status_code=409, detail={"conflict": conflict})
+        raise HTTPException(status_code=409, detail=_post_conflict_detail(conflict, defs))
     primary_changed = u.role != body.primary
     u.role = body.primary
     await db.execute(delete(UserRole).where(UserRole.user_id == user_id))

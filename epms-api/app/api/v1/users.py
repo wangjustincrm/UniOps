@@ -56,9 +56,31 @@ _CSV_IMPORT_HEADERS = _CSV_HEADERS + ["password"]  # password optional on import
 _POST_ROLES = frozenset({"gm", "opm", "vendor_manager", "finance_manager", "procurement_manager",
                          "finance_director"})
 
+# The posts' labels as PORTAL.md §4.2 names them. A refusal names the post by
+# its label and the holder by name (ROLE-002) — never the role code or a user id.
+_POST_LABELS = {
+    "gm": "General Manager",
+    "opm": "Operations Manager",
+    "procurement_manager": "Procurement Manager",
+    "finance_manager": "Finance Manager",
+    "finance_director": "Finance Director",
+    "vendor_manager": "Vendor Manager",
+}
+
+
+def _post_label(role: str) -> str:
+    return _POST_LABELS.get(role, role)
+
+
+def _post_held_message(role: str, holder: str) -> str:
+    """ROLE-002 refusal: the post's label and its current holder's name."""
+    return (f"{_post_label(role)} is already held by {holder}. Only one active user "
+            f"can hold this post; remove it from {holder} first "
+            f"(Admin → Access Control → User Roles).")
+
 
 async def _post_conflict(db, role: str, exclude_user_id: uuid.UUID | None = None) -> str | None:
-    """Return the id (str) of another user already holding `role` as a
+    """Return the NAME of another user already holding `role` as a
     singleton post — as PRIMARY role (users.role) OR ADDITIONAL role
     (identity's user_roles, same physical DB) — excluding exclude_user_id so
     re-saving the current holder is idempotent. Mirrors identity-api's
@@ -67,18 +89,25 @@ async def _post_conflict(db, role: str, exclude_user_id: uuid.UUID | None = None
     only guards ADDITIONAL-role assignment; a post set as a PRIMARY role via
     this admin endpoint is otherwise invisible to that invariant.
 
+    The name is the holder's full name (falling back to the email, then the
+    id, for a row that has none) — it goes straight into the refusal message.
+
     Returns None (no conflict) for non-post roles like finance_bp, which may
     have any number of holders.
     """
     if role not in _POST_ROLES:
         return None
     params: dict = {"role": role}
-    primary_sql = "SELECT id::text FROM users WHERE role = :role"
-    additional_sql = "SELECT user_id::text FROM user_roles WHERE role_code = :role"
+    # LEFT JOIN: an additional-role row still counts even if its users row
+    # were missing (then the id is all there is to show), as before.
+    name = "COALESCE(NULLIF(u.full_name, ''), NULLIF(u.email, ''), {id}::text)"
+    primary_sql = f"SELECT {name.format(id='u.id')} FROM users u WHERE u.role = :role"
+    additional_sql = (f"SELECT {name.format(id='ur.user_id')} FROM user_roles ur "
+                      "LEFT JOIN users u ON u.id = ur.user_id WHERE ur.role_code = :role")
     if exclude_user_id is not None:
         params["uid"] = str(exclude_user_id)
-        primary_sql += " AND id != :uid"
-        additional_sql += " AND user_id != :uid"
+        primary_sql += " AND u.id != :uid"
+        additional_sql += " AND ur.user_id != :uid"
     row = (await db.execute(sa.text(primary_sql), params)).first()
     if row is not None:
         return row[0]
@@ -338,8 +367,9 @@ async def import_users(
                 claimed_by = claimed_posts.get(role)
                 if claimed_by is not None and claimed_by != email:
                     errors.append(
-                        f"Row {i} ({email}): '{role}' is a singleton post already "
-                        f"claimed by {claimed_by} earlier in this file"
+                        f"Row {i} ({email}): {_post_label(role)} is already given to "
+                        f"{claimed_by} earlier in this file. Only one active user "
+                        f"can hold this post"
                     )
                     continue
                 conflict = await _post_conflict(
@@ -347,8 +377,7 @@ async def import_users(
                 )
                 if conflict is not None:
                     errors.append(
-                        f"Row {i} ({email}): '{role}' is a singleton post already "
-                        f"held by user {conflict}"
+                        f"Row {i} ({email}): {_post_held_message(role, conflict)}"
                     )
                     continue
                 claimed_posts[role] = email
@@ -399,7 +428,7 @@ async def create_user(body: UserCreate, db: SessionDep, _: AdminDep):
     if conflict is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"'{body.role}' is a singleton post already held by user {conflict}",
+            detail=_post_held_message(body.role, conflict),
         )
     erp_code = (body.erp_person_code or "").strip()
     if not erp_code:
@@ -478,7 +507,7 @@ async def update_user(user_id: uuid.UUID, body: UserUpdate, db: SessionDep, _: A
         if conflict is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"'{body.role}' is a singleton post already held by user {conflict}",
+                detail=_post_held_message(body.role, conflict),
             )
         user.role = body.role
 
@@ -598,6 +627,7 @@ async def import_users_from_erp(
     # "current holder" to exclude — but two items in the SAME request can
     # still both claim a singleton post before either is committed.
     claimed_posts: dict[str, str] = {}
+    claimed_names: dict[str, str] = {}  # role -> that person's name, for the message
 
     async with MdmClient(bearer_token=bearer) as mdm:
         for item in body.items:
@@ -634,17 +664,19 @@ async def import_users_from_erp(
                 if claimed_by is not None and claimed_by != item.erp_person_code:
                     errors.append(ErpImportError(
                         erp_person_code=item.erp_person_code,
-                        reason=f"'{role}' is a singleton post already claimed by "
-                               f"{claimed_by} earlier in this import",
+                        reason=f"{_post_label(role)} is already given to "
+                               f"{claimed_names.get(role) or claimed_by} (ERP {claimed_by}) "
+                               f"earlier in this import. Only one active user can hold this post",
                     ))
                     continue
                 conflict = await _post_conflict(db, role)
                 if conflict is not None:
                     errors.append(ErpImportError(
                         erp_person_code=item.erp_person_code,
-                        reason=f"'{role}' is a singleton post already held by user {conflict}",
+                        reason=_post_held_message(role, conflict),
                     ))
                     continue
+                claimed_names[role] = person.get("person_name") or item.email
                 claimed_posts[role] = item.erp_person_code
 
             temp_pw = INITIAL_PASSWORD
