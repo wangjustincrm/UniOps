@@ -67,7 +67,10 @@ async def _create_gr(db, user: dict, po) -> tuple[list[dict], list[str]]:
 
 
 async def _create_pa(db, user: dict, po) -> tuple[list[dict], list[str]]:
-    from app.api.v1.pa import PA_INVOICE_DUE_WINDOW_DAYS, open_prepayment_pa_number
+    from fastapi import HTTPException
+
+    from app.api.v1.pa import (PA_INVOICE_DUE_WINDOW_DAYS, _assert_may_pay_pos,
+                               open_prepayment_pa_number)
     from app.crud import po as po_crud
 
     has_invoice = await po_crud.has_any_invoice(db, po.id)
@@ -79,10 +82,29 @@ async def _create_pa(db, user: dict, po) -> tuple[list[dict], list[str]]:
     blocking = await open_prepayment_pa_number(db, [po.id])
     may_write = await has_permission(db, uuid.UUID(user["sub"]), user.get("role", ""),
                                      "epms.pa.write")
+    # Whose PO it is: the check Create PA itself runs (EPMS §1.3, §3.15.2 —
+    # a Requester pays only POs from requisitions they raised, a Department
+    # Admin only its own department's, unless also Procurement Officer or ERP PA
+    # Officer; ISS-0292). Without it "can I create a PA" said yes to a PO the
+    # create then refused with 403 (ISS-0298).
+    try:
+        await _assert_may_pay_pos(db, user, [po])
+        not_yours = None
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        not_yours = str(exc.detail)
     checks = [
         _check("you_may_create_a_pa", may_write,
                "Creating a payment application needs the PA write permission "
                "(epms.pa.write); the PO page does not show Create PA without it."),
+        _check("you_may_pay_this_po", not_yours is None,
+               f"{not_yours} A Requester may raise a PA only on POs from requisitions "
+               "they raised, a Department Admin only on its own department's, unless "
+               "they also hold Procurement Officer (or ERP PA Officer, for NC orders "
+               "with no requisition); someone who may pay it, such as the PR's "
+               "requester or Procurement, has to raise it.",
+               owner="the PR's requester or Procurement"),
         _check("page_offers_create_pa", po.status in PA_PAGE_PO_STATUSES,
                f"The PO is '{po.status}'. The PO page offers Create PA only once "
                f"the order is issued, partially received, fully received or a milk order."),
