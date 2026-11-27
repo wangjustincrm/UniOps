@@ -198,7 +198,7 @@ function AccountModal({ initial, isNew, auxTypes, onClose }: {
                         'flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-sm cursor-not-allowed opacity-70',
                         !state && 'border-line text-fg-muted',
                         state && !state.required && 'border-accent-line bg-accent-soft text-accent-fg',
-                        state?.required && 'border-accent bg-accent text-fg-on-accent',
+                        state?.required && 'border-accent bg-accent-fill text-fg-on-accent-fill',
                       )}>
                 <span className="flex items-center gap-1.5">
                   {state && <Check className="h-3.5 w-3.5" />}

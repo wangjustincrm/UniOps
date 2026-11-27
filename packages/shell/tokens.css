@@ -135,6 +135,13 @@
   --color-accent-fg:     var(--color-primary-700);
   --color-accent-soft:   var(--color-primary-50);
   --color-accent-line:   var(--color-primary-200);
+  /* Filled accent: primary button, current page, Assistant button and question
+     bubble. Same as accent here; a light theme can make the fills light with
+     dark text while focus rings, switches and outlines keep the darker accent. */
+  --color-accent-fill:        var(--color-accent);
+  --color-accent-fill-hover:  var(--color-accent-hover);
+  --color-accent-fill-active: var(--color-accent-active);
+  --color-fg-on-accent-fill:  var(--color-fg-on-accent);
 
   /* Status quads: fg (text on surface/soft), soft (tinted fill), line, solid */
   --color-success-fg:    var(--color-success-700);

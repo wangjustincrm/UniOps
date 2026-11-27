@@ -25,7 +25,7 @@ const badgeVariants = cva(
         dark: 'bg-fg-secondary text-fg-on-accent',
         outline: 'border border-line text-fg-secondary',
         // Filled accent: the stronger of an accent pair (required vs optional).
-        solid: 'bg-accent text-fg-on-accent',
+        solid: 'bg-accent-fill text-fg-on-accent-fill',
         // Category colours (a kind, not a state): Prepayment, Service, a factor role …
         // Pick one per category and keep it everywhere in the app.
         cat1: 'bg-cat1-soft text-cat1-fg',

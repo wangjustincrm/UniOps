@@ -315,7 +315,7 @@ export function Assistant({
               type="submit"
               disabled={busy || !draft.trim()}
               aria-label="Send"
-              className="mb-0.5 rounded-lg bg-accent p-2 text-fg-on-accent transition-colors hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-40"
+              className="mb-0.5 rounded-lg bg-accent-fill p-2 text-fg-on-accent-fill transition-colors hover:bg-accent-fill-hover disabled:pointer-events-none disabled:opacity-40"
             >
               <Send className="h-4 w-4" aria-hidden />
             </button>
@@ -337,7 +337,7 @@ export function Assistant({
         onClick={() => setOpen(true)}
         aria-label="Open assistant"
         className={cn(
-          'fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-fg-on-accent shadow-lg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(10,124,124,0.25)]',
+          'fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill shadow-lg transition-colors hover:bg-accent-fill-hover focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(10,124,124,0.25)]',
           open && 'hidden',
           className
         )}
@@ -366,7 +366,7 @@ function MessageRow({
       <div className="space-y-1">
         <div className="flex items-start justify-end gap-1">
           {marked && <MarkToggle marked={marked} question={message.text} />}
-          <div className="max-w-[85%] rounded-lg rounded-br-sm bg-accent px-3 py-2 text-sm text-fg-on-accent">
+          <div className="max-w-[85%] rounded-lg rounded-br-sm bg-accent-fill px-3 py-2 text-sm text-fg-on-accent-fill">
             {message.text}
           </div>
         </div>

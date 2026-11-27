@@ -82,6 +82,8 @@ const PAIRS = [
   ['fg-faint', 'surface', MARK, 'icons / placeholders'],
   ['accent-fg', 'surface', TEXT, 'links'], ['accent-fg', 'accent-soft', TEXT, 'accent badge'],
   ['fg-on-accent', 'accent', TEXT, 'primary button'], ['fg-on-accent', 'accent-hover', TEXT, 'primary button hover'],
+  ['fg-on-accent-fill', 'accent-fill', TEXT, 'filled accent (primary button, current page, Assistant)'],
+  ['fg-on-accent-fill', 'accent-fill-hover', TEXT, 'filled accent hover'],
   ['accent', 'surface', MARK, 'focus ring / checkbox'],
   ['fg-secondary', 'surface-sunken', TEXT, 'neutral badge'],
   ['fg-on-accent', 'fg-secondary', TEXT, 'dark badge (Paid)'],

@@ -68,7 +68,7 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
                 className={cn(
                   'flex h-7 w-7 items-center justify-center rounded text-xs font-medium transition-colors',
                   p === page
-                    ? 'bg-accent text-fg-on-accent'
+                    ? 'bg-accent-fill text-fg-on-accent-fill'
                     : 'text-fg-secondary hover:bg-surface-sunken',
                 )}
               >

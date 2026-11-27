@@ -219,7 +219,7 @@ describe('Badge size / category / passthrough', () => {
     expect(b.firstElementChild?.className).toContain('bg-cat4-fg')
     render(<Badge variant="solid" data-testid="s">Required</Badge>)
     const solid = screen.getByTestId('s').className.split(' ')
-    expect(solid).toContain('bg-accent')
+    expect(solid).toContain('bg-accent-fill') // the filled accent (ISS-0278)
     expect(solid).not.toContain('bg-accent-soft')
     const m = screen.getByTestId('m')
     expect(m.className).toContain('text-xs')

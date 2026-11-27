@@ -325,7 +325,7 @@ export default function TaskListPage() {
             key: t.value,
             label: <>{t.label}
               {t.value === 'action' && actionCount > 0 && (
-                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-2xs font-semibold text-fg-on-accent">
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-fill px-1 text-2xs font-semibold text-fg-on-accent-fill">
                   {actionCount}
                 </span>
               )}
