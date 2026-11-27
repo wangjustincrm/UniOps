@@ -25,11 +25,13 @@ from app.models.documents import Document, DocumentLink
 from app.models.orders import Order, OrderLine, order_fact
 from app.platform.entities import Audited, Versioned
 from app.platform.parts import PartOf
+from app.platform.records import Record
 
 SHOPIFY_STATUSES = ("Not needed", "Pending", "Done", "Failed", "Suppressed")
 
 
-class Shipment(Audited, Versioned, Base):
+class Shipment(Record, Audited, Versioned, Base, record_type="sales.shipment", label="Shipment",
+               read="sales.read", write="sales.order.operate"):
     __tablename__ = "sales_shipments"
     __table_args__ = (
         UniqueConstraint("document_id", "set_index", name="uq_sales_shipments_document_set"),

@@ -28,6 +28,7 @@ from app.domain.config import (
 )
 from app.platform.entities import Audited, Deactivatable, Versioned
 from app.platform.parts import PartOf
+from app.platform.records import Record
 from app.platform.settings_registry import SettingRecordMixin
 
 
@@ -36,7 +37,8 @@ def one_of(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
     return CheckConstraint(f"{column} IN ({allowed})", name=name)
 
 
-class Partner(Audited, Versioned, Deactivatable, Base):
+class Partner(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.partner", label="Partner",
+              read="sales.read", write="sales.config", key_field="code"):
     __tablename__ = "sales_partners"
     __table_args__ = (
         Index("uq_sales_partners_abbrev", text("upper(abbrev)"), unique=True,
@@ -67,7 +69,8 @@ class Partner(Audited, Versioned, Deactivatable, Base):
     carrier_defaults: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
 
-class Item(Audited, Versioned, Deactivatable, Base):
+class Item(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.item", label="Item",
+           read="sales.read", write="sales.config", key_field="item_code"):
     __tablename__ = "sales_items"
 
     item_code: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)

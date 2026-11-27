@@ -31,11 +31,13 @@ from app.models.config import Connection, Partner, one_of
 from app.platform.clock import business_time_sql
 from app.platform.entities import Audited, Versioned
 from app.platform.parts import PartOf
+from app.platform.records import Record
 
 ORDER_NUMBER_SEQ = Sequence("sales_order_number_seq", start=1)  # P9 sets it above Zoho's highest
 
 
-class Order(Audited, Versioned, Base):
+class Order(Record, Audited, Versioned, Base, record_type="sales.order", label="Order",
+            read="sales.read", write="sales.order.operate"):
     __tablename__ = "sales_orders"
     __table_args__ = (
         UniqueConstraint("partner_code", "source_order_id", name="uq_sales_orders_source"),
@@ -264,7 +266,8 @@ Order.delivery_due_sql = order_fact(case(
      Order.do_not_deliver_after), else_=Order.requested_delivery_date))
 
 
-class OrderLine(Audited, Base):
+class OrderLine(Record, Audited, Base, record_type="sales.order_line", label="Order line",
+                read="sales.read", write="sales.order.operate", parent="sales.order"):
     __tablename__ = "sales_order_lines"
     __part_of__ = PartOf(Order, "order_id")
     __table_args__ = (

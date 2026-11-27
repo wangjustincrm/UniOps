@@ -14,11 +14,13 @@ from app.domain.status import TRANSFER, Transfer as T
 from app.models.config import one_of
 from app.platform.entities import Audited, CreationAudited, Versioned
 from app.platform.parts import PartOf
+from app.platform.records import Record
 
 LINE_STATUSES = ("Open", "Partially Received", "Received", "Discrepancy")
 
 
-class Transfer(Audited, Versioned, Base):
+class Transfer(Record, Audited, Versioned, Base, record_type="sales.transfer", label="Transfer",
+               read="sales.read", write="sales.transfer.manage"):
     __tablename__ = "sales_transfers"
     __table_args__ = (
         UniqueConstraint("transfer_number", name="uq_sales_transfers_number"),
@@ -45,7 +47,8 @@ class Transfer(Audited, Versioned, Base):
 TRANSFER.bind(Transfer)
 
 
-class TransferLine(Base):
+class TransferLine(Record, Base, record_type="sales.transfer_line", label="Transfer line",
+                   read="sales.read", write="sales.transfer.manage", parent="sales.transfer"):
     __tablename__ = "sales_transfer_lines"
     __part_of__ = PartOf(Transfer, "transfer_id")
     __audited_rows__ = frozenset({"create", "update", "delete"})  # as an order's lines

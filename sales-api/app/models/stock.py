@@ -18,6 +18,7 @@ from app.db.base import Base
 from app.platform.clock import business_date_sql
 from app.platform.entities import Audited, Versioned
 from app.platform.parts import PartOf
+from app.platform.records import Record
 
 PLANT, TO_RADIANT, RADIANT, TO_CUSTOMER, CUSTOMER, RETURNING, ADJUSTED = (
     "PLANT", "TO_RADIANT", "RADIANT", "TO_CUSTOMER", "CUSTOMER", "RETURNING", "ADJUSTED")
@@ -48,7 +49,8 @@ class StockMove(Base):
     created_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
-class StockCount(Audited, Versioned, Base):
+class StockCount(Record, Audited, Versioned, Base, record_type="sales.stock_count", label="Stock count",
+                 read="sales.read", write="sales.inventory.adjust"):
     """Radiant's inventory report at a moment (sales30, user 2026-11-13): what the warehouse said it held,
     compared lot by lot with Sales' own figures. Applied, it becomes the starting point: at `counted_at`
     each lot is set to Radiant's figure by "count" moves, and every move after it adds up from there.

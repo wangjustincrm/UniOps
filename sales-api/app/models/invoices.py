@@ -28,6 +28,7 @@ from app.models.orders import Order, order_fact
 from app.platform.clock import business_date_sql
 from app.platform.entities import Audited, CreationAudited, Versioned
 from app.platform.parts import PartOf
+from app.platform.records import Record
 
 RETURN_KINDS = ("Cancelled after shipment", "Returned")
 
@@ -43,7 +44,8 @@ class DeliveryConfirmation(Audited, Versioned, Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class Invoice(Audited, Versioned, Base):
+class Invoice(Record, Audited, Versioned, Base, record_type="sales.invoice", label="Invoice",
+              read="sales.read", write="sales.invoice.manage"):
     __tablename__ = "sales_invoices"
     __table_args__ = (UniqueConstraint("invoice_number", name="uq_sales_invoices_number"),
                       UniqueConstraint("order_id", name="uq_sales_invoices_order"))
@@ -89,7 +91,8 @@ Invoice.partner_name_sql = column_property(
     .correlate_except(Order, Partner).scalar_subquery())
 
 
-class InvoiceLine(Base):
+class InvoiceLine(Record, Base, record_type="sales.invoice_line", label="Invoice line",
+                  read="sales.read", write="sales.invoice.manage", parent="sales.invoice"):
     __tablename__ = "sales_invoice_lines"
     __part_of__ = PartOf(Invoice, "invoice_id")
     __audited_fields__ = frozenset({"qty", "unit_price", "amount"})  # what a person changes: an update is in the audit (2026-11-24)

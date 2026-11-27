@@ -33,12 +33,14 @@ from app.domain.status import ACK, INBOUND_FILE, OUTBOUND_FILE, Ack, InboundFile
 from app.models.config import one_of
 from app.platform.entities import CreationAudited
 from app.platform.jobs import RunRecordMixin
+from app.platform.records import Record
 
 # Content-less identity rows (see the module docstring).
 NO_CONTENT = (InboundFile.DUPLICATE.value, InboundFile.SKIPPED.value)
 
 
-class Document(CreationAudited, Base):
+class Document(Record, CreationAudited, Base, record_type="sales.document", label="Document",
+               read="sales.read", write="sales.file.retry"):
     __tablename__ = "sales_documents"
     __table_args__ = (
         one_of("direction", DIRECTIONS, "ck_sales_documents_direction"),
