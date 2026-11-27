@@ -17,6 +17,7 @@ from app.core.deps import CurrentUserPayload, SessionDep, require_roles
 from app.core.security import hash_password
 from app.crud import department as dept_crud
 from app.crud import user as user_crud
+from app.models.admin_audit_log import AdminAuditLog
 from app.models.department import Department
 from app.models.user import User
 from app.schemas.user import (
@@ -94,6 +95,10 @@ async def _post_conflict(db, role: str, exclude_user_id: uuid.UUID | None = None
 
     Returns None (no conflict) for non-post roles like finance_bp, which may
     have any number of holders.
+
+    Only ACTIVE holders count (ROLE-002: "held by only one active user",
+    ISS-0293). A post still held by a deactivated user is not a conflict:
+    the caller releases it with _release_post_from_inactive before assigning.
     """
     if role not in _POST_ROLES:
         return None
@@ -101,9 +106,11 @@ async def _post_conflict(db, role: str, exclude_user_id: uuid.UUID | None = None
     # LEFT JOIN: an additional-role row still counts even if its users row
     # were missing (then the id is all there is to show), as before.
     name = "COALESCE(NULLIF(u.full_name, ''), NULLIF(u.email, ''), {id}::text)"
-    primary_sql = f"SELECT {name.format(id='u.id')} FROM users u WHERE u.role = :role"
+    primary_sql = (f"SELECT {name.format(id='u.id')} FROM users u "
+                   "WHERE u.role = :role AND u.is_active")
     additional_sql = (f"SELECT {name.format(id='ur.user_id')} FROM user_roles ur "
-                      "LEFT JOIN users u ON u.id = ur.user_id WHERE ur.role_code = :role")
+                      "LEFT JOIN users u ON u.id = ur.user_id WHERE ur.role_code = :role "
+                      "AND (u.id IS NULL OR u.is_active)")
     if exclude_user_id is not None:
         params["uid"] = str(exclude_user_id)
         primary_sql += " AND u.id != :uid"
@@ -113,6 +120,62 @@ async def _post_conflict(db, role: str, exclude_user_id: uuid.UUID | None = None
         return row[0]
     row = (await db.execute(sa.text(additional_sql), params)).first()
     return row[0] if row is not None else None
+
+
+async def _release_post_from_inactive(db, role: str, *, assigned_to: str, actor: dict,
+                                      exclude_user_id: uuid.UUID | None = None) -> list[uuid.UUID]:
+    """ROLE-002 / ISS-0293: take a post from every DEACTIVATED user still
+    holding it, because an admin is assigning it to `assigned_to` now.
+
+    An additional-role holder loses that user_roles row; a primary-role holder
+    becomes Requester. It runs in the assignment's own transaction (a later
+    refusal rolls it back with the assignment), so call it only after
+    _post_conflict found no ACTIVE holder and right before the assignment is
+    written. Nothing is ever released on its own. Each release is one
+    admin_audit_log row (entity 'user', action 'post_released'). Returns the
+    released users' ids.
+    """
+    if role not in _POST_ROLES:
+        return []
+    actor_id = uuid.UUID(actor["sub"])
+    actor_email = (await db.execute(
+        select(User.email).where(User.id == actor_id))).scalar_one_or_none() or ""
+    released: list[uuid.UUID] = []
+
+    def _audit(holder_id, erp_code, held_as: str) -> None:
+        db.add(AdminAuditLog(
+            actor_id=actor_id, actor_email=actor_email, action="post_released",
+            system="epms", entity="user", record_id=holder_id, record_number=erp_code,
+            before={"role": role} if held_as == "primary" else {"additional_role": role},
+            after={"role": "requester"} if held_as == "primary" else {"additional_role": None},
+            cascade_summary={"post": role, "held_as": held_as, "assigned_to": assigned_to,
+                             "reason": "post held only by a deactivated user (ROLE-002)"},
+        ))
+
+    q = select(User).where(User.role == role, User.is_active.is_(False))
+    if exclude_user_id is not None:
+        q = q.where(User.id != exclude_user_id)
+    for holder in (await db.execute(q)).scalars().all():
+        holder.role = "requester"
+        _audit(holder.id, holder.erp_person_code, "primary")
+        released.append(holder.id)
+
+    params: dict = {"role": role}
+    sql = ("SELECT ur.user_id, u.erp_person_code FROM user_roles ur "
+           "JOIN users u ON u.id = ur.user_id "
+           "WHERE ur.role_code = :role AND NOT u.is_active")
+    if exclude_user_id is not None:
+        params["uid"] = str(exclude_user_id)
+        sql += " AND ur.user_id != :uid"
+    for holder_id, erp_code in (await db.execute(sa.text(sql), params)).all():
+        await db.execute(sa.text(
+            "DELETE FROM user_roles WHERE user_id = :u AND role_code = :role"),
+            {"u": str(holder_id), "role": role})
+        _audit(holder_id, erp_code, "additional")
+        released.append(holder_id)
+    if released:
+        await db.flush()
+    return released
 
 
 # ?sort= goes straight into ORDER BY, so only these keys are accepted (the
@@ -313,7 +376,7 @@ async def get_user_directory(
 @router.post("/import")
 async def import_users(
     db: SessionDep,
-    _: AdminDep,
+    admin: AdminDep,
     file: UploadFile = File(...),
 ):
     """Import users from CSV. Creates new users, updates existing by email."""
@@ -383,6 +446,9 @@ async def import_users(
                 claimed_posts[role] = email
 
             if existing:
+                if existing.role != role:
+                    await _release_post_from_inactive(
+                        db, role, assigned_to=email, actor=admin, exclude_user_id=existing.id)
                 if full_name:
                     existing.full_name = full_name
                 existing.role = role
@@ -399,6 +465,7 @@ async def import_users(
                 if not full_name:
                     errors.append(f"Row {i} ({email}): full_name required for new users")
                     continue
+                await _release_post_from_inactive(db, role, assigned_to=email, actor=admin)
                 auto_pwd = password or INITIAL_PASSWORD
                 body = UserCreate(
                     email=email,
@@ -418,7 +485,7 @@ async def import_users(
 
 
 @router.post("", response_model=UserAdminResponse, status_code=status.HTTP_201_CREATED)
-async def create_user(body: UserCreate, db: SessionDep, _: AdminDep):
+async def create_user(body: UserCreate, db: SessionDep, admin: AdminDep):
     if body.role not in VALID_ROLES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -441,6 +508,7 @@ async def create_user(body: UserCreate, db: SessionDep, _: AdminDep):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"ERP Code already in use: {erp_code}")
     if await user_crud.get_by_email(db, body.email):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    await _release_post_from_inactive(db, body.role, assigned_to=body.email, actor=admin)
     user = await user_crud.create_admin(db, body)
     items = await _with_dept_names(db, [user])
     return items[0]
@@ -490,14 +558,18 @@ async def _resync_inflight_approvals(db: AsyncSession, authorization: str | None
 
 
 @router.patch("/{user_id}", response_model=UserAdminResponse)
-async def update_user(user_id: uuid.UUID, body: UserUpdate, db: SessionDep, _: AdminDep,
+async def update_user(user_id: uuid.UUID, body: UserUpdate, db: SessionDep, admin: AdminDep,
                       authorization: str | None = Header(default=None)):
     user = await user_crud.get_by_id(db, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     routing_before = _routing_snapshot(user)
 
-    if body.role is not None:
+    # User Management always sends the current role back (ISS-0293): a role
+    # that is not being changed is not validated, so a user whose primary role
+    # is outside VALID_ROLES (e.g. director / supervisor) can still be edited.
+    # Assigning such a role to someone who does not hold it stays refused.
+    if body.role is not None and body.role != user.role:
         if body.role not in VALID_ROLES:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -509,6 +581,8 @@ async def update_user(user_id: uuid.UUID, body: UserUpdate, db: SessionDep, _: A
                 status_code=status.HTTP_409_CONFLICT,
                 detail=_post_held_message(body.role, conflict),
             )
+        await _release_post_from_inactive(db, body.role, assigned_to=user.email, actor=admin,
+                                          exclude_user_id=user.id)
         user.role = body.role
 
     if body.department_id is not None:
@@ -616,7 +690,7 @@ async def bulk_create_users(body: BulkCreateRequest, db: SessionDep, _: AdminDep
 async def import_users_from_erp(
     body: ErpImportRequest,
     db: SessionDep,
-    _: AdminDep,
+    admin: AdminDep,
     authorization: str | None = Header(default=None),
 ):
     bearer = _extract_bearer(authorization)
@@ -678,6 +752,7 @@ async def import_users_from_erp(
                     continue
                 claimed_names[role] = person.get("person_name") or item.email
                 claimed_posts[role] = item.erp_person_code
+                await _release_post_from_inactive(db, role, assigned_to=item.email, actor=admin)
 
             temp_pw = INITIAL_PASSWORD
             user = User(

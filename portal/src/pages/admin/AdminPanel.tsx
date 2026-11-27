@@ -117,7 +117,22 @@ const ROLE_LABELS: Record<string,string> = {
   payment_officer:'Payment Officer',
   finance_director:'Finance Director',
   hr:'HR',
+  supervisor:'Supervisor', director:'Director',
   system_admin:'System Admin',
+}
+
+/** The Edit User role picker's options: USER_ROLES, plus the edited user's
+ * current primary role when it is not one of them (e.g. Director / Supervisor,
+ * PORTAL.md §4.2 "not normally assigned"; ISS-0293). Without it the browser
+ * shows the first option, Requester, while the form still holds the real
+ * role — the admin cannot see what will be saved. Saving it unchanged is
+ * accepted by the API; it is never offered to anyone who does not hold it. */
+function userRoleOptions(currentRole?: string): { value: string; label: string }[] {
+  const options = USER_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] ?? r }))
+  if (currentRole && !USER_ROLES.includes(currentRole)) {
+    options.unshift({ value: currentRole, label: `${ROLE_LABELS[currentRole] ?? currentRole} (current role)` })
+  }
+  return options
 }
 
 // ── Shared UI helpers ─────────────────────────────────────────────────────────
@@ -879,7 +894,7 @@ export function UserManagement() {
               <Field label="Role">
                 <Select value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))}
                   className="w-full">
-                  {USER_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                  {userRoleOptions(modal.mode === 'edit' ? modal.user?.role : undefined).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </Select>
               </Field>
               <Field label="Department">

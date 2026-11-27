@@ -578,14 +578,47 @@ async def _may_create_pa_on_behalf(
     # Without this the matrix and the code disagree: ticking "Create / Edit PAs"
     # for dept_admin in the Access Control Matrix grants nothing at all to the
     # normal shape of that role (dept_admin layered on a `requester` login), as
-    # every colleague's PO is rejected right here — while the SAME permission
-    # set held with dept_admin as the PRIMARY role skips this branch entirely
-    # and pays company-wide. Neither outcome was intended by anyone ticking that
-    # box.
+    # every colleague's PO is rejected right here. The same boundary holds when
+    # dept_admin is the PRIMARY role (ISS-0292, _assert_may_pay_pos below).
     if "dept_admin" in roles and po.pr_id is not None:
         own_dept = await _user_dept_id(db, user_id)
         return await is_pr_in_departments(db, po.pr_id, {own_dept} if own_dept else set())
     return False
+
+
+# Primary (JWT base) roles whose PA right is bounded by the requisition behind
+# each PO. EPMS PRD §1.3 / §3.15.2: a Requester pays only POs from PRs they
+# raised; a Department Admin only POs whose PR is in their own department —
+# whether dept_admin is the primary role or an additional one (ISS-0292: as the
+# primary role it used to skip the check and could raise a PA on any PO, which
+# it then could not open). Every other primary role is unchanged.
+_PA_OWNERSHIP_REFUSAL = {
+    "requester": "You can only create payments for purchase orders linked to your own requisitions.",
+    "dept_admin": "You can only create payments for purchase orders linked to your own "
+                  "department's requisitions.",
+}
+
+
+async def _assert_may_pay_pos(db: SessionDep, user: dict, pos: list[PurchaseOrder]) -> None:
+    """403 unless the caller may raise a PA on every PO in `pos` (create and
+    PATCH of the PO set run the same check, EPMS §3.15.2)."""
+    base_role = user.get("role")
+    detail = _PA_OWNERSHIP_REFUSAL.get(base_role)
+    if detail is None:
+        return
+    uid = uuid.UUID(user["sub"])
+    roles = await _effective_role_codes(db, base_role, uid)
+    # Checked for EVERY PO on the payment: passing on the primary alone would
+    # let anyone staple someone else's order onto their own PA and pay it.
+    for p in pos:
+        pr_requester_id = None
+        if p.pr_id is not None:
+            pr_requester_id = (await db.execute(
+                select(PurchaseRequest.created_by).where(PurchaseRequest.id == p.pr_id)
+            )).scalar_one_or_none()
+        if pr_requester_id != uid:
+            if not await _may_create_pa_on_behalf(db, roles, p, uid):
+                raise HTTPException(status_code=403, detail=detail)
 
 
 @router.get("/direct/candidates", response_model=DirectPaCandidatesResponse)
@@ -837,22 +870,10 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
     # PA write role list includes 'requester', and a requester carrying a special
     # role assignment (e.g. finance_bp) would otherwise have unrestricted PO scope,
     # so enforce ownership here on the JWT base role regardless of that widening.
-    # Checked for EVERY PO on the payment: passing on the primary alone would let
-    # anyone staple someone else's order onto their own PA and pay it.
-    if user.get("role") == "requester":
-        roles = await _effective_role_codes(db, "requester", uuid.UUID(user["sub"]))
-        for p in pos:
-            pr_requester_id = None
-            if p.pr_id is not None:
-                pr_requester_id = (await db.execute(
-                    select(PurchaseRequest.created_by).where(PurchaseRequest.id == p.pr_id)
-                )).scalar_one_or_none()
-            if pr_requester_id != uuid.UUID(user["sub"]):
-                if not await _may_create_pa_on_behalf(db, roles, p, uuid.UUID(user["sub"])):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You can only create payments for purchase orders linked to your own requisitions.",
-                    )
+    # A primary Department Admin is held to their own department (ISS-0292).
+    # Runs before the type-specific guards, so regular, prepayment and
+    # settlement PAs and a receipt override are all covered.
+    await _assert_may_pay_pos(db, user, pos)
 
     # ── Prepayment-specific guards ─────────────────────────────────────────────
     if body.pa_type == "prepayment":
@@ -1191,20 +1212,7 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
             else [uuid.UUID(i) for i in (pa.invoice_ids or [])]
         )
         await _assert_invoices_belong_to_pos(db, pos, invoice_ids_after)
-        if user.get("role") == "requester":
-            roles = await _effective_role_codes(db, "requester", uuid.UUID(user["sub"]))
-            for p in pos:
-                pr_requester_id = None
-                if p.pr_id is not None:
-                    pr_requester_id = (await db.execute(
-                        select(PurchaseRequest.created_by).where(PurchaseRequest.id == p.pr_id)
-                    )).scalar_one_or_none()
-                if pr_requester_id != uuid.UUID(user["sub"]):
-                    if not await _may_create_pa_on_behalf(db, roles, p, uuid.UUID(user["sub"])):
-                        raise HTTPException(
-                            status_code=403,
-                            detail="You can only create payments for purchase orders linked to your own requisitions.",
-                        )
+        await _assert_may_pay_pos(db, user, pos)
         # A PO dropped from the PA is no longer being paid by it. If nothing
         # else pays it, its "Create Payment Application" prompt has to come
         # back — otherwise removing a PO here strands it exactly the way a
