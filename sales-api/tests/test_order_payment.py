@@ -254,7 +254,7 @@ async def test_a_failed_skipped_or_dry_run_record_leaves_no_event_behind(api):
     (or is skipped, or a dry run) must not have that event dispatched at commit; the done records' events stay."""
     from app.platform.bulk_actions import ActionIn, ActionRegistry, BulkAction, run_action
     from app.platform.errors import BusinessError
-    from app.platform.events import StatusChanged
+    from app.platform.events import RecordUpdated, StatusChanged
     from app.services.order_views import OrderRepository
 
     o = await _orders(api, 9671, 9672, 9673)
@@ -278,7 +278,9 @@ async def test_a_failed_skipped_or_dry_run_record_leaves_no_event_behind(api):
         out = await run_action(u, registry, "touch", ActionIn(ids=ids))
         assert [r.status for r in out.results] == ["done", "failed", "skipped"]
         pending = u.events.drain()
-        assert [e.entity_id for e in pending] == [o["9671"]["id"]]  # only the done record's event
+        assert [e.entity_id for e in pending if isinstance(e, StatusChanged)] == [o["9671"]["id"]]  # only the done record's event
+        # and only its write raised a record event (A1): the failed one never reached a flush, the skipped one wrote nothing
+        assert [(e.record_id, e.fields) for e in pending if isinstance(e, RecordUpdated)] == [(str(o["9671"]["id"]), ("notes",))]
         for e in pending:
             u.events.raise_(e)
         await u.commit()

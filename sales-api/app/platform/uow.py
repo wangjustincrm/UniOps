@@ -18,8 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.platform.actors import Actor
 from app.platform.audit import AuditTrail
 from app.platform.authorization import PermissionChecker
-from app.platform.events import EventBuffer, HandlerRegistry
+from app.platform.events import MAX_DISPATCH_ROUNDS, EventBuffer, HandlerRegistry
 from app.platform.parts import RootVersions
+from app.platform.record_events import RecordEvents
 
 
 class UnitOfWork(Protocol):
@@ -62,6 +63,7 @@ class SqlAlchemyUnitOfWork:
         RootVersions().attach(self.session.sync_session)  # before the audit: it sees a root its parts moved
         if self.audit is not None:
             self.audit.attach(self.session.sync_session)
+        RecordEvents(self.events).attach(self.session.sync_session)  # after the audit: the same changes
         return self
 
     def set_reason(self, reason: str | None) -> None:
@@ -69,7 +71,17 @@ class SqlAlchemyUnitOfWork:
         self.session.info["audit_reason"] = reason
 
     async def commit(self) -> None:
-        await self.handlers.dispatch(self.events, self)
+        # Flush first: the record events (record_events.py) are raised by a flush, and a handler's writes raise more —
+        # dispatch until a flush raises nothing, so COMMIT's own flush has no event left to raise.
+        rounds = 0
+        while True:
+            await self.session.flush()
+            if not len(self.events):
+                break
+            rounds += 1
+            if rounds > MAX_DISPATCH_ROUNDS:
+                raise RuntimeError(f"events still raised after {MAX_DISPATCH_ROUNDS} dispatches")
+            await self.handlers.dispatch(self.events, self)
         await self.session.commit()
         self.committed = True
 

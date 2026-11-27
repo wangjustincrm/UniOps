@@ -34,6 +34,30 @@ class StatusChanged(DomainEvent):
     reason: str | None = None
 
 
+@dataclass(frozen=True, kw_only=True)
+class RecordEvent(DomainEvent):
+    """A record (records.py) was written through a unit of work (design A1, ABP's entity events): raised at the flush
+    that wrote it, dispatched before COMMIT (record_events.py). Names the record, never its values."""
+    record_type: str          # the record type's key
+    record_id: str | None     # the record's key_field value, as text
+    entity: str               # its table
+
+
+@dataclass(frozen=True, kw_only=True)
+class RecordCreated(RecordEvent):
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class RecordUpdated(RecordEvent):
+    fields: tuple[str, ...]   # the columns changed (names only), as the audit trail computes them
+
+
+@dataclass(frozen=True, kw_only=True)
+class RecordDeleted(RecordEvent):
+    pass
+
+
 Handler = Callable[[Any, Any], Awaitable[None]]  # (event, uow)
 
 # A handler that keeps raising events which trigger itself would never let
