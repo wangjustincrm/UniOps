@@ -3,16 +3,18 @@ import { useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { RefreshCw } from 'lucide-react'
-import { deriveTabMeta, useTabStore, useTabStoreApi } from '@uniops/shell'
-import type { RouteDef } from '@uniops/shell'
-import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { deriveTabMeta } from './routeTable'
+import { useTabStore, useTabStoreApi } from './TabStoreContext'
+import { TabBar } from './TabBar'
+import type { RouteDef } from './types'
+import { Button } from '../ui/button'
+import { cn } from '../lib/cn'
 
-// ISS-0131: keep-alive tabs never remount and refetchOnWindowFocus is off, so
-// a list or detail tab kept showing what it read when it was opened — a PO
-// still "Issued, 0 / 10 received" after its GR was collected in another tab,
-// a manager's PR list without the PR just submitted to them. F5 is no answer:
-// it closes every other tab (UI-TAB-003).
+// Keep-alive tabs never remount and refetchOnWindowFocus is off, so a list or
+// detail tab kept showing what it read when it was opened. F5 is no answer: it
+// closes every other tab (PORTAL.md UI-TAB-003). First built for EPMS
+// (ISS-0131, EPMS.md UI-TAB-004) and copied by OA; moved here so that every
+// module with the tab bar behaves the same (ISS-0299).
 //
 // One mechanism for every list/detail route instead of an edit per page: each
 // such tab gets its own QueryClient over the SAME query and mutation caches
@@ -20,8 +22,9 @@ import { cn } from '@/lib/utils'
 // components ask for. That is what lets "re-read this tab" mean this tab:
 //   - returning to the tab refetches its stale queries;
 //   - the Refresh button beside the tab bar refetches all of them.
-// Create/edit/confirm routes are deliberately not wrapped (AppLayout): a
-// refetch there could re-seed a form from the server and wipe what was typed.
+// Create / edit / confirm forms and settings pages are deliberately not
+// wrapped (each module lists its refreshable routes): a refetch there could
+// re-seed a form from the server and wipe what was typed.
 
 type Refresh = (opts?: { onlyStale?: boolean }) => Promise<unknown>
 
@@ -91,6 +94,16 @@ export function TabQueryScope({ routes, children }: { routes: RouteDef[]; childr
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 
+/** The module's route table with every route in `paths` wrapped in a
+ *  TabQueryScope. List the list / detail / report routes only — never a
+ *  create, edit, confirm or settings form. */
+export function withTabRefresh(routes: RouteDef[], paths: Iterable<string>): RouteDef[] {
+  const wanted = new Set(paths)
+  return routes.map((r) => wanted.has(r.path)
+    ? { ...r, element: <TabQueryScope routes={routes}>{r.element}</TabQueryScope> }
+    : r)
+}
+
 /** Refresh for the active tab — shown only when that tab is a TabQueryScope. */
 export function TabRefreshButton() {
   const activeKey = useTabStore((s) => s.activeKey)
@@ -116,6 +129,19 @@ export function TabRefreshButton() {
         <RefreshCw className={cn('h-4 w-4', busy && 'animate-spin')} />
         <span className="hidden sm:inline">Refresh</span>
       </Button>
+    </div>
+  )
+}
+
+/** The tab bar with the Refresh button beside it — what every module renders
+ *  above its pages (PORTAL.md UI-TAB, ISS-0299). The strip scrolls sideways
+ *  only: with overflow-x set, the browser would also make it scroll vertically
+ *  and show arrows beside the horizontal scrollbar. */
+export function TabStrip({ className }: { className?: string }) {
+  return (
+    <div className={cn('flex shrink-0 print:hidden', className)}>
+      <div className="min-w-0 flex-1 [&>div]:overflow-y-hidden"><TabBar /></div>
+      <TabRefreshButton />
     </div>
   )
 }

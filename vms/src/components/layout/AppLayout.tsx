@@ -4,9 +4,20 @@ import { CalendarCheck, ListChecks, UserCheck, Plus, ScanLine, User, LayoutDashb
 import { useMyVmsTasks } from '@/services/api'
 import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
-import { TabStoreProvider, TabBar, TabHost, TabRouterSync, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
+
+// List, detail and report tabs re-read their data when the user comes back to
+// them and get a Refresh button beside the tab bar, as in every module
+// (TabQueryScope in @uniops/shell, ISS-0299; EPMS.md UI-TAB-004). Create / edit
+// forms, imports and settings pages are left out on purpose: a refetch there
+// could re-seed a form from the server and wipe what was typed.
+const REFRESHABLE_ROUTES = [
+  '/dashboard', '/tasks', '/', '/all', '/active', '/audit-log', '/reports', '/health-declarations',
+  '/visitor/:visitorId/compliance', '/:visitId',
+]
+const tabRoutes = withTabRefresh(vmsRoutes, REFRESHABLE_ROUTES)
 
 const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'http://localhost:5174'
 
@@ -148,10 +159,10 @@ export default function AppLayout() {
           <Header onMobileMenuToggle={() => setMobileOpen(v => !v)} />
           <TabRouterSync routes={vmsRoutes} />
           <div className="shrink-0 print:hidden">
-            <TabBar />
+            <TabStrip />
           </div>
           <main className="relative flex-1 overflow-hidden">
-            <TabHost routes={vmsRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
+            <TabHost routes={tabRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
           </main>
         </div>
       </div>

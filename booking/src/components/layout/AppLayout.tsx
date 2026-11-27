@@ -5,9 +5,19 @@ import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { useBookingAuth } from '@/store/auth'
-import { TabStoreProvider, TabBar, TabHost, TabRouterSync, deriveTabMeta, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, deriveTabMeta, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { bookingRoutes } from '@/app/routes'
+
+// List, detail and report tabs re-read their data when the user comes back to
+// them and get a Refresh button beside the tab bar, as in every module
+// (TabQueryScope in @uniops/shell, ISS-0299; EPMS.md UI-TAB-004). Create / edit
+// forms, imports and settings pages are left out on purpose: a refetch there
+// could re-seed a form from the server and wipe what was typed.
+const REFRESHABLE_ROUTES = [
+  '/rooms', '/rooms/:id', '/summary', '/my', '/admin/bookings',
+]
+const tabRoutes = withTabRefresh(bookingRoutes, REFRESHABLE_ROUTES)
 
 const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'http://localhost:5174'
 
@@ -171,9 +181,9 @@ export default function AppLayout() {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <Header onMobileMenuToggle={() => setMobileOpen(v => !v)} />
           <TabRouterSync routes={bookingRoutes} />
-          <TabBar />
+          <TabStrip />
           <main className="relative flex-1 overflow-hidden">
-            <TabHost routes={bookingRoutes} pageClassName="h-full" />
+            <TabHost routes={tabRoutes} pageClassName="h-full" />
           </main>
         </div>
       </div>
