@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CreditCard, Paperclip, RotateCcw, Undo2, Upload, X } from 'lucide-react'
@@ -13,6 +13,7 @@ import { useCreatePa, usePas, useRecordDepositRefund, useReturnDepositRefund, us
 import { paService, type ApiPa } from '@/services/pa'
 import type { ApiAgreement } from '@/services/agreement'
 import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { depositPaBlockReasons } from '@/lib/agreements'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { formatAmount, formatDate, formatBytes } from '@/lib/utils'
 import type { DocumentStatus } from '@/types'
@@ -48,11 +49,10 @@ export function canConfirmDepositRefund(role: string | undefined, extraRoles: st
 
 // ── Agreement Detail: the Deposit card ───────────────────────────────────────
 
-export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admissible }: {
+export function DepositCard({ agreement, attachmentCount, canCreatePaPerm }: {
   agreement: ApiAgreement
   attachmentCount: number
   canCreatePaPerm: boolean
-  admissible: boolean
 }) {
   // GET /pa has no agreement_id filter — narrow on the number, then re-filter
   // on the real column (same approach as PaCreatePage's agreement mode).
@@ -66,10 +66,12 @@ export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admis
   const [creating, setCreating] = useState(false)
   const [recording, setRecording] = useState(false)
 
-  const blocked =
-    !admissible ? 'The agreement must be active (or in its grace window) to raise its deposit PA.'
-    : attachmentCount === 0 ? 'Upload the signed agreement or deposit request under Attachments first — it is the deposit PA’s only evidence.'
-    : null
+  // AGR-095: disabled, with the reason, while the agreement is not admissible
+  // (AGR-012 date test, not the status label — ISS-0275) or has no attachment.
+  // Every unmet condition is listed, as text under the card header rather
+  // than only as a hover hint (ISS-0276).
+  const blockReasons = depositPaBlockReasons(agreement, attachmentCount)
+  const blocked = blockReasons.length > 0
   const canRefund = !!liveDeposit && liveDeposit.status === 'processed'
     && liveDeposit.settlement_status === 'pending'
     && !refunds.some((r) => !DEAD.includes(r.status))
@@ -80,8 +82,8 @@ export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admis
         <h2 className="text-sm font-semibold text-fg">Deposit</h2>
         <div className="flex gap-2">
           {!liveDeposit && canCreatePaPerm && (
-            <span title={blocked ?? undefined}>
-              <Button size="sm" disabled={!!blocked} onClick={() => setCreating(true)}>
+            <span title={blocked ? blockReasons.join('\n') : undefined}>
+              <Button size="sm" disabled={blocked} onClick={() => setCreating(true)}>
                 <CreditCard className="h-3.5 w-3.5" />
                 Create Deposit PA
               </Button>
@@ -95,6 +97,12 @@ export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admis
           )}
         </div>
       </div>
+      {!liveDeposit && canCreatePaPerm && blocked && (
+        <div data-testid="deposit-pa-blocked" className="-mt-2 flex flex-col gap-0.5 text-xs text-fg-muted">
+          <span className="font-medium text-fg-secondary">Create Deposit PA is not available:</span>
+          {blockReasons.map((r) => <span key={r}>• {r}</span>)}
+        </div>
+      )}
 
       <DescriptionList
         columns={3}
@@ -171,6 +179,12 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The refusal is shown at the top of the dialog and scrolled into view —
+  // below Notes it was only found by scrolling inside the dialog (ISS-0275).
+  const errorRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   const amount = Number(agreement.deposit_amount ?? 0)
 
   const submit = async () => {
@@ -240,6 +254,7 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
         </Button>
       </>}
     >
+      {error && <div ref={errorRef}><Alert tone="danger">{error}</Alert></div>}
       <Alert tone="info" plain>
         A prepayment of the agreement’s deposit, with no invoice — the agreement’s attachments are its
         evidence. It goes through the normal PA approval and Finance pays it. When the vendor returns the
@@ -259,7 +274,6 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
       <FormField label="Notes" htmlFor="depositNotes">
         <Textarea id="depositNotes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className="resize-none" />
       </FormField>
-      {error && <Alert tone="danger">{error}</Alert>}
     </Modal>
   )
 }

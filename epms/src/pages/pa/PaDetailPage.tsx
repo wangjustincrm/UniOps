@@ -624,7 +624,11 @@ export default function PaDetailPage() {
       label: 'Finance BP Confirmation',
       actor: undefined as string | undefined,
       date: undefined as string | undefined,
-      note: 'Prepaid more than the final value — no payment; confirm the credit note.' as string | undefined,
+      // A deposit refund is money the vendor returns (AGR-093/094) — there is
+      // no credit note on that path (ISS-0270).
+      note: (depositRefund
+        ? 'Deposit refund — no payment; confirm the refund has been received from the vendor.'
+        : 'Prepaid more than the final value — no payment; confirm the credit note.') as string | undefined,
       status: 'active' as const,
     }] : []),
     {

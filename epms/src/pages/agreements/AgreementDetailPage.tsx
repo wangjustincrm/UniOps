@@ -664,7 +664,6 @@ export default function AgreementDetailPage() {
               agreement={agreement}
               attachmentCount={attachments.length}
               canCreatePaPerm={canCreatePaPerm}
-              admissible={isAgreementAdmissible(agreement)}
             />
           )}
 

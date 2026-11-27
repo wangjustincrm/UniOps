@@ -86,8 +86,8 @@ export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
       </div>
 
       <Alert tone="info">
-        The amount is the agreement’s deposit and cannot be changed here. To change it, edit the
-        Deposit Amount on the agreement (while it is a draft), or cancel this PA and raise a new one.
+        The amount comes from the agreement’s Deposit Amount and cannot be changed here — only the
+        title, notes and expected refund date can.
       </Alert>
 
       <Card className="flex flex-col gap-4 p-5">

@@ -25,6 +25,7 @@ import { RecurringFields, EMPTY_RECURRING_FIELDS, type RecurringFieldsValue } fr
 import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
 import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
+import { AGREEMENT_TYPE_TIPS } from '@/lib/agreements'
 import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
 
 const TYPE_OPTIONS: { value: AgreementType; label: string; hint: string }[] = [
@@ -431,7 +432,9 @@ export default function AgreementCreatePage() {
                 />
                 {errors.validTo && <p className="text-xs text-danger-fg">{errors.validTo}</p>}
               </div>
-              <FormField label="Grace Days" htmlFor="graceDays" hint="Days after Valid To an invoice can still settle against this agreement">
+              <FormField label="Grace Days" htmlFor="graceDays" hint={agreementType === 'deposit'
+                ? 'Days after Valid To the deposit PA can still be raised'
+                : 'Days after Valid To an invoice can still settle against this agreement'}>
                 <Input
                   id="graceDays"
                   type="number"
@@ -653,7 +656,7 @@ export default function AgreementCreatePage() {
                 <p className="text-sm font-medium text-fg-secondary">Drag &amp; drop or click to upload</p>
                 <p className="text-xs text-fg-muted mt-1">
                   {agreementType === 'deposit'
-                    ? 'Required before the deposit PA can be raised — the signed agreement or deposit request is its only evidence.'
+                    ? 'Required to submit — the signed agreement or deposit request is the deposit’s only evidence. A draft can be saved without it.'
                     : 'Contract copies, signed schedules, etc.'}
                 </p>
                 <p className="text-xs text-fg-muted mt-1">{ATTACHMENT_RULE.hint}</p>
@@ -706,10 +709,7 @@ export default function AgreementCreatePage() {
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
             <h3 className="text-sm font-semibold text-fg-secondary mb-3">Tips</h3>
             <ul className="flex flex-col gap-2.5 text-xs text-fg-muted leading-relaxed">
-              <li>• An agreement replaces keeping one PO open indefinitely — use it for house-account spend with no PO and no goods receipt.</li>
-              <li>• Every invoice matched to this agreement is flagged as a legacy settlement with a mandatory reason, since there is no receipt evidence yet.</li>
-              <li>• Not to Exceed is a warning only — it never blocks matching, approval, or payment.</li>
-              <li>• Grace Days lets an invoice dated shortly after Valid To still settle against this agreement.</li>
+              {AGREEMENT_TYPE_TIPS[agreementType].map((tip) => <li key={tip}>• {tip}</li>)}
             </ul>
           </div>
         </div>

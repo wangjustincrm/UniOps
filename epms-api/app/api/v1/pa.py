@@ -1,5 +1,6 @@
 """Payment Application endpoints."""
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 from pydantic import BaseModel, Field
@@ -658,6 +659,25 @@ async def _agreement_has_attachment(db, agreement_id: uuid.UUID) -> bool:
     )).scalar_one_or_none() is not None
 
 
+def _not_admissible_detail(agr) -> str:
+    """The refusal for a PA on an agreement that agr_crud.is_admissible turned
+    down, naming the condition that actually failed (AGR-012: approved —
+    `active` or `expired` — AND today ≤ valid-to + grace days).
+
+    It used to read "is not active (status=active) or is past its grace
+    window" for an agreement whose status was fine and whose dates were not:
+    the status stays `active` until the daily sweep (AGR-011), so the date is
+    the reason there, and it is the date that is named (ISS-0275)."""
+    if agr.status not in ("active", "expired"):
+        return (f"Agreement {agr.number} is {agr.status}, not approved — a PA can be "
+                "raised only against an approved (active) agreement.")
+    grace = agr.grace_days or 0
+    last_day = agr.valid_to + timedelta(days=grace)
+    return (f"Agreement {agr.number} ended on {fmt_date(agr.valid_to)} (grace "
+            f"{grace} {'day' if grace == 1 else 'days'}, last day {fmt_date(last_day)}) "
+            "— a PA can no longer be raised against it.")
+
+
 async def live_deposit_pa_number(
     db, agreement_id: uuid.UUID, exclude_id: uuid.UUID | None = None,
 ) -> str | None:
@@ -697,10 +717,7 @@ async def _apply_deposit_pa_rules(db, agr, body: PaCreate) -> None:
             status_code=422,
             detail="A deposit PA takes no invoices — the agreement's attachments are its evidence.")
     if not await agr_crud.is_admissible(db, agr):
-        raise HTTPException(
-            status_code=422,
-            detail=f"Agreement {agr.number} is not active (status={agr.status}) "
-                   "or is past its grace window — a PA cannot be raised against it.")
+        raise HTTPException(status_code=422, detail=_not_admissible_detail(agr))
     if not await _agreement_has_attachment(db, agr.id):
         raise HTTPException(
             status_code=422,
@@ -777,11 +794,7 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
         # approved (or still inside its post-expiry grace window) before it can
         # back a payment. Same admission rule invoices are matched under.
         if not await agr_crud.is_admissible(db, agr):
-            raise HTTPException(
-                status_code=422,
-                detail=f"Agreement {agr.number} is not active (status={agr.status}) "
-                       "or is past its grace window — a PA cannot be raised against it.",
-            )
+            raise HTTPException(status_code=422, detail=_not_admissible_detail(agr))
         # There is no receipt gate on this route (never any GR) — the linked
         # invoice(s) are the ONLY evidence this PA pays real, already-billed
         # spend rather than an arbitrary amount against an approved ceiling.
