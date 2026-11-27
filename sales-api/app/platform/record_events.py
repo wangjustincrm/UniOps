@@ -80,6 +80,10 @@ class RecordEvents:
             if raises_events(type(obj)):
                 rt = record_type_of(type(obj))
                 pending.append((RecordDeleted, obj, rt, _key(obj, rt), ()))  # its key, while it is still loaded
+        if pending and session.info.get("actor") is None:
+            # As the audit trail: a record written by nobody is a bug — every event names who did it.
+            raise RuntimeError(f"{type(pending[0][1]).__name__} flushed without an actor — open the unit of work "
+                               "with the user's Actor or SYSTEM_ACTOR")
 
     def _after_flush(self, session: Session, flush_context) -> None:  # noqa: ARG002
         pending = session.info.pop(_PENDING, [])
@@ -87,6 +91,6 @@ class RecordEvents:
             return
         actor = session.info.get("actor")
         for cls, obj, rt, key, fields in pending:
-            common = {"actor": actor, "record_type": rt.key, "entity": obj.__tablename__,
+            common = {"actor": actor, "record_type": rt.key, "entity": obj.__table__.name,
                       "record_id": key if cls is RecordDeleted else _key(obj, rt)}
             self.buffer.raise_(RecordUpdated(**common, fields=fields) if cls is RecordUpdated else cls(**common))

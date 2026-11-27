@@ -64,7 +64,7 @@ async def test_a_create_raises_one_record_created_dispatched_before_commit(uows)
         u.session.add(_partner())
         await u.commit()
     assert _shape(uows.seen) == [("RecordCreated", "sales.partner", "EVT", None)]
-    assert uows.seen[0].actor is SYSTEM_ACTOR and uows.seen[0].entity == "sales_partners"
+    assert uows.seen[0].actor is SYSTEM_ACTOR and uows.seen[0].entity == "sales_partners" == Partner.__table__.name
 
 
 async def test_an_update_names_the_changed_columns_as_the_audit_does(uows, db_engine):
@@ -157,6 +157,17 @@ async def test_a_handler_s_own_writes_are_dispatched_in_a_further_round(uows):
         await u.commit()
     assert _shape(uows.seen) == [("RecordCreated", "sales.partner", "EVT", None),
                                  ("RecordUpdated", "sales.partner", "EVT", ("name",))]
+
+
+async def test_a_record_flushed_without_an_actor_is_refused_and_raises_nothing(uows):
+    async with uows(SYSTEM_ACTOR) as u:
+        u.session.add(Carrier(scac="NOACT", name="Not a record", version=1))
+        u.session.info["actor"] = None
+        u.session.add(_partner("NOACT"))
+        with pytest.raises(RuntimeError, match="flushed without an actor"):
+            await u.session.flush()
+        assert len(u.events) == 0
+    assert uows.seen == []
 
 
 async def test_a_model_that_is_not_a_record_type_raises_nothing(uows):
