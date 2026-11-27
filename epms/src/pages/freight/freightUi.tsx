@@ -1,9 +1,9 @@
 /** Small shared pieces for the Freight pages (badges, modal, selects, dates). */
 import { Badge } from '@/components/ui/badge'
-import { formatDate } from '@/lib/utils'
 import type { ApiCostCenter } from '@/services/cost_centers'
 import type { ApiDepartment } from '@/services/departments'
 import type { MatchStatus } from '@/services/freight'
+import { billedBeforeLabel } from './shipmentInvoices'
 
 import { Select, Modal as ShellModal, type BadgeTone } from '@uniops/shell'
 export const SELECT_CLS =
@@ -78,11 +78,8 @@ export function MatchBadge({ status, previouslyBilledOn }: { status: MatchStatus
     case 'unregistered':
       return <Badge variant="warning">Not registered</Badge>
     case 'duplicate_billing':
-      return (
-        <Badge variant="danger">
-          {previouslyBilledOn ? `Billed before on ${formatDate(previouslyBilledOn)}` : 'Billed before'}
-        </Badge>
-      )
+      // Shown as the server sends it, e.g. "X, Z ($15.00)" — not a date (ISS-0294).
+      return <Badge variant="danger">{billedBeforeLabel(previouslyBilledOn)}</Badge>
     case 'unmatched':
       return <Badge variant="warning">Needs a cost center</Badge>
     case 'project':

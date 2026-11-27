@@ -24,6 +24,7 @@ import {
 } from '@/pages/freight/freightUi'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { linkChoices, notOnThisInvoice } from './courierPending'
 
 import { FileInput, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
 /** What would free an invoice from its PA, by the PA's status. Only a draft /
@@ -73,7 +74,8 @@ export function CourierInvoiceView({ id }: { id: string }) {
   const confirmDlg = useConfirmDialog()
   const busy = updateLine.isPending || autoMatch.isPending || finalize.isPending || reopen.isPending || del.isPending
 
-  // Pending shipments of this carrier — registered but not on this invoice.
+  // Pending shipments of this carrier (a shipment this invoice matched stays
+  // pending until Finalize, FRT-004/008 — see stillPending below).
   // Matching: Freight manage, or the person AP assigned it to (server says).
   const canMatch = !!inv?.can_match
   const editable = inv?.status === 'unmatched' && canMatch
@@ -139,6 +141,8 @@ export function CourierInvoiceView({ id }: { id: string }) {
   const canCreatePa = canManage && inv.status === 'matched' && !inv.pa_id
   const lineNo = new Map(inv.lines.map((l, i) => [l.id, i + 1]))
   const anchors = inv.lines.filter((l) => l.charge_type === 'shipment')
+  // "Still pending": registered but on no line of this invoice (ISS-0271).
+  const stillPending = notOnThisInvoice(pending, inv.lines)
   const amountGap = cents(num(inv.amount) - num(inv.lines_amount_total))
   const taxGap = cents(num(inv.tax_amount) - num(inv.lines_tax_total))
 
@@ -234,12 +238,12 @@ export function CourierInvoiceView({ id }: { id: string }) {
             </div>
           </Card>
 
-          {editable && pending.length > 0 && (
+          {editable && stillPending.length > 0 && (
             <Card className="p-5">
               <h3 className="text-xs font-semibold text-fg-muted mb-1">Still pending for {inv.carrier_code}</h3>
               <p className="text-xs text-fg-muted mb-3">Registered but not billed on this invoice — usually they come on the next one. Nothing to do here.</p>
               <div className="flex flex-wrap gap-2">
-                {pending.map((s) => (
+                {stillPending.map((s) => (
                   <span key={s.id} className="rounded-md border border-line bg-surface-subtle px-2 py-1 text-xs">
                     <span className="font-mono text-fg-secondary">{s.tracking_no}</span>
                     <span className="ml-1.5 text-fg-muted">{s.is_project ? 'Project' : (s.cost_center_code ?? '')} · {formatDate(s.created_at)}</span>
@@ -393,8 +397,11 @@ function LineRow({
   const needsAttention = l.match_status === 'unmatched' || l.match_status === 'duplicate_billing' ||
     l.match_status === 'project' || (l.match_status === 'unregistered' && !l.cost_center_id)
   const followable = anchors.filter((a) => a.id !== l.id)
+  // A shipment line is not offered a shipment another shipment line of this
+  // invoice already has (ISS-0294); adjustments keep every pending one.
+  const choices = linkChoices(pending, inv.lines, l)
   const canLinkShipment = editable && (l.charge_type === 'shipment' || l.charge_type === 'adjustment') &&
-    !l.shipment_id && pending.length > 0
+    !l.shipment_id && choices.length > 0
 
   return (
     <Tr className={cn('border-b border-line-subtle last:border-0 align-top', needsAttention && editable && 'bg-warning-50/40')}>
@@ -477,7 +484,7 @@ function LineRow({
                   onChange={(e) => e.target.value && onPatch(l, { shipment_id: e.target.value })}
                   className="flex-1" selectSize="sm">
                   <option value="">Registered under another number…</option>
-                  {pending.map((s) => (
+                  {choices.map((s) => (
                     <option key={s.id} value={s.id}>{s.tracking_no}{s.is_project ? ' · Project' : s.cost_center_code ? ` · ${s.cost_center_code}` : ''}</option>
                   ))}
                 </Select>

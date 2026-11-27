@@ -704,9 +704,13 @@ function LineRow({
         </Td>
         <Td align="right" className="text-fg-muted font-mono text-xs">
           {formatQty(line.qty_ordered)} {line.unit}
+          {/* One figure per line: on one unbreakable line this column took
+              ~300 px and pushed Condition out of the card (ISS-0272). */}
           {line.open !== null && (
-            <div className="mt-0.5 text-2xs text-fg-muted whitespace-nowrap">
-              Received {line.already_received} · Pending {line.pending} · Open {line.open}
+            <div className="mt-0.5 text-2xs text-fg-muted">
+              <div className="whitespace-nowrap">Received {line.already_received}</div>
+              <div className="whitespace-nowrap">Pending {line.pending}</div>
+              <div className="whitespace-nowrap">Open {line.open}</div>
             </div>
           )}
         </Td>
@@ -733,7 +737,8 @@ function LineRow({
           {formatAmount(line.line_total, currency)}
         </Td>
         <Td>
-          <div className="flex gap-3">
+          {/* Stacked, so the three choices fit the w-48 column (ISS-0272). */}
+          <div className="flex flex-col gap-1">
             {CONDITION_OPTIONS.map((opt) => (
               <label key={opt.value} className={cn('flex items-center gap-1 cursor-pointer text-xs', opt.color)}>
                 <Radio

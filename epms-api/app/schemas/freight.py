@@ -77,6 +77,11 @@ class FreightSettingsUpdate(BaseModel):
     project_cost_center_id: uuid.UUID | None = None
 
 
+class ShipmentBilledInvoice(BaseModel):
+    id: uuid.UUID
+    invoice_number: str | None = None
+
+
 class ShipmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,9 +106,12 @@ class ShipmentResponse(BaseModel):
     created_by: uuid.UUID
     created_by_name: str | None
     created_at: datetime
-    # The invoice that billed it, when billed.
+    # The latest finalised invoice that billed it, when billed.
     invoice_id: uuid.UUID | None = None
     invoice_number: str | None = None
+    # Every finalised invoice that billed it, oldest first (ISS-0294); the
+    # billed amount is the sum of all their lines for this shipment.
+    billed_invoices: list[ShipmentBilledInvoice] = Field(default_factory=list)
     billed_amount: Decimal | None = None
     # Files kept on the shipment (scanned label + supporting documents).
     attachment_count: int = 0
@@ -197,7 +205,10 @@ class FreightLineResponse(BaseModel):
     cost_center_name: str | None = None
     department_name: str | None = None
     match_status: str
-    # For duplicate_billing: where the shipment was billed before.
+    # For duplicate_billing: where the shipment was billed before, as display
+    # text — every other finalised invoice and the total there, e.g.
+    # "X, Z ($15.00)" (ISS-0294). Not a date despite the name (kept for
+    # compatibility).
     previously_billed_on: str | None = None
     # The matched shipment's project details when it is project related.
     shipment_project_info: str | None = None

@@ -19,6 +19,8 @@ import {
 import { CostCenterSelect, Modal, ProjectBadge, ShipmentStatusBadge, TH_CLS, daysSince, errorMessage } from './freightUi'
 import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
+import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
+import { shipmentInvoices } from './shipmentInvoices'
 import { useConfirmDialog, useNoticeDialog } from '@/components/ui/ConfirmDialog'
 
 type ShipmentSortKey =
@@ -174,11 +176,8 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                       </Td>
                       <Td><ShipmentStatusBadge status={s.status} /></Td>
                       <Td className="text-xs">
-                        {s.invoice_id ? (
-                          <Link to={`/invoices/${s.invoice_id}`} className="font-mono text-primary-700 hover:underline">
-                            {s.invoice_number ?? 'Invoice'}
-                          </Link>
-                        ) : <span className="text-fg-faint">—</span>}
+                        <ShipmentInvoiceLinks invoices={shipmentInvoices(s)}
+                          empty={<span className="text-fg-faint">—</span>} />
                       </Td>
                       <Td align="right" className="whitespace-nowrap ">
                         <div className="inline-flex gap-1">

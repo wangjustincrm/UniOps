@@ -27,6 +27,7 @@ import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLines
 import { paEditAutoAmounts } from './paEditAmounts'
 import { dueWindowViolation } from './invoiceDueWindow'
 import { invoiceClaims, poLinesSubtotal } from './invoiceClaims'
+import { receivedQtyByPoLine } from './receivedQty'
 
 /**
  * A Freight PA takes its amounts, invoices and cost split from the Freight page
@@ -257,12 +258,8 @@ function PoPaEditPage() {
     setSelectedInvoiceIds((prev) => new Set([...prev].filter((iid) => !droppedInvoiceIds.has(iid))))
   }
 
-  const receivedQtyByPoLineId: Record<string, number> = {}
-  for (const gr of poGrs) {
-    for (const line of gr.line_items) {
-      receivedQtyByPoLineId[line.po_line_id] = (receivedQtyByPoLineId[line.po_line_id] ?? 0) + line.qty_received
-    }
-  }
+  // Summed as numbers: the API sends "4.0000", which was joined into "04.0000" (ISS-0272).
+  const receivedQtyByPoLineId = receivedQtyByPoLine(poGrs)
 
   const subtotalNum  = parseFloat(subtotal)  || 0
   const taxNum       = parseFloat(taxAmount) || 0
@@ -784,12 +781,12 @@ function PoPaEditPage() {
                                 isReceived ? 'text-success-fg' : 'text-fg-muted'
                               )}>
                                 <span className={cn('h-1.5 w-1.5 rounded-full', isReceived ? 'bg-success-solid' : 'bg-line-strong')} />
-                                {isReceived ? `Received (${receivedQty} ${line.unit})` : 'Not yet received'}
+                                {isReceived ? `Received (${formatQty(receivedQty)} ${line.unit})` : 'Not yet received'}
                               </div>
                             </Td>
                             <Td align="right" className="font-mono text-fg-muted">{formatQty(line.qty)} {line.unit}</Td>
                             <Td align="right" className="font-mono font-medium text-fg-secondary">
-                              {receivedQty > 0 ? `${receivedQty} ${line.unit}` : '—'}
+                              {receivedQty > 0 ? `${formatQty(receivedQty)} ${line.unit}` : '—'}
                             </Td>
                             <Td align="right" className="font-mono font-semibold text-fg">
                               {formatAmount(line.line_total, linePo.currency)}

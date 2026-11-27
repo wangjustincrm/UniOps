@@ -292,7 +292,8 @@ def _shipment_sortable() -> dict:
     invoice_no = (select(Invoice.vendor_invoice_number)
                   .join(FreightInvoiceLine, FreightInvoiceLine.invoice_id == Invoice.id)
                   .where(FreightInvoiceLine.shipment_id == S.id, Invoice.status != "unmatched")
-                  .order_by(Invoice.invoice_date.desc()).limit(1).scalar_subquery())
+                  .order_by(Invoice.invoice_date.desc(), Invoice.created_at.desc(), Invoice.id.desc())
+                  .limit(1).scalar_subquery())
     return {
         "carrier": lower_text(carrier_code),
         "tracking_no": lower_text(S.tracking_no),
@@ -329,22 +330,46 @@ async def list_shipments(db: AsyncSession, *, created_by: uuid.UUID | None, stat
     return await shipment_dicts(db, rows), total
 
 
+async def _finalised_billing(db: AsyncSession, shipment_ids: list[uuid.UUID],
+                             exclude_invoice_id: uuid.UUID | None = None,
+                             ) -> dict[uuid.UUID, tuple[list[tuple[uuid.UUID, str]], Decimal, dict[str, Decimal]]]:
+    """Every finalised invoice (status != unmatched) that billed each shipment,
+    oldest invoice date first, and the sum before tax of ALL their lines for
+    it: the shipment line, an adjustment that follows it on the same invoice,
+    and adjustments billed later on other invoices (FRT-006, ISS-0294).
+    shipment id -> ([(invoice id, vendor invoice #), ...], total, {currency:
+    total}). The shipment list / detail and the invoice page's "Billed before"
+    hint both read this, so they always agree.
+    Only shipment and adjustment lines count: a pickup or fee is not a charge
+    for the parcel itself (one pickup may collect several parcels), even if it
+    was linked to the shipment by hand (decided 27/11, ISS-0294)."""
+    if not shipment_ids:
+        return {}
+    q = (select(FreightInvoiceLine.shipment_id, Invoice.id, Invoice.vendor_invoice_number,
+                FreightInvoiceLine.amount, Invoice.currency)
+         .join(Invoice, Invoice.id == FreightInvoiceLine.invoice_id)
+         .where(FreightInvoiceLine.shipment_id.in_(shipment_ids), Invoice.status != "unmatched",
+                FreightInvoiceLine.charge_type.in_(("shipment", "adjustment")))
+         .order_by(Invoice.invoice_date, Invoice.created_at, Invoice.id))
+    if exclude_invoice_id is not None:
+        q = q.where(FreightInvoiceLine.invoice_id != exclude_invoice_id)
+    invoices: dict = defaultdict(dict)       # shipment id -> {invoice id: number}
+    sums: dict = defaultdict(lambda: _ZERO)
+    by_cur: dict = defaultdict(lambda: defaultdict(lambda: _ZERO))   # shipment id -> {currency: total}
+    for sid, inv_id, ref, amt, cur in (await db.execute(q)).all():
+        invoices[sid].setdefault(inv_id, ref)
+        sums[sid] += amt
+        by_cur[sid][cur or "CAD"] += amt
+    return {sid: (list(invs.items()), sums[sid], dict(by_cur[sid])) for sid, invs in invoices.items()}
+
+
 async def shipment_dicts(db: AsyncSession, rows: list[FreightShipment]) -> list[dict]:
     if not rows:
         return []
     labels = await cost_center_labels(db, [r.cost_center_id for r in rows])
     carriers = {c.id: c.code for c in (await db.execute(select(FreightCarrier))).scalars()}
-    # The invoice line that billed each shipment (latest finalised one wins).
-    billed = {}
-    for sid, inv_id, ref, amt in (await db.execute(
-        select(FreightInvoiceLine.shipment_id, Invoice.id, Invoice.vendor_invoice_number,
-               FreightInvoiceLine.amount)
-        .join(Invoice, Invoice.id == FreightInvoiceLine.invoice_id)
-        .where(FreightInvoiceLine.shipment_id.in_([r.id for r in rows]),
-               Invoice.status != "unmatched")
-        .order_by(Invoice.invoice_date)
-    )).all():
-        billed[sid] = (inv_id, ref, amt)
+    # invoice_id / invoice_number stay the latest of the billing invoices.
+    billed = await _finalised_billing(db, [r.id for r in rows])
     att_counts = dict((await db.execute(
         select(FreightShipmentAttachment.shipment_id, func.count())
         .where(FreightShipmentAttachment.shipment_id.in_([r.id for r in rows]))
@@ -353,14 +378,16 @@ async def shipment_dicts(db: AsyncSession, rows: list[FreightShipment]) -> list[
     out = []
     for r in rows:
         code, name, dept = labels.get(r.cost_center_id, (None, None, None))
-        inv = billed.get(r.id)
+        billed_by, billed_total, _ = billed.get(r.id, ([], None, {}))
+        invs = [{"id": i, "invoice_number": n} for i, n in billed_by]
         out.append({
             **{c.key: getattr(r, c.key) for c in FreightShipment.__table__.columns},
             "carrier_code": carriers.get(r.carrier_id),
             "cost_center_code": code, "cost_center_name": name, "department_name": dept,
-            "invoice_id": inv[0] if inv else None,
-            "invoice_number": inv[1] if inv else None,
-            "billed_amount": inv[2] if inv else None,
+            "invoice_id": invs[-1]["id"] if invs else None,
+            "invoice_number": invs[-1]["invoice_number"] if invs else None,
+            "billed_invoices": invs,
+            "billed_amount": billed_total,
             "attachment_count": att_counts.get(r.id, 0),
         })
     return out
@@ -558,8 +585,13 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
                 FreightShipment.tracking_no.in_(nos),
                 FreightShipment.status != "void"))).scalars():
             shipments[s.tracking_no] = s
+    # One shipment, one shipment line (design §6.2). Only a hand-set SHIPMENT
+    # line holds its shipment against the matcher: an adjustment set by hand
+    # follows a shipment without taking it from that shipment's own line
+    # (FRT-006, ISS-0294).
     claimed: set[uuid.UUID] = {ln.shipment_id for ln in lines
-                               if ln.match_status == "manual" and ln.shipment_id}
+                               if ln.match_status == "manual" and ln.charge_type == "shipment"
+                               and ln.shipment_id}
     project_cc = await project_cost_center_id(db)
     by_date: dict = defaultdict(list)
 
@@ -571,7 +603,13 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
         ln.shipment_id, ln.linked_line_id = None, None
         if ln.charge_type in ("shipment", "adjustment") and ln.package_tracking_nos:
             hits = [shipments[n] for n in ln.package_tracking_nos if n in shipments]
-            hit = next((s for s in hits if s.id not in claimed), None)
+            if ln.charge_type == "adjustment":
+                # "An adjustment follows its shipment wherever it was billed"
+                # (FRT-006) — also when that is a shipment line of this very
+                # invoice; it never takes the shipment away from that line.
+                hit = hits[0] if hits else None
+            else:
+                hit = next((s for s in hits if s.id not in claimed), None)
             if hit is None:
                 ln.cost_center_id, ln.match_status = None, "unregistered"
                 if ln.charge_type == "adjustment":
@@ -585,7 +623,8 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
                     ln.shipment_id, ln.cost_center_id, ln.match_status = hit.id, project_cc, "project"
                 else:
                     ln.shipment_id, ln.cost_center_id, ln.match_status = hit.id, hit.cost_center_id, "auto"
-                claimed.add(hit.id)
+                if ln.charge_type == "shipment":
+                    claimed.add(hit.id)
             else:
                 ln.shipment_id = hit.id
                 ln.cost_center_id = project_cc if hit.is_project else hit.cost_center_id
@@ -628,17 +667,30 @@ async def _billed_only_by(db: AsyncSession, shipment_id: uuid.UUID, invoice_id: 
 
 async def previously_billed(db: AsyncSession, lines: list[FreightInvoiceLine],
                             invoice_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    """The "Billed before" hint of a flagged line: every OTHER finalised
+    invoice that billed its shipment and the total billed there, e.g.
+    "X, Z ($15.00)" (FRT-006, ISS-0294). Shown as it is, not as a date."""
     ids = [l.shipment_id for l in lines if l.match_status == "duplicate_billing" and l.shipment_id]
-    if not ids:
-        return {}
-    out = {}
-    for sid, num, amt in (await db.execute(
-        select(FreightInvoiceLine.shipment_id, Invoice.vendor_invoice_number, FreightInvoiceLine.amount)
-        .join(Invoice, Invoice.id == FreightInvoiceLine.invoice_id)
-        .where(FreightInvoiceLine.shipment_id.in_(ids), FreightInvoiceLine.invoice_id != invoice_id,
-               Invoice.status != "unmatched"))).all():
-        out[sid] = f"{num} (${amt})"
-    return out
+    billed = await _finalised_billing(db, ids, exclude_invoice_id=invoice_id)
+    return {sid: _billed_text(invs, by_cur) for sid, (invs, _total, by_cur) in billed.items()}
+
+
+# Currency prefixes as the EPMS pages show amounts (epms/src/lib/utils.ts
+# formatAmount: Intl en-US currency style; RMB as "¥ ").
+_CUR_PREFIX = {"CAD": "CA$", "USD": "$", "EUR": "€", "GBP": "£", "CNY": "CN¥", "RMB": "¥ "}
+
+
+def _money(cur: str, amount: Decimal) -> str:
+    prefix = _CUR_PREFIX.get(cur)
+    return f"{prefix}{_q2(amount):,}" if prefix else f"{cur} {_q2(amount):,}"
+
+
+def _billed_text(invs: list[tuple[uuid.UUID, str]], by_cur: dict[str, Decimal]) -> str:
+    """"X, Z (CA$15.00)": the invoices and the total in their currency, as the
+    hint and the refusal below both show it (one total per currency if the
+    invoices were in more than one)."""
+    money = " + ".join(_money(c, a) for c, a in sorted(by_cur.items()))
+    return f"{', '.join(n for _, n in invs)} ({money})"
 
 
 async def get_line(db: AsyncSession, line_id: uuid.UUID) -> FreightInvoiceLine:
@@ -646,6 +698,36 @@ async def get_line(db: AsyncSession, line_id: uuid.UUID) -> FreightInvoiceLine:
     if ln is None:
         raise FreightError(404, "Invoice line not found")
     return ln
+
+
+async def _check_shipment_free_for_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine,
+                                        s: FreightShipment) -> None:
+    """A shipment line may be linked by hand only to a shipment that no other
+    shipment line of this invoice has, and only to a pending one (design §6.2,
+    FRT-004/006). Adjustments and pickups may still follow any shipment; a
+    shipment billed on another invoice reaches a shipment line only through
+    Auto-match's "Billed before" flag, which asks for a decision (FRT-006/008)."""
+    lines = await _lines(db, inv.id)
+    for n, other in enumerate(lines, 1):
+        if other.id != ln.id and other.charge_type == "shipment" and other.shipment_id == s.id:
+            raise FreightError(
+                422, f"Shipment {s.tracking_no} is already matched to line #{n} "
+                     f"({other.tracking_no or 'no tracking number'}) of this invoice. "
+                     f"A shipment is billed by one shipment line only.")
+    if s.status != "pending":
+        prev = (await _billed_elsewhere(db, s.id, inv.id)) or "another invoice"
+        raise FreightError(
+            422, f"Shipment {s.tracking_no} was already billed on {prev}. Only a pending "
+                 f"shipment can be linked to a shipment line.")
+
+
+async def _billed_elsewhere(db: AsyncSession, shipment_id: uuid.UUID,
+                                 invoice_id: uuid.UUID) -> str | None:
+    """Every other finalised invoice that billed it and the total there,
+    "X, Z ($15.00)" — the same rule and text as the "Billed before" hint
+    (_finalised_billing), not one line of the latest invoice."""
+    billed = (await _finalised_billing(db, [shipment_id], exclude_invoice_id=invoice_id)).get(shipment_id)
+    return _billed_text(billed[0], billed[2]) if billed else None
 
 
 async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, payload) -> None:
@@ -661,6 +743,8 @@ async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, pa
         s = await db.get(FreightShipment, data["shipment_id"])
         if s is None or s.carrier_id != inv.freight_carrier_id or s.status == "void":
             raise FreightError(422, "Shipment not found for this carrier")
+        if ln.charge_type == "shipment" and s.id != ln.shipment_id:
+            await _check_shipment_free_for_line(db, inv, ln, s)
         ln.shipment_id = s.id
         ln.cost_center_id = (await project_cost_center_id(db)) if s.is_project else s.cost_center_id
     if data.get("linked_line_id"):
@@ -721,7 +805,43 @@ async def finalize_blockers(db: AsyncSession, inv: Invoice, lines: list[FreightI
     if project:
         out.append(f"{len(project)} project-related line(s) — confirm or change the cost center "
                    f"of each one.")
+    out.extend(await _shared_shipment_blockers(db, inv, lines))
     return out
+
+
+async def _shared_shipment_blockers(db: AsyncSession, inv: Invoice,
+                                    lines: list[FreightInvoiceLine]) -> list[str]:
+    """One shipment, one shipment line (design §6.2): Finalize would attach
+    every shipment line to the shipment it has — or, for a Not registered line,
+    to the shipment registered (or about to be recorded, FRT-008) under its
+    tracking number. Two shipment lines ending on one shipment (e.g. the same
+    tracking number printed on two shipment lines) are refused so the user
+    corrects them, instead of one shipment silently taking both charges."""
+    ship_lines = [(n, l) for n, l in enumerate(lines, 1) if l.charge_type == "shipment"]
+    loose = {l.tracking_no for _, l in ship_lines if l.shipment_id is None and l.tracking_no}
+    registered = {}
+    if loose:
+        for s in (await db.execute(select(FreightShipment).where(
+                FreightShipment.carrier_id == inv.freight_carrier_id,
+                FreightShipment.tracking_no.in_(loose)))).scalars():
+            registered[s.tracking_no] = s.id
+    groups: dict = defaultdict(list)
+    for n, l in ship_lines:
+        if l.shipment_id is not None:
+            groups[l.shipment_id].append(n)
+        elif l.tracking_no:
+            groups[registered.get(l.tracking_no, l.tracking_no)].append(n)
+    shared = {k: ns for k, ns in groups.items() if len(ns) > 1}
+    if not shared:
+        return []
+    ids = [k for k in shared if isinstance(k, uuid.UUID)]
+    names = dict((await db.execute(select(FreightShipment.id, FreightShipment.tracking_no)
+                                   .where(FreightShipment.id.in_(ids)))).all()) if ids else {}
+    return [f"Shipment {names.get(k, k)} is on {len(ns)} shipment lines "
+            f"({', '.join(f'#{n}' for n in ns)}) — a shipment is billed by one shipment line only. "
+            f"Link the extra line to the shipment it really is, or delete the invoice and upload it "
+            f"again with that charge as an adjustment."
+            for k, ns in shared.items()]
 
 
 async def finalize(db: AsyncSession, inv: Invoice, user_id: uuid.UUID) -> None:
