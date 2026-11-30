@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { DataTable, type ColumnDef } from './DataTable'
 import { CLOSE_DELAY } from './ColumnHeader'
 
-// Column headers (the user, 2026-11-30, mockup v7, placement revised): the header cell is its name (cut, never wrapped)
-// and what is on; the tools float in a strip at the column's end, over the next header — on pointing or a keyboard
-// focus, never left open by a click — with one
-// sort button (none → ascending → descending → none). Its right edge resizes the column where widths are kept.
+// Column headers (the user, 2026-11-30, mockup v7, revised twice): the header cell is its name (never cut at rest; two
+// lines, then …, only in a column a person made narrower) and what is on; pointed at or focused — never left open by a
+// click — the header itself expands over the next headers with the whole name and its tools: one sort button (none →
+// ascending → descending → none). No column changes width. Its right edge resizes the column where widths are kept.
 type Row = { id: number; code: string; qty: number }
 const rows: Row[] = [{ id: 1, code: 'CF0092', qty: 12 }, { id: 2, code: 'CF0010', qty: 2 }]
 const columns: ColumnDef<Row, unknown>[] = [{ accessorKey: 'code', header: 'Code' }, { accessorKey: 'qty', header: 'EA' }]
@@ -21,14 +21,18 @@ function table(p: { sort?: { id: string; desc: boolean } | null; widths?: Record
     headerMarks={(id) => (id === 'qty' ? <span>searched</span> : null)} />)
   const head = (name: string) => screen.getByRole('columnheader', { name: new RegExp(`^${name}`) })
   const strip = (name: string) => head(name).querySelector<HTMLElement>('[data-column-strip]')!
-  return { onSortChange, onSortClear, onWidthsChange, head, strip }
+  const expanded = (name: string) => head(name).querySelector<HTMLElement>('[data-column-head]')
+  const label = (name: string) => head(name).querySelector<HTMLElement>('[data-column-label]')!
+  return { onSortChange, onSortClear, onWidthsChange, head, strip, expanded, label }
 }
 
 describe('column headers', () => {
-  it('at rest: the name once and what is on; the strip closed; no tool takes room in the cell', () => {
-    const { head, strip } = table()
-    expect(strip('Code')).not.toHaveTextContent('Code')                          // the name stays in the cell, not in the strip
-    expect(strip('Code')).toHaveClass('left-[calc(100%+6px)]')                   // at the column's end, past its resize edge
+  it('at rest: the name once, whole, and what is on; the tools closed; no tool takes room in the cell', () => {
+    const { head, strip, expanded, label } = table()
+    expect(head('Code').textContent?.match(/Code/g)).toHaveLength(1)             // the name once (the tools hold none)
+    expect(expanded('Code')).toBeNull()
+    expect(label('Code')).toHaveClass('whitespace-nowrap')                        // never cut: the column fits its name
+    expect(label('Code')).not.toHaveClass('line-clamp-2')
     expect(strip('Code').closest('th')).toBe(head('Code'))
     expect(strip('Code')).toHaveClass('invisible', 'absolute')
     expect(within(strip('Code')).getByRole('button', { name: 'code menu' })).toBeInTheDocument()  // the list's tools are in it
@@ -36,15 +40,27 @@ describe('column headers', () => {
     expect(within(head('Code')).queryByRole('img', { name: /sorted/ })).toBeNull()               // not sorted: no arrow
   })
 
-  it('pointing opens the strip; it closes a moment after the pointer leaves; a click leaves nothing open', async () => {
-    const { head, strip } = table()
+  it('a column made narrower than its name: the name wraps to two lines, then is cut', () => {
+    const { label } = table({ widths: { code: 60 } })
+    expect(label('Code')).toHaveClass('line-clamp-2', 'whitespace-normal')
+    expect(label('EA')).toHaveClass('whitespace-nowrap')                          // a column with no set width fits its name
+  })
+
+  it('pointing expands the header over the next ones, the cell holding its size; it closes a moment after the pointer leaves', async () => {
+    const { head, strip, expanded, label } = table({ widths: { code: 90 } })
     fireEvent.pointerEnter(head('Code'))
     expect(strip('Code')).toHaveClass('visible')
+    expect(expanded('Code')).toHaveAttribute('data-column-head', 'right')       // over the next headers (room on the right)
+    expect(expanded('Code')).toHaveClass('absolute', 'bg-neutral-100')          // the header itself, shaded, not a pill
+    expect(strip('Code').parentElement).toBe(expanded('Code'))                   // its tools after the name, in it
+    expect(label('Code')).toHaveClass('whitespace-nowrap')                        // the whole name
+    expect(head('Code').querySelector('[data-column-width]')).toHaveStyle({ width: '90px' })  // the column keeps its width
     fireEvent.pointerDown(within(head('Code')).getByRole('button', { name: 'Code' }))  // a click: its focus opens nothing more
     within(head('Code')).getByRole('button', { name: 'Code' }).focus()
     fireEvent.pointerLeave(head('Code'))
     expect(strip('Code')).toHaveClass('visible')                                   // not at once: the pointer can reach it
     await waitFor(() => expect(strip('Code')).toHaveClass('invisible'), { timeout: CLOSE_DELAY * 4 })
+    expect(expanded('Code')).toBeNull()
   })
 
   it('one sort button: none → ascending → descending → none; the sorted name shows its teal arrow', () => {
@@ -79,6 +95,15 @@ describe('column headers', () => {
     fireEvent.keyDown(within(strip('Code')).getByRole('button', { name: 'code menu' }), { key: 'Escape' })
     expect(strip('Code')).toHaveClass('invisible')
     expect(name).toHaveFocus()
+  })
+
+  it('resizing collapses it: the guide line, then the cells, are what matter', () => {
+    const { head, strip, expanded } = table({ widths: { code: 120 } })
+    fireEvent.pointerEnter(head('Code'))
+    expect(expanded('Code')).not.toBeNull()
+    fireEvent.keyDown(within(head('Code')).getByRole('separator', { name: 'Width of Code' }), { key: 'ArrowRight' })
+    expect(expanded('Code')).toBeNull()
+    expect(strip('Code')).toHaveClass('invisible')
   })
 
   it('resizing: ← → on the edge (Shift: bigger steps), Enter or a double-click fits; a set width holds the cells', () => {
