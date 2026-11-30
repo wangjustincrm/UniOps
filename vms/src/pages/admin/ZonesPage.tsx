@@ -29,7 +29,7 @@ export default function ZonesPage() {
     <div className="max-w-5xl">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-fg">Access zones</h2>
+          <h2 className="text-base font-semibold text-fg">Access Zones</h2>
           <p className="mt-0.5 max-w-3xl text-xs text-fg-muted">
             The zones a visit can be booked for. A zone with <span className="font-medium">zone managers</span> needs
             approval — any one of its managers approves at the “Zone Manager” step of the VMS visit
@@ -59,7 +59,10 @@ export default function ZonesPage() {
               <Th>Zone managers (approval)</Th>
               <Th>Visits</Th>
               <Th>Status</Th>
-              <Th />
+              {/* Fixed width + start-aligned buttons: Edit and Retire / Reactivate sit at
+                  the same place on every row whether or not the row also has a Delete
+                  button (ISS-0306 point 10). */}
+              <Th className="w-44"><span className="sr-only">Actions</span></Th>
             </Tr>
           </THead>
           <TBody>
@@ -92,8 +95,8 @@ export default function ZonesPage() {
                 </Td>
                 <Td className="text-fg-secondary">{z.visit_count}</Td>
                 <Td>{z.is_active ? 'Active' : 'Retired'}</Td>
-                <Td>
-                  <div className="flex justify-end gap-1">
+                <Td className="w-44">
+                  <div className="flex items-center gap-1 whitespace-nowrap">
                     <Button variant="subtle" size="icon-xs" onClick={() => setEditing(z)} disabled={busy} title="Edit" aria-label="Edit"
                      >
                       <Pencil className="h-3.5 w-3.5" />

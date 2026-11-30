@@ -87,7 +87,7 @@ export default function HealthQuestionsPage() {
     <div className="max-w-3xl">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="text-base font-semibold text-fg">Health questionnaire</h2>
+          <h2 className="text-base font-semibold text-fg">Health Questionnaire</h2>
           <p className="mt-0.5 text-xs text-fg-muted">
             Edit the yes/no questions that drive the health declaration form for
             GMP / Lab visits. Question text is snapshotted into each declaration

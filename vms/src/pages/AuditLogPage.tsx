@@ -117,7 +117,7 @@ export default function AuditLogPage() {
     <div>
       <div className="flex items-center gap-2.5">
         <FileSearch className="h-6 w-6 text-primary-600" />
-        <h1 className="text-2xl font-semibold text-fg">Audit log</h1>
+        <h1 className="text-2xl font-semibold text-fg">Audit Log</h1>
         <Badge>
           {total}
         </Badge>

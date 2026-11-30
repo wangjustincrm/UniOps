@@ -88,7 +88,9 @@ export function WeekStrip({ weekBookings, selectedDay, onSelectDay, weekStart }:
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
-                    isSelected ? 'bg-primary-700' : 'bg-primary-700/50',
+                    // Filled accent like the primary button (ISS-0302); the other
+                    // days' bars are the same colour at half strength.
+                    isSelected ? 'bg-accent-fill' : 'bg-accent-fill/50',
                   )}
                   style={{ width: `${Math.max(density * 100, 20)}%` }}
                 />

@@ -171,7 +171,8 @@ export function MaterialPicker({
           className={`${panelZClass} flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg`}
         >
           <div className="border-b border-line-subtle p-2">
-            <div className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-2">
+            {/* The input is bare, so the frame shows the focus ring (ISS-0304). */}
+            <div className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-2 transition-colors focus-within:border-accent focus-within:shadow-focus">
               <Search className="h-3.5 w-3.5 text-fg-muted" />
               <Input bare
                 autoFocus

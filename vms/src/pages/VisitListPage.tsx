@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, AlertCircle } from 'lucide-react'
-import { Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card } from '@uniops/shell'
+import { Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card, buttonVariants } from '@uniops/shell'
 import { useVisits, type Visit } from '@/services/api'
 import { StatusBadge, AccessAreaBadge, OverdueBadge, isVisitOverdue } from '@/components/StatusBadge'
 import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
@@ -39,11 +39,9 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
           <h1 className="text-2xl font-semibold text-fg">{title}</h1>
           <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>
         </div>
-        <Link
-          to="/new"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700"
-        >
-          <Plus className="h-4 w-4" />
+        {/* Shared primary-button look (filled accent, ISS-0302). */}
+        <Link to="/new" className={buttonVariants()}>
+          <Plus aria-hidden className="h-4 w-4" />
           New Visit
         </Link>
       </div>

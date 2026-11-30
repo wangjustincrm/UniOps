@@ -406,19 +406,21 @@ export default function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
-        <h1 className="text-2xl font-semibold text-fg">Settings</h1>
-        <RulesCard
-          rules={rules}
-          onSave={handleRulesSave}
-          saving={rulesMut.isPending}
-        />
-        <SmtpCard
-          smtp={smtp}
-          organizerMode={config.organizer_mode}
-          onSave={handleSmtpSave}
-          saving={smtpMut.isPending}
-        />
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="max-w-2xl space-y-6">
+          <h1 className="text-2xl font-semibold text-fg">Settings</h1>
+          <RulesCard
+            rules={rules}
+            onSave={handleRulesSave}
+            saving={rulesMut.isPending}
+          />
+          <SmtpCard
+            smtp={smtp}
+            organizerMode={config.organizer_mode}
+            onSave={handleSmtpSave}
+            saving={smtpMut.isPending}
+          />
+        </div>
       </div>
     </div>
   )

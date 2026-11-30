@@ -114,13 +114,15 @@ export function DayTimeline({ openStart, openEnd, bookings, day }: Props) {
               title={tooltip}
               className={cn(
                 'absolute top-0.5 bottom-0.5 rounded-sm',
-                'bg-primary-700/70 hover:bg-primary-700/90 transition-colors',
+                // Filled accent + its own text colour (ISS-0302): in Fresh the fill
+                // is light, so white text would not read.
+                'bg-accent-fill hover:bg-accent-fill-hover transition-colors',
               )}
               style={{ left: `${left}%`, width: `${Math.max(width, 0.5)}%` }}
             >
               {width > 8 && (
                 <span className="absolute inset-0 flex items-center px-1 overflow-hidden">
-                  <span className="text-2xs text-white font-medium truncate leading-none">
+                  <span className="text-2xs text-fg-on-accent-fill font-medium truncate leading-none">
                     {b.title}
                   </span>
                 </span>

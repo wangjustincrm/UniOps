@@ -43,7 +43,7 @@ export default function NotificationContactsPage() {
     <div className="max-w-2xl">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="text-base font-semibold text-fg">Notification contacts</h2>
+          <h2 className="text-base font-semibold text-fg">Notification Contacts</h2>
           <p className="mt-0.5 text-xs text-fg-muted">
             When a visit's access area triggers training / PPE requirements
             (PRD VMS-PR-007), VMS auto-sends an email to these addresses

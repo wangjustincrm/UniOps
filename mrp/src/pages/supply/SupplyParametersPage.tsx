@@ -219,9 +219,11 @@ export default function SupplyParametersPage() {
       )}
 
       <div className="flex items-center gap-2">
-        <div className="flex h-11 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md">
+        {/* One frame: the input is bare and the frame takes the focus ring, so
+            focus outlines the whole field, icon and clear button included (ISS-0304). */}
+        <div className="flex h-11 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 transition-colors focus-within:border-accent focus-within:shadow-focus sm:max-w-md">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-          <Input
+          <Input bare
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search material or supplier — code or name…"

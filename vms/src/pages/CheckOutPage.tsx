@@ -107,7 +107,7 @@ export default function CheckOutPage() {
         Back
       </BackLink>
 
-      <h1 className="mt-2 text-2xl font-semibold text-fg">Check out</h1>
+      <h1 className="mt-2 text-2xl font-semibold text-fg">Check Out</h1>
       <p className="mt-1 text-sm text-fg-muted">
         Scan the QR code on the visitor badge — or paste the visit ID — to record their departure.
       </p>

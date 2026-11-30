@@ -1,9 +1,9 @@
 /** VMS home dashboard (PRD §6.5.5 / §2.5.2 VMS-AU-016). */
 import { Link } from 'react-router-dom'
-import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, cardClass } from '@uniops/shell'
+import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, cardClass, buttonVariants } from '@uniops/shell'
 import {
   UserCheck, CalendarCheck, CalendarRange, AlertTriangle, ArrowRight,
-  ShieldCheck, FileWarning, MoonStar, Inbox,
+  ShieldCheck, FileWarning, MoonStar, Inbox, Plus,
 } from 'lucide-react'
 import {
   useComplianceMetrics, useDashboardOverview, useMyVmsTasks, useVisits,
@@ -48,11 +48,11 @@ export default function DashboardPage() {
             {new Date().toLocaleDateString('en-CA', { weekday: 'long', timeZone: displayTimeZone() })}, {formatDate(new Date())}
           </p>
         </div>
-        <Link
-          to="/new"
-          className="rounded-md bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700"
-        >
-          + New visit
+        {/* Shared primary-button look (filled accent, ISS-0302); still a Link,
+            so middle-click opens a new browser tab. */}
+        <Link to="/new" className={buttonVariants()}>
+          <Plus aria-hidden className="h-4 w-4" />
+          New Visit
         </Link>
       </div>
 

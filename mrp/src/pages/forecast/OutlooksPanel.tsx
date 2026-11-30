@@ -114,14 +114,15 @@ export function OutlooksPanel({
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-fg">Outlooks</h2>
         <div className="flex items-center gap-2">
-          <div className="flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2">
+          {/* One frame: bare input, focus ring on the frame (ISS-0304). */}
+          <div className="flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2 transition-colors focus-within:border-accent focus-within:shadow-focus">
             <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-            <Input inputSize="sm"
+            <Input bare
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search version, anchor or note…"
               aria-label="Search outlooks"
-              className="w-48"
+              className="w-48 text-xs"
             />
             {searchInput && (
               <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"

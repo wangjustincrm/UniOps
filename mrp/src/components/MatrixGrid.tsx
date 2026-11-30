@@ -153,7 +153,9 @@ export interface MatrixGridProps {
    * near the bottom of one row would silently fire the row *below's*
    * history instead of selecting/editing the cell you meant to hit). A
    * small, precisely-bounded target that never leaves its own cell is the
-   * safer trade-off here; see the `p-1` sizing at each render site below.
+   * safer trade-off here; see the `h-4 w-4` sizing at each render site below.
+   * The number keeps a right padding as wide as the button, so the icon sits
+   * beside the figure, never on top of its last digit (ISS-0306 point 1).
    */
   onCellHistoryClick?: (rowId: string, colId: string, anchorEl: HTMLElement) => void
 }
@@ -873,6 +875,7 @@ function MatrixCell({
       <Td
         className={cn(
           'relative border-b border-r border-line px-2 py-1.5 text-right font-mono text-xs',
+          onHistoryClick && 'pr-5',
           frozen ? 'bg-surface-sunken text-fg-muted' : 'bg-surface-subtle text-fg-secondary',
           selected && 'ring-2 ring-inset ring-primary-400',
         )}
@@ -900,7 +903,7 @@ function MatrixCell({
             onClick={onHistoryClick}
             aria-label="View change history"
             title="View change history"
-            className="absolute bottom-0 right-0"
+            className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
           >
             <History aria-hidden className="h-2.5 w-2.5" />
           </Button>
@@ -954,7 +957,10 @@ function MatrixCell({
           else if (e.key === 'ArrowRight' && (e.currentTarget.selectionStart === local.length)) { commit(); onNavigate('right') }
         }}
         placeholder="0"
-        className="text-right font-mono text-xs px-2 py-1.5 focus:ring-1 focus:ring-primary-500 focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
+        className={cn(
+          'text-right font-mono text-xs px-2 py-1.5 focus:ring-1 focus:ring-primary-500 focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60',
+          onHistoryClick && 'pr-5',
+        )}
       />
       {invalidRaw && <span className="sr-only">{`Pasted value "${invalidRaw}" was not a valid number and was not applied.`}</span>}
       {onHistoryClick && (
@@ -963,7 +969,7 @@ function MatrixCell({
           onClick={onHistoryClick}
           aria-label="View change history"
           title="View change history"
-          className="absolute bottom-0 right-0"
+          className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
         >
           <History aria-hidden className="h-2.5 w-2.5" />
         </Button>

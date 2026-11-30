@@ -35,7 +35,7 @@ export default function HealthDeclarationsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-fg">Health declarations</h1>
+      <h1 className="text-2xl font-semibold text-fg">Health Declarations</h1>
       <p className="mt-1 text-sm text-fg-muted">
         Signed GMP / Laboratory visitor health declarations.
       </p>
