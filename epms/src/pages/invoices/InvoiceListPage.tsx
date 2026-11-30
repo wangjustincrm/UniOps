@@ -1469,7 +1469,7 @@ function UnmatchedTab() {
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
                   </Td>
                   <Td>
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                     <div className="text-xs text-fg-muted mt-0.5">{inv.vendor_invoice_number}</div>
@@ -1477,8 +1477,8 @@ function UnmatchedTab() {
                   <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
                   </Td>
-                  <Td className="text-fg-secondary text-xs">{formatDate(inv.invoice_date)}</Td>
-                  <Td className="text-fg-muted text-xs">{formatDate(inv.uploaded_at)}</Td>
+                  <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
+                  <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><SlaBadge uploadedAt={inv.uploaded_at} /></Td>
                   <Td>
                     <div className="flex items-center gap-2">
@@ -1637,7 +1637,7 @@ function ExceptionsTab() {
                 <Tr key={inv.id} className="bg-surface hover:bg-danger-50/30 transition-colors">
                   <Td className="font-medium text-fg">{inv.vendor_name}</Td>
                   <Td>
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                     <div className="text-xs text-fg-muted mt-0.5">{inv.vendor_invoice_number}</div>
@@ -1656,7 +1656,7 @@ function ExceptionsTab() {
                   </Td>
                   <Td>
                     {inv.po_number
-                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline inline-flex items-center gap-1">
+                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap">
                           {inv.po_number} <ExternalLink className="h-3 w-3" />
                         </Link>
                       : <span className="text-fg-muted">—</span>
@@ -1708,7 +1708,7 @@ function DueDateCell({ invoice, onOpen }: { invoice: ApiInvoice; onOpen: () => v
       title="Show this invoice's status"
       className="-mx-1.5 h-auto flex-col items-start gap-0 whitespace-normal rounded px-1.5 py-1 text-left font-normal"
     >
-      <span className={cn('text-xs', style.date)}>{formatDate(invoice.due_date)}</span>
+      <span className={cn('text-xs whitespace-nowrap', style.date)}>{formatDate(invoice.due_date)}</span>
       {info.label && (style.badge
         ? <Badge variant={style.badge} size="sm" className="mt-0.5">{info.label}</Badge>
         : <span className="mt-0.5 text-2xs font-semibold">{info.label}</span>)}
@@ -1810,7 +1810,7 @@ function AllInvoicesTab() {
               {filtered.map((inv) => (
                 <Tr key={inv.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td>
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                   </Td>
@@ -1823,15 +1823,15 @@ function AllInvoicesTab() {
                   <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
                   </Td>
-                  <Td className="text-fg-secondary text-xs">{formatDate(inv.invoice_date)}</Td>
+                  <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
                   <Td>
                     <DueDateCell invoice={inv} onOpen={() => setChainInvoiceId(inv.id)} />
                   </Td>
-                  <Td className="text-fg-muted text-xs">{formatDate(inv.uploaded_at)}</Td>
+                  <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><InvoiceStatusBadge status={inv.status} /></Td>
                   <Td>
                     {inv.po_number
-                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline">{inv.po_number}</Link>
+                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">{inv.po_number}</Link>
                       : <span className="text-fg-faint">—</span>
                     }
                   </Td>
@@ -1951,7 +1951,7 @@ function OaInvoicesTab() {
             <TBody>
               {data.items.map((inv, i) => (
                 <Tr key={inv.id} className={cn('border-b border-line-subtle', i === data.items.length - 1 && 'border-b-0')}>
-                  <Td className="font-mono text-xs text-primary-600">{inv.invoice_number ?? '—'}</Td>
+                  <Td className="font-mono text-xs text-primary-600 whitespace-nowrap">{inv.invoice_number ?? '—'}</Td>
                   <Td className="text-fg max-w-[180px] truncate">{inv.vendor_name ?? '—'}</Td>
                   <Td className="font-mono">{formatAmount(inv.total_amount, inv.currency)}</Td>
                   <Td>
@@ -1959,14 +1959,14 @@ function OaInvoicesTab() {
                       {inv.status}
                     </Badge>
                   </Td>
-                  <Td className="font-mono text-xs text-fg-muted">{inv.pa_number ?? '—'}</Td>
+                  <Td className="font-mono text-xs text-fg-muted whitespace-nowrap">{inv.pa_number ?? '—'}</Td>
                   <Td align="center" className="text-xs text-fg-muted ">
                     {inv.attachment_count > 0
                       ? <span className="inline-flex items-center gap-1 text-primary-600 font-medium"><FileText className="h-3.5 w-3.5" />{inv.attachment_count}</span>
                       : '—'
                     }
                   </Td>
-                  <Td className="text-fg-muted">{formatDate(inv.created_at)}</Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(inv.created_at)}</Td>
                 </Tr>
               ))}
             </TBody>

@@ -223,7 +223,7 @@ export default function PaListPage() {
                   className="bg-surface hover:bg-primary-50/60 cursor-pointer transition-colors"
                 >
                   <Td>
-                    <span className="font-mono text-xs font-semibold text-primary-700">{pa.pa_number}</span>
+                    <span className="font-mono text-xs font-semibold text-primary-700 whitespace-nowrap">{pa.pa_number}</span>
                     {pa.pa_type === 'prepayment' && pa.settlement_status === 'pending' && pa.status !== 'cancelled' && (
                       <div className="mt-0.5 flex items-center gap-1 text-2xs font-medium text-warning-fg"><AlertTriangle aria-hidden className="h-3 w-3" />Settlement pending</div>
                     )}
@@ -246,7 +246,7 @@ export default function PaListPage() {
                       </>
                     )}
                     {(pa.po_numbers?.length ? pa.po_numbers : (pa.po_number ? [pa.po_number] : [])).map((n) => (
-                      <div key={n} className="font-mono text-xs text-fg-secondary">{n}</div>
+                      <div key={n} className="font-mono text-xs text-fg-secondary whitespace-nowrap">{n}</div>
                     ))}
                     {pa.invoice_ids.length > 0 && (
                       <div className="text-2xs text-fg-muted mt-0.5">{pa.invoice_ids.length} invoice{pa.invoice_ids.length !== 1 ? 's' : ''}</div>
@@ -258,7 +258,7 @@ export default function PaListPage() {
                       <div className="text-2xs text-fg-muted font-normal">{pa.prepayment_pct}% prepayment</div>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(pa.created_at)}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(pa.created_at)}</Td>
                   <Td>
                     <PaStatusBadge status={pa.status} />
                     <CurrentStepHint current_step={pa.current_step} />

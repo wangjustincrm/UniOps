@@ -994,7 +994,7 @@ function PoPaCreate() {
           {isAgreementMode ? (
             <Card className="p-5 flex flex-col gap-4">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">1</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">1</span>
                 Agreement
               </h2>
               {agreementLoadError ? (
@@ -1038,7 +1038,7 @@ function PoPaCreate() {
           ) : (
           <Card className="p-5 flex flex-col gap-4">
             <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">1</span>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">1</span>
               {lockedFromSettle || (fromTask && !changingPo)
                 ? (isMultiPo ? 'Purchase Orders' : 'Purchase Order')
                 : 'Select Purchase Order(s)'}
@@ -1195,7 +1195,7 @@ function PoPaCreate() {
           {!isAgreementMode && selectedPo && (
             <Card className="p-5 flex flex-col gap-5">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">2</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">2</span>
                 Link Invoices & Goods Receipts
               </h2>
 
@@ -1520,7 +1520,7 @@ function PoPaCreate() {
           {isAgreementMode && (
             <Card className="p-5 flex flex-col gap-4">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">2</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">2</span>
                 Link Invoices
               </h2>
               <div className="flex flex-col gap-2">
@@ -1573,7 +1573,7 @@ function PoPaCreate() {
           {contextSelected && (
             <Card className="p-5 flex flex-col gap-5">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">3</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">3</span>
                 Charge Breakdown & Details
               </h2>
 

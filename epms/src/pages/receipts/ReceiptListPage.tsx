@@ -331,7 +331,7 @@ function ReceiptRow({
       'bg-surface hover:bg-primary-50/60 transition-colors',
       showReason ? 'border-b-0' : 'border-b border-line-subtle',
     )}>
-      <Td className="text-fg-secondary">{formatDate(receipt.receipt_date)}</Td>
+      <Td className="text-fg-secondary whitespace-nowrap">{formatDate(receipt.receipt_date)}</Td>
       <Td className="text-fg-secondary">{RECEIPT_TYPE_LABELS[receipt.receipt_type]}</Td>
       <Td>
         {/* The way into the receipt itself (Task 12) — until this existed the
@@ -353,7 +353,7 @@ function ReceiptRow({
       </Td>
       <Td>
         {receipt.vendor_name ? (
-          <span className="inline-flex items-center gap-1.5 text-xs text-fg-secondary">
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fg-secondary">
             <span className="max-w-[10rem] truncate" title={receipt.vendor_name}>{receipt.vendor_name}</span>
             {/* Bound to the vendor master, or just the text off the slip? The
                 verdict beside it means different things in the two cases (an
@@ -393,7 +393,7 @@ function ReceiptRow({
       <Td>
         {/* Never a bare agreement_id UUID — the parent agreement's human number,
             linking through to its detail page. */}
-        <Link to={`/agreements/${receipt.agreement_id}`} className="text-primary-600 hover:underline font-mono text-xs">
+        <Link to={`/agreements/${receipt.agreement_id}`} className="text-primary-600 hover:underline font-mono text-xs whitespace-nowrap">
           {receipt.agreement_number}
         </Link>
       </Td>
@@ -430,7 +430,7 @@ function ReceiptRow({
       </Td>
       <Td>
         {receipt.invoice_id ? (
-          <Link to={`/invoices/${receipt.invoice_id}`} className="text-primary-600 hover:underline font-mono text-xs">
+          <Link to={`/invoices/${receipt.invoice_id}`} className="text-primary-600 hover:underline font-mono text-xs whitespace-nowrap">
             {/* Never a bare UUID (fix round 1, Important 2) — fall back to a
                 short id slice only when the server has no invoice_ref yet,
                 same x_number ?? x_id.slice(0, 8) convention as
@@ -442,7 +442,7 @@ function ReceiptRow({
         )}
       </Td>
       <Td>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Void and Approve/Reject are two independent mutations sharing no
               lock — Task 10 fix round 2 (Minor): without this, mid-flight
               Void and mid-flight Approve/Reject could both be clicked on the

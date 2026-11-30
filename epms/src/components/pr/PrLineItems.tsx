@@ -291,7 +291,7 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search part no or description…"
-                className="flex-1"
+                bare className="flex-1"
               />
             </div>
           </div>

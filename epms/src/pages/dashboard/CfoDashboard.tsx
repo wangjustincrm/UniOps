@@ -128,7 +128,7 @@ export default function CfoDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-3 text-base font-semibold text-fg">Budget Management</h2>
             <p className="text-sm text-fg-muted">View detailed budget breakdown, configure thresholds, and manage accounts.</p>
-            <Link to="/budget" className="mt-4 flex items-center justify-between rounded-lg bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
+            <Link to="/budget" className="mt-4 flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
               <span>Full Budget Dashboard</span><span>→</span>
             </Link>
           </div>

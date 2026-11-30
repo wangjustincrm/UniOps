@@ -154,7 +154,7 @@ export default function ReceivingReportPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <ChipGroup label="Period" items={PRESETS.map((p) => ({ key: p.value, label: p.label }))} value={preset} onChange={(k) => applyPreset(k as Preset)} />
           {preset === 'custom' && (
-            <span className="px-3 py-1 rounded-full text-xs font-medium bg-primary-600 text-white">
+            <span className="px-3 py-1 rounded-full text-xs font-medium bg-accent-fill text-fg-on-accent-fill">
               Custom
             </span>
           )}

@@ -210,7 +210,7 @@ export default function AgreementListPage() {
                   className="bg-surface hover:bg-primary-50/60 transition-colors"
                 >
                   <Td>
-                    <Link to={`/agreements/${agreement.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900">
+                    <Link to={`/agreements/${agreement.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900 whitespace-nowrap">
                       {agreement.number}
                     </Link>
                   </Td>
@@ -221,8 +221,8 @@ export default function AgreementListPage() {
                   <Td>
                     <span className="text-xs text-fg-muted">{TYPE_LABELS[agreement.agreement_type]}</span>
                   </Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(agreement.valid_from)}</Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(agreement.valid_to)}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(agreement.valid_from)}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(agreement.valid_to)}</Td>
                   <Td>
                     <ConsumedCell agreement={agreement} />
                   </Td>

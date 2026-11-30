@@ -623,9 +623,8 @@ export default function PrCreatePage() {
               )}
             </div>
 
-            {/* Basic info + Line Items */}
+            {/* Basic info */}
             {selectedType && (
-              <>
                 <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
                   <h2 className="text-base font-semibold text-fg">Requisition Details</h2>
 
@@ -974,9 +973,25 @@ export default function PrCreatePage() {
                     </div>
                   </FormField>
                 </div>
+            )}
 
-                {/* Line Items — separate card */}
-                <div className="rounded-xl bg-surface shadow-sm p-6">
+            {/* Action bar fallback when no type selected yet */}
+            {!selectedType && (
+              <Card inset className="flex items-center justify-between px-6 py-4">
+                <Link to="/pr">
+                  <Button variant="secondary">Cancel</Button>
+                </Link>
+                <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
+              </Card>
+            )}
+          </div>
+
+          {selectedType && (
+              <>
+                {/* Line Items — separate card, across the full page width
+                    (under the sidebar too) so its columns are not squeezed and
+                    the placeholders are not cut (ISS-0306). */}
+                <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
                   <PrLineItems
                     procurementType={selectedType}
                     items={lineItems}
@@ -988,6 +1003,7 @@ export default function PrCreatePage() {
                   )}
                 </div>
 
+                <div className="lg:col-span-9 flex flex-col gap-6">
                 {/* Supporting documents + notes */}
                 <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
                   <h2 className="text-base font-semibold text-fg">Supporting Documents &amp; Notes</h2>
@@ -1046,22 +1062,13 @@ export default function PrCreatePage() {
                     </Button>
                   </div>
                 </Card>
+                </div>
               </>
-            )}
+          )}
 
-            {/* Action bar fallback when no type selected yet */}
-            {!selectedType && (
-              <Card inset className="flex items-center justify-between px-6 py-4">
-                <Link to="/pr">
-                  <Button variant="secondary">Cancel</Button>
-                </Link>
-                <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
-              </Card>
-            )}
-          </div>
-
-          {/* Sidebar */}
-          <div className="lg:col-span-3 flex flex-col gap-4">
+          {/* Sidebar — placed in the first row beside the main column, so the
+              full-width Line Items card can run under it. */}
+          <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
             {/* Budget balance widget */}
             {selectedL2 && selectedBudgetAccount && (
               <BudgetBalanceWidget

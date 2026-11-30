@@ -50,7 +50,7 @@ export default function WarehouseDashboard() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-fg">Warehouse Dashboard</h1>
-        <Link to="/gr/new" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
+        <Link to="/gr/new" className="rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
           + New GR
         </Link>
       </div>
@@ -95,7 +95,7 @@ export default function WarehouseDashboard() {
           <div className="py-12 text-center">
             <p className="text-sm font-medium text-fg-muted">No open goods receipts</p>
             <p className="mt-1 text-xs text-fg-muted">All GRs are resolved or cancelled.</p>
-            <Link to="/gr/new" className="mt-4 inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
+            <Link to="/gr/new" className="mt-4 inline-flex items-center rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
               Create New GR
             </Link>
           </div>

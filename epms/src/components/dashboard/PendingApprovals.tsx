@@ -105,7 +105,7 @@ export function PendingApprovals({
                 Approve
               </Button>
               <Button
-                variant="secondary"
+                variant="warning-outline"
                 size="sm"
                 onClick={() => onReturn?.(item.id)}
                 className="flex-1 sm:flex-none"
@@ -114,7 +114,7 @@ export function PendingApprovals({
                 Return
               </Button>
               <Button
-                variant="destructive"
+                variant="danger-outline"
                 size="sm"
                 onClick={() => onReject?.(item.id)}
                 className="flex-1 sm:flex-none"

@@ -237,7 +237,7 @@ export default function PoListPage() {
                   className="bg-surface hover:bg-primary-50/60 transition-colors"
                 >
                   <Td>
-                    <Link to={`/po/${po.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900">
+                    <Link to={`/po/${po.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900 whitespace-nowrap">
                       {po.number}
                     </Link>
                   </Td>
@@ -245,7 +245,7 @@ export default function PoListPage() {
                     {po.pr_id ? (
                       <Link
                         to={`/pr/${po.pr_id}`}
-                        className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-primary-600"
+                        className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-primary-600 whitespace-nowrap"
                       >
                         {po.pr_number}
                         <ExternalLink className="h-3 w-3" />
@@ -271,7 +271,7 @@ export default function PoListPage() {
                   <Td>
                     {po.fee_status && <FeeStatusBadge status={po.fee_status} />}
                   </Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(po.created_at)}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.created_at)}</Td>
                   <Td>
                     {po.is_prepaid && (
                       <Badge variant="warning" size="sm">
@@ -279,7 +279,7 @@ export default function PoListPage() {
                       </Badge>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(po.expected_delivery ?? '')}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.expected_delivery ?? '')}</Td>
                   <Td>
                     <Link to={`/po/${po.id}`}>
                       <Button variant="ghost" size="sm">View</Button>

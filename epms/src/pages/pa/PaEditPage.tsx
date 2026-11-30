@@ -493,7 +493,7 @@ function PoPaEditPage() {
           {/* ── PO / Agreement (locked) ────────────────────────────────────── */}
           <Card className="p-5 flex flex-col gap-3">
             <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">1</span>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">1</span>
               {isAgreementMode ? 'Purchase Agreement' : (isMultiPo ? 'Purchase Orders' : 'Purchase Order')}
             </h2>
             {isAgreementMode ? (
@@ -602,7 +602,7 @@ function PoPaEditPage() {
           {/* ── Step 2 — Link Invoices / GRs + PA Type ─────────────────────── */}
           <Card className="p-5 flex flex-col gap-5">
             <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">2</span>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">2</span>
               {isAgreementMode ? 'Link Invoices' : 'Link Invoices & Goods Receipts'}
             </h2>
 
@@ -882,7 +882,7 @@ function PoPaEditPage() {
           {/* ── Step 3 — Charge Breakdown & Details ────────────────────────── */}
           <Card className="p-5 flex flex-col gap-5">
             <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">3</span>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">3</span>
               Charge Breakdown & Details
             </h2>
 

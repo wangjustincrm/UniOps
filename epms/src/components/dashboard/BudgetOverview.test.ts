@@ -10,8 +10,8 @@ const row = (b: number, spent: number, pct: number, over = 0) => ({
 })
 
 describe('groupStatus', () => {
-  it('spend with no budget is over, not 0% green (CRM001 TRAVEL)', () => {
-    expect(groupStatus(row(0, 244.54, 0, 2), 70, 90)).toEqual({ tone: 'red', label: 'No budget', barPct: 100 })
+  it('spend with no budget is over (red label), with an empty bar, not 0% green (CRM001 TRAVEL; ISS-0306)', () => {
+    expect(groupStatus(row(0, 244.54, 0, 2), 70, 90)).toEqual({ tone: 'red', label: 'No budget', barPct: 0 })
   })
 
   it('a group under budget overall but holding an over account is red', () => {

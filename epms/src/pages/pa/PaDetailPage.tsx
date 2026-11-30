@@ -82,7 +82,7 @@ function TimelineStep({
         <div className={cn('h-7 w-7 rounded-full flex items-center justify-center shrink-0', {
           'bg-success-solid':  status === 'done' && !isAutoApproved,
           'bg-success-400':  status === 'done' && isAutoApproved,
-          'bg-primary-600 ring-4 ring-primary-100': status === 'active',
+          'bg-accent-fill ring-4 ring-primary-100': status === 'active',
           'bg-surface-strong':  status === 'pending',
           'border-2 border-dashed border-line-strong bg-surface': status === 'skipped',
           'bg-warning-solid': status === 'returned',
@@ -91,7 +91,7 @@ function TimelineStep({
           {status === 'done'
             ? <CheckCircle2 className="h-4 w-4 text-white" />
             : status === 'active'
-              ? <Clock className="h-3.5 w-3.5 text-white animate-pulse" />
+              ? <Clock className="h-3.5 w-3.5 text-fg-on-accent-fill animate-pulse" />
               : status === 'skipped'
                 ? <SkipForward className="h-3.5 w-3.5 text-fg-faint" />
                 : status === 'returned'

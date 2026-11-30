@@ -263,7 +263,7 @@ export default function PrListPage() {
                     <Link to={`/pr/${pr.id}`} className="font-medium text-primary-600 hover:underline whitespace-nowrap">{pr.number}</Link>
                   </Td>
                   <Td className="text-fg">
-                    <p className="line-clamp-2 max-w-52 break-words" title={pr.title}>{pr.title}</p>
+                    <p className="line-clamp-2 min-w-44 max-w-64 break-words" title={pr.title}>{pr.title}</p>
                   </Td>
                   {!isRequesterOnly && (
                     <Td className="text-fg-secondary max-w-40 truncate" title={pr.created_by_name ?? undefined}>{pr.created_by_name ?? '—'}</Td>

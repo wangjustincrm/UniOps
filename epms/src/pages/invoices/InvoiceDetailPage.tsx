@@ -1201,7 +1201,7 @@ export default function InvoiceDetailPage() {
                 </Button>
                 <Button
                   size="sm"
-                  className="gap-1.5 bg-primary-600 hover:bg-primary-700 text-white"
+                  className="gap-1.5"
                   onClick={saveEdit}
                   disabled={updateInvoice.isPending}
                 >

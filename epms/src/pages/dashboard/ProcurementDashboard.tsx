@@ -2,26 +2,12 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatAmount } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
-
-const PO_STATUS_TONE: Record<string, BadgeTone> = {
-  draft:      'neutral',
-  submitted:  'warning',
-  in_review:  'info',
-  approved:   'success',
-  issued:     'success',
-  closed:     'dark',
-  cancelled:  'outline',
-}
-
-function PoStatusBadge({ status }: { status: string }) {
-  return (
-    <Badge variant={PO_STATUS_TONE[status] ?? 'neutral'}>
-      {status.replace('_', ' ')}
-    </Badge>
-  )
-}
+// Same status words and colours as the Purchase Orders list (ISS-0307: this
+// table showed the raw lowercase status).
+import { StatusBadge, statusLabel } from '@/components/ui/badge'
+import type { DocumentStatus } from '@/types'
 
 export default function ProcurementDashboard() {
   const { data } = useDashboard()
@@ -33,7 +19,7 @@ export default function ProcurementDashboard() {
     title: (p) => p.title,
     vendor_name: (p) => p.vendor_name,
     total: (p) => Number(p.total),
-    status: (p) => p.status.replace('_', ' '),
+    status: (p) => statusLabel(p.status),
   })
 
   return (
@@ -89,7 +75,7 @@ export default function ProcurementDashboard() {
                         <Td align="right" className="pr-3 font-mono text-fg">
                           {formatAmount(Number(po.total), po.currency)}
                         </Td>
-                        <Td><PoStatusBadge status={po.status} /></Td>
+                        <Td><StatusBadge status={po.status as DocumentStatus} /></Td>
                       </Tr>
                     ))}
                   </TBody>
@@ -104,7 +90,7 @@ export default function ProcurementDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
             <div className="flex flex-col gap-3">
-              <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
+              <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
                 <span>New Purchase Order</span><span>→</span>
               </Link>
               <Link to="/po" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>

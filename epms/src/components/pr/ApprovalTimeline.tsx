@@ -49,7 +49,7 @@ export function ApprovalTimeline({ steps, onSendReminder, reminder }: ApprovalTi
                 className={cn(
                   'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm',
                   step.status === 'completed' && 'bg-success-solid text-white',
-                  step.status === 'current' && 'bg-primary-600 text-white ring-4 ring-primary-100',
+                  step.status === 'current' && 'bg-accent-fill text-fg-on-accent-fill ring-4 ring-primary-100',
                   step.status === 'pending' && 'border-2 border-line-strong bg-surface text-fg-muted',
                   step.status === 'skipped' && 'border-2 border-dashed border-line-strong bg-surface text-fg-faint',
                   step.status === 'returned' && 'bg-warning-solid text-white',

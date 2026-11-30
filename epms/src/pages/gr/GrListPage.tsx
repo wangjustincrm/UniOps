@@ -180,12 +180,12 @@ function GrRow({ gr, idx }: { gr: ApiGr; idx: number }) {
 
   return (
     <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
-      <Td className="font-medium">
+      <Td className="font-medium whitespace-nowrap">
         <Link to={`/gr/${gr.id}`} className="text-primary-600 hover:underline font-mono text-xs">
           {gr.number}
         </Link>
       </Td>
-      <Td>
+      <Td className="whitespace-nowrap">
         <Link to={`/po/${gr.po_id}`} className="text-primary-600 hover:underline font-mono text-xs">
           {gr.po_number}
         </Link>
@@ -199,7 +199,7 @@ function GrRow({ gr, idx }: { gr: ApiGr; idx: number }) {
       <Td>
         <GrStatusBadge status={gr.status} />
       </Td>
-      <Td className="text-fg-secondary">{formatDate(gr.received_at)}</Td>
+      <Td className="text-fg-secondary whitespace-nowrap">{formatDate(gr.received_at)}</Td>
       <Td align="right" className="font-mono text-xs text-fg-secondary ">
         {formatAmount(totalValue, gr.currency)}
       </Td>

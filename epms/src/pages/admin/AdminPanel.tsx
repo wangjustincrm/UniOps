@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn, todayISO } from '@/lib/utils'
+import { financeHandoffHref } from '@/lib/api'
 import { PmsImportPanel } from './PmsImportPanel'
 import {
   useConfig, useUpdateConfig, useRoles,
@@ -228,19 +229,19 @@ function CompanySettings() {
 
       <section className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold text-fg-muted">Sidebar Preview</h3>
-        <div className="inline-flex items-center gap-2.5 rounded-xl bg-primary-700 px-3 py-2.5 w-fit">
+        <div className="inline-flex items-center gap-2.5 rounded-xl bg-nav ring-1 ring-inset ring-nav-edge px-3 py-2.5 w-fit">
           {previewUrl ? (
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface overflow-hidden">
               <img src={previewUrl} alt="" className="h-full w-full object-contain p-0.5" />
             </div>
           ) : (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/15">
-              <span className="text-xs font-semibold text-white">{(name || 'EP').split(/\s+/).map((w) => w[0]).join('').toUpperCase().slice(0, 2)}</span>
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-nav-fg-active/15">
+              <span className="text-xs font-semibold text-nav-fg-active">{(name || 'EP').split(/\s+/).map((w) => w[0]).join('').toUpperCase().slice(0, 2)}</span>
             </div>
           )}
           <div>
-            <p className="text-sm font-semibold text-white/95 leading-tight">{name || 'Company Name'}</p>
-            {tagline && <p className="text-2xs text-white/45 leading-tight">{tagline}</p>}
+            <p className="text-sm font-semibold text-nav-fg-active leading-tight">{name || 'Company Name'}</p>
+            {tagline && <p className="text-2xs text-nav-fg leading-tight">{tagline}</p>}
           </div>
         </div>
       </section>
@@ -2118,10 +2119,13 @@ const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'h
 
 
 function MovedToPortal({
-  section, path = '/admin', linkLabel = 'Open Portal Admin Panel', description,
+  section, path = '/admin', href, linkLabel = 'Open Portal Admin Panel', description,
 }: {
   section: string
   path?: string
+  /** Full target URL when the setting moved to a module other than the Portal
+   *  (Budget Config lives in Finance — ISS-0306). Overrides `path`. */
+  href?: string
   linkLabel?: string
   description?: string
 }) {
@@ -2137,8 +2141,8 @@ function MovedToPortal({
         {description ?? 'This setting is now managed in the UniOps Portal Admin Panel as a global configuration shared across all modules.'}
       </p>
       <a
-        href={`${PORTAL_URL}${path}`}
-        className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 transition-colors"
+        href={href ?? `${PORTAL_URL}${path}`}
+        className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-fill px-4 py-2 text-sm font-medium text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors"
       >
         {linkLabel}
         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2158,9 +2162,9 @@ export default function AdminPanel() {
 
   const renderSection = () => {
     switch (activeSection) {
-      case 'company':             return <MovedToPortal section="Company Settings" />
-      case 'security':            return <MovedToPortal section="Security" />
-      case 'currency':            return <MovedToPortal section="Currency Settings" />
+      case 'company':             return <MovedToPortal section="Company Settings" path="/admin?section=company" />
+      case 'security':            return <MovedToPortal section="Security" path="/admin?section=security" />
+      case 'currency':            return <MovedToPortal section="Currency Settings" path="/admin?section=currency" />
       case 'email_templates':     return <EmailTemplates />
       case 'pdf_templates':       return <PdfTemplates />
       case 'users':               return (
@@ -2171,7 +2175,7 @@ export default function AdminPanel() {
           description="Users are now managed in the UniOps Portal under MDM → Users, shared across all modules."
         />
       )
-      case 'workflows':           return <MovedToPortal section="Approval Workflows" />
+      case 'workflows':           return <MovedToPortal section="Approval Workflows" path="/admin?section=workflows" />
       case 'service_gr_sla':        return <ServiceGrSla />
       case 'gr_notification_sla': return <GrNotificationSla />
       case 'vendor_settings':     return <VendorSettingsSection />
@@ -2180,13 +2184,13 @@ export default function AdminPanel() {
       case 'budget':              return (
         <MovedToPortal
           section="Budget Config"
-          path="/budget/config"
+          href={financeHandoffHref('/budget/config')}
           linkLabel="Open Budget Config"
           description="Budget configuration (fiscal year, alert thresholds, over-budget approval mode, and factor decomposition limits) is now managed in the UniOps Portal under FINANCE → Budget Config."
         />
       )
       case 'collection':          return <CollectionConfigSection />
-      case 'notifications':       return <MovedToPortal section="Notification Settings" />
+      case 'notifications':       return <MovedToPortal section="Notification Settings" path="/admin?section=notifications" />
       case 'pms_import':          return <PmsImportPanel />
     }
   }

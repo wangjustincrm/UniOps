@@ -23,8 +23,10 @@ export function groupStatus(
   const pct = g.utilisation_pct
   const used = Number(g.committed) + Number(g.actual_spent)
   const over = g.over_accounts ?? 0
+  // No budget: the label stays red (it counts as over, BDASH-003), but the bar
+  // is left empty — a full red bar read as "100 % used" (ISS-0306).
   if (Number(g.annual_budget) <= 0 && used > 0) {
-    return { tone: 'red', label: 'No budget', barPct: 100 }
+    return { tone: 'red', label: 'No budget', barPct: 0 }
   }
   if (over > 0) {
     return { tone: 'red', label: `${pct}% · ${over} over`, barPct: pct }

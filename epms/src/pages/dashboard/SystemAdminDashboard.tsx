@@ -1,9 +1,7 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
-import { ROLE_LABELS } from '@/stores/user.store'
-import type { UserRole } from '@/types'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, roleLabel } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 const QUICK_LINKS: { label: string; href: string; description: string }[] = [
@@ -20,7 +18,7 @@ export default function SystemAdminDashboard() {
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   const { rows: roleRows, sort, onSort } = useSortableRows(data?.users_by_role, {
-    role: (r) => ROLE_LABELS[r.role as UserRole] ?? r.role,
+    role: (r) => roleLabel(r.role),
     count: (r) => Number(r.count),
   })
 
@@ -60,7 +58,7 @@ export default function SystemAdminDashboard() {
                     {roleRows.map(({ role, count }) => (
                       <Tr key={role} className="hover:bg-surface-subtle">
                         <Td className="pr-3 text-fg-secondary">
-                          {ROLE_LABELS[role as UserRole] ?? role}
+                          {roleLabel(role)}
                         </Td>
                         <Td align="right" className="font-mono font-semibold text-fg">{count}</Td>
                       </Tr>
