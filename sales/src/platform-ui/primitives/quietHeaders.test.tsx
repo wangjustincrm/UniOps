@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { DataTable, type ColumnDef } from './DataTable'
 import { CLOSE_DELAY } from './ColumnHeader'
 
-// Column headers (the user, 2026-11-30, mockup v7): the header cell is its name (cut, never wrapped) and what is on;
-// the tools float in a strip over the name — on pointing or a keyboard focus, never left open by a click — with one
+// Column headers (the user, 2026-11-30, mockup v7, placement revised): the header cell is its name (cut, never wrapped)
+// and what is on; the tools float in a strip at the column's end, over the next header — on pointing or a keyboard
+// focus, never left open by a click — with one
 // sort button (none → ascending → descending → none). Its right edge resizes the column where widths are kept.
 type Row = { id: number; code: string; qty: number }
 const rows: Row[] = [{ id: 1, code: 'CF0092', qty: 12 }, { id: 2, code: 'CF0010', qty: 2 }]
@@ -26,8 +27,9 @@ function table(p: { sort?: { id: string; desc: boolean } | null; widths?: Record
 describe('column headers', () => {
   it('at rest: the name once and what is on; the strip closed; no tool takes room in the cell', () => {
     const { head, strip } = table()
-    expect(strip('Code').querySelector('[data-name]')).toHaveTextContent('')     // the strip shows the name, not as the cell's text
-    expect(strip('Code').querySelector('[data-name]')).toHaveAttribute('data-name', 'Code')
+    expect(strip('Code')).not.toHaveTextContent('Code')                          // the name stays in the cell, not in the strip
+    expect(strip('Code')).toHaveClass('left-[calc(100%+6px)]')                   // at the column's end, past its resize edge
+    expect(strip('Code').closest('th')).toBe(head('Code'))
     expect(strip('Code')).toHaveClass('invisible', 'absolute')
     expect(within(strip('Code')).getByRole('button', { name: 'code menu' })).toBeInTheDocument()  // the list's tools are in it
     expect(within(head('EA')).getByText('searched').closest('[data-column-strip]')).toBeNull()   // a mark is in the cell

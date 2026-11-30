@@ -160,7 +160,7 @@ async function run(name, viewport) {
       check(sorted === 0 || !(await th.getAttribute('aria-sort')), `${name}: opening it sorted nothing`)
       await shot('header-icon')
     })
-    await step('touch: the faint icon is always there', async () => {
+    await step('touch: a tap on the name opens the strip, never a sort', async () => {
       const t = await browser.newContext({ viewport, hasTouch: true })
       await t.addInitScript((s) => localStorage.setItem('sales-auth', s), JSON.stringify(session))
       await t.route('**/*', (route) => {
@@ -174,9 +174,16 @@ async function run(name, viewport) {
       await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' })
       await p2.goto(`${BASE}/orders`, { waitUntil: 'networkidle', timeout: 60000 })
       await p2.locator('table tbody tr').first().waitFor({ timeout: 15000 })
-      const coarse = await p2.evaluate(() => matchMedia('(pointer: coarse)').matches)
-      const opacity = await p2.locator('[data-column-search="partner_name"]').evaluate((el) => getComputedStyle(el).opacity)
-      check(!coarse || opacity === '1', `${name}: with a coarse pointer the icon shows without hover (coarse=${coarse}, opacity ${opacity})`)
+      // v7 (user 2026-11-30): no pointing on a touch screen — a tap on the column's name opens its strip; a tap elsewhere closes it.
+      const head = p2.locator('table thead th').filter({ has: p2.locator('[data-column-search="partner_name"]') }).first()
+      const strip = () => head.locator('[data-column-strip]').evaluate((el) => getComputedStyle(el).visibility)
+      await head.locator('[data-column-name]').tap()
+      await p2.waitForTimeout(300)
+      check((await strip()) === 'visible', `${name}: a tap on the name opens the strip (${await strip()})`)
+      check(!(await head.getAttribute('aria-sort')), `${name}: the tap sorted nothing`)
+      await p2.locator('table tbody tr').first().locator('td').last().tap()
+      await p2.waitForTimeout(300)
+      check((await strip()) === 'hidden', `${name}: a tap elsewhere closes it (${await strip()})`)
       await t.close()
     })
     await step('a record sheet keeps the draft', async () => {

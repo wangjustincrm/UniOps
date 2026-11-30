@@ -4,10 +4,12 @@ import { HelpTip, type HelpId } from '../help'
 import { cn } from '../lib/cn'
 import { MAX_WIDTH, MIN_WIDTH, clampWidth } from '../lib/columnWidth'
 
-// A column's header (the user, 2026-11-30, mockup v7): the header cell holds only the column's name (cut with "…",
-// never wrapped) and what is on — its sort arrow and its marks, in teal. Its tools float in a small strip that opens
-// over the name, from the column's left edge (from its right edge when it would leave the table): the full name, one
-// sort button (none → ascending → descending → none), the list's tools (search, the ▾ menu), its ?. The strip opens
+// A column's header (the user, 2026-11-30, mockup v7; placement revised the same day): the header cell holds only the
+// column's name (cut with "…", never wrapped; a cut name shows its whole text as a tooltip) and what is on — its sort
+// arrow and its marks, in teal — and nothing ever covers them. Its tools float in a small strip at the column's end:
+// from just past its right edge, over the start of the next column's header (inside its own right end when there is
+// no room on the right: the last column). No column changes width. One sort button (none → ascending → descending →
+// none), the list's tools (search, the ▾ menu), its ?. The strip opens
 // on pointing or on a keyboard focus, never stays after a click, and closes a moment after the pointer leaves; a tap
 // on the name opens it on a touch screen. The header's right edge is its divider and, where widths can change, the
 // handle that resizes the column.
@@ -74,19 +76,21 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   }
 
   // The strip's tools are reached with ← → from the name (one Tab stop per header), not with Tab. The edge says its
-  // width (a focusable separator has a value): the one set, or as laid out.
+  // width (a focusable separator has a value): the one set, or as laid out. A cut name has its whole text as a tooltip.
   useLayoutEffect(() => {
     strip.current?.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]').forEach((el) => { el.tabIndex = -1 })
     handle.current?.setAttribute('aria-valuenow', String(Math.round(width ?? contentWidth())))
+    const n = th()?.querySelector<HTMLElement>('[data-column-label]')
+    if (n) { if (n.scrollWidth > n.clientWidth + 1) n.title = label; else n.removeAttribute('title') }
   })
 
-  // Opens toward the table's inside: from the column's right edge when, from its left edge, it would pass the table's
+  // Past the column's right edge, over the next header; inside its own right end when that would pass the table's
   // right side (measured as it opens: the strip is laid out, hidden, all the time).
   const show = () => {
     const cell = th()
     const w = strip.current?.getBoundingClientRect().width ?? 0
     const box = cell?.closest('table')?.parentElement?.getBoundingClientRect()
-    if (cell && box && w > 0) setFlip(cell.getBoundingClientRect().left + w + 8 > box.right)
+    if (cell && box && w > 0) setFlip(cell.getBoundingClientRect().right + GAP + w > box.right - 2)
     setOpen(true)
   }
 
@@ -192,32 +196,33 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   }
   return (
     // Open: the cell above its neighbours (the strip passes over them), a frozen one too.
-    <th {...cell} className={cn(cell?.className, open && 'z-[4]')} ref={cellRef} {...live}>
+    <th {...cell} className={cn(cell?.className, open && 'z-[4]')} ref={cellRef} {...live} onKeyDown={onKeyDown}>
       {/* The column's least width (or the one a person set): the name never widens it, it is cut instead. */}
       <span aria-hidden data-column-width={width ?? undefined} className="block h-0" style={{ width: width ?? MIN_WIDTH }} />
       {open && <span aria-hidden className="pointer-events-none absolute inset-0 bg-neutral-100" />}
       {grip && <span className={cn('absolute left-0 top-1/2 z-[1] -translate-y-1/2', open ? 'opacity-100' : 'opacity-0 pointer-coarse:opacity-100')}>{grip}</span>}
-      <span className="relative z-[1] flex w-0 min-w-full items-center gap-1" onKeyDown={onKeyDown}>
+      <span className="relative z-[1] flex w-0 min-w-full items-center gap-1">
         {hasStrip ? (
-          <button ref={nameRef} type="button" data-column-name={id}
+          <button ref={nameRef} type="button" data-column-name={id} data-column-label
             onPointerDown={(e) => { touch.current = e.pointerType === 'touch' }}
             onClick={onName}
             className="min-w-0 truncate rounded text-left uppercase hover:text-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-600">
             {name}
           </button>
         ) : (
-          <span className="min-w-0 truncate">{name}</span>
+          <span data-column-label className="min-w-0 truncate">{name}</span>
         )}
         {dir && <span className="flex-none text-primary-700" role="img" aria-label={dir === 'asc' ? 'sorted ascending' : 'sorted descending'}>
           {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
         </span>}
         {(sort?.priority ?? 0) > 0 && <sup className="flex-none text-[10px] text-primary-700">{sort!.priority}</sup>}
         {marks && <span className="flex flex-none items-center">{marks}</span>}
-        {hasStrip && (
+      </span>
+      {hasStrip && (
+          // Hidden while the column is being resized (the guide line is what matters then).
           <span ref={strip} data-column-strip={id} role="toolbar" aria-label={`${label} column`}
-            className={cn('absolute top-1/2 z-[3] flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-neutral-200 bg-white py-0.5 pl-2.5 pr-1 normal-case tracking-normal text-neutral-800 shadow-lg',
-              flip ? 'right-1' : 'left-1', open ? 'visible' : 'invisible')}>
-            <span aria-hidden data-name={label} className="mr-1 max-w-[16rem] truncate text-xs font-medium before:content-[attr(data-name)]" />
+            className={cn('absolute top-1/2 z-[3] flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-neutral-200 bg-white p-0.5 normal-case tracking-normal text-neutral-800 shadow-lg',
+              flip ? 'right-1.5' : 'left-[calc(100%+6px)]', open && dragging === null ? 'visible' : 'invisible')}>
             {sort && (
               <button type="button" data-column-sort={id} aria-label={sortName(label, dir)} title={sortName(label, dir)} onClick={sort.onCycle}
                 className={cn(TOOL, dir ? 'text-primary-700' : 'text-neutral-500')}>
@@ -228,8 +233,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
             {help && <HelpTip id={help} className={cn(TOOL, 'm-0 text-neutral-500')} />}
             {tools}
           </span>
-        )}
-      </span>
+      )}
       {resize ? (
         <span ref={handle} role="separator" aria-orientation="vertical" aria-label={`Width of ${label}`} tabIndex={-1}
           aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} data-column-resize={id}
@@ -246,6 +250,9 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     </th>
   )
 }
+
+/** The strip starts this far past the column's edge: the resize edge (±4 px on the boundary) stays free to grab. */
+const GAP = 6
 
 /** A strip tool: a round 24 px button with its own hover, and a teal ring for the keyboard. */
 const TOOL = 'inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-neutral-200 hover:text-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'
