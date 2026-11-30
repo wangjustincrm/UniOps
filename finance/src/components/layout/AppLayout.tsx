@@ -10,7 +10,7 @@ import { globalSignOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { useAuthStore } from '@/store/auth'
-import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, deriveTabMeta, Button, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, deriveTabMeta, Button, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
 
@@ -171,7 +171,6 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
 
 function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
   const user = useAuthStore((s) => s.user)
-  const roleLabel = (user?.role ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
   return (
     <Topbar
       onMobileMenu={onMobileMenuToggle}
@@ -179,7 +178,7 @@ function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
       end={
         <UserMenu
           name={user?.full_name ?? 'User'}
-          subtitle={roleLabel}
+          subtitle={roleLabel(user?.role)}
           items={[{ label: 'Portal Home', icon: <User />, href: `${PORTAL_URL}/` }]}
           onSignOut={globalSignOut}
         />

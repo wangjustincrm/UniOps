@@ -354,3 +354,20 @@
     overflow: visible !important;
   }
 }
+
+/* Room for the Assistant launcher (Assistant.tsx: fixed bottom-6 right-6, 48px,
+   so it covers the lowest 72px). It sat on the last row of a page scrolled to
+   its end (ISS-0306: Portal Data Maintenance Edit / Delete, OA Travel pager).
+   While the launcher is mounted, the page's scroll box — [data-print-page]:
+   TabHost's active tab, Portal's <main> — ends with 5rem of room. Unlayered,
+   so it wins over a page's own p-* utility. --assistant-clearance is the same
+   room for a layout whose content overflows a fixed-height wrapper, where the
+   scroll box's own padding does not add space after it. */
+@media screen {
+  html[data-assistant-launcher] {
+    --assistant-clearance: 5rem;
+  }
+  html[data-assistant-launcher] [data-print-page] {
+    padding-bottom: var(--assistant-clearance);
+  }
+}

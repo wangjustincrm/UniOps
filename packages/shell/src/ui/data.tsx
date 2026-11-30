@@ -110,8 +110,12 @@ export interface TabItem<K extends string = string> {
 export function Tabs<K extends string>({ items, value, onChange, className }: {
   items: TabItem<NoInfer<K>>[]; value: K; onChange: (k: NoInfer<K>) => void; className?: string
 }) {
+  // overflow-y-hidden: overflow-x-auto alone makes overflow-y auto too, and the
+  // tabs' -mb-px reaches 1px past the row's padding box, so every tab row showed
+  // a tiny vertical scrollbar (ISS-0305). That 1px was already clipped, so the
+  // active underline looks the same as before.
   return (
-    <div role="tablist" className={cn('flex gap-1 overflow-x-auto border-b border-line', className)}>
+    <div role="tablist" className={cn('flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line', className)}>
       {items.map((t) => {
         const on = t.key === value
         return (

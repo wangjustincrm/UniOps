@@ -111,6 +111,15 @@ export function Assistant({
   const listRef = React.useRef<HTMLDivElement>(null)
   const inputRef = React.useRef<HTMLTextAreaElement>(null)
 
+  // The launcher floats over the bottom-right corner of every page. While it is
+  // mounted, tokens.css leaves room under each page's scrolling content so the
+  // last row (Edit / Delete, a pager) can scroll clear of it (ISS-0306).
+  React.useEffect(() => {
+    const root = document.documentElement
+    root.setAttribute('data-assistant-launcher', '')
+    return () => root.removeAttribute('data-assistant-launcher')
+  }, [])
+
   React.useEffect(() => {
     if (open) inputRef.current?.focus()
   }, [open])

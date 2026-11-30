@@ -39,8 +39,10 @@ export const buttonVariants = cva(
         warning: 'bg-warning-solid text-fg-on-accent hover:bg-warning-700',
         // Accent outline: an important secondary action (Create PA).
         outline: 'border border-accent bg-surface text-accent-fg hover:bg-accent-soft',
-        // Remove-row / delete icon: quiet until hovered.
-        'danger-ghost': 'text-fg-faint hover:bg-danger-soft hover:text-danger-fg',
+        // Remove-row / delete icon or a quiet "Void": secondary text until hovered.
+        // fg-muted, not fg-faint: faint is for icons/placeholders only and made a
+        // text label look disabled (THEMING §2.2, ISS-0307).
+        'danger-ghost': 'text-fg-muted hover:bg-danger-soft hover:text-danger-fg',
         'warning-outline': 'border border-warning-line bg-surface text-warning-fg hover:bg-warning-soft',
         // On dark surfaces (PDF viewer).
         inverse: 'bg-inverse-raised text-fg-on-inverse hover:bg-inverse-hover',

@@ -4,7 +4,7 @@ import { CalendarCheck, ListChecks, UserCheck, Plus, ScanLine, User, LayoutDashb
 import { useMyVmsTasks } from '@/services/api'
 import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
-import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
 
@@ -105,7 +105,6 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
 
 function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
   const { user } = getStoredSession()
-  const roleLabel = (user?.role ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
   return (
     <Topbar
       onMobileMenu={onMobileMenuToggle}
@@ -113,7 +112,7 @@ function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
       end={
         <UserMenu
           name={user?.full_name ?? 'User'}
-          subtitle={roleLabel}
+          subtitle={roleLabel(user?.role)}
           items={[{ label: 'Portal Home', icon: <User />, href: `${PORTAL_URL}/` }]}
           onSignOut={signOut}
         />

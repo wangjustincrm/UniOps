@@ -1,7 +1,7 @@
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import { Bell, User, Settings, KeyRound, Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
-import { Alert, FormField, IconButton, Input, Modal, Topbar, UserMenu } from '@uniops/shell'
+import { Alert, FormField, IconButton, Input, Modal, Topbar, UserMenu, roleLabel } from '@uniops/shell'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTasks } from '@/hooks/useTasks'
 import { isEpmsInboxTask } from '@/lib/taskTypes'
@@ -207,13 +207,6 @@ export function ForcedChangePasswordModal({ onDone }: { onDone: () => void }) {
 
 interface HeaderProps {
   onMobileMenuToggle?: () => void
-}
-
-/** "procurement_officer" -> "Procurement officer" (what the old menu showed). */
-function roleLabel(role?: string) {
-  if (!role) return null
-  const t = role.replace(/_/g, ' ')
-  return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
 export function Header({ onMobileMenuToggle }: HeaderProps) {

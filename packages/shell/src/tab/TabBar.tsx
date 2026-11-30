@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useTabStore, useTabStoreApi } from './TabStoreContext'
@@ -9,6 +10,38 @@ export function TabBar() {
   const activeKey = useTabStore((s) => s.activeKey)
   const api = useTabStoreApi()
   const navigate = useNavigate()
+  const barRef = useRef<HTMLDivElement>(null)
+
+  // The bar scrolls sideways with no scrollbar (ISS-0306 point 4: a 16 px
+  // scrollbar appeared under the tabs). A mouse wheel only scrolls up/down, so
+  // turn its vertical turn into a sideways scroll. Native listener: React's
+  // onWheel is passive and cannot stop the page from scrolling as well.
+  useEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+      if (bar.scrollWidth <= bar.clientWidth) return
+      const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * bar.clientWidth : e.deltaY
+      bar.scrollLeft += step
+      e.preventDefault()
+    }
+    bar.addEventListener('wheel', onWheel, { passive: false })
+    return () => bar.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // With the scrollbar hidden, keep the active tab in view (a tab opened from a
+  // page lands at the end of the bar, possibly off screen).
+  useEffect(() => {
+    const bar = barRef.current
+    const tab = bar?.querySelector<HTMLElement>('[data-tab-active]')
+    if (!bar || !tab) return
+    const b = bar.getBoundingClientRect()
+    const t = tab.getBoundingClientRect()
+    const pad = 8
+    if (t.left < b.left) bar.scrollLeft -= b.left - t.left + pad
+    else if (t.right > b.right) bar.scrollLeft += t.right - b.right + pad
+  }, [activeKey, tabs.length])
 
   const select = (key: string, path?: string) => {
     api.getState().setActive(key)
@@ -26,7 +59,10 @@ export function TabBar() {
   }
 
   return (
-    <div className="flex h-10 shrink-0 items-stretch gap-1 overflow-x-auto border-b border-line bg-surface px-2 print:hidden">
+    <div
+      ref={barRef}
+      className="flex h-10 shrink-0 items-stretch gap-1 overflow-x-auto overflow-y-hidden border-b border-line bg-surface px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden print:hidden"
+    >
       {tabs.map((t) => {
         const Icon = resolveIcon(t.icon)
         const active = t.key === activeKey
@@ -34,6 +70,7 @@ export function TabBar() {
           <button
             key={t.key}
             onClick={() => select(t.key, t.path)}
+            data-tab-active={active || undefined}
             className={cn(
               'group flex items-center gap-1.5 self-center rounded-md px-3 py-1.5 text-sm transition-colors',
               active

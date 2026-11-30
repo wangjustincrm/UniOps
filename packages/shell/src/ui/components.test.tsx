@@ -21,6 +21,13 @@ describe('Button', () => {
     render(<Button>Go</Button>)
     expect(screen.getByRole('button')).not.toHaveAttribute('type')
   })
+  it('danger-ghost reads as secondary text, not faint, and turns red on hover (ISS-0307)', () => {
+    render(<Button variant="danger-ghost">Void</Button>)
+    const cls = screen.getByRole('button', { name: 'Void' }).className
+    expect(cls).toContain('text-fg-muted')
+    expect(cls).not.toContain('text-fg-faint')
+    expect(cls).toContain('hover:text-danger-fg')
+  })
 })
 
 describe('Badge / createStatusBadge', () => {
