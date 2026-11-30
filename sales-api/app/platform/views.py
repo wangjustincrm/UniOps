@@ -35,9 +35,11 @@ from app.platform.routes import Router
 
 VIEW_STATE_VERSION = 1
 MAX_VIEWS_PER_LIST = 50
-_STATE_KEYS = {"version", "sort", "group", "filters", "search", "pageSize", "columns", "hidden", "refresh", "locked"}
+_STATE_KEYS = {"version", "sort", "group", "filters", "search", "pageSize", "columns", "hidden", "refresh", "locked", "widths"}
 # The first N visible columns stay in place while the table scrolls sideways (absent: the page's default).
 MAX_LOCKED = 3
+# Column widths a person set (user 2026-11-30: resize a column): column id → px; absent: the column fits its content.
+MIN_WIDTH, MAX_WIDTH, MAX_WIDTHS = 60, 1200, 100
 # Parts a state no longer has: dropped as it is read (a view saved before carries them).
 # includeHistorical: lists show historical rows like any other since 2026-11-12.
 _RETIRED_KEYS = {"includeHistorical"}
@@ -112,6 +114,11 @@ def check_state(state: Any, repo: Any) -> dict[str, Any]:
         if "locked" in out and (isinstance(out["locked"], bool) or not isinstance(out["locked"], int)
                                 or not 0 <= out["locked"] <= MAX_LOCKED):
             raise ValueError(f"locked is 0…{MAX_LOCKED} columns")
+        widths = out.get("widths", {})
+        if (not isinstance(widths, dict) or len(widths) > MAX_WIDTHS
+                or not all(isinstance(k, str) and isinstance(w, int) and not isinstance(w, bool) and MIN_WIDTH <= w <= MAX_WIDTH
+                           for k, w in widths.items())):
+            raise ValueError(f"widths are column id → {MIN_WIDTH}…{MAX_WIDTH} px, at most {MAX_WIDTHS}")
     except ValueError as e:
         raise InvalidInput("view.bad_state", f"the view's state is not valid: {e}", {"field": "state"}) from e
     missing = (set(sort) - set(repo.sortable)) | (set(group) - set(repo.groupable)) | (set(filters) - set(repo.filterable))

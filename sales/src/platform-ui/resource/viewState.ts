@@ -1,4 +1,5 @@
 import type { Filter, QuerySpec, SortKey } from './querySpec'
+import { clampWidth } from '../lib/columnWidth'
 
 // One JSON object holds everything a list view is: the query (filters, sort,
 // group, search, paging, history) and the layout (column order and which
@@ -24,6 +25,8 @@ export interface ViewState {
   refresh?: number
   /** The first N visible columns stay in place while the table scrolls sideways (absent: the page's default). */
   locked?: number
+  /** Column widths a person set, column id → px (absent: the column fits its content). */
+  widths?: Record<string, number>
 }
 
 /** At most this many locked columns (the server's MAX_LOCKED). */
@@ -36,7 +39,11 @@ export interface Layout {
   refresh?: number
   /** Locked columns (absent: the page's default). */
   locked?: number
+  /** Column widths set by resizing, column id → px (the server's MIN_WIDTH…MAX_WIDTH). */
+  widths?: Record<string, number>
 }
+
+export { MIN_WIDTH, MAX_WIDTH } from '../lib/columnWidth'
 
 /** The auto-refresh choices, in seconds (0 = off). */
 export const AUTO_REFRESH = [0, 30, 60, 300] as const
@@ -47,7 +54,7 @@ export function viewStateOf(spec: QuerySpec, layout: Layout): ViewState {
   return normalizeView({
     version: VIEW_STATE_VERSION, sort: spec.sort ?? [], group: spec.group ?? [], filters: spec.filters ?? [],
     search: spec.search, pageSize: spec.pageSize,
-    columns: layout.columns, hidden: layout.hidden, refresh: layout.refresh, locked: layout.locked,
+    columns: layout.columns, hidden: layout.hidden, refresh: layout.refresh, locked: layout.locked, widths: layout.widths,
   })
 }
 
@@ -59,7 +66,8 @@ export function specOf(view: ViewState): QuerySpec {
 }
 
 export const layoutOf = (view: ViewState): Layout => ({ columns: view.columns, hidden: view.hidden,
-  ...(view.refresh ? { refresh: view.refresh } : {}), ...(view.locked !== undefined ? { locked: view.locked } : {}) })
+  ...(view.refresh ? { refresh: view.refresh } : {}), ...(view.locked !== undefined ? { locked: view.locked } : {}),
+  ...(view.widths ? { widths: view.widths } : {}) })
 
 /** Every part present and in one shape, so two states compare as text. */
 export function normalizeView(v: Partial<ViewState>): ViewState {
@@ -75,7 +83,15 @@ export function normalizeView(v: Partial<ViewState>): ViewState {
     hidden: v.hidden ?? [],
     ...(v.refresh ? { refresh: v.refresh } : {}),
     ...(typeof v.locked === 'number' ? { locked: Math.max(0, Math.min(MAX_LOCKED, Math.floor(v.locked))) } : {}),  // 0 is a choice: none
+    ...(widthsOf(v.widths) ? { widths: widthsOf(v.widths) } : {}),
   }
+}
+
+/** Widths in one shape (sorted by column, whole px within the limits); none: undefined. */
+function widthsOf(w: Record<string, number> | undefined): Record<string, number> | undefined {
+  const pairs = Object.entries(w ?? {}).filter(([, n]) => typeof n === 'number' && Number.isFinite(n))
+    .map(([k, n]) => [k, clampWidth(n)] as const).sort(([a], [b]) => a.localeCompare(b))
+  return pairs.length ? Object.fromEntries(pairs) : undefined
 }
 
 export const sameView = (a: Partial<ViewState>, b: Partial<ViewState>): boolean =>
