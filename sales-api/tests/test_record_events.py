@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import app.models  # noqa: F401 — every class line has run
 from app.db.session import SESSION_OPTIONS
-from app.models.config import Carrier, Item, Partner
+from app.models.config import Item, Partner
 from app.models.lots import LotRow
-from app.models.records import AuditRecord
+from app.models.records import AuditRecord, NotificationRecord
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.audit import AuditTrail
 from app.platform.events import HandlerRegistry, RecordCreated, RecordDeleted, RecordEvent, RecordUpdated
@@ -29,7 +29,7 @@ from app.platform.uow import Savepoint, UnitOfWorkFactory
 @pytest_asyncio.fixture
 async def uows(db_engine):
     async with db_engine.begin() as conn:
-        await conn.execute(sa.text("TRUNCATE sales_partners, sales_carriers, sales_audit RESTART IDENTITY CASCADE"))
+        await conn.execute(sa.text("TRUNCATE sales_partners, sales_notifications, sales_audit RESTART IDENTITY CASCADE"))
     seen: list[RecordEvent] = []
     handlers = HandlerRegistry()
 
@@ -161,7 +161,7 @@ async def test_a_handler_s_own_writes_are_dispatched_in_a_further_round(uows):
 
 async def test_a_record_flushed_without_an_actor_is_refused_and_raises_nothing(uows):
     async with uows(SYSTEM_ACTOR) as u:
-        u.session.add(Carrier(scac="NOACT", name="Not a record", version=1))
+        u.session.add(NotificationRecord(event_type="evt.noact", channel="TASK", recipients=[], subject="Not a record"))
         u.session.info["actor"] = None
         u.session.add(_partner("NOACT"))
         with pytest.raises(RuntimeError, match="flushed without an actor"):
@@ -172,7 +172,7 @@ async def test_a_record_flushed_without_an_actor_is_refused_and_raises_nothing(u
 
 async def test_a_model_that_is_not_a_record_type_raises_nothing(uows):
     async with uows(SYSTEM_ACTOR) as u:
-        u.session.add(Carrier(scac="EVTC", name="Events Carrier", version=1))
+        u.session.add(NotificationRecord(event_type="evt.test", channel="TASK", recipients=[], subject="Events"))
         await u.commit()
     assert uows.seen == []
 
@@ -182,7 +182,7 @@ def test_every_record_type_on_a_table_raises_events_and_a_read_model_none():
     assert on_tables == {t.key for t in record_types_of()} - {"sales.lot"}
     assert raises_events(Partner) and raises_events(Item)
     assert not raises_events(LotRow)  # the lot: a read model (a select), never flushed
-    assert not raises_events(Carrier)  # not a record type
+    assert not raises_events(NotificationRecord)  # not a record type (tests/test_record_types.py NOT_RECORDS)
 
 
 # Writes that bypass the flush (Core / ORM-bulk insert, update, delete) raise no record event. Each one is named here
@@ -191,12 +191,22 @@ def test_every_record_type_on_a_table_raises_events_and_a_read_model_none():
 BYPASS_ALLOWED = {
     ("app/scripts/import_zoho_history.py", "update", "Shipment"): "history replay script: marks replayed rows, notifies nothing",
     ("app/scripts/redact_card_documents.py", "update", "Document"): "card-data redaction script (Core on the table)",
+    # F0.1c made these models records; their bulk writes stay as they are (Design 2026-11-30: not changed in F0.1c).
+    ("app/services/gateway_base.py", "update", "Connection"): "a gateway's read cursor: scheduler bookkeeping, no new "
+                                                              "version or audit row (an open edit form stays valid)",
+    ("app/services/shopify_intake.py", "update", "Connection"): "Shopify's read cursor: scheduler bookkeeping, as above",
+    ("app/services/stock_counts.py", "delete", "StockMove"): "undoing a Radiant count: each move is audited one by one "
+                                                             "(audit_also) before the bulk delete; no event per move",
 }
 # On a model or table held in a variable (which one, the scan cannot tell): what it is.
 DYNAMIC_ALLOWED = {
-    ("app/scripts/start_orders_from.py", "delete", "model"): "reset script: bulk-deletes orders and their rows by design",
-    ("app/services/cycle.py", "update", "t"): "Connection's table (not a record type)",
-    ("app/services/gateway_intake.py", "update", "G"): "GatewayTransaction's table (not a record type)",
+    ("app/scripts/start_orders_from.py", "delete", "model"): "reset script: bulk-deletes orders and their rows by design "
+                                                              "(shipment rows, payments, refunds and their lines, delivery "
+                                                              "confirmations among them; no events)",
+    ("app/services/cycle.py", "update", "t"): "Connection's table: the scheduler's last-run bookkeeping, no audit "
+                                              "row or new version by design",
+    ("app/services/gateway_intake.py", "update", "G"): "GatewayTransaction's table: marks a row whose details "
+                                                       "failed (raw.details_failed); imported data, no event",
     ("app/platform/audit.py", "insert", "self.model"): "the audit trail's own rows (not a record type)",
     ("app/platform/jobs.py", "update", "m"): "the job runs' table (not a record type)",
     ("app/integrations/epms_tasks.py", "update", "t"): "the shared EPMS tasks table (not Sales')",
@@ -267,7 +277,7 @@ def test_the_bypass_scan_bites(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "x.py").write_text(
         "import sqlalchemy as sa\nimport sqlalchemy.dialects.postgresql as pg\nfrom sqlalchemy import update\n"
-        "update(Order).values(notes='x')\nupdate(Carrier)\nupdate(model)\nupdate(self.t)\nsession.delete(Order)\n"
+        "update(Order).values(notes='x')\nupdate(NotificationRecord)\nupdate(model)\nupdate(self.t)\nsession.delete(Order)\n"
         "{}.update(Order)\nsa.delete(Invoice)\nG = Order.__table__\nupdate(G)\nupdate(rt.model)\npg.insert(Item)\n"
         "Partner.__table__.update()\nupdate(type(o))\n")
     named, dynamic = bulk_writes(tmp_path / "app")

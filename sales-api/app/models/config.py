@@ -84,7 +84,8 @@ class Item(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.i
     units: Mapped[list[ItemUnit]] = relationship(lazy="selectin", order_by="ItemUnit.id")
 
 
-class ItemUnit(Audited, Versioned, Deactivatable, Base):
+class ItemUnit(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.item_unit", label="Item unit",
+               read="sales.read", write="sales.config", parent="sales.item"):
     """FR-OB-02: the EA factor is 1 by definition; every other unit needs its
     own row, never a default."""
     __tablename__ = "sales_item_units"
@@ -103,7 +104,8 @@ class ItemUnit(Audited, Versioned, Deactivatable, Base):
     shopify_titles: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
-class ItemPartnerCode(Audited, Versioned, Base):
+class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_partner_code",
+                      label="Item partner code", read="sales.read", write="sales.config", parent="sales.item"):
     """FR-OB-02: buyer part numbers are scoped per partner."""
     __tablename__ = "sales_item_partner_codes"
     __table_args__ = (
@@ -117,7 +119,8 @@ class ItemPartnerCode(Audited, Versioned, Base):
         String(50), ForeignKey("sales_items.item_code"), nullable=False)
 
 
-class DcRouting(Audited, Versioned, Deactivatable, Base):
+class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="DC routing",
+                read="sales.read", write="sales.config", parent="sales.partner"):
     __tablename__ = "sales_dc_routing"
     __table_args__ = (
         UniqueConstraint("partner_code", "ship_to_gln", name="uq_sales_dc_routing_partner_gln"),
@@ -130,7 +133,8 @@ class DcRouting(Audited, Versioned, Deactivatable, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class Warehouse(Audited, Versioned, Deactivatable, Base):
+class Warehouse(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.warehouse", label="Warehouse",
+                read="sales.read", write="sales.config", key_field="code"):
     __tablename__ = "sales_warehouses"
     __table_args__ = (one_of("role", WAREHOUSE_ROLES, "ck_sales_warehouses_role"),)
 
@@ -148,7 +152,8 @@ class Warehouse(Audited, Versioned, Deactivatable, Base):
     country: Mapped[str | None] = mapped_column(String(5), nullable=True)
 
 
-class Connection(Audited, Versioned, Deactivatable, Base):
+class Connection(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.connection", label="Connection",
+                 read="sales.read", write="sales.config"):
     """`secret_name` names the server secret (§5.3); the secret itself is
     never stored."""
     __tablename__ = "sales_connections"
@@ -218,7 +223,8 @@ class Setting(Audited, SettingRecordMixin, Base):
     __tablename__ = "sales_settings"
 
 
-class NotificationRule(Audited, Versioned, Deactivatable, Base):
+class NotificationRule(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.notification_rule",
+                       label="Notification rule", read="sales.read", write="sales.config"):
     """FR-OB-56. `recipients`: user ids and external addresses."""
     __tablename__ = "sales_notification_rules"
     __table_args__ = (one_of("channel", NOTIFICATION_CHANNELS, "ck_sales_notification_rules_channel"),)
@@ -231,7 +237,8 @@ class NotificationRule(Audited, Versioned, Deactivatable, Base):
     test_result: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class Carrier(Audited, Versioned, Deactivatable, Base):
+class Carrier(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.carrier", label="Carrier",
+              read="sales.read", write="sales.config", key_field="scac"):
     """A carrier the warehouse names in its 945 (W27-02, its SCAC, e.g. PRLA)
     and how to follow a parcel: `tracking_url` with `{tracking}` (sales19)."""
     __tablename__ = "sales_carriers"

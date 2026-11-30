@@ -24,9 +24,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.platform.entities import Audited
+from app.platform.records import Record
 
 
-class OrderPayment(Audited, Base):
+class OrderPayment(Record, Audited, Base, record_type="sales.payment", label="Payment", read="sales.read", write=None,
+                   parent="sales.order"):
     __tablename__ = "sales_order_payments"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_payments_shopify"),)
 
@@ -48,7 +50,8 @@ class OrderPayment(Audited, Base):
     raw: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)    # as received, card data stripped
 
 
-class OrderRefund(Audited, Base):
+class OrderRefund(Record, Audited, Base, record_type="sales.refund", label="Refund", read="sales.read", write=None,
+                  parent="sales.order"):
     __tablename__ = "sales_order_refunds"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_refunds_shopify"),)
 
@@ -65,7 +68,8 @@ class OrderRefund(Audited, Base):
     raw: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
 
 
-class OrderRefundLine(Base):
+class OrderRefundLine(Record, Base, record_type="sales.refund_line", label="Refund line", read="sales.read",
+                      write=None, parent="sales.refund"):
     __tablename__ = "sales_order_refund_lines"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_refund_lines_shopify"),)
 
@@ -82,7 +86,8 @@ class OrderRefundLine(Base):
     restock_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
-class OrderRefundAdjustment(Base):
+class OrderRefundAdjustment(Record, Base, record_type="sales.refund_adjustment", label="Refund adjustment",
+                            read="sales.read", write=None, parent="sales.refund"):
     __tablename__ = "sales_order_refund_adjustments"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_refund_adjustments_shopify"),)
 

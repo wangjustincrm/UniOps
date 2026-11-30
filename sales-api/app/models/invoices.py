@@ -33,7 +33,9 @@ from app.platform.records import Record
 RETURN_KINDS = ("Cancelled after shipment", "Returned")
 
 
-class DeliveryConfirmation(Audited, Versioned, Base):
+class DeliveryConfirmation(Record, Audited, Versioned, Base, record_type="sales.delivery_confirmation",
+                           label="Delivery confirmation", read="sales.read", write="sales.order.operate",
+                           parent="sales.order"):
     """FR-OB-31: the confirmed date becomes the invoice date; the delivered
     quantities are on the order lines (`delivered_qty`)."""
     __tablename__ = "sales_delivery_confirmations"
@@ -111,7 +113,8 @@ class InvoiceLine(Record, Base, record_type="sales.invoice_line", label="Invoice
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
 
 
-class OrderReturn(CreationAudited, Base):
+class OrderReturn(Record, CreationAudited, Base, record_type="sales.order_return", label="Order return",
+                  read="sales.read", write="sales.order.operate", parent="sales.order"):
     """FR-OB-19: cancelled or returned after shipment — `lines`
     [{"order_line_id", "qty_ea"}]; it stops or flags invoicing."""
     __tablename__ = "sales_order_returns"

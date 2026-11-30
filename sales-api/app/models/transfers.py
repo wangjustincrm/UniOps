@@ -66,7 +66,8 @@ class TransferLine(Record, Base, record_type="sales.transfer_line", label="Trans
     line_status: Mapped[str] = mapped_column(String(20), nullable=False, default="Open", server_default="Open")
 
 
-class Receipt(CreationAudited, Base):
+class Receipt(Record, CreationAudited, Base, record_type="sales.receipt", label="Receipt", read="sales.read",
+              write=None):
     __tablename__ = "sales_receipts"
     __table_args__ = (UniqueConstraint("document_id", name="uq_sales_receipts_document"),)
 
@@ -81,7 +82,8 @@ class Receipt(CreationAudited, Base):
     discrepancies: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
 
 
-class ReceiptRow(Base):
+class ReceiptRow(Record, Base, record_type="sales.receipt_row", label="Receipt row", read="sales.read", write=None,
+                 parent="sales.receipt"):
     __tablename__ = "sales_receipt_rows"
     __table_args__ = (UniqueConstraint("receipt_id", "position", name="uq_sales_receipt_rows_position"),)
 

@@ -60,7 +60,8 @@ class Shipment(Record, Audited, Versioned, Base, record_type="sales.shipment", l
     shopify_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class ShipmentRow(Base):
+class ShipmentRow(Record, Base, record_type="sales.shipment_row", label="Shipment row", read="sales.read", write=None,
+                  parent="sales.shipment"):
     __tablename__ = "sales_shipment_rows"
     __part_of__ = PartOf(Shipment, "shipment_id")
     __audited_rows__ = frozenset({"update", "delete"})  # as the 945 gave it: the file is kept; what changes after, here

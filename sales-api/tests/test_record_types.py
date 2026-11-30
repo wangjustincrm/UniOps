@@ -8,15 +8,23 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 import app.models  # noqa: F401 — every model module, so every class line has run
 from app.core.permissions import SALES_PERMISSIONS
 from app.domain import status
-from app.models.config import Item, Partner
-from app.models.documents import Document
-from app.models.invoices import Invoice, InvoiceLine
-from app.models.lots import LotRow
-from app.models.orders import Order, OrderLine
-from app.models.shipments import Shipment
-from app.models.stock import StockCount
-from app.models.transfers import Transfer, TransferLine
 from app.db.base import Base as SalesBase
+from app.models.config import (
+    Carrier, Connection, DcRouting, Item, ItemPartnerCode, ItemUnit, NotificationRule, Partner, Setting, Warehouse,
+)
+from app.models.documents import Document, DocumentLink, LogEntry, Run
+from app.models.gateways import GatewaySettlement, GatewayTransaction
+from app.models.invoices import DeliveryConfirmation, Invoice, InvoiceLine, OrderReturn
+from app.models.lots import LotRow, ShippedRow
+from app.models.orders import Order, OrderLine
+from app.models.payment_list import PaymentRow
+from app.models.payments import OrderPayment, OrderRefund, OrderRefundAdjustment, OrderRefundLine
+from app.models.records import AuditLog, AuditLogAction, AuditRecord, NotificationRecord, OutboxRecord, UserView
+from app.models.settlement_list import SettlementRow
+from app.models.shadow import ShadowMatch
+from app.models.shipments import Shipment, ShipmentRow
+from app.models.stock import StockCount, StockCountLine, StockItem, StockLot, StockMove
+from app.models.transfers import Receipt, ReceiptRow, Transfer, TransferLine
 from app.platform.records import (RECORD_TYPES, finalize_record_types, pending_finalize, record_type_of, record_types_of,
                                   validate_record_types)
 from app.platform.state import StateMachine
@@ -35,12 +43,99 @@ EXPECTED = {
     "sales.item": (Item, "Item", "sales.read", "sales.config", None, "item_code", "str"),
     "sales.stock_count": (StockCount, "Stock count", "sales.read", "sales.inventory.adjust", None, "id", "int"),
     "sales.lot": (LotRow, "Lot", "sales.read", None, None, "lot", "str"),  # the lot, named by its number
+    # F0.1c (user 2026-11-30): every other business model. write=None: nobody edits it (imported, or append-only).
+    "sales.connection": (Connection, "Connection", "sales.read", "sales.config", None, "id", "int"),
+    "sales.warehouse": (Warehouse, "Warehouse", "sales.read", "sales.config", None, "code", "str"),
+    "sales.carrier": (Carrier, "Carrier", "sales.read", "sales.config", None, "scac", "str"),
+    "sales.notification_rule": (NotificationRule, "Notification rule", "sales.read", "sales.config", None, "id", "int"),
+    # Not tied to one order: each will need its own access rule in F5.2.
+    "sales.receipt": (Receipt, "Receipt", "sales.read", None, None, "id", "int"),
+    "sales.stock_move": (StockMove, "Stock move", "sales.read", None, None, "id", "int"),
+    "sales.gateway_transaction": (GatewayTransaction, "Gateway transaction", "sales.read", None, None, "id", "int"),
+    "sales.gateway_settlement": (GatewaySettlement, "Gateway settlement", "sales.read", None, None, "id", "int"),
+    # Children: access follows the parent's (fail closed: whoever cannot see an order sees none of these).
+    "sales.payment": (OrderPayment, "Payment", "sales.read", None, "sales.order", "id", "int"),
+    "sales.refund": (OrderRefund, "Refund", "sales.read", None, "sales.order", "id", "int"),
+    "sales.refund_line": (OrderRefundLine, "Refund line", "sales.read", None, "sales.refund", "id", "int"),
+    "sales.refund_adjustment": (OrderRefundAdjustment, "Refund adjustment", "sales.read", None, "sales.refund", "id", "int"),
+    "sales.delivery_confirmation": (DeliveryConfirmation, "Delivery confirmation", "sales.read", "sales.order.operate",
+                                    "sales.order", "id", "int"),  # confirming delivery is order work (invoice_views.py)
+    "sales.order_return": (OrderReturn, "Order return", "sales.read", "sales.order.operate", "sales.order", "id", "int"),
+    "sales.item_unit": (ItemUnit, "Item unit", "sales.read", "sales.config", "sales.item", "id", "int"),
+    "sales.item_partner_code": (ItemPartnerCode, "Item partner code", "sales.read", "sales.config", "sales.item", "id", "int"),
+    "sales.dc_routing": (DcRouting, "DC routing", "sales.read", "sales.config", "sales.partner", "id", "int"),
+    "sales.stock_count_line": (StockCountLine, "Stock count line", "sales.read", "sales.inventory.adjust",
+                               "sales.stock_count", "id", "int"),
+    "sales.shipment_row": (ShipmentRow, "Shipment row", "sales.read", None, "sales.shipment", "id", "int"),
+    "sales.receipt_row": (ReceiptRow, "Receipt row", "sales.read", None, "sales.receipt", "id", "int"),
+}
+
+# Every Sales model that is not a record type, and why (F0.1c). A new model is a record type or is named here.
+NOT_RECORDS: dict[type, str] = {
+    AuditRecord: "infrastructure: the audit trail's own rows (append-only)",
+    AuditLog: "infrastructure: the request audit log (append-only)",
+    AuditLogAction: "infrastructure: the request audit log's actions (append-only)",
+    OutboxRecord: "infrastructure: the outbox queue",
+    Run: "infrastructure: job runs",
+    LogEntry: "infrastructure: the log",
+    Setting: "infrastructure: the settings store (SettingsGroup), not rows people name",
+    UserView: "a person's saved view (a preference), not a business record",
+    NotificationRecord: "infrastructure: the sent-notification log",
+    DocumentLink: "the link mechanism itself (F0.4 resolves links); a record of links would be circular",
+    ShadowMatch: "shadow-mode bookkeeping (shadow closed 2026-11-06), not a business record",
+    PaymentRow: "read model (a select), never written",
+    SettlementRow: "read model (a select), never written",
+    StockItem: "read model (a select over items), never written",
+    StockLot: "read model (a select over lots), never written",
+    ShippedRow: "read model (a select), never written",
 }
 
 
 def test_sales_declares_exactly_these_record_types():
     got = {t.key: (t.model, t.label, t.read, t.write, t.parent, t.key_field, t.id_type) for t in record_types_of()}
     assert got == EXPECTED
+
+
+def unclassified(base: type, not_records: dict[type, str]) -> list[str]:
+    """Each mapped class of `base` declared in `app` that is neither a record type nor named in `not_records`, in
+    words; also one named there that is a record type after all, or has no reason. Tests' throwaway models are left out."""
+    problems = []
+    for mapper in sorted(base.registry.mappers, key=lambda m: m.class_.__name__):
+        model = mapper.class_
+        if model.__module__.startswith("app.") and record_type_of(model) is None and model not in not_records:
+            problems.append(f"{model.__name__}: neither a record type nor in NOT_RECORDS")
+    for model, reason in not_records.items():
+        if record_type_of(model) is not None:
+            problems.append(f"{model.__name__}: a record type, yet in NOT_RECORDS")
+        if not reason.strip():
+            problems.append(f"{model.__name__}: in NOT_RECORDS without a reason")
+    return problems
+
+
+def test_every_sales_model_is_classified():
+    """F0.1c: a new model says what it is — a record type (its class line), or not one and why."""
+    assert unclassified(SalesBase, NOT_RECORDS) == []
+    app_models = {m.class_ for m in SalesBase.registry.mappers if m.class_.__module__.startswith("app.")}
+    assert app_models == {t.model for t in record_types_of()} | set(NOT_RECORDS)
+
+
+def test_a_model_nobody_classified_is_caught_and_a_listed_one_passes():
+    class Base(DeclarativeBase):
+        pass
+
+    class Listed(Base):
+        __tablename__ = "pt_listed"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    class Forgotten(Base):
+        __tablename__ = "pt_forgotten"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    Listed.__module__ = Forgotten.__module__ = "app.models.pt"  # as if declared in the app
+    assert unclassified(Base, {Listed: "infrastructure"}) == ["Forgotten: neither a record type nor in NOT_RECORDS"]
+    assert unclassified(Base, {Listed: "infrastructure", Forgotten: "a reason"}) == []
+    assert unclassified(Base, {Listed: " ", Forgotten: "x"}) == ["Listed: in NOT_RECORDS without a reason"]
+    assert unclassified(Base, {Listed: "x", Forgotten: "x", Order: "x"}) == ["Order: a record type, yet in NOT_RECORDS"]
 
 
 def test_each_model_carries_its_own_record_type():

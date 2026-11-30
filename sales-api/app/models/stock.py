@@ -25,7 +25,7 @@ PLANT, TO_RADIANT, RADIANT, TO_CUSTOMER, CUSTOMER, RETURNING, ADJUSTED = (
 PLACES = (PLANT, TO_RADIANT, RADIANT, TO_CUSTOMER, CUSTOMER, RETURNING, ADJUSTED)
 
 
-class StockMove(Base):
+class StockMove(Record, Base, record_type="sales.stock_move", label="Stock move", read="sales.read", write=None):
     __tablename__ = "sales_stock_moves"
     __table_args__ = (UniqueConstraint("source_type", "source_key", name="uq_sales_stock_moves_source"),
                       Index("ix_sales_stock_moves_item_lot", "item_code", "lot"), Index("ix_sales_stock_moves_at", "at"))
@@ -66,7 +66,8 @@ class StockCount(Record, Audited, Versioned, Base, record_type="sales.stock_coun
     applied_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
-class StockCountLine(Base):
+class StockCountLine(Record, Base, record_type="sales.stock_count_line", label="Stock count line", read="sales.read",
+                     write="sales.inventory.adjust", parent="sales.stock_count"):
     """One item and lot of a count, as Radiant gave it (pallets of the same lot added up)."""
     __tablename__ = "sales_stock_count_lines"
     __part_of__ = PartOf(StockCount, "count_id")
