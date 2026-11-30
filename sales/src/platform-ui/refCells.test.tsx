@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { LocalTable } from './primitives/LocalTable'
 import { EditableTable } from './primitives/EditableTable'
 import { numberColumn, readColumn } from './primitives/editableColumns'
-import type { ColumnDef } from './primitives/DataTable'
+import { DataTable, type ColumnDef } from './primitives/DataTable'
 import { RefCellsProvider, type ColumnRefs } from './patterns/RefCells'
 import { RecordNavContext, type RecordNav } from './patterns/recordNav'
 
@@ -66,6 +66,21 @@ describe('references in tables', () => {
     expect(within(t).getByRole('link', { name: 'CF0093' })).toHaveAttribute('href', '/items/CF0093')
     expect(within(t).getByRole('link', { name: 'CF0092' })).toHaveAttribute('href', '/items/CF0092')
     expect(within(t).getByRole('spinbutton', { name: 'Qty' }).closest('a')).toBeNull()
+  })
+
+  it('a list never links a row to its own record (the row opens it); other references stay links, nested tables too', () => {
+    type Item = { id: number; item_code: string; lot: string }
+    const items: Item[] = [{ id: 1, item_code: 'CF0093', lot: '26D289' }]
+    const own = (r: Item) => ({ type: 'item', key: r.item_code })
+    const nested: ColumnDef<Item, unknown>[] = [{ accessorKey: 'item_code', header: 'Inner item' }]
+    const outer: ColumnDef<Item, unknown>[] = [
+      { accessorKey: 'item_code', header: 'Item' }, { accessorKey: 'lot', header: 'Lot' },
+      { id: 'inner', header: 'Inner', cell: () => <DataTable<Item> ariaLabel="Inner" columns={nested} rows={[{ id: 2, item_code: 'CF0010', lot: '' }]} rowKey={(r) => r.id} /> },
+    ]
+    wrap(<DataTable<Item> ariaLabel="Items" columns={outer} rows={items} rowKey={(r) => r.id} rowRecord={own} />)
+    expect(link('CF0093')).toBeNull()                                   // the row's own item: text, the row opens it
+    expect(link('26D289')).toHaveAttribute('href', '/lots/26D289')      // another record in the row: a link
+    expect(link('CF0010')).toHaveAttribute('href', '/items/CF0010')     // a table inside the row: its own rule (none)
   })
 
   it('without the app\'s provider (a table on its own): no links', () => {

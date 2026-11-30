@@ -29,6 +29,7 @@ import { useListView } from './views'
 import type { ResourceClient } from '../resource/ResourceClient'
 import { ActionHostContext, type ActionHost, type RecordAction } from './recordActions'
 import { useRowSelection } from './useRowSelection'
+import type { RecordKey } from './recordNav'
 
 /** What a list needs from its resource client. */
 export interface ListResource<T> {
@@ -67,6 +68,8 @@ export interface ListPageProps<T extends { id: number }> {
   detailSize?: RecordSheetSize
   /** Opening a row: by default the detail sheet (when renderDetail is given). */
   onRowClick?: (row: T) => void
+  /** The record each row is (CrudPage's `recordKey`): a cell naming it is not a link — the row opens it. */
+  rowRecord?: (row: T) => RecordKey | undefined
   /** A row's detail under it, opened with its ▸ in the list (e.g. an item's lots). */
   expand?: (row: T) => ReactNode | null
   /** Per-row buttons in a last column (a click there never opens the row). */
@@ -305,6 +308,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
         statusBar={(pager) => <TableStatusBar store={notices} right={pager} />}
         rowKey={(r) => r.id}
         onRowClick={props.onRowClick ?? (renderDetail ? setOpen : undefined)}
+        rowRecord={props.rowRecord}
         expand={props.expand}
         emptyTitle={props.emptyTitle}
         emptyText={props.emptyText}

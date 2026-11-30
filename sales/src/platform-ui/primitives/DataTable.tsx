@@ -9,7 +9,7 @@ import { DropdownMenu } from './DropdownMenu'
 import { useElementWidth } from './useResponsive'
 import { HelpTip, TourMark, useTourStop } from '../help'
 import { cn } from '../lib/cn'
-import { CellLinkContext, type CellRef } from './cellLink'
+import { CellLinkContext, RowRecordContext, type CellRef, type OwnRecord } from './cellLink'
 import { EmptyState, ErrorState } from './States'
 import { useSynced } from './useSynced'
 import { groupKey } from './groupKey'
@@ -113,6 +113,9 @@ export interface DataTableProps<T> {
   footer?: ReactNode[]
   /** Per-row class and data-* attributes (e.g. a highlighted row). */
   rowAttrs?: (row: T) => RowAttrs
+  /** The record each row is (a list of items: the item). A cell naming it is not a link: the row itself opens it
+   *  (a list never links a row to its own record). Only this table's rows: a table inside a row's sheet has its own. */
+  rowRecord?: (row: T) => OwnRecord | undefined
   /** A row's detail under it, opened by the ▸ in its first cell; null = nothing to open. */
   expand?: (row: T) => ReactNode | null
   /** Under this width (px, the table's own box) each row is a card: its title, its badges and
@@ -144,7 +147,7 @@ const FROZEN_EDGE = 'shadow-[inset_-1px_0_0_0_var(--color-neutral-200,#e5e7eb)]'
 export function DataTable<T>({
   columns, rows, rowKey, onRowClick, loading, fetching, stale, busyNow, highlight, fit, statusBar, errorMessage, onRetry, emptyTitle = 'Nothing here yet', emptyText, emptyAction,
   sort, sortable = [], onSortChange, headerAddon, headerMarks, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
-  toolbar, pagination, ariaLabel, density = 'normal', footer, rowAttrs, expand, cardsBelow = 640, cardLines = 6, locked = 1, onFrozenChange,
+  toolbar, pagination, ariaLabel, density = 'normal', footer, rowAttrs, rowRecord, expand, cardsBelow = 640, cardLines = 6, locked = 1, onFrozenChange,
 }: DataTableProps<T>) {
   const rootRef = useRef<HTMLDivElement>(null)
   const searchStop = useTourStop({ help: 'list.search', slot: 'list.search' })
@@ -407,6 +410,7 @@ export function DataTable<T>({
   }
 
   return (
+    <RowRecordContext.Provider value={(rowRecord as ((row: unknown) => OwnRecord | undefined) | undefined) ?? null}>
     <div ref={rootRef} data-cards={cards || undefined} className="flex min-w-0 flex-col gap-3">
       {(search || toolbar || filters || leading || afterSearch || cardLead || sortMenu) && (
         <div className="flex flex-wrap items-center gap-2">
@@ -618,6 +622,7 @@ export function DataTable<T>({
 
       {!statusBar && pager}
     </div>
+    </RowRecordContext.Provider>
   )
 }
 
@@ -654,13 +659,14 @@ const titleOf = (c: { id: string; columnDef: { header?: unknown } }) => (typeof 
 
 function Render<C>({ def, ctx }: { def: unknown; ctx: C }) {
   const link = useContext(CellLinkContext)
+  const own = useContext(RowRecordContext)
   const content = <RenderDef def={def} ctx={ctx} />
   // A cell whose column names a record is a link to it (CellLinkContext), unless the column opts out.
   const c = ctx as { column?: { id: string; columnDef: { meta?: { ref?: false | CellRef<never>; refRow?: (o: unknown) => unknown } } }; row?: { original: unknown } }
   const meta = c.column?.columnDef.meta
   if (!link || !c.column || !c.row || meta?.ref === false) return content
   const row = meta?.refRow ? meta.refRow(c.row.original) : c.row.original
-  return <>{link(c.column.id, row, content, meta?.ref) ?? content}</>
+  return <>{link(c.column.id, row, content, meta?.ref, own?.(c.row.original)) ?? content}</>
 }
 
 function RenderDef<C>({ def, ctx }: { def: unknown; ctx: C }) {

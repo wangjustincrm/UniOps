@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../primitives/shell'
 import { TourMark } from '../help'
 import { DataTable, type ColumnDef, type Grouping } from '../primitives/DataTable'
+import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
 import { formatMoney } from '../primitives/format'
 import { columnMismatch, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
@@ -71,6 +72,8 @@ export interface QueryTableProps<T> {
   onRetry?: () => void
   rowKey: (row: T) => string | number
   onRowClick?: (row: T) => void
+  /** The record each row is: a cell naming it is not a link (DataTable `rowRecord`). */
+  rowRecord?: (row: T) => OwnRecord | undefined
   /** A row's detail under it, opened with its ▸ (DataTable `expand`); null: nothing to open. */
   expand?: (row: T) => ReactNode | null
   emptyTitle?: string

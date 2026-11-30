@@ -104,6 +104,7 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
       resource={client}
       title={props.title}
       columns={props.columns}
+      rowRecord={props.recordKey}
       rowActions={props.rowActions}
       errorMessages={props.errorMessages}
       notice={props.notice}
