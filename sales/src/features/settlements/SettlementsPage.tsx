@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { ListPage, RecordSheet, StatusCell, ViewFileButton, formatDateTime, formatMoney, useOpenRecord } from '@/platform-ui'
+import { ListPage, RecordSheet, StatusCell, ViewFileButton, formatDateTime, formatMoney } from '@/platform-ui'
 import { EMPTY_TEXT } from '@/features/help/pageHelp'
 import { paymentsClient, type PaymentRowRead } from '@/features/payments/paymentsApi'
 import { hiddenPaymentColumns, paymentColumns } from '@/features/payments/paymentsColumns'
@@ -8,8 +8,7 @@ import { hiddenSettlementColumns, settlementColumns } from './settlementsColumns
 
 /** One deposit: its figures, and the payments in it (the Payments list, kept to this batch). */
 function SettlementDetail({ s }: { s: SettlementRowRead }) {
-  const openRecord = useOpenRecord()
-  const columns = useMemo(() => paymentColumns((id) => { openRecord('/orders', id) }), [openRecord])
+  const columns = useMemo(() => paymentColumns(), [])
   const money = (v: string | null) => (v == null ? '—' : formatMoney(v, s.currency))
   return (
     <RecordSheet

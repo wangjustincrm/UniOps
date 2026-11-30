@@ -3,6 +3,7 @@ import {
 } from '@/platform-ui'
 import { lineNumbers, type OrderDetail, type PackingRead } from '../ordersApi'
 import { Shipments } from '../Shipments'
+import type { RecordTypeKey } from '@/app/records/recordTypes'
 
 // Every pallet row the warehouse packed for the order, with its lot and
 // tracking (a recall's view of this order).
@@ -10,7 +11,7 @@ type LotRow = PackingRead & { item: string | null; links: Map<string, string | n
 const col = columnsOf<LotRow>()
 
 const lotColumns: ColumnDef<LotRow, unknown>[] = [
-  { accessorKey: 'item', header: 'Item' },
+  { accessorKey: 'item', header: 'Item', meta: { ref: { type: 'sales.item' satisfies RecordTypeKey } } },
   withHelp(col.reference('lot', 'Lot'), 'term:Lot / Expiry'),
   col.date('expiry', 'Expiry'),
   { accessorKey: 'qty_shipped_ea', header: 'Qty EA', cell: ({ row }) => <Text nums>{row.original.qty_shipped_ea}</Text> },

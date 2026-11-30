@@ -1,4 +1,5 @@
 import { readMoved } from '@/features/common/moved'
+import type { RecordTypeKey } from '@/app/records/recordTypes'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
@@ -22,7 +23,7 @@ const shippedOf = (d: Delivered) => d.line.shipped_ea ?? 0
 const deliveredOf = (d: Delivered) => shippedOf(d) - Number(d.returned || 0)
 
 const deliveredColumns = [
-  readColumn<Delivered>('item', 'Item', (d) => d.line.item_code),
+  readColumn<Delivered>('item', 'Item', (d) => d.line.item_code, { type: 'sales.item' satisfies RecordTypeKey, key: (d) => d.line.item_code }),
   readColumn<Delivered>('shipped', 'Shipped EA', (d) => d.line.shipped_ea),
   numberColumn<Delivered>('returned', 'Returned EA', { label: (d) => `Returned ${d.line.item_code}`, get: (d) => d.returned,
     set: (v) => ({ returned: v }), min: 0, max: (d) => d.line.shipped_ea ?? undefined }),

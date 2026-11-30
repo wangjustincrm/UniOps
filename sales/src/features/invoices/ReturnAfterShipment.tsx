@@ -1,4 +1,5 @@
 import { orderMoved } from '@/features/common/moved'
+import type { RecordTypeKey } from '@/app/records/recordTypes'
 import { useState } from 'react'
 import { orderRef } from '@/features/common/labels'
 import { z } from 'zod'
@@ -20,7 +21,7 @@ const fields: FieldSpec[] = [
 ]
 type Back = { line: LineRead; qty: string }
 const columns = [
-  readColumn<Back>('item', 'Item', (b) => b.line.item_code),
+  readColumn<Back>('item', 'Item', (b) => b.line.item_code, { type: 'sales.item' satisfies RecordTypeKey, key: (b) => b.line.item_code }),
   readColumn<Back>('shipped', 'Shipped EA', (b) => b.line.shipped_ea),
   numberColumn<Back>('qty', 'EA', { label: (b) => `EA ${b.line.item_code}`, get: (b) => b.qty, set: (v) => ({ qty: v }), min: 0,
     max: (b) => b.line.shipped_ea ?? undefined }),

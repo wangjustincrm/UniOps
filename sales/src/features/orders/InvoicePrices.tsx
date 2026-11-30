@@ -12,7 +12,7 @@ const errorMessages: Record<string, string> = {
   'auth.forbidden': 'You do not have permission to manage invoices.',
 }
 
-type PriceLine = { id: number; line_no: number; item: string; ordered: string; po_price: string | null; price: string }
+type PriceLine = { id: number; line_no: number; item: string; item_code: string | null; ordered: string; po_price: string | null; price: string }
 
 // Prices compare as numbers ("48.50000" is 48.5).
 const differs = (a: string | null | undefined, b: string | null | undefined) =>
@@ -26,7 +26,7 @@ export function VsPo({ price, po, currency }: { price: string | null | undefined
 }
 
 const columns = (currency: string): EditableColumn<PriceLine>[] => [
-  readColumn<PriceLine>('item', 'Item', (l) => l.item),
+  readColumn<PriceLine>('item_code', 'Item', (l) => l.item),  // a link to the item (its code); 'unmatched' is text
   readColumn<PriceLine>('ordered', 'Ordered', (l) => l.ordered),
   readColumn<PriceLine>('po_price', 'Unit price (PO)', (l) => (l.po_price == null ? '—' : formatMoney(l.po_price, currency))),
   textColumn<PriceLine>('price', 'Invoice price', { label: (l) => `Invoice price line ${l.line_no}`, get: (l) => l.price, set: (v) => ({ price: v }) }),
@@ -52,7 +52,7 @@ export function InvoicePricesForm({ o, onSaved, onCancel }: { o: OrderDetail; on
     <MasterDetailForm<PriceLine>
       schema={schema} fields={fields} defaultValues={{ reason: '' }}
       lines={{ label: 'Invoice prices', columns: columns(o.currency), rowKey: (l) => l.id, problem, minRows: 0,
-        initial: open.map((ln) => ({ id: ln.id, line_no: numbers.get(ln.line_no) ?? ln.line_no, item: ln.item_code ?? 'unmatched',
+        initial: open.map((ln) => ({ id: ln.id, line_no: numbers.get(ln.line_no) ?? ln.line_no, item: ln.item_code ?? 'unmatched', item_code: ln.item_code,
           ordered: `${Number(ln.ordered_qty)} ${ln.order_unit ?? '?'}`, po_price: ln.unit_price,
           price: ln.invoice_price == null ? '' : String(Number(ln.invoice_price)) })) }}
       // A price that differs from the PO needs its reason (the server refuses it without one).

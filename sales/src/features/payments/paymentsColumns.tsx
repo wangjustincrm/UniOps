@@ -13,11 +13,11 @@ const issueTone = (v: string): Tone => (v === 'Pending over 7 days' || v === 'Wa
 const matchTone = (v: string): Tone => (v.endsWith('(probable)') ? 'warning' : 'success')
 const statusTone = (v: string): Tone => (v === 'success' ? 'success' : v === 'pending' ? 'warning' : 'danger')
 
-/** The Payments list's columns; `openOrder` opens the payment's order. */
-export function paymentColumns(openOrder: (orderId: number) => void): ColumnDef<PaymentRowRead, unknown>[] {
+/** The Payments list's columns (the Order ref is a link to the order: the list's /meta names it). */
+export function paymentColumns(): ColumnDef<PaymentRowRead, unknown>[] {
   return [
     col.datetime('processed_at', 'Processed'),
-    col.record('order_ref', 'Order ref', { id: (r) => r.order_id, onOpen: (id) => openOrder(id) }),
+    col.text('order_ref', 'Order ref'),
     col.text('customer', 'Customer'),
     col.text('method', 'Method'),
     col.text('kind', 'Kind'),

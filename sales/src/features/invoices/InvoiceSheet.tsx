@@ -7,6 +7,7 @@ import { ActionButton, ConfirmAction, DetailList, LocalTable, MasterDetailForm, 
 import { editInvoice, fetchInvoice, invoicesClient, releaseInvoice, sendInvoice, sendInvoiceAgain, type InvoiceDetail, type InvoiceRead } from './invoicesApi'
 import { RecordActivity } from '@/features/common/RecordActivity'
 import { partnerLabel } from '@/features/common/labels'
+import type { RecordTypeKey } from '@/app/records/recordTypes'
 
 const MANAGE = 'sales.invoice.manage'
 const errorMessages: Record<string, string> = {
@@ -17,7 +18,7 @@ const errorMessages: Record<string, string> = {
   'auth.forbidden': 'You do not have permission to manage invoices.',
   'invoice.reason_required': 'An invoice price changed: give the reason for the price change.',
 }
-type EditLine = { id: number; line_no: number; item: string; amount: string; qty: string; unit_price: string; was: string; po_price: string | null }
+type EditLine = { id: number; line_no: number; item: string; item_code: string | null; amount: string; qty: string; unit_price: string; was: string; po_price: string | null }
 
 // Prices compare as numbers ("48.50000" is 48.5).
 const differs = (a: string | null | undefined, b: string | null | undefined) =>
@@ -32,7 +33,7 @@ function PriceVsPo({ price, po, currency }: { price: string; po: string | null; 
 
 const editColumns = (currency: string): EditableColumn<EditLine>[] => [
   readColumn<EditLine>('line_no', '#', (l) => l.line_no),
-  readColumn<EditLine>('item', 'Item', (l) => l.item),
+  readColumn<EditLine>('item_code', 'Item', (l) => l.item),  // a link to the item (its code), shown with the buyer part
   numberColumn<EditLine>('qty', 'Qty (CA)', { label: (l) => `Quantity line ${l.line_no}`, get: (l) => l.qty, set: (v) => ({ qty: v }), min: 0, className: 'w-20' }),
   readColumn<EditLine>('po_price', 'PO price', (l) => (l.po_price == null ? '—' : formatMoney(l.po_price, currency))),
   textColumn<EditLine>('unit_price', 'Invoice price', { label: (l) => `Unit price line ${l.line_no}`, get: (l) => l.unit_price, set: (v) => ({ unit_price: v }) }),
@@ -59,7 +60,7 @@ const editFields: FieldSpec[] = [
 
 const lineColumns = (currency: string): ColumnDef<InvoiceDetail['lines'][number], unknown>[] => [
   { accessorKey: 'line_no', header: '#' },
-  { id: 'item', header: 'Item', cell: ({ row: { original: l } }) => `${l.item_code ?? ''}${l.buyer_part ? ` (${l.buyer_part})` : ''}` },
+  { id: 'item', header: 'Item', meta: { ref: { type: 'sales.item' satisfies RecordTypeKey, key: 'item_code' } }, cell: ({ row: { original: l } }) => `${l.item_code ?? ''}${l.buyer_part ? ` (${l.buyer_part})` : ''}` },
   { accessorKey: 'qty', header: 'Qty (CA)' },
   { accessorKey: 'po_price', header: 'PO price', cell: ({ row }) => (row.original.po_price == null ? '—'
     : <MoneyCell amount={row.original.po_price} currency={currency} />) },
@@ -78,7 +79,7 @@ function InvoiceForm({ inv, onSaved, onCancel }: { inv: InvoiceDetail; onSaved: 
       schema={editSchema} fields={editFields}
       defaultValues={{ invoice_date: inv.invoice_date, delivery_number: inv.delivery_number ?? '', reason: '' }}
       lines={{ label: 'Invoice lines', columns: editColumns(inv.currency), rowKey: (l) => l.id, problem: lineProblem, minRows: 0,
-        initial: inv.lines.map((l) => ({ id: l.id, line_no: l.line_no, item: `${l.item_code ?? ''}${l.buyer_part ? ` (${l.buyer_part})` : ''}`,
+        initial: inv.lines.map((l) => ({ id: l.id, line_no: l.line_no, item: `${l.item_code ?? ''}${l.buyer_part ? ` (${l.buyer_part})` : ''}`, item_code: l.item_code,
           amount: l.amount, qty: String(l.qty), unit_price: String(Number(l.unit_price)), was: String(Number(l.unit_price)),
           po_price: l.po_price })) }}
       // A changed price needs its reason (the server refuses it without one).
