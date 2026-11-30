@@ -5,6 +5,7 @@ import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tab
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { acronymCase } from '@/lib/labels'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -308,7 +309,9 @@ function PermissionMatrixTab() {
                     )}
                   >
                     <Td className="sticky left-0 whitespace-nowrap bg-surface text-fg-secondary">
-                      {perm.label}
+                      {/* permission_defs labels are worded from the key ("View Pr"); the
+                          short forms are capitalised for display only, data unchanged (ISS-0307). */}
+                      {acronymCase(perm.label)}
                     </Td>
                     {roles.map((r) => {
                       const locked = isLocked(r.code, perm)

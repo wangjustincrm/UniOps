@@ -143,6 +143,13 @@ export function StaffShell({ permission, children }: { permission: string; child
   return (
     <PortalPageLayout activeKey="portal:/mdm/staff">
       <div className="p-6">
+        {/* Page title and description, like the other MDM / admin pages (ISS-0306 point 8). */}
+        <div className="mb-4">
+          <h1 className="text-lg font-semibold">Staff</h1>
+          <p className="text-sm text-fg-muted">
+            The employee master: everyone on the ADP roster and non-ADP staff, with their department, user account and NC status.
+          </p>
+        </div>
         <div className="mb-5 flex gap-1 border-b border-line">
           {TABS.filter((t) => can(t.permission)).map((t) => (
             <Link key={t.to} to={t.to}

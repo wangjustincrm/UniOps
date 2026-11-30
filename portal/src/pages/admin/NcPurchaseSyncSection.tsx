@@ -115,7 +115,8 @@ function RunSummary({ run, label }: { run: NcPurchaseSyncRun; label: string }) {
       <span className="font-medium text-fg-secondary">{label}:</span>{' '}
       {run.mode} · {run.status}
       {run.started_at && ` · ${localTime(run.started_at)}`}
-      {run.watermark_to && <> · watermark {run.watermark_to}</>}
+      {/* NC modifiedtime, zone-less wall clock: same format, not shifted (UI-DATE-002, ISS-0307). */}
+      {run.watermark_to && <> · watermark {formatDateTime(run.watermark_to)}</>}
       {run.status !== 'running' && <RunCounters run={run} />}
       {run.error && <div className="mt-1 text-danger-fg">{run.error}</div>}
     </div>

@@ -198,7 +198,9 @@ export default function StaffList() {
       )}
 
       <Card className="overflow-hidden">
-        <div className="max-h-[calc(100vh-300px)] overflow-auto">
+        {/* Own scroll box = the locked header row (EMPLOYEES.md EMP-001). 360 px
+            leaves room for the page title added above (ISS-0306 point 8). */}
+        <div className="max-h-[calc(100vh-360px)] overflow-auto">
           <Table>
             <THead>
               <Tr>
@@ -229,7 +231,9 @@ export default function StaffList() {
                     </Td>
                   )}
                   <Td className="font-mono text-xs">{r.employee_number}</Td>
-                  <Td><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${r.id}`}>{r.display_name}</Link></Td>
+                  {/* One line: the column was squeezed to ~84 px and names took 3–4
+                      lines, which also made five rows overflow the box (ISS-0306 point 8). */}
+                  <Td className="whitespace-nowrap"><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${r.id}`}>{r.display_name}</Link></Td>
                   <Td>{r.work_email ?? '—'}</Td>
                   <Td>{r.job_title ?? '—'}</Td>
                   <Td>{r.adp_department ?? '—'}</Td>

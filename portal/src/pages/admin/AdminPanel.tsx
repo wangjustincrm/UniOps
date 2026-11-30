@@ -2,11 +2,13 @@ import { useEffect, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, Download, Upload, ChevronLeft, ChevronRight, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Topbar, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme } from '@uniops/shell'
+import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
-import { epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
+import { TopHeader } from '@/components/layout/TopHeader'
+import { usePortalBrand } from '@/hooks/useBranding'
+import { encodeSession, epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
 import { cn, formatDateTime, setDisplayTimeZone } from '@/lib/utils'
 import { UnitsOfMeasure } from './UnitsOfMeasure'
 import { NcSyncSection } from './nc-sync/NcSyncSection'
@@ -1822,6 +1824,8 @@ function ApprovalWorkflows() {
           : key === 'pa_frt'    ? 'Freight PA'
           : key === 'vms_visit' ? 'VMS Visit'
           : key === 'posign'    ? 'PO Sign-off'
+          // Was key.toUpperCase() = "BUDGET_PLAN" (ISS-0307); PORTAL.md §5.8 names it Budget Plan.
+          : key === 'budget_plan' ? 'Budget Plan'
           : key.toUpperCase(),
         }))}
         value={activeKey}
@@ -2154,6 +2158,11 @@ interface ErpMaterial {
   erp_rowversion: string | null; synced_at: string
 }
 
+// part_status holds either A/B or NC's raw ENABLESTATE: '2' = enabled, '3' =
+// disabled (mdm-api app/crud/erp.py _STATUS_ALIASES maps A↔2, B↔3). The table
+// showed the bare code ("2", ISS-0307); show the same words as the filter.
+const PART_STATUS_LABEL: Record<string, string> = { A: 'Active', '2': 'Active', B: 'Inactive', '3': 'Inactive' }
+
 function ErpMaterialsTab() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'A' | 'B' | ''>('A')
@@ -2214,8 +2223,8 @@ function ErpMaterialsTab() {
                   <Td className="text-xs text-fg-muted">{m.dim_quality}</Td>
                   <Td className="text-xs text-fg-muted">{m.item_mes_type}</Td>
                   <Td>
-                    <Badge size="sm" variant={m.part_status === 'A' ? 'success' : 'neutral'}>
-                      {m.part_status || '—'}
+                    <Badge size="sm" variant={PART_STATUS_LABEL[m.part_status ?? ''] === 'Active' ? 'success' : 'neutral'}>
+                      {(m.part_status && PART_STATUS_LABEL[m.part_status]) || m.part_status || '—'}
                     </Badge>
                   </Td>
                   <Td className="text-2xs text-fg-muted">
@@ -2638,6 +2647,11 @@ export default function AdminPanel() {
   const [mobileOpen, setMobileOpen] = useState(false)
   // Above the early return (Rules of Hooks).
   const perms = useRolePermissions().data?.permissions
+  const brand = usePortalBrand()
+  const auth = useAuthStore()
+  const session = auth.token && auth.user
+    ? encodeSession(auth.token, auth.refreshToken ?? '', auth.user)
+    : ''
 
   if (user?.role !== 'system_admin') return <Navigate to="/" replace />
   if (movedTo) return <Navigate to={movedTo} replace />
@@ -2647,14 +2661,13 @@ export default function AdminPanel() {
   // Approval Delegation / Routing / Access Control (ISS-0027).
   const otherPages = adminPageLinks(user?.role ?? null, perms)
 
-  const currentSection = SECTIONS.find((s) => s.key === section)
-
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">
       {/* Shell Sidebar: the panel's sections, then the admin pages that live
-          outside it (ISS-0027), and Back to Portal. */}
+          outside it (ISS-0027), and Back to Portal. Same brand (company logo)
+          as every other Portal page (ISS-0306 point 9). */}
       <Sidebar
-        brand={{ name: 'UniOps', tagline: 'Admin Panel' }}
+        brand={brand}
         brandHref="/"
         portalUrl="/"
         mobileOpen={mobileOpen}
@@ -2675,15 +2688,11 @@ export default function AdminPanel() {
       />
 
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
-        <Topbar
-          onMobileMenu={() => setMobileOpen((v) => !v)}
-          start={currentSection && (
-            <div className="flex items-center gap-2">
-              <currentSection.icon className="h-4 w-4 shrink-0 text-fg-muted" />
-              <h1 className="text-sm font-semibold text-fg">{currentSection.label}</h1>
-            </div>
-          )}
-        />
+        {/* The standard Portal header with the user menu (Profile, Change
+            Password, Theme, Sign Out — PORTAL.md §2.7: the same user menu in
+            every module). It carries no page title: each section already shows
+            its own heading, which the old header repeated (ISS-0306 point 9). */}
+        <TopHeader session={session} onMobileMenuToggle={() => setMobileOpen((v) => !v)} />
 
         {/* Scrollable content — no max-width cap so wide sections (User Management) expand fully */}
         <main data-print-page="" className="flex-1 overflow-y-auto p-6">

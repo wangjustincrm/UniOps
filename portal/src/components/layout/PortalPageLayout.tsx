@@ -40,7 +40,9 @@ export function PortalPageLayout({ activeKey, children }: PortalPageLayoutProps)
     : ''
 
   const epmsHref = session ? `${EPMS_URL}/dashboard#__session=${session}` : EPMS_URL
-  const oaHref   = session ? `${OA_URL}/pa#__session=${session}`           : OA_URL
+  // OA lands on its Task Inbox (/tasks); /pa is the retired Payment Application
+  // route (PORTAL.md PL-006, ISS-0306 point 6).
+  const oaHref   = session ? `${OA_URL}/tasks#__session=${session}`        : OA_URL
   const vmsHref  = session ? `${VMS_URL}/#__session=${session}`            : VMS_URL
   // Land on Finance root — matches PortalHome (the Finance app redirects to the
   // first page the user can access rather than deep-linking to a gated route).

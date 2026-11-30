@@ -5,9 +5,15 @@ import { adminApi } from '@/services/adminApi'
 import { useAdminList } from '@/hooks/useAdmin'
 import { BulkDeleteConfirm } from './BulkDeleteConfirm'
 import { formatDate, formatDateTime } from '@/lib/utils'
+import { humanizeCode } from '@/lib/labels'
 
-// Column headers were the raw field names ("VENDOR_NAME", ISS-0183).
-const columnLabel = (c: string) => c.replace(/_/g, ' ')
+// Column headers were the raw field names ("VENDOR_NAME", ISS-0183), then
+// lower-case words ("vendor name"); now "Vendor Name", "PA Number" (ISS-0307).
+const columnLabel = humanizeCode
+
+// A status column holds a stored code ("approved", "in_review"); show it as
+// words ("Approved", "In Review"). Display only — the value is unchanged (ISS-0307).
+const STATUS_CODE = /^[a-z][a-z0-9_]*$/
 
 // ISO dates / timestamps print as YYYY-MMM-DD [HH:MM] (UI-DATE-002; was
 // DD/MM/YYYY under UI-DATE-001, ISS-0183). Like every other screen, a
@@ -16,11 +22,16 @@ const columnLabel = (c: string) => c.replace(/_/g, ' ')
 // and zone-less wall-clock values are printed as written.
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 const ISO_TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/
-function cellText(v: unknown): string {
+function isDateCell(v: unknown): boolean {
+  const s = String(v ?? '')
+  return ISO_DATE.test(s) || ISO_TS.test(s)
+}
+function cellText(column: string, v: unknown): string {
   const s = String(v ?? '')
   const d = ISO_DATE.exec(s)
   if (d) return formatDate(s)
   if (ISO_TS.test(s)) return formatDateTime(s)
+  if (column === 'status' && STATUS_CODE.test(s)) return humanizeCode(s)
   return s
 }
 
@@ -155,15 +166,19 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
                     </Td>
                   )}
                   {cols.map((c) => (
-                    <Td key={c} className="text-fg">{cellText(row[c])}</Td>
+                    // Dates stay on one line on every row (ISS-0306 point 7).
+                    <Td key={c} className={isDateCell(row[c]) ? 'whitespace-nowrap text-fg' : 'text-fg'}>{cellText(c, row[c])}</Td>
                   ))}
                   <Td align="right" className="whitespace-nowrap">
-                    {schema.allow_edit !== false && (
-                      <Button variant="link" onClick={() => onEdit(row)} className="text-xs">Edit</Button>
-                    )}
-                    {canDelete && (
-                      <Button variant="link" onClick={() => onDelete(row)} className="text-xs text-danger-fg">Delete</Button>
-                    )}
+                    {/* gap: the two links used to run together as "EditDelete" (ISS-0306 point 7). */}
+                    <div className="inline-flex items-center gap-3">
+                      {schema.allow_edit !== false && (
+                        <Button variant="link" onClick={() => onEdit(row)} className="text-xs">Edit</Button>
+                      )}
+                      {canDelete && (
+                        <Button variant="link" onClick={() => onDelete(row)} className="text-xs text-danger-fg">Delete</Button>
+                      )}
+                    </div>
                   </Td>
                 </Tr>
               )

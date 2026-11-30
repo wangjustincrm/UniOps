@@ -74,7 +74,9 @@ function JvRunSummary({ run, label }: { run: NcSyncRun; label: string }) {
           {run.unmapped_cc_count > 0 && `, ${Number(run.unmapped_cc_count).toLocaleString()} unmapped CC lines`}
         </>
       )}
-      {run.watermark_to && <> · watermark {run.watermark_to}</>}
+      {/* NC's own wall-clock text ("2026-10-29 22:37:44", no zone): printed
+          as written, in the YYYY-MMM-DD HH:mm format (UI-DATE-002, ISS-0307). */}
+      {run.watermark_to && <> · watermark {formatDateTime(run.watermark_to)}</>}
       {run.error && <div className="mt-1 text-danger-fg">{run.error}</div>}
     </div>
   )

@@ -573,7 +573,9 @@ export default function PortalHome() {
   const oaStatuses = useOaClaimStatuses(epmsTasks.data?.items)
 
   const epmsHref = session ? `${EPMS_URL}/dashboard#__session=${session}` : EPMS_URL
-  const oaHref   = session ? `${OA_URL}/pa#__session=${session}`           : OA_URL
+  // OA lands on its Task Inbox (/tasks); /pa is the retired Payment Application
+  // route (PORTAL.md PL-006, ISS-0306 point 6).
+  const oaHref   = session ? `${OA_URL}/tasks#__session=${session}`        : OA_URL
   const vmsHref  = session ? `${VMS_URL}/#__session=${session}`            : VMS_URL
   // Land on Finance root; the Finance app redirects to the first page the user
   // can access (don't deep-link to /finance/ap which needs view_finance).
@@ -836,7 +838,7 @@ export default function PortalHome() {
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold text-fg">My Task Inbox</h2>
                       {taskCount > 0 && (
-                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-600 px-1.5 text-2xs font-semibold text-white">
+                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-fill px-1.5 text-2xs font-semibold text-fg-on-accent-fill">
                           {taskCount > 99 ? '99+' : taskCount}
                         </span>
                       )}
