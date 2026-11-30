@@ -129,3 +129,16 @@ async def test_meta_says_per_type_whether_this_person_may_read_it(api, monkeypat
     meta = (await api.get("/api/v1/lots/meta", headers=READER)).json()
     assert meta["refs"]["sales.item"] == {"readable": False} and meta["refs"]["sales.order"] == {"readable": True}
     assert (await api.get("/api/v1/lots/meta", headers=NOBODY)).status_code == 403
+
+
+async def test_one_question_for_every_type_for_tables_without_meta(api, monkeypatch):  # noqa: F811
+    # Built from the one registry (records.py): every type, its label, readable = may its `read`. No second list.
+    got = (await api.get("/api/v1/record-types", headers=READER)).json()
+    assert set(got) == set(RECORD_TYPES)
+    assert {k: got[k] for k in ("sales.item", "sales.lot", "sales.order")} == {
+        "sales.item": {"label": "Item", "readable": True}, "sales.lot": {"label": "Lot", "readable": True},
+        "sales.order": {"label": "Order", "readable": True}}
+    assert all(v["label"] == RECORD_TYPES.get(k).label for k, v in got.items())
+    monkeypatch.setitem(RECORD_TYPES._items, "sales.lot", replace(RECORD_TYPES.get("sales.lot"), read="sales.config"))
+    assert (await api.get("/api/v1/record-types", headers=READER)).json()["sales.lot"] == {"label": "Lot", "readable": False}
+    assert (await api.get("/api/v1/record-types", headers=NOBODY)).status_code == 403
