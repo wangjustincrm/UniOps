@@ -471,8 +471,18 @@ async def action(
             await _attach_gr_pdf(db, gr, company_name, token=None, cfg=cfg)
 
     elif act == "reject":
-        if gr.status != "collection_pending" or gr.gr_type != "service":
-            raise ValueError(f"Cannot reject GR in status '{gr.status}' (only service GRs in collection_pending)")
+        # Product decision 18/11/2026 (ISS-0121): a service GR can be rejected
+        # from pending_ack as well as collection_pending, whoever created it —
+        # a service GR is confirmed in one step from pending_ack and never
+        # reached collection_pending, so Reject Service was out of reach.
+        # Its quantity was never counted on the PO (COUNTED_GR_STATUSES), so
+        # nothing is given back, and a rejected GR is no receipt evidence
+        # (DEAD_GR_STATUSES): the invoice cannot be matched and paid on it.
+        if gr.gr_type != "service" or gr.status not in PENDING_GR_STATUSES:
+            raise ValueError(f"Cannot reject GR in status '{gr.status}' (only service GRs awaiting "
+                             f"confirmation: pending_ack or collection_pending)")
+        if not (req.collection_notes or "").strip():
+            raise ValueError("Notes are required to reject a service.")
         await _complete_tasks(db, gr.id)
         gr.status = "rejected"
         gr.collection_notes = req.collection_notes

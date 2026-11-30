@@ -128,10 +128,12 @@ export default function ServiceGrConfirmPage() {
 
   const totalValue = gr.line_items.reduce((s, l) => s + Number(l.line_total), 0)
 
-  // GR-S-005: a service GR can be rejected only once acknowledged
-  // (collection_pending). From pending_ack the server refuses it with a 409,
-  // so the option is not offered there (ISS-0121, ISS-0179).
-  const canReject = gr.status === 'collection_pending'
+  // Reject Service is offered while the service GR awaits confirmation —
+  // pending_ack as well as collection_pending, whoever created the GR
+  // (product decision 18/11/2026, ISS-0121): a service GR is confirmed in one
+  // step from pending_ack, so the collection_pending-only rule of GR-S-005 left
+  // it out of reach.
+  const canReject = ['pending_ack', 'collection_pending'].includes(gr.status)
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -357,7 +359,8 @@ export default function ServiceGrConfirmPage() {
           <AlertTriangle className="h-5 w-5 text-danger-fg flex-shrink-0 mt-0.5" />
           <p className="text-sm text-danger-fg">
             <strong>Rejecting</strong> the service will mark this GR as <strong>Rejected</strong> and close its tasks. Nothing is
-            received against the PO. The Procurement Officer is not notified, so tell them if the vendor needs to be contacted.
+            received against the PO, so the invoice cannot be matched or paid against this GR. If the vendor redoes the work,
+            record a new service GR. The Procurement Officer is not notified, so tell them if the vendor needs to be contacted.
           </p>
         </div>
       )}
