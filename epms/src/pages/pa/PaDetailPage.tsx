@@ -39,6 +39,7 @@ import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
 import type { ApiPa } from '@/services/pa'
 import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
+import { DEPOSIT_SETTLED_STEP, depositRefundSteps } from '@/lib/depositSteps'
 
 import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
 // ─── Status config ────────────────────────────────────────────────────────────
@@ -63,11 +64,14 @@ function PaStatusBadge({ status }: { status: PaStatus }) {
 // ─── Approval timeline ────────────────────────────────────────────────────────
 
 function TimelineStep({
-  label, actor, date, dateOnly, status, note,
+  label, actor, date, dateOnly, status, note, badge,
 }: {
   label: string; actor?: string; date?: string;
   /** `date` is a calendar date with no time of day (the payment date). */
   dateOnly?: boolean;
+  /** Badge text of a rejected step when it is not "Rejected" — a deposit
+   *  refund Finance returned (ISS-0270). */
+  badge?: string;
   status: 'done' | 'active' | 'pending' | 'skipped' | 'returned' | 'rejected';
   note?: string;
 }) {
@@ -118,7 +122,7 @@ function TimelineStep({
         )}
         {status === 'rejected' && (
           <Badge variant="danger" size="sm" className="mt-1">
-            Rejected
+            {badge ?? 'Rejected'}
           </Badge>
         )}
         {/* Quoted for a real comment somebody typed; unquoted for a skip
@@ -624,11 +628,7 @@ export default function PaDetailPage() {
       label: 'Finance BP Confirmation',
       actor: undefined as string | undefined,
       date: undefined as string | undefined,
-      // A deposit refund is money the vendor returns (AGR-093/094) — there is
-      // no credit note on that path (ISS-0270).
-      note: (depositRefund
-        ? 'Deposit refund — no payment; confirm the refund has been received from the vendor.'
-        : 'Prepaid more than the final value — no payment; confirm the credit note.') as string | undefined,
+      note: 'Prepaid more than the final value — no payment; confirm the credit note.' as string | undefined,
       status: 'active' as const,
     }] : []),
     {
@@ -640,6 +640,13 @@ export default function PaDetailPage() {
       status: pa.status === 'processed' ? 'done' as const : 'pending' as const,
     },
   ]
+  // A deposit refund never enters the approval engine: whatever its status
+  // (submitted / processed / rejected after Finance's Return) it shows its own
+  // steps — Finance's decision on the Finance step, never the configured PA
+  // chain (AGR-093 / AGR-094, ISS-0270).
+  const ownSteps = depositRefund
+    ? depositRefundSteps(pa, events ?? [], depositSource)
+    : zeroCashSettlement ? zeroCashSteps : null
 
   const steps = [
     {
@@ -651,8 +658,8 @@ export default function PaDetailPage() {
       status: 'done' as const,
       note: undefined as string | undefined,
     },
-    ...(zeroCashSettlement ? zeroCashSteps : []),
-    ...(zeroCashSettlement ? [] : wfNodes).map((node, i) => {
+    ...(ownSteps ?? []),
+    ...(ownSteps ? [] : wfNodes).map((node, i) => {
       const { status: st, event: evt } = nodeStates[i]
       const isAutoSkipped = st === 'skipped'
       const isDecision = st === 'returned' || st === 'rejected'
@@ -680,7 +687,7 @@ export default function PaDetailPage() {
           : st,
       }
     }),
-    ...(zeroCashSettlement ? [] : [{
+    ...(ownSteps ? [] : [{
       label: 'Payment Processed',
       actor: undefined as string | undefined,
       // The payment date Finance recorded (PAY-005) — a date, so shown
@@ -695,7 +702,9 @@ export default function PaDetailPage() {
 
   if (pa.pa_type === 'prepayment') {
     steps.push({
-      label: 'Prepayment Settlement',
+      // A deposit PA is settled when Finance confirms its refund — deposit
+      // wording, not prepayment wording (ISS-0270).
+      label: depositPa ? DEPOSIT_SETTLED_STEP : 'Prepayment Settlement',
       actor: pa.settled_by_name ?? pa.settled_by,
       date: pa.settled_at,
       note: undefined,

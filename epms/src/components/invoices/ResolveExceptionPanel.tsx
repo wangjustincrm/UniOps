@@ -75,7 +75,7 @@ export function ResolveExceptionPanel({ inv, onClose }: { inv: ApiInvoice; onClo
 
       {resolution === 'credit_note_requested' && (
         <p className="text-xs text-fg-muted">
-          The invoice stays in Exception and the task stays open as "Awaiting credit note" until
+          The invoice stays in Exception and the task stays open as "Awaiting Credit Note" until
           the credit arrives and you accept or edit the invoice.
         </p>
       )}

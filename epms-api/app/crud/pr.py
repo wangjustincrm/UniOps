@@ -23,6 +23,7 @@ from app.models.vendor import Vendor
 from app.schemas.pr import ApprovalEventResponse, PrActionRequest, PrCreate, PrUpdate
 from app.services import budget_client
 from app.services.pdf_pr import generate_pr_pdf
+from app.services.task_titles import fit_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -696,7 +697,7 @@ async def _create_task(db: AsyncSession, pr: PurchaseRequest, step: int, workflo
         document_number=pr.number,
         assigned_role=wf["role"],
         assigned_user_id=assigned_user_id,
-        title=f"Approve PR: {pr.number} — {pr.title}",
+        title=fit_title(f"Approve PR: {pr.number} — ", pr.title),
         description=f"Step {step + 1}/{len(workflow)}: {wf['label']} review required.",
         amount=pr.amount,
         vendor=pr.vendor_name,
@@ -712,7 +713,7 @@ async def _create_create_po_task(db: AsyncSession, pr: PurchaseRequest) -> None:
         document_id=pr.id,
         document_number=pr.number,
         assigned_role="procurement_officer",
-        title=f"Create PO: {pr.number} — {pr.title}",
+        title=fit_title(f"Create PO: {pr.number} — ", pr.title),
         description=f"PR {pr.number} has been fully approved. Please create a Purchase Order.",
         amount=pr.amount,
         vendor=pr.vendor_name,
@@ -728,7 +729,7 @@ async def _create_revise_task(db: AsyncSession, pr: PurchaseRequest) -> None:
         document_number=pr.number,
         assigned_role="requester",
         assigned_user_id=pr.created_by,
-        title=f"Revise PR: {pr.number} — {pr.title}",
+        title=fit_title(f"Revise PR: {pr.number} — ", pr.title),
         description="Your PR has been returned for revision.",
         amount=pr.amount,
         vendor=pr.vendor_name,

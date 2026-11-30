@@ -28,6 +28,7 @@ from app.models.user import User
 from app.schemas.pa import PA_WORKFLOW, PaActionRequest, PaCreate, PaUpdate
 from app.schemas.pr import ApprovalEventResponse
 from app.services.pdf_pa import generate_pa_pdf
+from app.services.task_titles import task_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -792,7 +793,7 @@ async def create_settlement_confirm_task(
         document_id=pa.id,
         document_number=pa.pa_number,
         assigned_role="finance_bp",
-        title=f"Confirm Settlement: {pa.pa_number} — {pa.title}",
+        title=task_title("Confirm Settlement", pa.pa_number, pa.title),
         description=(
             f"Prepayment reconciliation with a variance of {variance} "
             f"(overpaid — credit note expected). Confirm to settle; no payment will be made."
@@ -824,7 +825,7 @@ async def create_deposit_refund_confirm_task(
         document_id=pa.id,
         document_number=pa.pa_number,
         assigned_role="finance_bp",
-        title=f"Confirm Deposit Refund: {pa.pa_number} — {pa.title}",
+        title=task_title("Confirm Deposit Refund", pa.pa_number, pa.title),
         description=desc,
         amount=refund,
         vendor=pa.vendor_name,

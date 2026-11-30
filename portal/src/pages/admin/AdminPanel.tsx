@@ -108,8 +108,9 @@ const ALL_ROLES = [
 // Payment Officer and ERP PA Officer). ALL_ROLES itself still drives the Role
 // Shared Mailboxes list, unchanged here.
 const USER_ROLES = ['requester', 'dept_admin', ...ALL_ROLES.slice(1)]
+// Role labels as PORTAL.md section 4.2 names them, the same as Access Control (ISS-0175).
 const ROLE_LABELS: Record<string,string> = {
-  requester:'Requester', dept_admin:'Department Admin', dept_manager:'Dept Manager', gm:'GM', opm:'OPM',
+  requester:'Requester', dept_admin:'Department Admin', dept_manager:'Department Manager', gm:'General Manager', opm:'Operations Manager',
   procurement_officer:'Procurement Officer', procurement_manager:'Procurement Manager',
   warehouse_staff:'Warehouse Staff', ap_clerk:'AP Clerk', finance_manager:'Finance Manager',
   finance_bp:'Finance BP', cfo:'CFO', auditor:'Auditor', vendor_manager:'Vendor Manager',

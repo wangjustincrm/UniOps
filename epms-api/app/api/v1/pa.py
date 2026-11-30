@@ -801,7 +801,7 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
         # ── OneTime (Deposit) agreement: one deposit PA, no invoice ──────────
         if agr.agreement_type == "deposit":
             await _apply_deposit_pa_rules(db, agr, body)
-            return await pa_crud.create(
+            created = await pa_crud.create(
                 db, body,
                 po_number=None,
                 agreement_number=agr.number,
@@ -809,6 +809,13 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
                 vendor_name=agr.vendor_name,
                 created_by=uuid.UUID(user["sub"]),
             )
+            # The agreement's Audit History names the deposit PA raised on it
+            # (ISS-0276).
+            await agr_crud.record_deposit_event(
+                db, agr, agr_crud.DEPOSIT_EVENT_PA_CREATED, user,
+                f"{created.pa_number} — {created.payment_amount} {created.currency}")
+            await db.flush()
+            return created
 
         # No PO on this route means none of the PO-scoped prepayment/settlement/
         # balance guards below (vendor cap, ownership-of-prepayment-PA, applied ≤
@@ -1427,6 +1434,13 @@ async def confirm_settlement(
                 status_code=409,
                 detail=f"This deposit refund is {pa.status} — only a submitted one can be confirmed.")
     await pa_crud.finalize_settlement_reconciliation(db, pa, uuid.UUID(user["sub"]))
+    if pa.deposit_refund_amount is not None:
+        # Who confirmed it and when — the refund PA's own Finance step
+        # (ISS-0270).
+        await _record_refund_event(
+            db, pa, DEPOSIT_REFUND_CONFIRMED, user,
+            f"Refund of {pa.deposit_refund_amount} {pa.currency} confirmed as received.")
+        await db.flush()
     inv_ids = [uuid.UUID(i) for i in pa.invoice_ids]
     await finance_client.mark_ap_settled(invoice_ids=inv_ids, bearer_token=token)
     return pa
@@ -1446,6 +1460,30 @@ async def _require_finance_role(db, user: dict) -> None:
         raise HTTPException(
             status_code=403,
             detail="Only Finance can confirm or return a deposit refund.")
+
+
+# Finance's decision on a deposit refund, kept in the PA's approval trail so
+# its Approval Progress and History show who acted, when and why (ISS-0270).
+# Deliberately not "approve" / "return" / "reject": a refund PA never enters the
+# approval engine, and those actions carry engine meaning (resume step, run
+# end) and are drawn against the configured PA chain.
+DEPOSIT_REFUND_CONFIRMED = "refund_confirmed"
+DEPOSIT_REFUND_RETURNED = "refund_returned"
+
+
+async def _record_refund_event(db, pa, action: str, user: dict, comment: str | None) -> None:
+    from app.models.approval import ApprovalEvent
+
+    db.add(ApprovalEvent(
+        document_type="pa",
+        document_id=pa.id,
+        document_number=pa.pa_number,
+        step_idx=0,
+        action=action,
+        actor_id=uuid.UUID(user["sub"]),
+        actor_role=user.get("role") or "",
+        comment=comment,
+    ))
 
 
 @router.post("/{pa_id}/deposit-refund", response_model=PaResponse, status_code=201)
@@ -1581,6 +1619,7 @@ async def return_deposit_refund(
     pa.status = "rejected"
     stamp = f"Returned by Finance: {body.comment.strip()}"
     pa.notes = f"{pa.notes}\n{stamp}" if pa.notes else stamp
+    await _record_refund_event(db, pa, DEPOSIT_REFUND_RETURNED, user, body.comment.strip())
     await pa_crud._complete_tasks(db, "pa", pa.id)
     await db.flush()
     await db.refresh(pa)

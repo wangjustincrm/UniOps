@@ -463,7 +463,7 @@ async def test_assign_match_keeps_po_wording_when_no_agreement_is_linked(admin_c
     assert r.status_code == 200, r.text
 
     task = await _open_match_task(inv["id"])
-    assert task.title == f"Match invoice {inv['internal_ref']} to PO"
+    assert task.title == f"Match Invoice — {inv['internal_ref']}"  # ISS-0272
     assert "PO lines" in task.description
 
 
@@ -492,7 +492,7 @@ async def test_assign_match_uses_agreement_wording_for_an_agreement_invoice(admi
     assert r.status_code == 200, r.text
 
     task = await _open_match_task(inv["id"])
-    assert agr["number"] in task.title
+    assert task.title == f"Match Invoice — {inv['internal_ref']} — {agr['number']}"  # ISS-0272
     assert "PO" not in task.title
     assert "PO lines" not in task.description
     assert "supporting receipts" in task.description

@@ -88,14 +88,18 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
 //
 // A few tasks change meaning after they are raised, and epms-api says so in the
 // task's title, not its type (api/v1/invoices.py): a resolve_exception task
-// whose credit note was requested becomes "Awaiting credit note — INV-…"
+// whose credit note was requested becomes "Awaiting Credit Note — INV-…"
 // (INV-3WM-005, ISS-0230), and the match_invoice task a matcher gets back when
-// AP rejects a delegated match is "Re-match invoice INV-…" (INV-MATCH-009,
+// AP rejects a delegated match is "Re-match Invoice — INV-…" (INV-MATCH-009,
 // ISS-0259). The inbox cards label by type, so both read like a fresh task;
 // for these the card shows the title, and the description (the credit-note
 // instructions / AP's rejection note) under it.
+//
+// The prefix is compared without regard to case: tasks raised before titles
+// took one pattern (ISS-0272: "Label — number") keep their old sentence-case
+// titles ("Awaiting credit note — INV-…", "Re-match invoice INV-…").
 const RETITLED_PREFIX: Record<string, string> = {
-  resolve_exception: 'Awaiting credit note',
+  resolve_exception: 'Awaiting Credit Note',
   match_invoice: 'Re-match',
   // A service GR's first task is raised as acknowledge_gr but is done with
   // Confirm Service Completion, and crud/gr.py _create_ack_task titles it so
@@ -114,7 +118,7 @@ export function taskGroupType(task: { type: string; title?: string | null }): st
 
 export function isRetitledTask(task: { type: string; title?: string | null }): boolean {
   const prefix = RETITLED_PREFIX[task.type]
-  return !!prefix && !!task.title && task.title.startsWith(prefix)
+  return !!prefix && !!task.title && task.title.toLowerCase().startsWith(prefix.toLowerCase())
 }
 
 /** Card heading: the type label, or the title of a retitled task. */

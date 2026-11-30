@@ -24,6 +24,7 @@ from app.models.pr import PurchaseRequest
 from app.models.task import Task
 from app.schemas.gr import DAMAGE_RESOLUTIONS, GrCreate, GrActionRequest, is_physical
 from app.services.pdf_gr import generate_gr_pdf
+from app.services.task_titles import task_title
 
 logger = logging.getLogger(__name__)
 
@@ -719,8 +720,8 @@ async def _create_ack_task(db: AsyncSession, gr: GoodsReceipt) -> None:
         assigned_user_id=assignee_id,
         # A service GR is acknowledged with Confirm Service Completion (there is
         # no Acknowledge button on it), so its task says so (ISS-0179).
-        title=(f"Confirm Service Completion: {gr.number} — {gr.title}"
-               if gr.gr_type == "service" else f"Acknowledge GR: {gr.number} — {gr.title}"),
+        title=task_title("Confirm Service Completion" if gr.gr_type == "service"
+                         else "Acknowledge Goods Receipt", gr.number, gr.title),
         description=("Confirm on the goods receipt whether the service was completed "
                      "(Satisfactory or Has Issues)." if gr.gr_type == "service"
                      else "New goods receipt requires your acknowledgement."),
@@ -738,7 +739,7 @@ async def _create_collect_task(db: AsyncSession, gr: GoodsReceipt) -> None:
         document_number=gr.number,
         assigned_role="requester",
         assigned_user_id=assignee_id,
-        title=f"Collect Goods: {gr.number} — {gr.title}",
+        title=task_title("Collect Goods", gr.number, gr.title),
         description=f"Goods are ready for collection at: {gr.storage_location or 'Warehouse'}.",
         vendor=gr.vendor_name,
     ))
@@ -754,7 +755,7 @@ async def _create_service_confirm_task(db: AsyncSession, gr: GoodsReceipt) -> No
         document_number=gr.number,
         assigned_role="requester",
         assigned_user_id=assignee_id,
-        title=f"Confirm Service: {gr.number} — {gr.title}",
+        title=task_title("Confirm Service Receipt", gr.number, gr.title),
         description="Please confirm that the service has been delivered.",
         vendor=gr.vendor_name,
     ))
@@ -772,7 +773,7 @@ async def _create_damage_report_task(db: AsyncSession, gr: GoodsReceipt, damaged
         document_id=gr.id,
         document_number=gr.number,
         assigned_role="procurement_officer",
-        title=f"Damaged/Discrepancy Goods: {gr.number} — {gr.title}",
+        title=task_title("Report Goods Damage", gr.number, gr.title),
         description=f"GR {gr.number} received from {gr.vendor_name} has {len(damaged_lines)} line(s) with damage or discrepancy. "
                     f"Please raise a return or credit note with the vendor. Affected: {line_summary}",
         vendor=gr.vendor_name,
@@ -972,7 +973,7 @@ async def _on_three_way_reached(db: AsyncSession, po_id: uuid.UUID) -> None:
         document_type="po", document_id=po_id, document_number=po.number,
         assigned_role="requester" if requester_id else "erp_pa_officer",
         assigned_user_id=requester_id,
-        title=f"Create Payment Application for {po.number}",
+        title=task_title("Create Payment Application", po.number),
         description=f"Goods received for PO {po.number}. Please create a Payment Application.",
         vendor=po.vendor_name, amount=po.total,
     ))

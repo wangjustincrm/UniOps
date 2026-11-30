@@ -11,6 +11,7 @@ from app.models.agreement import PurchaseAgreement
 from app.models.agreement_schedule import AgreementPaymentSchedule
 from app.models.invoice import Invoice
 from app.models.task import Task
+from app.services.task_titles import task_title
 from app.models.user import User
 from app.schemas.agreement import MilestoneRowIn
 from app.services.agreement_schedule import build_period_rows
@@ -373,7 +374,7 @@ async def create_confirm_task(
         document_number=f"{agr.number} · {row.period_label}",
         assigned_role=assigned_role,
         assigned_user_id=assignee_id,
-        title=f"Confirm service for {row.period_label}: {agr.title}",
+        title=task_title("Confirm Service Period", agr.number, row.period_label, agr.title),
         description=(
             f"An invoice has been matched to {agr.number} for {row.period_label}. "
             "Confirm the service was delivered as expected — payment cannot be "

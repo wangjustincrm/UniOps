@@ -231,6 +231,8 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
     // dialog on "Submitting…" after the PA was already created and submitted.
     void queryClient.invalidateQueries({ queryKey: ['pas'] })
     void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    // The agreement's Audit History now lists the deposit PA (ISS-0276).
+    void queryClient.invalidateQueries({ queryKey: ['agreements', agreement.id, 'events'] })
     // Tabs stay mounted: close the dialog before leaving, or this tab still
     // shows it, busy, when the user comes back.
     setBusy(false)

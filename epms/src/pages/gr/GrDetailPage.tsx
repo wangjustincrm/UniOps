@@ -17,7 +17,7 @@ import { type GrStatus, type ApiGr, type ApiGrLineItem, type GrDamageResolution 
 import { useGrAttachments, useDeleteGrAttachment, useRegenerateGrPdf } from '@/hooks/useGrAttachments'
 import { grAttachmentService } from '@/services/grAttachments'
 import { canCancelGr } from '@/lib/documentActions'
-import { serviceHasIssues } from '@/lib/grNotes'
+import { linesNotedAtCollection, serviceHasIssues } from '@/lib/grNotes'
 import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
 
 import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
@@ -219,6 +219,9 @@ export default function GrDetailPage() {
   // A service confirmed with Has Issues: the issue is kept only in the
   // acceptance notes, so Issues and the line condition say so (ISS-0179).
   const serviceIssues = serviceHasIssues(gr)
+  // Lines Collect Goods noted as Discrepancy / Damaged are kept only in the
+  // collection notes (GR-C-002), so Issues reads them back from there (ISS-0272).
+  const notedAtCollection = linesNotedAtCollection(gr)
 
   const isRequesterRole = user?.role === 'requester' || user?.role === 'dept_manager' || user?.role === 'procurement_officer' || user?.role === 'procurement_manager' || user?.role === 'system_admin'
 
@@ -433,10 +436,11 @@ export default function GrDetailPage() {
                   </div>
                   <div>
                     <p className="text-xs text-fg-muted">Issues</p>
-                    <p className={cn('text-lg font-semibold mt-0.5', hasDiscrepancy ? 'text-danger-fg' : serviceIssues ? 'text-warning-fg' : 'text-success-fg')}>
+                    <p className={cn('text-lg font-semibold mt-0.5', hasDiscrepancy ? 'text-danger-fg' : serviceIssues || notedAtCollection ? 'text-warning-fg' : 'text-success-fg')}>
                       {hasDiscrepancy
                         ? `${gr.line_items.filter((l) => l.condition !== 'good').length} line(s)`
-                        : serviceIssues ? 'Service has issues' : 'None'}
+                        : serviceIssues ? 'Service has issues'
+                        : notedAtCollection ? `${notedAtCollection} line(s) noted at collection` : 'None'}
                     </p>
                   </div>
                 </div>

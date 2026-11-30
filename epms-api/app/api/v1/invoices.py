@@ -51,6 +51,7 @@ from app.schemas.invoice import (
 )
 from app.schemas.po import PoListResponse, PoResponse
 from app.services.notification import queue_task_notification
+from app.services.task_titles import task_title
 from app.services import finance_client
 from app.services.invoice_chain import build_chain
 from app.services import finance_sync
@@ -252,7 +253,7 @@ def build_exception_task(inv, reason: str | None, actor_id: uuid.UUID | None) ->
         # 角色池(无指派人)——与 review_match 同理,这样才能命中共享邮箱。
         assigned_role="ap_clerk",
         created_by=actor_id,
-        title=f"Resolve match exception — {inv.internal_ref}",
+        title=task_title("Resolve Match Exception", inv.internal_ref),
         description=(
             f"Invoice {inv.internal_ref} could not be matched within tolerance: "
             f"{reason} Please resolve the exception or return "
@@ -422,7 +423,7 @@ async def _create_or_renotify_create_pa(db, po, pr, invoice) -> None:
         type="create_pa", priority="normal", document_type="po",
         document_id=po.id, document_number=po.number,
         assigned_role=assigned_role, assigned_user_id=assigned_user_id,
-        title=f"Create Payment Application for {po.number}",
+        title=task_title("Create Payment Application", po.number),
         description=(f"Invoice {invoice.internal_ref} has been matched to PO {po.number}. "
                      f"Please create a Payment Application to proceed with vendor payment."),
         vendor=po.vendor_name, amount=po.total,
@@ -473,7 +474,7 @@ async def _create_or_renotify_confirm_receipt(db, po, pr, invoice, physical: boo
         type="confirm_receipt", priority="normal",
         document_type="po", document_id=po.id, document_number=po.number,
         assigned_role=assigned_role, assigned_user_id=assigned_user_id,
-        title=f"Confirm goods receipt for {po.number}",
+        title=task_title("Confirm Goods Receipt", po.number),
         description=(f"Invoice {invoice.internal_ref} has been matched to PO {po.number} "
                      f"but goods/service is not received yet. Please confirm receipt and create a GR."),
         vendor=po.vendor_name, amount=po.total,
@@ -1403,7 +1404,7 @@ async def match_invoice(
                 # 只发派单者一人,并跳过 AP 共享邮箱分支(它只在无指派人时才查)。
                 assigned_role="ap_clerk",
                 created_by=caller_id,
-                title=f"Confirm invoice match — {inv.internal_ref}",
+                title=task_title("Confirm Invoice Match", inv.internal_ref),
                 description=review_description,
                 vendor=inv.vendor_name, amount=inv.total_amount,
             )
@@ -1695,7 +1696,7 @@ async def decline_match(
     else:
         task.assigned_user_id = None
         task.assigned_role = "ap_clerk"
-    task.title = f"Match invoice {inv.internal_ref} to PO (assignment declined)"
+    task.title = task_title("Match Invoice", inv.internal_ref, "assignment declined")
     await _audit_invoice(db, inv, user, "decline_match", {"note": body.note.strip()})
     task.description = (
         f"{caller_name or 'The assignee'} declined this match assignment: {body.note.strip()} "
@@ -1757,7 +1758,7 @@ async def assign_match(
     # was matched to an agreement and then knocked back to exception, or AP
     # pre-linked it. No lookup, no guess.
     if inv.match_route == "freight":
-        title = f"Match courier invoice {inv.internal_ref} to shipments"
+        title = task_title("Match Courier Invoice", inv.internal_ref)
         description = (
             f"You have been assigned to match courier invoice {inv.internal_ref} "
             f"({inv.vendor_name}, {inv.currency} {inv.total_amount}). Open the invoice, "
@@ -1769,7 +1770,7 @@ async def assign_match(
             select(PurchaseAgreement.number).where(
                 PurchaseAgreement.id == inv.agreement_id))).scalar_one_or_none()
         agr_label = f"agreement {agr_number}" if agr_number else "its agreement"
-        title = f"Match invoice {inv.internal_ref} to {agr_label}"
+        title = task_title("Match Invoice", inv.internal_ref, agr_number or "agreement")
         description = (
             f"You have been assigned to match invoice {inv.internal_ref} "
             f"({inv.vendor_name}, {inv.currency} {inv.total_amount}) to {agr_label}. "
@@ -1778,7 +1779,7 @@ async def assign_match(
             f"open the invoice and claim them."
         )
     else:
-        title = f"Match invoice {inv.internal_ref} to PO"
+        title = task_title("Match Invoice", inv.internal_ref)
         description = (
             f"You have been assigned to match invoice {inv.internal_ref} "
             f"({inv.vendor_name}, {inv.currency} {inv.total_amount}) to its purchase order(s). "
@@ -1876,7 +1877,7 @@ async def match_review(
             document_number=inv.internal_ref,
             assigned_role="assigned", assigned_user_id=prev_assignee,
             created_by=reviewer_id,
-            title=f"Re-match invoice {inv.internal_ref}",
+            title=task_title("Re-match Invoice", inv.internal_ref),
             description=(
                 f"Your match of invoice {inv.internal_ref} was rejected: {body.note} "
                 f"Please match it again."
@@ -1967,7 +1968,7 @@ async def resolve_exception(
                 exc_task.completed_at = datetime.now(timezone.utc)
                 exc_task.completed_by = caller_id
             elif body.resolution == "credit_note_requested":
-                exc_task.title = f"Awaiting credit note — {inv.internal_ref}"
+                exc_task.title = task_title("Awaiting Credit Note", inv.internal_ref)
                 exc_task.description = (
                     f"A credit note was requested from the vendor for invoice "
                     f"{inv.internal_ref}: {body.note} When it arrives, accept or "

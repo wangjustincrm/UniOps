@@ -34,6 +34,8 @@ export type DocumentStatus =
   | 'matched'
   | 'paid'
   | 'closed'
+  // A PA's paid status (PaStatus), when a PA is shown with StatusBadge.
+  | 'processed'
   | 'nc_milk'
   // NC order still working through the ERP's approval chain: mirrored so its
   // PO PDF can be printed for off-line signature, read-only everywhere else.

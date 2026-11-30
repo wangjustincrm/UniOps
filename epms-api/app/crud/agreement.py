@@ -309,3 +309,33 @@ async def get_approval_events(db: AsyncSession, agreement_id: uuid.UUID):
         )
         for ev, full_name in result.all()
     ]
+
+
+# Non-approval actions written to the same trail, so Agreement Detail's Audit
+# History lists them (ISS-0276). The engine and the timelines read only
+# submit / approve / return / reject / cancel / recall, so these change no
+# approval state. Kept to deposit agreements: their attachments are the
+# deposit PA's only evidence (AGR-090 / AGR-092).
+DEPOSIT_EVENT_ATTACHMENT_ADDED = "attachment_added"
+DEPOSIT_EVENT_ATTACHMENT_REMOVED = "attachment_removed"
+DEPOSIT_EVENT_PA_CREATED = "deposit_pa_created"
+
+
+async def record_deposit_event(
+    db: AsyncSession, agr: PurchaseAgreement, action: str, user: dict, comment: str | None,
+) -> None:
+    """One Audit History row on a deposit agreement; no-op on other types."""
+    if agr.agreement_type != "deposit":
+        return
+    from app.models.approval import ApprovalEvent
+
+    db.add(ApprovalEvent(
+        document_type="agr",
+        document_id=agr.id,
+        document_number=agr.number,
+        step_idx=0,
+        action=action,
+        actor_id=uuid.UUID(user["sub"]),
+        actor_role=user.get("role") or "",
+        comment=comment,
+    ))

@@ -914,7 +914,24 @@ export default function AgreementDetailPage() {
                     {canWrite && !lockLastDepositAttachment && (
                       <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                         type="button"
-                        onClick={() => { uploadAttachment.reset(); deleteAttachment.mutate(att.id) }}
+                        // A deposit agreement's attachments are the deposit's
+                        // only evidence (AGR-090): Remove asks first there
+                        // (ISS-0276). Other types delete at once, as every
+                        // other EPMS attachment list does. A refusal shows
+                        // under the Attachments heading, as before.
+                        onClick={() => {
+                          const remove = () => { uploadAttachment.reset(); deleteAttachment.mutate(att.id) }
+                          if (!isDeposit) { remove(); return }
+                          confirmDlg.ask({
+                            title: 'Remove Attachment',
+                            subtitle: agreement.number,
+                            message: `Remove ${att.filename}? The file is deleted and cannot be restored. `
+                              + 'It is part of the deposit’s evidence — the removal is recorded in Audit History.',
+                            confirmLabel: 'Remove',
+                            tone: 'danger',
+                            onConfirm: remove,
+                          })
+                        }}
                         disabled={deleteAttachment.isPending}
                        
                       >

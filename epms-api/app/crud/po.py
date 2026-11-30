@@ -27,6 +27,7 @@ from app.models.user import User
 from app.schemas.gr import DEAD_GR_STATUSES
 from app.schemas.po import PO_WORKFLOW, PlaceOrderRequest, PoActionRequest, PoCreate, PoImportedDetailsUpdate, PoUpdate
 from app.schemas.pr import ApprovalEventResponse
+from app.services.task_titles import fit_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -660,7 +661,7 @@ async def _create_task(db: AsyncSession, po: PurchaseOrder, step: int, workflow:
         document_id=po.id,
         document_number=po.number,
         assigned_role=wf["role"],
-        title=f"Approve PO: {po.number} — {po.title}",
+        title=fit_title(f"Approve PO: {po.number} — ", po.title),
         description=f"Step {step + 1}/{len(workflow)}: {wf['label']} review required.",
         amount=po.total,
         vendor=po.vendor_name,
@@ -675,7 +676,7 @@ async def _create_place_order_task(db: AsyncSession, po: PurchaseOrder) -> None:
         document_id=po.id,
         document_number=po.number,
         assigned_role="procurement_officer",
-        title=f"Place Order: {po.number} — {po.title}",
+        title=fit_title(f"Place Order: {po.number} — ", po.title),
         description=f"PO {po.number} has been approved. Please place the order with the vendor.",
         amount=po.total,
         vendor=po.vendor_name,
@@ -708,7 +709,7 @@ async def _create_prepayment_pa_task(db: AsyncSession, po: PurchaseOrder) -> Non
         document_number=po.number,
         assigned_role="requester",
         assigned_user_id=requester_id,
-        title=f"Create Prepayment PA: {po.number} — {po.title}",
+        title=fit_title(f"Create Prepayment PA: {po.number} — ", po.title),
         description=(
             f"PO {po.number} has been approved and requires an advance payment. "
             "Please create a Prepayment Payment Application before goods are delivered."
@@ -727,7 +728,7 @@ async def _create_revise_task(db: AsyncSession, po: PurchaseOrder) -> None:
         document_number=po.number,
         assigned_role="procurement_officer",
         assigned_user_id=po.created_by,
-        title=f"Revise PO: {po.number} — {po.title}",
+        title=fit_title(f"Revise PO: {po.number} — ", po.title),
         description="Your PO has been returned for revision.",
         amount=po.total,
         vendor=po.vendor_name,
