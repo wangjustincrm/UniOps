@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DataTable, type ColumnDef } from './DataTable'
 import { CLOSE_DELAY } from './ColumnHeader'
 
@@ -46,12 +46,36 @@ describe('column headers', () => {
     expect(label('EA')).toHaveClass('whitespace-nowrap')                          // a column with no set width fits its name
   })
 
+  it('a touch screen: the resize edge is grabbed only while the header is expanded, then wider', () => {
+    const { head } = table({ widths: { code: 90 } })
+    const edge = () => within(head('Code')).getByRole('separator', { name: 'Width of Code' })
+    expect(edge()).toHaveClass('pointer-coarse:pointer-events-none')
+    fireEvent.pointerEnter(head('Code'))
+    expect(edge()).toHaveClass('pointer-coarse:w-6')
+    expect(edge()).not.toHaveClass('pointer-coarse:pointer-events-none')
+  })
+
+  it('a tap on the name expands it and never sorts; a tap elsewhere closes it', () => {
+    const { head, expanded, onSortChange } = table()
+    const name = within(head('Code')).getByRole('button', { name: 'Code' })
+    const tap = createEvent.pointerDown(name)
+    Object.defineProperty(tap, 'pointerType', { value: 'touch' })  // jsdom's pointer events carry no pointerType
+    fireEvent(name, tap)
+    fireEvent.click(name)
+    expect(expanded('Code')).not.toBeNull()
+    expect(onSortChange).not.toHaveBeenCalled()
+    fireEvent.pointerDown(document.body)
+    expect(expanded('Code')).toBeNull()
+  })
+
   it('pointing expands the header over the next ones, the cell holding its size; it closes a moment after the pointer leaves', async () => {
     const { head, strip, expanded, label } = table({ widths: { code: 90 } })
     fireEvent.pointerEnter(head('Code'))
     expect(strip('Code')).toHaveClass('visible')
     expect(expanded('Code')).toHaveAttribute('data-column-head', 'right')       // over the next headers (room on the right)
-    expect(expanded('Code')).toHaveClass('absolute', 'bg-neutral-100')          // the header itself, shaded, not a pill
+    expect(expanded('Code')).toHaveClass('absolute', 'bg-primary-50', 'rounded-t-md')  // the header itself, a tab (V3), not a pill
+    expect(head('Code').querySelector('[data-column-tint]')).not.toBeNull()       // its column's cells, faintly tinted
+    expect(head('Code').querySelector('[data-column-held]')).toHaveTextContent('Code')  // what the name gave the column, held
     expect(strip('Code').parentElement).toBe(expanded('Code'))                   // its tools after the name, in it
     expect(label('Code')).toHaveClass('whitespace-nowrap')                        // the whole name
     expect(head('Code').querySelector('[data-column-width]')).toHaveStyle({ width: '90px' })  // the column keeps its width
@@ -61,6 +85,7 @@ describe('column headers', () => {
     expect(strip('Code')).toHaveClass('visible')                                   // not at once: the pointer can reach it
     await waitFor(() => expect(strip('Code')).toHaveClass('invisible'), { timeout: CLOSE_DELAY * 4 })
     expect(expanded('Code')).toBeNull()
+    expect(head('Code').querySelector('[data-column-tint], [data-column-held]')).toBeNull()
   })
 
   it('one sort button: none → ascending → descending → none; the sorted name shows its teal arrow', () => {

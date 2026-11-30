@@ -150,6 +150,8 @@ export type RowAttrs = { className?: string } & { [data: `data-${string}`]: stri
 /** The frozen first column's right edge: a line, so the rows passing under it read apart. */
 /** The leading cell (the chooser, a row's ▸): exactly 2rem wide, where the frozen first column starts. */
 const LEAD = 'w-8 min-w-8 max-w-8 px-1.5'
+/** Under this box width, a header name with no set width may take two lines instead of widening its column. */
+const NARROW_TABLE = 1024
 const FROZEN_EDGE = 'shadow-[inset_-1px_0_0_0_var(--color-neutral-200,#e5e7eb)]'
 
 export function DataTable<T>({
@@ -500,6 +502,7 @@ export function DataTable<T>({
                         tools={headerAddon?.(h.column.id)}
                         help={headerAddon ? undefined : h.column.columnDef.meta?.help}
                         width={widthOf(h.column.id)}
+                        narrow={width !== null && width > 0 && width < NARROW_TABLE}
                         resize={onWidthsChange && !h.column.id.startsWith('__') ? {  // not the selection or actions column
                           draft: (px) => setDraft(px === null ? null : { id: h.column.id, px }),
                           commit: (px) => onWidthsChange(withWidth(widths, h.column.id, px)),

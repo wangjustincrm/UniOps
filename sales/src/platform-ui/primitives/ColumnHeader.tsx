@@ -48,12 +48,14 @@ export interface ColumnHeaderProps {
   resize?: { draft: (px: number | null) => void; commit: (px: number | null) => void }
   /** The header cell's own attributes (the table's: its place, frozen or not, dragging a column onto it). */
   cell?: ThHTMLAttributes<HTMLTableCellElement> & Record<`data-${string}`, string | boolean | undefined>
+  /** The table's box is narrow (under 1024 px): a name with no set width may take two lines, never cut. */
+  narrow?: boolean
 }
 
 const sortName = (label: string, dir: SortDir) =>
   dir === 'asc' ? `Sort ${label} descending` : dir === 'desc' ? `Clear the sort on ${label}` : `Sort ${label} ascending`
 
-export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, width, resize, cell }: ColumnHeaderProps) {
+export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, width, resize, cell, narrow = false }: ColumnHeaderProps) {
   const cellRef = useRef<HTMLTableCellElement>(null)
   const nameRef = useRef<HTMLButtonElement>(null)
   const strip = useRef<HTMLSpanElement>(null)
@@ -63,7 +65,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const hasStrip = !!(sort || tools || help)
   const [open, setOpen] = useState(false)
   // Expanded: how it lies (measured as it opens) — its side, the cell's padding, the room the name takes so the tools
-  // start past the real edge, and the cell's own size held while its content lies over the neighbours.
+  // start past the real edge, and what the name gave the column at rest (held while it lies over the neighbours).
   const [geo, setGeo] = useState<Geo | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)  // resizing: the table's height (the guide line's)
   const timer = useRef<number | undefined>(undefined)
@@ -72,6 +74,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const touch = useRef(false)
   const [touchOpen, setTouchOpen] = useState(false)  // a tap opened it: a tap elsewhere closes it
   const th = () => cellRef.current
+  const wrapMin = useRef({ for: '', px: 0 })  // a narrow table: the least width that keeps the name to two lines
 
   // The column's content width as laid out (its cells' padding left out).
   const contentWidth = () => {
@@ -87,7 +90,12 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     strip.current?.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]').forEach((el) => { el.tabIndex = -1 })
     handle.current?.setAttribute('aria-valuenow', String(Math.round(width ?? contentWidth())))
     const n = th()?.querySelector<HTMLElement>('[data-column-label]')
-    if (n) { if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1) n.title = label; else n.removeAttribute('title') }
+    if (!n) return
+    // A narrow table: the name may wrap, at about half its one-line width (two lines, whole words, never cut).
+    const wrap = narrow && width === undefined
+    if (wrap && wrapMin.current.for !== label) wrapMin.current = { for: label, px: Math.ceil(oneLine(n) / 2) + 8 }
+    th()?.querySelectorAll<HTMLElement>('[data-column-label], [data-column-ghost]').forEach((el) => { el.style.minWidth = wrap ? `${wrapMin.current.px}px` : '' })
+    if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1) n.title = label; else n.removeAttribute('title')
   })
 
   // Expanding: over the next headers, the tools past the column's real edge; over the ones before it when that would
@@ -102,20 +110,22 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
       const padR = parseFloat(cs.paddingRight) || 0
       const r = cell.getBoundingClientRect()
       // The name and its marks on one line, uncut (a copy, laid out hidden, for a moment).
-      const copy = nb.cloneNode(true) as HTMLElement
-      copy.style.cssText = 'position:absolute;visibility:hidden;width:max-content;white-space:nowrap'
-      copy.querySelectorAll<HTMLElement>('[data-column-label]').forEach((el) => { el.style.cssText = 'display:inline;white-space:nowrap;overflow:visible' })
-      cell.appendChild(copy)
-      const natural = copy.getBoundingClientRect().width
-      copy.remove()
+      const natural = oneLine(nb)
+      const lab = nb.querySelector<HTMLElement>('[data-column-label]')
+      const extra = nb.getBoundingClientRect().width - (lab?.getBoundingClientRect().width ?? 0)
       const tools = strip.current?.getBoundingClientRect().width ?? 0
       const box = cell.closest('table')?.parentElement?.getBoundingClientRect()
-      const reach = padL + Math.max(natural, r.width + GAP - padL - SPACE) + SPACE + tools + END
+      // A touch screen: the tools start further past the edge (its grab zone is wider while expanded).
+      const gap = window.matchMedia?.('(pointer: coarse)')?.matches ? TOUCH_GAP : GAP
+      const right = padL + Math.max(natural, r.width + gap - padL - SPACE) + SPACE + tools + END
+      const left = END + tools + SPACE + Math.max(r.width - padR, natural + padL) + gap - SPACE + padR
+      // Right if it fits, else left; neither: the table's visible width, the tools kept whole, the name cut.
+      const side: Side = !box || box.width === 0 || r.left + right <= box.right - 2 ? 'right' : r.right - left >= box.left + 2 ? 'left' : 'cap'
       setGeo({
-        flip: !!box && tools > 0 && r.left + reach > box.right - 2,
-        // Held: what the name gave the column at rest (its whole width, or none past a width a person set), so the
-        // table lays every column out as before — its rendered width would get a bigger share of a wide table's room.
-        padL, padR, w: r.width, held: { w: width ?? Math.max(MIN_WIDTH, natural), h: row.current?.offsetHeight ?? 0 },
+        side, padL, padR, w: r.width, gap,
+        body: (cell.closest('table')?.getBoundingClientRect().height ?? r.height) - r.height,
+        extra: extra > SPACE ? extra - SPACE : 0,
+        cap: box ? { left: box.left + 1 - r.left, width: box.width - 2 } : { left: 0, width: r.width },
       })
     }
     setOpen(true)
@@ -227,34 +237,44 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const ex = open && dragging === null && geo ? geo : null  // expanded (never while resizing)
   const set = width !== undefined
   const cut = !ex && set  // narrower than its name, perhaps: two lines, then …
+  const rest = cut ? CUT : narrow && !set ? WRAP : 'whitespace-nowrap'  // the name at rest
+  const side = ex?.side
   return (
     // Expanded: the cell above its neighbours (its content lies over them), a frozen one too.
     <th {...cell} className={cn(cell?.className, ex && 'z-[4]')} ref={cellRef} {...live} onKeyDown={onKeyDown}>
-      {/* The column's least width (or the one a person set); expanded, what its name gave it, held while the name lies
-          over the neighbours. */}
-      <span aria-hidden data-column-width={width ?? undefined} className="block"
-        style={ex ? { width: ex.held.w, height: ex.held.h } : { width: width ?? MIN_WIDTH, height: 0 }} />
+      {/* The column's least width (or the one a person set). */}
+      <span aria-hidden data-column-width={width ?? undefined} className="block h-0" style={{ width: width ?? MIN_WIDTH }} />
+      {/* Expanded: what the name gave the column at rest, held (hidden) while it lies over the neighbours, so the
+          table lays every column out as before. */}
+      {ex && (
+        <span aria-hidden data-column-held className={cn('invisible flex items-center gap-1', set && 'w-0 min-w-full')}>
+          <span data-column-ghost className={cn('min-w-0 uppercase', rest)}>{label}</span>
+          {ex.extra > 0 && <span className="flex-none" style={{ width: ex.extra }} />}
+        </span>
+      )}
       {grip && <span className={cn('absolute left-0 top-1/2 -translate-y-1/2', ex ? 'z-[5] opacity-100' : 'z-[1] opacity-0 pointer-coarse:opacity-100')}>{grip}</span>}
-      <span ref={row} data-column-head={ex ? (ex.flip ? 'left' : 'right') : undefined}
+      <span ref={row} data-column-head={side}
         className={cn('flex items-center gap-1',
-          ex ? cn('absolute inset-y-0 z-[3] w-max min-w-full bg-neutral-100', ex.flip ? 'right-0 flex-row-reverse shadow-[-6px_0_8px_-6px_rgb(0_0_0/0.18),inset_0_-1px_0_0_var(--color-neutral-200,#e5e7eb)]' : 'left-0 shadow-[6px_0_8px_-6px_rgb(0_0_0/0.18),inset_0_-1px_0_0_var(--color-neutral-200,#e5e7eb)]')
+          ex ? cn('absolute inset-y-0 z-[3]', LOOK, side === 'cap' ? '' : 'w-max min-w-full', side === 'left' ? 'right-0 flex-row-reverse' : side === 'right' && 'left-0')
             : cn('relative z-[1]', set && 'w-0 min-w-full'))}
-        style={ex ? (ex.flip ? { paddingLeft: END, paddingRight: ex.padR } : { paddingLeft: ex.padL, paddingRight: END }) : undefined}>
+        style={!ex ? undefined : side === 'left' ? { paddingLeft: END, paddingRight: ex.padR }
+          : side === 'cap' ? { left: ex.cap.left, width: ex.cap.width, paddingLeft: ex.padL, paddingRight: END }
+          : { paddingLeft: ex.padL, paddingRight: END }}>
         {/* The name and what is on; expanded, it reaches past the column's real edge, so the tools start beyond it. */}
-        <span ref={nameBlock} className={cn('flex min-w-0 items-center gap-1', ex && 'flex-none')}
-          style={ex ? (ex.flip
-            ? { minWidth: ex.w - ex.padR + GAP - SPACE, paddingLeft: ex.padL + GAP - SPACE }
-            : { minWidth: ex.w + GAP - ex.padL - SPACE }) : undefined}>
+        <span ref={nameBlock} className={cn('flex min-w-0 items-center gap-1', side === 'cap' ? 'flex-1' : ex && 'flex-none')}
+          style={!ex || side === 'cap' ? undefined : side === 'left'
+            ? { minWidth: ex.w - ex.padR + ex.gap - SPACE, paddingLeft: ex.padL + ex.gap - SPACE }
+            : { minWidth: ex.w + ex.gap - ex.padL - SPACE }}>
           {hasStrip ? (
             <button ref={nameRef} type="button" data-column-name={id} data-column-label
               onPointerDown={(e) => { touch.current = e.pointerType === 'touch' }}
               onClick={onName}
               className={cn('min-w-0 rounded text-left uppercase hover:text-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-600',
-                cut ? CUT : 'whitespace-nowrap')}>
+                !ex ? rest : side === 'cap' ? 'truncate' : 'whitespace-nowrap')}>
               {name}
             </button>
           ) : (
-            <span data-column-label className={cn('min-w-0', cut ? CUT : 'whitespace-nowrap')}>{name}</span>
+            <span data-column-label className={cn('min-w-0', !ex ? rest : side === 'cap' ? 'truncate' : 'whitespace-nowrap')}>{name}</span>
           )}
           {dir && <span className="flex-none text-primary-700" role="img" aria-label={dir === 'asc' ? 'sorted ascending' : 'sorted descending'}>
             {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
@@ -278,13 +298,18 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
           </span>
         )}
       </span>
+      {/* Expanded: the column's own cells, faintly tinted, so the tools are seen to be its. */}
+      {ex && <span aria-hidden data-column-tint className="pointer-events-none absolute left-0 top-full w-full bg-primary-500/[0.06]" style={{ height: ex.body }} />}
       {/* Expanded over the headers before it: the column's real start, faintly (its end is the edge below). */}
-      {ex?.flip && <span aria-hidden data-column-start className="pointer-events-none absolute left-0 top-0 z-[4] h-full w-px bg-neutral-300" />}
+      {side === 'left' && <span aria-hidden data-column-start className="pointer-events-none absolute left-0 top-0 z-[4] h-full w-px bg-neutral-300" />}
       {resize ? (
         <span ref={handle} role="separator" aria-orientation="vertical" aria-label={`Width of ${label}`} tabIndex={-1}
           aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} data-column-resize={id}
           title="Drag to resize · double-click to fit" onPointerDown={startResize} onDoubleClick={() => { setOpen(false); resize.commit(null) }} onKeyDown={resizeKeys}
-          className="group/rz absolute -right-1 top-0 z-[4] h-full w-2 cursor-col-resize touch-none outline-none">
+          // A touch screen: grabbed only while the header is expanded, then about 24 px wide — a swipe across the
+          // headers scrolls the table, never resizes a column by accident.
+          className={cn('group/rz absolute -right-1 top-0 z-[4] h-full w-2 cursor-col-resize touch-none outline-none',
+            ex ? 'pointer-coarse:-right-3 pointer-coarse:w-6' : 'pointer-coarse:pointer-events-none')}>
           <span className={cn('absolute left-1/2 w-px -translate-x-1/2',
             dragging !== null ? 'top-0 bg-primary-600'
               : cn(ex ? 'top-0 h-full bg-neutral-300' : 'top-[20%] h-[60%] bg-neutral-200',
@@ -298,10 +323,22 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   )
 }
 
-type Geo = { flip: boolean; padL: number; padR: number; w: number; held: { w: number; h: number } }
+/** Expanded, how the header stands out from the ones it covers (the user, 2026-11-30, variant V3, a tab): a teal
+ *  tint with a teal line on top; its column's cells faintly tinted below it. */
+const LOOK = 'bg-primary-50 rounded-t-md shadow-[inset_0_2px_0_0_var(--color-primary-500)]'
+
+type Side = 'right' | 'left' | 'cap'
+type Geo = {
+  side: Side; padL: number; padR: number; w: number; gap: number
+  body: number  // the column's cells' height (its tint)
+  extra: number  // what is on beside the name (its marks), held
+  cap: { left: number; width: number }  // neither side has room: the table's visible width
+}
 
 /** Expanded, the tools start this far past the column's real edge: the resize edge (±4 px on it) stays free to grab. */
 const GAP = 10
+/** The same on a touch screen, past the wider grab zone (±12 px). */
+const TOUCH_GAP = 16
 /** The gap between the name and the tools (the row's gap-1). */
 const SPACE = 4
 /** The expanded header's padding at its far end. */
@@ -309,6 +346,19 @@ const END = 6
 
 /** A name narrower than it needs (a width a person set): two lines, then cut with …. The rows stay one line. */
 const CUT = 'line-clamp-2 whitespace-normal break-words'
+/** A name with no set width in a narrow table: whole words over two lines (its least width set as it lays out). */
+const WRAP = 'whitespace-normal [text-wrap:balance]'
+
+/** An element's content on one line, uncut: a copy laid out hidden for a moment. */
+function oneLine(el: HTMLElement): number {
+  const copy = el.cloneNode(true) as HTMLElement
+  copy.style.cssText = 'position:absolute;visibility:hidden;width:max-content;min-width:0;white-space:nowrap'
+  copy.querySelectorAll<HTMLElement>('[data-column-label]').forEach((c) => { c.style.cssText = 'display:inline;white-space:nowrap;overflow:visible' })
+  el.parentElement?.appendChild(copy)
+  const w = copy.getBoundingClientRect().width
+  copy.remove()
+  return w
+}
 
 /** A header tool: a round 24 px button with its own hover, and a teal ring for the keyboard. */
 const TOOL = 'inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-neutral-200 hover:text-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'
