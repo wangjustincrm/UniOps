@@ -124,7 +124,7 @@ export default function AccountsReceivablePage() {
       title="Accounts Receivable"
       subtitle="Customer invoices, revenue recognition, receipts, and aging"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           {([['invoices', 'Invoices'], ['aging', 'Aging']] as const).map(([t, label]) => (
             <Button key={t} onClick={() => setTab(t)}

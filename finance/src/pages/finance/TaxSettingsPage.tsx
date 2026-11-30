@@ -134,7 +134,7 @@ export default function TaxSettingsPage() {
       title="Tax Settings"
       subtitle="Canadian sales-tax master data — feeds every tax picker across EPMS (PO/PA), OA expenses, and invoice tax lines. Rates are effective-dated: change a rate by adding a new version, not editing the old one."
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
       <div className="mb-4 flex justify-end">
         {isAdmin ? (
           <Button size="md" onClick={openCreate}

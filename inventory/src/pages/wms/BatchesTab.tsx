@@ -133,20 +133,20 @@ function BatchLocations({
           <Tr key={`${row.location_id}|${row.trace_id ?? ''}|${row.lot_no}`}
            >
             <Td>
-              <span className="inline-flex items-center gap-1 font-mono">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
                 <MapPin aria-hidden className="h-3 w-3 text-fg-muted" />
                 {row.location_id}
               </span>
             </Td>
             <Td className="text-fg-muted">{row.zone_id ?? '—'}</Td>
-            <Td className="font-mono text-fg-muted">{row.trace_id ?? '—'}</Td>
+            <Td className="whitespace-nowrap font-mono text-fg-muted">{row.trace_id ?? '—'}</Td>
             <Td align="right" className="font-mono font-medium">
               {qty(row.qty)}
               {uom && <span className="ml-1 font-sans text-fg-muted">{uom}</span>}
             </Td>
-            <Td className="text-fg-secondary">{formatDateOnly(row.production_date)}</Td>
-            <Td className="text-fg-secondary">{formatDateOnly(row.inbound_date)}</Td>
-            <Td className="text-fg-secondary">{formatDateOnly(row.expiry_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.production_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.inbound_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.expiry_date)}</Td>
             <Td className="text-fg-secondary">{row.quality_status_label ?? '—'}</Td>
           </Tr>
         ))}
@@ -226,9 +226,9 @@ export function BatchesTab({
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md">
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-          <Input
+          <Input bare
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search material, name, supplier batch or NC QC batch…"
@@ -314,7 +314,7 @@ export function BatchesTab({
                 lot.aging_bucket === 'expired' && 'bg-danger-50/40',
               )}>
                 <Td>
-                  <span className="font-mono text-xs">{lot.material_code}</span>
+                  <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
                   {lot.material_name && (
                     <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
                   )}
@@ -345,7 +345,7 @@ export function BatchesTab({
                     <span className="ml-1 font-sans text-xs text-fg-muted">{lot.base_uom}</span>
                   )}
                 </Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.production_date)}
                   {lot.production_spans_dates && (
                     <span
@@ -354,7 +354,7 @@ export function BatchesTab({
                     >+</span>
                   )}
                 </Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.expiry_date)}
                   {lot.expiry_spans_dates && (
                     // The batch's lots do not share one date, so the date shown

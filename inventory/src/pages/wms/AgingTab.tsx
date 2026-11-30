@@ -203,7 +203,7 @@ export function AgingTab({
                
               >
                 <Td>
-                  <span className="font-mono text-xs">{lot.material_code}</span>
+                  <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
                   {lot.material_name && (
                     <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
                   )}
@@ -220,10 +220,10 @@ export function AgingTab({
                   )}
                 </Td>
                 <Td align="right" className="font-mono text-xs text-fg-muted">{lot.lots}</Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.production_date)}
                 </Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.expiry_date)}
                   {lot.expiry_spans_dates && (
                     <span

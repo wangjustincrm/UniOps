@@ -91,7 +91,7 @@ export default function AccountBalancePage() {
         ? 'Opening / period movement / closing per account, including vouchers not yet posted (CAD)'
         : 'Opening / period movement / closing per account over posted journal vouchers (CAD)'}
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           <Input type="month" value={period}
                  onChange={(e) => { setPeriod(e.target.value); setExpanded({}) }}

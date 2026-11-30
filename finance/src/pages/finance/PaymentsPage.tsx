@@ -424,7 +424,7 @@ export default function PaymentsPage() {
       title="Payments"
       subtitle="Every payment made, single or batched — send remittance advice for the ones a batch never covered"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <AwaitingClaimsBanner />
         <div className="mb-4 flex flex-wrap gap-4">
           {summary.map((s) => (
@@ -589,8 +589,8 @@ export default function PaymentsPage() {
                            onChange={(e) => toggleRow(r.id, e.target.checked)}
                            aria-label={`Select payment ${r.doc_number ?? r.id}`} />
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{formatDate(r.payment_date)}</Td>
-                  <Td className="font-mono text-xs">{r.doc_number ?? '—'}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(r.payment_date)}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{r.doc_number ?? '—'}</Td>
                   <Td>{r.payee_name ?? '—'}</Td>
                   <Td align="right" className="font-mono">{fmtMoney(r.amount, r.currency)}</Td>
                   {/* Without this the short payment has no explanation inside

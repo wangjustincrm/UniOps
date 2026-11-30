@@ -83,7 +83,7 @@ export default function BankSettingsPage() {
       title="Bank & Cards"
       subtitle="Bank accounts and company credit cards — the payment sources for runs and PA processing"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         {banner && (
           <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
             banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>

@@ -5,7 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Badge, Button, Chip, Segmented, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Card } from '@uniops/shell'
-import { cn } from '@/lib/utils'
+import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isNegative } from '@/lib/number'
 import {
   WAREHOUSE_CLASSES, ncApi,
@@ -116,8 +116,8 @@ function BatchTable({ items, stateAvailable, sort, onSort, loading, emptyText }:
             <Td><MaterialCell code={r.material_code} name={r.material_name} /></Td>
             <Td className="font-mono text-xs">{r.batch ?? <span className="font-sans text-fg-muted">no batch</span>}</Td>
             <Td className="font-mono text-xs text-fg-secondary">{r.supplier_batch ?? '—'}</Td>
-            <Td className="text-xs text-fg-secondary">{r.produced ?? '—'}</Td>
-            <Td className="text-xs text-fg-secondary">{r.expires ?? '—'}</Td>
+            <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(r.produced)}</Td>
+            <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(r.expires)}</Td>
             <QtyCell value={r.qty} uom={r.uom} />
             {stateAvailable ? <QtyCell value={r.locked} /> : <Td align="right">{dash}</Td>}
             {stateAvailable ? <QtyCell value={r.available} /> : <Td align="right">{dash}</Td>}

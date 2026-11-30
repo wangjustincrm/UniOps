@@ -233,9 +233,9 @@ export default function ReconciliationPage() {
               {MATERIAL_CLASSES.map((c) => <option key={c.code} value={c.code}>{c.code} {c.label}</option>)}
             </Select>
           </label>
-          <div className="flex h-9 w-64 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3">
+          <div className="flex h-9 w-64 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
             <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-            <Input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
+            <Input bare value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Material or name…" aria-label="Search" maxLength={100}
               className="w-full" />
             {searchInput && (

@@ -131,7 +131,7 @@ export default function ExchangeRatesPage() {
   return (
     <PortalChromeLayout activeKey="portal:/finance/fx-rates" title="Exchange Rates"
                         subtitle="Bank of Canada daily rates — a document takes its own date's rate; a weekend or holiday takes the previous business day">
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <Card inset className="p-3 text-sm">
             <div className="text-xs font-medium text-fg-muted">Last fetch</div>

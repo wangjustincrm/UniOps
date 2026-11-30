@@ -63,7 +63,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
       <TBody>
         {lines.map((line, i) => (
           <Tr key={`${line.po_number}-${i}`}>
-            <Td className="font-mono">{line.po_number}</Td>
+            <Td className="whitespace-nowrap font-mono">{line.po_number}</Td>
             <Td className="text-fg-secondary">{line.vendor_name}</Td>
             <Td align="right" className="font-mono text-fg-muted">
               {qty(line.ordered)} {line.unit}
@@ -76,7 +76,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
             </Td>
             <Td>
               {line.expected_arrival ? (
-                <span className="text-fg-secondary">
+                <span className="whitespace-nowrap text-fg-secondary">
                   {formatDateOnly(line.expected_arrival)}
                   {line.arrival_is_from_header && (
                     // Whose date it is. The ERP's line date is authoritative;
@@ -152,9 +152,9 @@ export function MaterialsTab({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md">
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-          <Input
+          <Input bare
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search material code or name…"
@@ -217,7 +217,7 @@ export function MaterialsTab({
               return [
                 <Tr key={row.material_code}>
                   <Td>
-                    <span className="font-mono text-xs">{row.material_code}</span>
+                    <span className="whitespace-nowrap font-mono text-xs">{row.material_code}</span>
                     {row.material_name && (
                       <span className="ml-1.5 text-xs text-fg-muted">{row.material_name}</span>
                     )}

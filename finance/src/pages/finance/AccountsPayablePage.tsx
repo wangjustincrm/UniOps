@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Upload, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone } from '@uniops/shell'
+import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
@@ -72,25 +72,22 @@ type ApSortKey = 'ap_invoice_number' | 'source' | 'vendor_name' | 'vendor_invoic
 
 const STATUSES = ['draft', 'posted', 'partially_paid', 'paid', 'void'] as const
 // "posted" means the invoice is matched and accrued in UniOps — not that it is in
-// NC (that is the NC AP Doc column), so the page calls it Matched.
-const STATUS_LABEL: Record<string, string> = { posted: 'matched' }
-const statusLabel = (s: string) => STATUS_LABEL[s] ?? s.replace('_', ' ')
+// NC (that is the NC AP Doc column), so the page calls it Matched (FIN-AP-01).
+// Same word and colour as the EPMS invoice badge ("Matched", success) — ISS-0307.
+// void is the lighter of two greys (draft is the other) → outline; paid is the dark fill.
+const { StatusBadge: StatusPill, statusLabel } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  posted: { label: 'Matched', tone: 'success' },
+  partially_paid: { label: 'Partially Paid', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  void: { label: 'Void', tone: 'outline' },
+})
 const SOURCES = ['epms', 'oa'] as const
 
 function fmtMoney(v: string, ccy?: string): string {
   const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return ccy ? `${s} ${ccy}` : s
 }
-function StatusPill({ status }: { status: string }) {
-  // void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill
-  const tone: Record<string, BadgeTone> = {
-    draft: 'neutral', posted: 'blue',
-    partially_paid: 'warning', paid: 'dark',
-    void: 'outline',
-  }
-  return <Badge variant={tone[status] ?? 'neutral'}>{statusLabel(status)}</Badge>
-}
-
 const NC_STATE: Record<NcDoc['state'], { label: string; tone: BadgeTone; tip: string }> = {
   saved: { label: 'Saved', tone: 'warning', tip: 'In NC, not yet approved' },
   approved: { label: 'Approved', tone: 'success', tip: 'Approved in NC' },
@@ -126,7 +123,7 @@ function NcDocCell({ inv }: { inv: ApInvoice }) {
         return (
           <span key={d.bill_no} className="flex flex-col">
             <span className="flex items-center gap-1" title={tip}>
-              <span className="font-mono text-xs text-fg-secondary">{d.bill_no}</span>
+              <span className="whitespace-nowrap font-mono text-xs text-fg-secondary">{d.bill_no}</span>
               <Badge size="sm" variant={st.tone}>{st.label}</Badge>
             </span>
             {d.hyphen_match && (
@@ -275,7 +272,7 @@ export default function AccountsPayablePage() {
       title="Accounts Payable"
       subtitle="Vendor invoices (EPMS + OA), owned by Finance, and aging"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           {([['invoices', 'Invoices'], ['aging', 'Aging']] as const).map(([t, label]) => (
             <Button key={t} onClick={() => setTab(t)}
@@ -371,12 +368,12 @@ export default function AccountsPayablePage() {
                                    onChange={() => toggle(inv.id)} />
                           )}
                         </Td>
-                        <Td className="font-mono text-xs text-primary-700 underline-offset-2 hover:underline">{inv.ap_invoice_number}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-primary-700 underline-offset-2 hover:underline">{inv.ap_invoice_number}</Td>
                         <Td className="text-xs uppercase text-fg-muted">{inv.source}</Td>
                         <Td>{inv.vendor_name ?? '—'}</Td>
                         <Td className="text-xs text-fg-secondary">{inv.vendor_invoice_number ?? '—'}</Td>
-                        <Td className="text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
-                        <Td className="text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
                         <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding)) : '—'}</Td>
                         <Td className="font-mono text-xs text-fg-secondary">{inv.gl_code ?? ''}</Td>

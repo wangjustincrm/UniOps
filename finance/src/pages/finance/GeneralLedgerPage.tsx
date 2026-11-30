@@ -106,7 +106,7 @@ export default function GeneralLedgerPage() {
       title="General Ledger"
       subtitle="Trial balance, financial statements, and period close over posted journal vouchers"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {TABS.map(([t, label]) => (
             <Button key={t} onClick={() => setTab(t)}

@@ -12,6 +12,7 @@ import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Tab
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatDate } from '@/lib/utils'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { JvDetailModal, JvStatusBadge, type JvHeader } from './JvDetailModal'
 import { NcSyncModal, type NcSyncStatus } from './NcSyncModal'
@@ -416,8 +417,8 @@ export default function JournalVouchersPage() {
                                   title={v.source_doc_number ?? undefined}>
                               {v.source_doc_number || '—'}
                             </span>
-                            <span className="block truncate" title={v.source_doc_type}>
-                              {v.source_doc_type}
+                            <span className="block truncate" title={sourceDocTypeLabel(v.source_doc_type)}>
+                              {sourceDocTypeLabel(v.source_doc_type)}
                             </span>
                           </>
                         ) : '—'}

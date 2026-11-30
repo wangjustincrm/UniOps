@@ -412,13 +412,13 @@ export default function ApReconciliationPage() {
                 </Td></Tr>
               ) : items!.items.map((r) => (
                 <Tr key={r.id} className="hover:bg-surface-subtle/60">
-                  <Td className="font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
                   <Td>{r.vendor_name ?? '—'}</Td>
                   <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                   <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
-                  <Td className="text-xs text-fg-secondary">{day(r.invoice_date)}</Td>
-                  <Td className="text-xs text-fg-secondary">{day(r.due_date)}</Td>
-                  <Td className="font-mono text-xs text-fg-muted">
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.invoice_date)}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.due_date)}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
                     {r.po_number ?? (r.unapproved_bill_no
                       ? <span className="text-warning-fg">{r.unapproved_bill_no}</span>
                       : '—')}
@@ -428,7 +428,7 @@ export default function ApReconciliationPage() {
                       <Td className="font-mono text-xs text-warning-fg">
                         {r.nc_amount_match?.invoice_no ?? '—'}
                       </Td>
-                      <Td className="font-mono text-xs text-fg-muted">
+                      <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
                         {r.nc_amount_match?.bill_no ?? '—'}
                       </Td>
                       {/* A small gap means the same invoice keyed wrong; a large
@@ -441,7 +441,7 @@ export default function ApReconciliationPage() {
                     </>
                   ) : (
                     <>
-                      <Td className="font-mono text-xs text-fg-muted">{r.nc?.bill_no ?? '—'}</Td>
+                      <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{r.nc?.bill_no ?? '—'}</Td>
                       <Td align="right" className="font-mono tabular-nums">
                         {money(r.nc?.money_cr)}
                         {r.nc?.amount_differs && (
@@ -528,19 +528,19 @@ export default function ApReconciliationPage() {
                       </Td></Tr>
                     ) : gapSort.rows.map((r) => (
                       <Tr key={r.id} className="hover:bg-surface-subtle/60">
-                        <Td className="font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
                         <Td>{r.vendor_name ?? '—'}</Td>
                         <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                         {/* Every one of these carries a PO — so the money that
                             went missing is money against a purchase order. */}
-                        <Td className="font-mono text-xs text-fg-muted">{r.po_number ?? '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{r.po_number ?? '—'}</Td>
                         <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
                         <Td align="right" className="font-mono tabular-nums">{money(r.nc_money_cr)}</Td>
                         <Td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
                                           r.is_credit ? 'text-fg-muted' : 'text-danger-fg')}>
                           {Number(r.amount_gap) > 0 ? '+' : ''}{money(r.amount_gap)}
                         </Td>
-                        <Td className="font-mono text-xs text-fg-muted">
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
                           {r.nc_bill_no ?? '—'}
                           {(r.nc_lines ?? 1) > 1 && (
                             <span className="ml-1 text-2xs text-fg-muted">{r.nc_lines} lines</span>
@@ -608,12 +608,12 @@ export default function ApReconciliationPage() {
                       </Td></Tr>
                     ) : anomalySort.rows.map((r) => (
                       <Tr key={r.id}>
-                        <Td className="font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
                         <Td>{r.vendor_name ?? '—'}</Td>
                         <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                         <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
-                        <Td className="text-xs text-warning-fg">{day(r.invoice_date)}</Td>
-                        <Td className="text-xs text-fg-secondary">{day(r.due_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-warning-fg">{day(r.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.due_date)}</Td>
                         <Td className="text-xs text-fg-muted">{anomalyReason(r.reason)}</Td>
                       </Tr>
                     ))}

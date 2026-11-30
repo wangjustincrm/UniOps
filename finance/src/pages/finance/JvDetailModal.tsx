@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Check, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 
 import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone } from '@uniops/shell'
 
@@ -118,7 +119,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
             <div className="text-xs text-fg-muted md:col-span-2"><span className="font-medium text-fg-secondary">Summary:</span> {v.summary || '—'}</div>
             <div className="text-xs text-fg-muted md:col-span-3">
               <span className="font-medium text-fg-secondary">Source:</span>{' '}
-              {v.source_doc_type ? `${v.source_doc_type} · ${v.source_doc_number ?? v.source_doc_id}` : (v.nc_source_pk ? `NC65 import · ${v.nc_source_pk}` : '—')}
+              {v.source_doc_type ? `${sourceDocTypeLabel(v.source_doc_type)} · ${v.source_doc_number ?? v.source_doc_id}` : (v.nc_source_pk ? `NC65 import · ${v.nc_source_pk}` : '—')}
             </div>
             {/* NC-sourced vouchers have NO UniOps lifecycle stamps — their
                 status mirrors NC's tally and the crud verbs reject any

@@ -412,7 +412,7 @@ export default function CoaConfigPage() {
         </Button>
       ) : undefined}
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           {([['accounts', 'Accounts'], ['mappings', 'Mappings'],
              ['aux', 'Aux Dimensions']] as const).map(([t, label]) => (

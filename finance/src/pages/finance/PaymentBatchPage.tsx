@@ -321,7 +321,7 @@ export default function PaymentBatchPage() {
       title="Payment Batches"
       subtitle="Group approved payments into a run and execute them through the unified payment flow"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         {banner && (
           <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
             banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
@@ -425,20 +425,20 @@ export default function PaymentBatchPage() {
                            checked={!!picked && !partial} onChange={() => toggle(d)}
                            ref={(el) => { if (el) el.indeterminate = partial }} />
                   </Td>
-                  <Td className="font-mono text-xs">
+                  <Td className="whitespace-nowrap font-mono text-xs">
                     {d.doc_kind === 'expense_claim' ? (
                       <Button variant="link" onClick={() => openClaim(d)}>
                         {d.doc_number || d.doc_id.slice(0, 8)}
                       </Button>
                     ) : (d.doc_number || d.doc_id.slice(0, 8))}
                     {d.in_draft_batches && d.in_draft_batches.length > 0 && (
-                      <div className="mt-0.5 font-sans text-2xs text-warning-fg"
+                      <div className="mt-0.5 whitespace-normal font-sans text-2xs text-warning-fg"
                            title="Already in a draft batch — it can still be selected, but is paid only once">
                         In draft {d.in_draft_batches.join(', ')}
                       </div>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-secondary">
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">
                     {d.submitted_at ? formatDate(d.submitted_at) : <span className="text-fg-faint">—</span>}
                   </Td>
                   <Td>{d.payee}</Td>
@@ -460,7 +460,7 @@ export default function PaymentBatchPage() {
                       </div>
                     )}
                   </Td>
-                  <Td className={cn('px-3 py-2 text-xs', d.due_date && d.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-secondary')}>
+                  <Td className={cn('whitespace-nowrap px-3 py-2 text-xs', d.due_date && d.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-secondary')}>
                     {d.due_date ? formatDate(d.due_date) : <span className="text-fg-faint">—</span>}
                   </Td>
                   <Td className="text-xs"><NcPaidCell d={d} /></Td>
@@ -488,7 +488,7 @@ export default function PaymentBatchPage() {
                         {inv.number || 'Invoice'}
                       </Button>
                     </Td>
-                    <Td className={cn('px-3 py-1.5', !inv.paid && inv.due_date && inv.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
+                    <Td className={cn('whitespace-nowrap px-3 py-1.5', !inv.paid && inv.due_date && inv.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
                       {inv.due_date ? formatDate(inv.due_date) : <span className="text-fg-faint">—</span>}
                     </Td>
                     <Td><NcInvoiceBadge nc={inv.nc} /></Td>
@@ -524,8 +524,8 @@ export default function PaymentBatchPage() {
               )}
               {batches.map((b, i) => (
                 <Tr key={b.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                  <Td className="font-mono text-xs">{b.batch_number}</Td>
-                  <Td className="text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{b.batch_number}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
                   <Td><StatusPill status={b.status} /></Td>
                   <Td className="text-xs text-fg-muted">{b.payment_method}</Td>
                   <Td align="right" className="font-mono">{fmtMoney(b.total, b.currency)}</Td>

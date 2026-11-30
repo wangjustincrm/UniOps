@@ -180,7 +180,7 @@ export default function BankStatementCsvPage() {
       title="Statement Import (CSV)"
       subtitle="Map a bank\u2019s CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         {banner && (
           <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
             banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
