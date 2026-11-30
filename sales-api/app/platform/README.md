@@ -45,7 +45,7 @@ Each service declares its keys — `read_permission` / `write_permission` on CRU
 | `values` | `Quantity.to_base/to_ea(UnitTable)` (raises `MissingConversion` / `FractionalQuantity`, never defaults to 1), `Money` (full precision; `rounded`, `line_total`, `total`; refuses mixed currencies and floats) |
 | `query` | `QuerySpec`, `SortKey`, `Filter`, `FilterRule`, `Page`; `query_spec` FastAPI dependency (`?page&page_size≤200&sort=a,-b&search&filter=f:op:v&include_historical`) |
 | `repository` | `Repository[T]`: `get(for_update)`, `list(spec, open_work=)`, `add`, `soft_delete`; whitelisted sort/filter keys, historical exclusion, stable paging. No `delete` |
-| `uow` | `SqlAlchemyUnitOfWork` / `UnitOfWorkFactory(session_factory, handlers=, audit=, permissions=)`: commit = in-transaction event handlers, then COMMIT; leaving without commit rolls back. `Savepoint`: a part undone with the events it raised |
+| `uow` | `SqlAlchemyUnitOfWork` / `UnitOfWorkFactory(session_factory, handlers=, audit=, permissions=)`: commit = flush, then the in-transaction event handlers, repeated while handlers raise more (at most 10 rounds), then COMMIT; leaving without commit rolls back. `Savepoint`: a part undone with the events it raised |
 | `events` | `DomainEvent`, `StatusChanged`, `EventBuffer`, `HandlerRegistry` |
 | `audit` | `AuditTrail(model).attach(session)`: fills created/updated by from the actor; writes one row per change of an `Audited` entity (`AuditRecordMixin` columns) |
 | `state` | `StateMachine(table, name, field=, initial=, holds=)`: `can`, `pairs`, `transition` (raises `state.invalid_transition`, emits `StatusChanged`); hold states remember `<field>_before_hold` |
@@ -64,6 +64,19 @@ Each service declares its keys — `read_permission` / `write_permission` on CRU
 | `jobs` | `ScheduledJob` (advisory lock, RUNNING row with heartbeat, stale closure, interval/pause read every tick; `tick` = `claim` + `execute`, so a "Run now" claims in the request and runs in the background; an optional `scope` makes single flight per (job, scope); hooks `due` — when an unforced claim runs — and `on_closed`), `RunRecordMixin` (with `scope`), `Background` (`spawn` / `drain`) |
 | `settings_registry` | `Setting(key, default, parse, validate)`, `SettingsRegistry(model)` with a short-lived cache; `SettingRecordMixin` |
 | `container` | `gateway(settings, real=, fake=, guarded=)` — fake in the test environment, real behind the guard elsewhere |
+| `records` | `Record` (class keywords `record_type=`, `label=`, `read=`, `write=`, `parent=`, `key_field=`), `RecordType`, `RECORD_TYPES`, `Capability` (`configure` at class creation, `finalize` from `finalize_record_types()`), `validate_record_types(types, known_permissions)` |
+| `record_events` | `RecordEvents(buffer).attach(session)`: `RecordCreated` / `RecordUpdated` (the changed field names) / `RecordDeleted` for every record flushed through a unit of work; the unit attaches it itself |
+| `permissions` | `PermissionDefinitionProvider`, `PermissionDefinitions(providers, known_features=)`: groups, a parent tree, `requires_feature`, `external`; `is_granted(key, granted=, feature_on=, external=)` — an unknown key or a broken chain denies |
+| `seeds` | `SeedItem`, `SeedContributor`, `SEED_CONTRIBUTORS`, `seed_plan(contributors)`: what a fresh database needs, declared; nothing here writes |
+
+## How another module would adopt these (the user, 2026-11-30: built for any module, used by Sales only for now)
+
+Nothing in these four modules names Sales: each takes the module's own data as input. Sales' wiring lives in `app/core` and `app/models` only, and is the worked example.
+
+- **Record** — the module's models inherit `Record` and declare a key with its own prefix (`epms.purchase_order`, never a table name) plus the module's read/write permission keys. It gets a registered `RecordType` per model: links, references, record events and, later, access rules work on it with no further code. Sales: the class lines in `app/models/*`.
+- **Record events** — nothing to declare: a model that is a record and is written through the platform unit of work raises `RecordCreated` / `RecordUpdated` / `RecordDeleted`. The module subscribes with `HandlerRegistry.on(RecordEvent, handler)` when it wants them. Writes outside a unit of work (raw SQL, bulk statements) raise none.
+- **Permission provider** — the module writes one `PermissionDefinitionProvider` with its group and key tree and builds `PermissionDefinitions([provider], known_features=…)`; its `check_permission` asks `is_granted` with a `granted` callback to identity. It gets parent-before-child, feature and external rules, and an unknown key denied. Each key still ships as an identity migration; a drift test keeps both equal. Sales: `app/core/permissions.py`, `app/core/deps.py`.
+- **Seeds** — the module registers one `SeedContributor` in `SEED_CONTRIBUTORS` listing its permission keys, record types and settings as `SeedItem`s. It gets one `seed_plan` for a test database or a dev server, with a (kind, key) declared twice refused. Sales: `app/core/seeds.py`.
 
 ## Retry policy per outbox kind (product owner, 2026-10-27)
 
