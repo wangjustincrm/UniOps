@@ -32,4 +32,20 @@ describe('usePermissions', () => {
     await waitFor(() => expect(result.current.can('sales.read')).toBe(true))
     expect(get).toHaveBeenCalledWith('/api/v1/config/me/permissions')
   })
+
+  it('a child key counts only with sales.read, as the server decides (design F0.2)', async () => {
+    localStorage.setItem('sales-auth', JSON.stringify({ state: { token: 't', user: { role: 'finance' } } }))
+    vi.spyOn(epmsApi, 'get').mockResolvedValue({ permissions: { 'sales.settle': true }, roles: ['finance'] })
+    const { result } = renderHook(() => usePermissions(), { wrapper })
+    await waitFor(() => expect(result.current.data).toBeDefined())
+    expect(result.current.can('sales.settle')).toBe(false)
+    expect(result.current.canAny(['sales.read', 'sales.settle'])).toBe(false)
+  })
+
+  it('with sales.read the child key counts', async () => {
+    localStorage.setItem('sales-auth', JSON.stringify({ state: { token: 't', user: { role: 'finance' } } }))
+    vi.spyOn(epmsApi, 'get').mockResolvedValue({ permissions: { 'sales.read': true, 'sales.settle': true }, roles: ['finance'] })
+    const { result } = renderHook(() => usePermissions(), { wrapper })
+    await waitFor(() => expect(result.current.can('sales.settle')).toBe(true))
+  })
 })

@@ -14,6 +14,7 @@ from app.core.security import decode_token
 from app.db.session import AsyncSessionLocal, get_session
 from uniops_authz import has_permission
 
+from app.core.permissions import SALES_PERMISSION_DEFINITIONS
 from app.models.records import AuditRecord
 from app.platform.principal import ensure_active
 from app.platform.request_log import note_actor
@@ -66,9 +67,30 @@ CurrentUserPayload = Annotated[dict, Depends(get_current_user_payload)]
 
 
 async def check_permission(session: AsyncSession, actor: Actor, key: str) -> bool:
+    """Whether `key` counts for `actor`: defined in Sales' permission definitions (an unknown key is denied), every key
+    of its parent chain granted in identity, each one's feature on, and — for an external principal — allowed to
+    external principals (app/core/permissions.py, platform/permissions.py)."""
     if actor.user_id is None or not actor.role:
         return False
-    return await has_permission(session, actor.user_id, actor.role, key)
+
+    # One identity answer per (person, key) for the unit's session: a child asks for its parent too (sales.read), and a
+    # page asks for several keys — sales.read is asked once, not once per key.
+    memo: dict = session.info.setdefault("_identity_grants", {}) if session is not None else {}
+
+    async def granted(k: str) -> bool:
+        mk = (actor.user_id, actor.role, k)
+        if mk not in memo:
+            memo[mk] = await has_permission(session, actor.user_id, actor.role, k)
+        return memo[mk]
+
+    return await SALES_PERMISSION_DEFINITIONS.is_granted(
+        key, granted=granted, feature_on=_feature_on, external=getattr(actor, "external", False))
+
+
+def _feature_on(name: str) -> bool:
+    from app.core.config import settings as app_settings
+    from app.services.features import FEATURES  # late: the features module reads the settings registry
+    return FEATURES.effective(name, app_settings)
 
 
 _names: dict[uuid.UUID, str] = {}

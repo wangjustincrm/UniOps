@@ -1,18 +1,32 @@
-"""Sales' permission keys: the ones identity seeds for Sales (identity-api migrations 0023_sales_perms,
-0027_sales_settle). Grants live in identity; Sales only declares keys. The record types' read and write
-permissions must be among these (tests/test_record_types.py).
+"""Sales' permissions, declared in code (design F0.2, platform/permissions.py): the keys identity seeds for Sales
+(identity-api migrations 0023_sales_perms, 0027_sales_settle), with the same labels and order. Grants live in identity;
+Sales never writes them — a new key ships as an identity migration, and tests/test_permission_definitions.py holds this
+list equal to the migrations (drift, both ways).
 
-F0.2 replaces this list with a permission definition provider (groups, children, requires_feature) and a
-drift test against identity's seeded rows."""
+Every other key is a child of sales.read: it counts only for whom holds sales.read too (check_permission). Every role
+that holds a Sales key holds sales.read (identity 0023 / 0027), so this denies nobody who could act today.
+"""
 from __future__ import annotations
 
-SALES_PERMISSIONS: frozenset[str] = frozenset({
-    "sales.read",
-    "sales.order.operate",
-    "sales.invoice.manage",
-    "sales.transfer.manage",
-    "sales.inventory.adjust",
-    "sales.config",
-    "sales.file.retry",
-    "sales.settle",
-})
+from app.platform.permissions import PermissionDefinitionContext, PermissionDefinitionProvider, PermissionDefinitions
+
+
+class SalesPermissions(PermissionDefinitionProvider):
+    def define(self, ctx: PermissionDefinitionContext) -> None:
+        sales = ctx.group("sales", "Sales")
+        read = sales.add("sales.read", "View Sales", sort=150)
+        read.child("sales.order.operate", "Operate Sales Orders", sort=151)
+        read.child("sales.file.retry", "Retry Sales Files", sort=152)
+        read.child("sales.transfer.manage", "Manage Sales Transfers", sort=153)
+        read.child("sales.inventory.adjust", "Adjust Sales Inventory (reserved)", sort=154)
+        read.child("sales.invoice.manage", "Manage Sales Invoices", sort=155)
+        read.child("sales.config", "Sales Configuration", sort=156)
+        read.child("sales.settle", "Settle Sales Orders (Finance)", sort=157)
+
+
+# The tree is checked when this module loads; the feature names a key requires are checked against the Sales
+# feature switches by tests/test_permission_definitions.py (importing them here would tie core to services).
+SALES_PERMISSION_DEFINITIONS = PermissionDefinitions([SalesPermissions()])
+
+# The keys (record types' read / write must be among them: tests/test_record_types.py).
+SALES_PERMISSIONS: frozenset[str] = SALES_PERMISSION_DEFINITIONS.keys()

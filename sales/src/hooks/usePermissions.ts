@@ -15,9 +15,13 @@ export interface MyPermissions {
   roles: string[]
 }
 
-// The module's permission keys. The module is reachable with ANY of them;
-// each nav item is gated by its own key (design §7, the Finance pattern).
+// The module's permission keys. Every key but sales.read is its child: it counts only with sales.read (sales-api
+// app/core/permissions.py, enforced by its check_permission), so the module is reachable with sales.read; each nav
+// item is gated by its own key (design §7, the Finance pattern).
 export const MODULE_PERMS = ['sales.read', 'sales.order.operate', 'sales.file.retry', 'sales.transfer.manage', 'sales.inventory.adjust', 'sales.invoice.manage', 'sales.config', 'sales.settle'] as const
+
+/** The parent of every other Sales key. */
+export const PARENT = 'sales.read'
 
 export function usePermissions() {
   const role = useModuleAuth((s) => s.user?.role ?? null)
@@ -31,7 +35,9 @@ export function usePermissions() {
     retry: 1,
   })
   const isSystemAdmin = role === 'system_admin' || !!query.data?.roles.includes('system_admin')
-  const can = (key: string): boolean => isSystemAdmin || query.data?.permissions?.[key] === true
+  const held = (key: string): boolean => query.data?.permissions?.[key] === true
+  // As the server: a child key counts only with its parent (sales.read) — a button it would refuse is not offered.
+  const can = (key: string): boolean => isSystemAdmin || (held(key) && (key === PARENT || held(PARENT)))
   const canAny = (keys: readonly string[]): boolean => keys.some(can)
   return { ...query, isSystemAdmin, can, canAny }
 }
