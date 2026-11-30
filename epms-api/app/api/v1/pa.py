@@ -423,6 +423,20 @@ def _not_epms_pa(pa) -> bool:
                           and pa.source not in EPMS_PO_LESS_SOURCES)
 
 
+async def _require_pa_in_scope(db, user: dict, pa) -> None:
+    """The row scope GET /pa/{id} applies, on an edit of the PA (ISS-0295).
+
+    EPMS.md §1.3: a document outside the caller's scope answers 404, never 403,
+    so its existence cannot be inferred. Without this a holder of the write
+    permission could change a PA that the detail endpoint hides from them.
+    Same check as get_pa (is_pa_visible over build_scope) — nobody who can
+    open the PA loses anything. Who INSIDE the scope may change someone
+    else's draft is a separate rule and is not decided here."""
+    from app.core.access_scope import is_pa_visible
+    if not await is_pa_visible(db, pa, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PA not found")
+
+
 async def _assert_prepayment_cap(
     db, po: PurchaseOrder, pct: Decimal | None, exclude_id: uuid.UUID | None = None,
 ) -> None:
@@ -1080,6 +1094,12 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
     pa = await pa_crud.get_by_id(db, pa_id)
     if _not_epms_pa(pa):
         raise HTTPException(status_code=404, detail="PA not found")
+    if pa.source != "freight":
+        # A Freight PA is left as it was: its title may be edited by a freight
+        # manager who holds epms.freight.manage without the PA keys (and so
+        # possibly without View PAs, which GET requires) —
+        # test_freight_manager_without_pa_write_can_edit_title.
+        await _require_pa_in_scope(db, user, pa)
     # epms.pa.write, or — for a Freight PA — the freight manager who raised it
     # from the Freight page and may not hold the general PA key.
     from uniops_authz import has_permission

@@ -9,12 +9,14 @@ from typing import Annotated, Literal
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile, File, status
 from fastapi.responses import Response
+from pydantic import ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import INITIAL_PASSWORD
 from app.core.deps import CurrentUserPayload, SessionDep, require_roles
 from app.core.security import hash_password
+from app.crud.config import ADDITIONAL_ONLY_ROLES
 from app.crud import department as dept_crud
 from app.crud import user as user_crud
 from app.models.admin_audit_log import AdminAuditLog
@@ -67,6 +69,103 @@ _POST_LABELS = {
     "finance_director": "Finance Director",
     "vendor_manager": "Vendor Manager",
 }
+
+
+def _role_assignable(role: str, current_role: str | None = None) -> bool:
+    """The one primary-role check Add User, Edit User, CSV import and From
+    ERP import share. A role in VALID_ROLES (dept_admin included, ISS-0175) is
+    accepted. A role the user already holds is not validated (ISS-0293), so a
+    Director / Supervisor user can be re-saved or re-imported unchanged;
+    giving such a role to anyone else stays refused (PORTAL.md section 4.2:
+    "not normally assigned"). Additional-only roles (ROLE-003) are not in
+    VALID_ROLES, so they stay refused as a primary role."""
+    return role == current_role or role in VALID_ROLES
+
+
+# PORTAL.md section 4.2 labels of the additional-only roles (ROLE-003).
+_ADDITIONAL_ONLY_LABELS = {
+    "hr": "HR",
+    "payment_officer": "Payment Officer",
+    "erp_pa_officer": "ERP PA Officer",
+    "finance_director": "Finance Director",
+}
+
+
+def _additional_only_message(role: str) -> str | None:
+    """PORTAL.md ROLE-003: an additional-only role given as a PRIMARY role is
+    refused with a message pointing to Additional Roles. Same text on Add
+    User, Edit User, CSV import and From ERP import. None for any other role
+    (those keep their own "invalid role" message)."""
+    if role not in ADDITIONAL_ONLY_ROLES:
+        return None
+    label = _ADDITIONAL_ONLY_LABELS.get(role) or role.replace("_", " ").title()
+    return (f"{label} can only be an additional role — assign it in "
+            f"Access Control → User Roles.")
+
+
+# ISS-0301: what an import reports when a row / item cannot be saved. The
+# response gets a short plain reason; the database detail goes only to the
+# server log. Neither ever carries the values written (SQLAlchemy's error text
+# lists every parameter, the new user's password hash included).
+_IMPORT_FIELD_LABELS = {
+    "email": "E-mail",
+    "full_name": "Full name",
+    "teams_account": "Teams account",
+    "erp_person_code": "ERP code",
+    "password": "Password",
+    "role": "Role",
+}
+_SAVE_FAILED = "Could not be saved (database error), see the server log"
+_PG_STRING_TOO_LONG = "22001"
+
+
+def _field_label(field: str) -> str:
+    return _IMPORT_FIELD_LABELS.get(field) or field.replace("_", " ").capitalize()
+
+
+def _too_long_reason(values: dict[str, str | None]) -> str | None:
+    """Name the first imported value that is longer than its users column."""
+    for field, value in values.items():
+        col = User.__table__.c.get(field)
+        limit = getattr(getattr(col, "type", None), "length", None)
+        if value is not None and limit and len(value) > limit:
+            return f"{_field_label(field)} is longer than {limit} characters"
+    return None
+
+
+def _import_failure(exc: Exception, values: dict[str, str | None]) -> tuple[str, str]:
+    """(reason for the response, detail for the server log) for a row / item
+    that could not be saved. Neither contains a value that was written."""
+    if isinstance(exc, ValidationError):
+        reasons, details = [], []
+        for err in exc.errors(include_url=False, include_input=False):
+            field = str(err["loc"][0]) if err.get("loc") else ""
+            ctx = err.get("ctx") or {}
+            if err["type"] == "string_too_long":
+                reasons.append(f"{_field_label(field)} is longer than "
+                               f"{ctx.get('max_length')} characters")
+            elif err["type"] == "string_too_short":
+                reasons.append(f"{_field_label(field)} must be at least "
+                               f"{ctx.get('min_length')} characters")
+            else:
+                reasons.append(f"{_field_label(field) if field else 'A value'} is not valid")
+            details.append(f"{field or '?'}: {err['type']}")
+        return "; ".join(reasons) or "A value is not valid", "ValidationError " + "; ".join(details)
+    if isinstance(exc, sa.exc.DBAPIError):
+        orig = exc.orig
+        state = None
+        for e in (orig, getattr(orig, "__cause__", None)):
+            state = state or getattr(e, "sqlstate", None) or getattr(e, "pgcode", None)
+        # str(orig) is the driver's own message (no bound parameters);
+        # exc.statement is the SQL with placeholders only.
+        detail = f"{type(orig).__name__} sqlstate={state}: {orig} | SQL: {exc.statement}"
+        if state == _PG_STRING_TOO_LONG:
+            return _too_long_reason(values) or _SAVE_FAILED, detail
+        return _SAVE_FAILED, detail
+    if isinstance(exc, sa.exc.SQLAlchemyError):
+        # Their text can quote an earlier DBAPIError with its parameters.
+        return _SAVE_FAILED, f"{type(exc).__name__} (code {getattr(exc, 'code', None)})"
+    return _SAVE_FAILED, f"{type(exc).__name__}: {exc}"
 
 
 def _post_label(role: str) -> str:
@@ -401,6 +500,8 @@ async def import_users(
     claimed_posts: dict[str, str] = {}
 
     for i, row in enumerate(reader, start=2):
+        email = ""
+        values: dict[str, str | None] = {}
         try:
             email = (row.get("email") or "").strip().lower()
             if not email:
@@ -414,17 +515,21 @@ async def import_users(
             is_active = is_active_raw in ("true", "1", "yes")
             teams_account = (row.get("teams_account") or "").strip() or None
             password = (row.get("password") or "").strip() or None
+            values = {"email": email, "full_name": full_name, "teams_account": teams_account}
 
-            if role not in VALID_ROLES:
-                errors.append(f"Row {i} ({email}): invalid role '{role}'")
+            existing = await user_crud.get_by_email(db, email)
+
+            # Same check as Edit User (ISS-0296): a row from GET /export that
+            # keeps a user's current role imports back (USR-004).
+            if not _role_assignable(role, existing.role if existing else None):
+                refusal = _additional_only_message(role) or f"invalid role '{role}'"
+                errors.append(f"Row {i} ({email}): {refusal}")
                 continue
 
             dept_id = dept_code_map.get(dept_code) if dept_code else None
             if dept_code and dept_id is None:
                 errors.append(f"Row {i} ({email}): department code '{dept_code}' not found")
                 continue
-
-            existing = await user_crud.get_by_email(db, email)
 
             if role in _POST_ROLES:
                 claimed_by = claimed_posts.get(role)
@@ -443,53 +548,70 @@ async def import_users(
                         f"Row {i} ({email}): {_post_held_message(role, conflict)}"
                     )
                     continue
-                claimed_posts[role] = email
 
-            if existing:
-                if existing.role != role:
-                    await _release_post_from_inactive(
-                        db, role, assigned_to=email, actor=admin, exclude_user_id=existing.id)
-                if full_name:
-                    existing.full_name = full_name
-                existing.role = role
-                existing.is_active = is_active
-                existing.department_id = dept_id
-                existing.teams_account = teams_account
-                if password:
-                    existing.hashed_password = hash_password(password)
-                    existing.must_change_password = True
-                    existing.password_changed_at = datetime.now(timezone.utc)
-                await db.flush()
-                updated += 1
-            else:
-                if not full_name:
-                    errors.append(f"Row {i} ({email}): full_name required for new users")
-                    continue
-                await _release_post_from_inactive(db, role, assigned_to=email, actor=admin)
-                auto_pwd = password or INITIAL_PASSWORD
-                body = UserCreate(
-                    email=email,
-                    full_name=full_name,
-                    role=role,
-                    department_id=dept_id,
-                    is_active=is_active,
-                    password=auto_pwd,
-                    teams_account=teams_account,
-                )
-                await user_crud.create_admin(db, body)
-                created += 1
+            if not existing and not full_name:
+                errors.append(f"Row {i} ({email}): full_name required for new users")
+                continue
+
+            # Each row is saved in its own savepoint (ISS-0296): a row that
+            # fails when written is rolled back on its own (with any post it
+            # released) and listed under errors; the other rows are saved.
+            # Before, one such row broke the session and the whole import
+            # answered 500 with nothing saved.
+            async with db.begin_nested():
+                if existing:
+                    if existing.role != role:
+                        await _release_post_from_inactive(
+                            db, role, assigned_to=email, actor=admin, exclude_user_id=existing.id)
+                    if full_name:
+                        existing.full_name = full_name
+                    existing.role = role
+                    existing.is_active = is_active
+                    existing.department_id = dept_id
+                    existing.teams_account = teams_account
+                    if password:
+                        existing.hashed_password = hash_password(password)
+                        existing.must_change_password = True
+                        existing.password_changed_at = datetime.now(timezone.utc)
+                    await db.flush()
+                else:
+                    await _release_post_from_inactive(db, role, assigned_to=email, actor=admin)
+                    auto_pwd = password or INITIAL_PASSWORD
+                    body = UserCreate(
+                        email=email,
+                        full_name=full_name,
+                        role=role,
+                        department_id=dept_id,
+                        is_active=is_active,
+                        password=auto_pwd,
+                        teams_account=teams_account,
+                    )
+                    await user_crud.create_admin(db, body)
         except Exception as exc:
-            errors.append(f"Row {i}: {exc}")
+            # ISS-0301: a plain reason in the response; the detail (never a
+            # value, the password or its hash) only in the server log.
+            reason, detail = _import_failure(exc, values)
+            _log.warning("CSV user import: row %d (%s) not saved: %s", i, email or "-", detail)
+            errors.append(f"Row {i} ({email}): {reason}" if email else f"Row {i}: {reason}")
+            continue
+        if role in _POST_ROLES:
+            # Only a saved row claims the post for the rest of this file.
+            claimed_posts[role] = email
+        if existing:
+            updated += 1
+        else:
+            created += 1
 
     return {"created": created, "updated": updated, "errors": errors}
 
 
 @router.post("", response_model=UserAdminResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(body: UserCreate, db: SessionDep, admin: AdminDep):
-    if body.role not in VALID_ROLES:
+    if not _role_assignable(body.role):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid role. Must be one of: {sorted(VALID_ROLES)}",
+            detail=(_additional_only_message(body.role)
+                    or f"Invalid role. Must be one of: {sorted(VALID_ROLES)}"),
         )
     conflict = await _post_conflict(db, body.role)
     if conflict is not None:
@@ -570,10 +692,11 @@ async def update_user(user_id: uuid.UUID, body: UserUpdate, db: SessionDep, admi
     # is outside VALID_ROLES (e.g. director / supervisor) can still be edited.
     # Assigning such a role to someone who does not hold it stays refused.
     if body.role is not None and body.role != user.role:
-        if body.role not in VALID_ROLES:
+        if not _role_assignable(body.role, user.role):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Invalid role. Must be one of: {sorted(VALID_ROLES)}",
+                detail=(_additional_only_message(body.role)
+                        or f"Invalid role. Must be one of: {sorted(VALID_ROLES)}"),
             )
         conflict = await _post_conflict(db, body.role, exclude_user_id=user.id)
         if conflict is not None:
@@ -708,15 +831,21 @@ async def import_users_from_erp(
             try:
                 person = await mdm.get_person(item.erp_person_code)
             except Exception as e:
-                errors.append(ErpImportError(erp_person_code=item.erp_person_code, reason=f"mdm error: {e}"))
+                # ISS-0301: no raw exception text in the response.
+                _log.warning("From ERP import: %s not read from mdm-api: %s: %s",
+                             item.erp_person_code, type(e).__name__, e)
+                errors.append(ErpImportError(
+                    erp_person_code=item.erp_person_code,
+                    reason="Could not read this person from the ERP mirror, see the server log"))
                 continue
             if not person:
                 errors.append(ErpImportError(erp_person_code=item.erp_person_code, reason="ERP person not found in mdm-api mirror"))
                 continue
 
             role = item.role or "requester"
-            if role not in VALID_ROLES:
-                errors.append(ErpImportError(erp_person_code=item.erp_person_code, reason=f"invalid role: {role}"))
+            if not _role_assignable(role):
+                errors.append(ErpImportError(erp_person_code=item.erp_person_code,
+                                             reason=_additional_only_message(role) or f"invalid role: {role}"))
                 continue
 
             dept_id = item.department_id
@@ -750,9 +879,6 @@ async def import_users_from_erp(
                         reason=_post_held_message(role, conflict),
                     ))
                     continue
-                claimed_names[role] = person.get("person_name") or item.email
-                claimed_posts[role] = item.erp_person_code
-                await _release_post_from_inactive(db, role, assigned_to=item.email, actor=admin)
 
             temp_pw = INITIAL_PASSWORD
             user = User(
@@ -767,13 +893,32 @@ async def import_users_from_erp(
                 erp_imported=True,
                 password_changed_at=datetime.now(timezone.utc),
             )
-            db.add(user)
+            values = {"email": user.email, "full_name": user.full_name,
+                      "erp_person_code": user.erp_person_code}
+            # Each item is saved in its own savepoint (ISS-0296): an item that
+            # fails when written is rolled back on its own (with any post it
+            # released) and reported; the items saved before it stay saved,
+            # so every item listed in `created` really exists. Rolling back
+            # the whole transaction here used to undo the earlier items while
+            # the response still listed them as created.
             try:
-                await db.flush()
+                async with db.begin_nested():
+                    if role in _POST_ROLES:
+                        await _release_post_from_inactive(db, role, assigned_to=item.email,
+                                                          actor=admin)
+                    db.add(user)
+                    await db.flush()
             except Exception as e:
-                await db.rollback()
-                errors.append(ErpImportError(erp_person_code=item.erp_person_code, reason=f"db error: {e}"))
+                # ISS-0301: a plain reason in the response; the detail (never a
+                # value, the password or its hash) only in the server log.
+                reason, detail = _import_failure(e, values)
+                _log.warning("From ERP import: %s not saved: %s", item.erp_person_code, detail)
+                errors.append(ErpImportError(erp_person_code=item.erp_person_code, reason=reason))
                 continue
+            if role in _POST_ROLES:
+                # Only a saved item claims the post for the rest of this import.
+                claimed_names[role] = person.get("person_name") or item.email
+                claimed_posts[role] = item.erp_person_code
             created.append(ErpImportCreated(
                 email=user.email, full_name=user.full_name, temp_password=temp_pw,
             ))
