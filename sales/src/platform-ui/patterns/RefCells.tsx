@@ -16,7 +16,7 @@ export function RefCellsProvider({ refs, children }: { refs: ColumnRefs; childre
     if (!r || row == null || typeof row !== 'object') return null
     const key = typeof r.key === 'function' ? (r.key as (row: unknown) => unknown)(row) : (row as Record<string, unknown>)[r.key ?? columnId]
     if (key == null || key === '' || (typeof key !== 'string' && typeof key !== 'number')) return null
-    return <RefLink record={{ type: r.type, key }}>{content}</RefLink>
+    return <RefLink record={{ type: r.type, key }} className="whitespace-nowrap">{content}</RefLink>  // a reference never breaks (SMP-1030)
   }, [refs])
   return <CellLinkContext.Provider value={link}>{children}</CellLinkContext.Provider>
 }

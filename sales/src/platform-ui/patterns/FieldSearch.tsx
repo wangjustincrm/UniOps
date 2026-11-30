@@ -41,7 +41,9 @@ export function FieldSearch({ field, filters, open, onOpenChange, onApply, onAll
         <RP.Content align="start" sideOffset={6} aria-label={`Search ${field.label}`} role="dialog"
           onCloseAutoFocus={(e) => {
             e.preventDefault()
-            const back = opener.current?.isConnected && anchor.current?.contains(opener.current) ? opener.current : anchor.current?.querySelector<HTMLElement>('button')
+            // Back to what opened it (a header's filter icon, beside or in its anchor); gone (a menu's item): the anchor's button.
+            const o = opener.current
+            const back = o?.isConnected && o !== document.body ? o : anchor.current?.querySelector<HTMLElement>('button')
             if (!elsewhere.current) back?.focus()
             opener.current = null
             elsewhere.current = false

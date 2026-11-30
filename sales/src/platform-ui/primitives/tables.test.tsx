@@ -17,10 +17,10 @@ describe('LocalTable', () => {
       footer={['Total', '44']} />)
     const t = screen.getByRole('table', { name: 'Lines' })
     expect(body(t)).toEqual(['CF009212', 'CF00102', 'CF009330', 'Total44'])  // received order; the footer last
-    fireEvent.click(within(t).getByRole('button', { name: /EA/ }))
+    fireEvent.click(within(t).getByRole('button', { name: 'EA' }))
     expect(body(t).slice(0, 3)).toEqual(['CF00102', 'CF009212', 'CF009330'])
     expect(within(t).getByRole('columnheader', { name: /EA/ })).toHaveAttribute('aria-sort', 'ascending')
-    fireEvent.click(within(t).getByRole('button', { name: /EA/ }))
+    fireEvent.click(within(t).getByRole('button', { name: 'EA' }))
     expect(body(t).slice(0, 3)).toEqual(['CF009330', 'CF009212', 'CF00102'])
     expect(within(t).queryByRole('button', { name: /Item/ })).toBeNull()  // not sortable: no button
   })

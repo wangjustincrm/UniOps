@@ -149,7 +149,7 @@ function linked<T>(c: ColumnDef<T, unknown>, fields: Map<string, FieldMeta>, met
       const content = (typeof inner === 'function' ? inner(ctx) : inner ?? ctx.renderValue()) as ReactNode
       const key = (ctx.row.original as Record<string, unknown>)[ref.key]
       if (key == null || key === '') return content
-      return <RefLink record={{ type: ref.type, key: key as string | number }}>{content}</RefLink>
+      return <RefLink record={{ type: ref.type, key: key as string | number }} className="whitespace-nowrap">{content}</RefLink>  // never broken (SMP-1030)
     },
   }
 }
@@ -332,6 +332,33 @@ function QueryTableView<T>({
 
   // The footer: each visible summed column's total over the whole filtered
   // result (one line per currency); the first column says what the row is.
+  // A column's filter-icon button: one of its header tools (faint, shown with them), or — searched — a header mark,
+  // always there, solid, named by its search.
+  const searchMark = (id: string, f: FieldMeta, searched: Filter[]) => {
+    const words = searched.map((x) => filterText(x, f)).join('; ')
+    return (
+      <button type="button" data-column-search={id} aria-label={searched.length ? `Edit search: ${words}` : `Search ${f.label}`}
+        title={searched.length ? words : `Search ${f.label}`}
+        onClick={(e) => { e.stopPropagation(); e.currentTarget.focus(); setFieldSearch({ field: id, at: 'column' }) }}  // focused: it gets it back (Safari does not focus a clicked button)
+        onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} draggable={false}
+        className={cn('inline-flex h-6 w-6 items-center justify-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
+          searched.length ? 'text-primary-700' : 'text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800')}>
+        <FilterIcon aria-hidden className="h-3 w-3" fill={searched.length ? 'currentColor' : 'none'} />
+      </button>
+    )
+  }
+
+  // A column's own search, opened from its filter icon (or its menu's Search), beside that icon.
+  const columnSearch = (id: string, f: FieldMeta, searched: Filter[], anchor: ReactNode) => (
+    <FieldSearch field={f} filters={searched} suggest={suggest}
+      open={fieldSearch?.field === id && fieldSearch.at === 'column'}
+      onOpenChange={(open) => setFieldSearch(open ? { field: id, at: 'column' } : null)}
+      onApply={(next) => change(setFieldFilters(spec, id, next))}
+      onAllFields={() => { setFieldSearch(null); setPanel({ open: true, focus: id }) }}>
+      {anchor}
+    </FieldSearch>
+  )
+
   const rowsCounted = (totals ?? []).reduce((n, t) => n + t.count, 0)
   const footer = totals && totals.length > 0 && visible.some((c) => summed.includes(columnId(c)))
     ? visible.map((c, i) => {
@@ -341,7 +368,7 @@ function QueryTableView<T>({
           {totals.filter((t) => id in t.sums).map((t) => <span key={t.currency ?? ''}>{formatSum(t.sums[id], t.currency)}</span>)}
         </span>
       }
-      return i === 0 ? <span className="text-neutral-600">Total · {rowsCounted} {rowsCounted === 1 ? 'row' : 'rows'}</span> : null
+      return i === 0 ? <span className="whitespace-nowrap text-neutral-600">Total · {rowsCounted} {rowsCounted === 1 ? 'row' : 'rows'}</span> : null
     })
     : undefined
 
@@ -400,31 +427,17 @@ function QueryTableView<T>({
               lock={{ locked: lockedIds.includes(id), full: lockedCount >= MAX_LOCKED, max: MAX_LOCKED, onToggle: () => toggleLock(id) }}
             />
           ) : null
+          // The header's filter icon opens the column's own search (user 2026-11-26). Not searched: one of the header's
+          // tools, shown with them; searched: a header mark (headerMarks), always there. The search itself stays here, at
+          // the menu, whichever opens it (one per column, kept while the column becomes searched).
           if (!f || !panelFields.some((p) => p.name === id)) return menu
-          // The header's filter icon opens the column's own search (user 2026-11-26). Searched: always there, solid, named by
-          // its search (never a colour alone, #32 A). Not searched: faint, shown on the header's hover or keyboard focus (always
-          // on a touch screen). It never sorts or drags the column: it is a button of its own, and its clicks stop here.
-          const words = searched.map((x) => filterText(x, f)).join('; ')
-          const mark = (
-            <button type="button" data-column-search={id} aria-label={searched.length ? `Edit search: ${words}` : `Search ${f.label}`}
-              title={searched.length ? words : `Search ${f.label}`}
-              onClick={(e) => { e.stopPropagation(); e.currentTarget.focus(); setFieldSearch({ field: id, at: 'column' }) }}  // focused: it gets it back (Safari does not focus a clicked button)
-              onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} draggable={false}
-              className={cn('ml-1 inline-flex h-6 w-6 items-center justify-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
-                searched.length ? 'text-primary-700'
-                  : 'text-neutral-400 opacity-0 hover:text-neutral-700 group-hover/th:opacity-100 group-focus-within/th:opacity-100 pointer-coarse:opacity-100')}>
-              <FilterIcon aria-hidden className="h-3 w-3" fill={searched.length ? 'currentColor' : 'none'} />
-            </button>
-          )
-          return (
-            <FieldSearch field={f} filters={searched} suggest={suggest}
-              open={fieldSearch?.field === id && fieldSearch.at === 'column'}
-              onOpenChange={(open) => setFieldSearch(open ? { field: id, at: 'column' } : null)}
-              onApply={(next) => change(setFieldFilters(spec, id, next))}
-              onAllFields={() => { setFieldSearch(null); setPanel({ open: true, focus: id }) }}>
-              {menu}{mark}
-            </FieldSearch>
-          )
+          return columnSearch(id, f, searched, <>{menu}{searched.length === 0 && searchMark(id, f, searched)}</>)
+        }}
+        headerMarks={(id) => {
+          const f = fields.get(id)
+          const searched = (spec.filters ?? []).filter((x) => x.field === id)
+          // A lock is not a mark: no lock icon in the headers (user 2026-11-18); Lock / Unlock column is in the menu.
+          return f && searched.length > 0 && panelFields.some((p) => p.name === id) ? searchMark(id, f, searched) : null
         }}
         leadingHeader={meta ? (
           <ColumnChooser

@@ -72,8 +72,11 @@ export interface DataTableProps<T> {
   sort?: SortValue | SortValue[] | null
   sortable?: string[]
   onSortChange?: (sort: SortValue) => void
-  /** Rendered after a column's title (e.g. its menu). */
+  /** A column's tools (e.g. its menu, its search): shown with the header's other tools when it is pointed at or
+   *  focused, over its right side (the user, 2026-11-30: quiet headers). */
   headerAddon?: (columnId: string) => ReactNode
+  /** What is on for a column (e.g. its search): always shown after its title, as its sort arrow is. */
+  headerMarks?: (columnId: string) => ReactNode
   /** A narrow first header cell (e.g. the column chooser); its body cells stay empty. */
   leadingHeader?: ReactNode
   /** A row between the toolbar and the table (e.g. the active sort / filter chips). */
@@ -140,7 +143,7 @@ const FROZEN_EDGE = 'shadow-[inset_-1px_0_0_0_var(--color-neutral-200,#e5e7eb)]'
 
 export function DataTable<T>({
   columns, rows, rowKey, onRowClick, loading, fetching, stale, busyNow, highlight, fit, statusBar, errorMessage, onRetry, emptyTitle = 'Nothing here yet', emptyText, emptyAction,
-  sort, sortable = [], onSortChange, headerAddon, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
+  sort, sortable = [], onSortChange, headerAddon, headerMarks, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
   toolbar, pagination, ariaLabel, density = 'normal', footer, rowAttrs, expand, cardsBelow = 640, cardLines = 6, locked = 1, onFrozenChange,
 }: DataTableProps<T>) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -454,7 +457,7 @@ export function DataTable<T>({
                         data-frozen={frozenAt(hi) || undefined}
                         data-locked={hi < want ? (frozenAt(hi) ? 'frozen' : 'unfrozen') : undefined}
                         title={hi < want && !frozenAt(hi) ? `${frozenCount} of ${want} locked columns frozen: the window is too narrow` : undefined}
-                        className={cn(cellPad, 'group/th font-medium', frozenAt(hi) && cn('sticky z-[2] bg-neutral-50', edgeAt(hi) && FROZEN_EDGE),
+                        className={cn(cellPad, 'group/th relative whitespace-nowrap font-medium', frozenAt(hi) && cn('sticky z-[2] bg-neutral-50', edgeAt(hi) && FROZEN_EDGE),
                           dragging === h.column.id && 'opacity-40', dropOn === h.column.id && dragging !== h.column.id && 'shadow-[inset_2px_0_0_0_var(--color-primary-600,#0a7c7c)]')}
                         aria-sort={dir ? (dir === 'desc' ? 'descending' : 'ascending') : undefined}
                         onDragOver={onColumnMove ? (e) => { if (dragging) { e.preventDefault(); setDropOn(h.column.id) } } : undefined}
@@ -467,6 +470,9 @@ export function DataTable<T>({
                         } : undefined}
                         onDragEnd={onColumnMove ? () => { setDragging(null); setDropOn(null); onColumnDrag?.(null) } : undefined}
                       >
+                        {/* Quiet headers (the user, 2026-11-30): at rest a header is its title and what is on (the sort arrow, a
+                            search); its tools (the grip, sort up / down, the help, the menu) show when it is pointed at or
+                            focused, over its right side, so they take no width. A touch screen shows them in line, faint. */}
                         <span className="inline-flex items-center gap-1">
                           {onColumnMove && (
                             // The grip is what is dragged (a press on the sort button never starts a drag);
@@ -476,7 +482,7 @@ export function DataTable<T>({
                               aria-hidden
                               data-column-grip={h.column.id}
                               title={onColumnDrag ? 'Drag to move the column, or onto Grouping to group by it' : 'Drag to move the column'}
-                              className="-ml-1 cursor-grab text-neutral-300 hover:text-neutral-500 active:cursor-grabbing"
+                              className={cn('absolute left-0 top-1/2 -translate-y-1/2 cursor-grab text-neutral-300 hover:text-neutral-500 active:cursor-grabbing', QUIET)}
                               onDragStart={(e) => {
                                 e.dataTransfer.setData('text/x-column', h.column.id)
                                 e.dataTransfer.effectAllowed = 'move'
@@ -494,12 +500,27 @@ export function DataTable<T>({
                               onClick={() => onSortChange?.({ id: h.column.id, desc: dir === 'asc' })}
                             >
                               <Render def={h.column.columnDef.header} ctx={h.getContext()} />
-                              {dir === 'asc' ? <ArrowUp className="h-3 w-3" /> : dir === 'desc' ? <ArrowDown className="h-3 w-3" /> : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                              {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : dir === 'desc' ? <ArrowDown aria-hidden className="h-3 w-3" /> : null}
                               {priority > 0 && <sup className="text-[10px] text-neutral-500">{priority}</sup>}
                             </button>
                           ) : (
                             <Render def={h.column.columnDef.header} ctx={h.getContext()} />
                           )}
+                          {headerMarks?.(h.column.id)}
+                        </span>
+                        <span data-column-tools={h.column.id}
+                          className={cn('absolute right-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 pl-4 normal-case',
+                            'bg-[linear-gradient(to_right,transparent,var(--color-neutral-50,#f9fafb)_1rem)]', QUIET,
+                            'pointer-coarse:static pointer-coarse:ml-1 pointer-coarse:translate-y-0 pointer-coarse:bg-none pointer-coarse:pl-0')}>
+                          {canSort && (['asc', 'desc'] as const).map((d) => (
+                            <button key={d} type="button" aria-label={`Sort ${titleOf(h.column)} ${d === 'asc' ? 'ascending' : 'descending'}`}
+                              aria-pressed={dir === d} title={d === 'asc' ? 'Sort ascending' : 'Sort descending'}
+                              onClick={() => onSortChange?.({ id: h.column.id, desc: d === 'desc' })}
+                              className={cn('inline-flex h-6 w-6 items-center justify-center rounded hover:bg-neutral-200 hover:text-neutral-800',
+                                dir === d ? 'text-primary-700' : 'text-neutral-500')}>
+                              {d === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
+                            </button>
+                          ))}
                           {h.column.columnDef.meta?.help && <HelpTip id={h.column.columnDef.meta.help} />}
                           {headerAddon?.(h.column.id)}
                         </span>
@@ -624,6 +645,13 @@ function CompactPager({ page, pageSize, total, onPageChange }: { page: number; p
  *  was a new type, so the cell remounted and lost its state (an open
  *  Autocomplete closed when the list behind it refetched). Here the function
  *  is called inside one stable component instead: same cell, same state. */
+/** A header's tools: hidden at rest, shown when the header is pointed at or has the focus (a Tab reaches them), and
+ *  always on a touch screen (no pointing there). Faded, never removed: they stay in the tab order. */
+const QUIET = 'opacity-0 pointer-events-none group-hover/th:pointer-events-auto group-hover/th:opacity-100 group-focus-within/th:pointer-events-auto group-focus-within/th:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100'
+
+/** A column's title for a control's name ("Sort Order ref ascending"): its header when it is text, else its id. */
+const titleOf = (c: { id: string; columnDef: { header?: unknown } }) => (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id)
+
 function Render<C>({ def, ctx }: { def: unknown; ctx: C }) {
   const link = useContext(CellLinkContext)
   const content = <RenderDef def={def} ctx={ctx} />

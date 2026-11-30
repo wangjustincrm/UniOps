@@ -96,9 +96,9 @@ describe('QueryTable', () => {
   it('turns header clicks into spec.sort, only on sortable columns', () => {
     const onSpec = vi.fn()
     render(<Table onSpec={onSpec} />)
-    fireEvent.click(screen.getByRole('button', { name: /Code/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }))
     expect(onSpec).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, sort: [{ field: 'code', desc: false }] }))
-    fireEvent.click(screen.getByRole('button', { name: /Code/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }))
     expect(onSpec).toHaveBeenLastCalledWith(expect.objectContaining({ sort: [{ field: 'code', desc: true }] }))
     expect(screen.queryByRole('button', { name: /Note/ })).toBeNull()
   })
