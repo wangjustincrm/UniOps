@@ -265,6 +265,10 @@ class PaResponse(BaseModel):
     receipt_override_reason: str | None = None
     receipt_override_by: uuid.UUID | None = None
     current_step: CurrentStep | None = None
+    # A submitted settlement / deposit refund waits on Finance BP Confirmation
+    # (a confirm_settlement task, not an approval step): who holds it, worded
+    # like current_step.approver_name (ISS-0273). Detail endpoint only.
+    settlement_waiting_on: str | None = None
     agreement_id: uuid.UUID | None = None
     agreement_number: str | None = None
     # po | agreement | freight | direct (OA's oa_direct never reaches EPMS's endpoints)

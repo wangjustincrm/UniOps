@@ -1085,6 +1085,18 @@ async def get_pa(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload, tok
     await pa_crud.attach_direct_labels(db, [pa])
     # Who the current approval step is waiting on — see get_pr (ISS-0085).
     await enrich_current_step(db, "pa", [pa], token)
+    # A submitted settlement / deposit refund waits on Finance BP Confirmation
+    # (an open confirm_settlement task): name its holders as the approval
+    # steps do (ISS-0273).
+    pa.settlement_waiting_on = None
+    if pa.status == "submitted":
+        from app.crud.current_step import task_waiting_on
+        from app.models.task import Task
+        task = (await db.execute(select(Task).where(
+            Task.document_type == "pa", Task.document_id == pa.id,
+            Task.type == "confirm_settlement", Task.is_completed.is_(False),
+        ).order_by(Task.created_at.asc()).limit(1))).scalar_one_or_none()
+        pa.settlement_waiting_on = await task_waiting_on(db, task)
     return pa
 
 
@@ -1647,15 +1659,25 @@ async def return_deposit_refund(
 
 
 @router.get("/{pa_id}/events", response_model=list[ApprovalEventResponse])
-async def pa_approval_events(pa_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
+async def pa_approval_events(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
     pa = await pa_crud.get_by_id(db, pa_id)
     if _not_epms_pa(pa):
         raise HTTPException(status_code=404, detail="PA not found")
+    # The approval history belongs to the PA: same scope as GET /pa/{id}
+    # (ISS-0309, EPMS.md §1.3 — outside it 404, never 403).
+    await _require_pa_in_scope(db, user, pa)
     return await pa_crud.get_approval_events(db, pa_id)
 
 
 @router.get("/{pa_id}/workflow-steps")
-async def pa_workflow_steps(pa_id: uuid.UUID, user: CurrentUserPayload, token: BearerToken):
+async def pa_workflow_steps(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload,
+                            token: BearerToken):
+    # Same two checks as GET /pa/{id} before asking the approval engine
+    # (ISS-0309): a PA the caller cannot open answers 404 here too.
+    pa = await pa_crud.get_by_id(db, pa_id)
+    if _not_epms_pa(pa):
+        raise HTTPException(status_code=404, detail="PA not found")
+    await _require_pa_in_scope(db, user, pa)
     try:
         return await approval_client.get_workflow_steps("pa", str(pa_id), token)
     except LookupError as exc:

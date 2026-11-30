@@ -168,6 +168,8 @@ export interface ApiEvent {
   kind: ApprovalEventKind
   /** Why the step was skipped, marker stripped; set only when kind is skipped. */
   skip_reason?: string | null
+  /** Rebuilt by the PMS history import (its actor was reconstructed), ISS-0273. */
+  reconstructed?: boolean
 }
 
 export const prService = {

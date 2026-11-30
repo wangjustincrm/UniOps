@@ -29,6 +29,16 @@ SAME_APPROVER_MARKER = "Auto-approved (same approver"
 # so a PDF must not print the name and History must not show it.
 MACHINE_APPROVAL_MARKERS = (SKIP_MARKER, IMPORT_MARKER)
 
+# PMS migration: every event the import rebuilt from the old system carries this
+# prefix (scripts/import_pms/reconstruct.py RECON_TAG; workflow_view.IMPORTED_MARKER).
+# Its actor is the import's best guess, not a recorded one.
+RECONSTRUCTED_MARKER = "[reconstructed]"
+
+
+def is_reconstructed(comment: str | None) -> bool:
+    return (comment or "").startswith(RECONSTRUCTED_MARKER)
+
+
 EventKind = Literal["manual", "skipped", "imported", "same_approver"]
 
 

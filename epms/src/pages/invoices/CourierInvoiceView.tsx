@@ -25,6 +25,7 @@ import {
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { linkChoices, notOnThisInvoice } from './courierPending'
+import { otherPackages, trackingChangeNotice, trackingEdit } from './courierTracking'
 
 import { FileInput, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
 /** What would free an invoice from its PA, by the PA's status. Only a draft /
@@ -70,6 +71,9 @@ export function CourierInvoiceView({ id }: { id: string }) {
   const reopen = useReopenFreightInvoice(id)
   const del = useDeleteFreightInvoice(id)
   const [actionError, setActionError] = useState<string | null>(null)
+  // What a tracking-number change did to a line's shipment / cost center
+  // (ISS-0297), shown on that line until the page is left.
+  const [trackingNotes, setTrackingNotes] = useState<Record<string, string>>({})
 
   const confirmDlg = useConfirmDialog()
   const busy = updateLine.isPending || autoMatch.isPending || finalize.isPending || reopen.isPending || del.isPending
@@ -101,9 +105,29 @@ export function CourierInvoiceView({ id }: { id: string }) {
     p.catch((e) => setActionError(errorMessage(e, fallback)))
   }
 
+  const setNote = (lineId: string, note: string | null) =>
+    setTrackingNotes((m) => {
+      const next = { ...m }
+      if (note) next[lineId] = note
+      else delete next[lineId]
+      return next
+    })
+
   const patchLine = (line: FreightLine, body: FreightLineUpdateBody) => {
     if (busy) return
-    run(updateLine.mutateAsync({ lineId: line.id, body }), 'Could not update the line')
+    const saving = updateLine.mutateAsync({ lineId: line.id, body })
+    if ('tracking_no' in body || 'package_tracking_nos' in body) {
+      // The server matches the line again by its new number (ISS-0297): say
+      // on the line when that moved it to another shipment or cost center.
+      saving.then((res) => {
+        const after = res.lines.find((x) => x.id === line.id)
+        setNote(line.id, after ? trackingChangeNotice(line, after) : null)
+      }, () => {})
+    } else if ('cost_center_id' in body) {
+      // The matcher chose the cost center: the notice has been read.
+      saving.then(() => setNote(line.id, null), () => {})
+    }
+    run(saving, 'Could not update the line')
   }
 
   const handleAutoMatch = () => { if (!busy) run(autoMatch.mutateAsync(), 'Auto-match failed') }
@@ -212,7 +236,9 @@ export function CourierInvoiceView({ id }: { id: string }) {
               <Table density="compact">
                 <THead>
                   <Tr>
-                    {['#', 'Type', 'Tracking No', 'Date', 'Description / Ref', 'Amount', 'Tax', 'Match', 'Cost Center'].map((h) => (
+                    {/* The date sits under the type, and the inputs are kept narrow, so the
+                        matching view fits its card at desktop width (ISS-0310). */}
+                    {['#', 'Type / Date', 'Tracking No', 'Description / Ref', 'Amount', 'Tax', 'Match', 'Cost Center'].map((h) => (
                       <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax'].includes(h) && 'text-right')}>{h}</Th>
                     ))}
                   </Tr>
@@ -221,12 +247,13 @@ export function CourierInvoiceView({ id }: { id: string }) {
                   {inv.lines.map((l, i) => (
                     <LineRow key={l.id} line={l} index={i + 1} inv={inv} editable={editable} busy={busy}
                       anchors={anchors} lineNo={lineNo} pending={pending}
-                      costCenters={costCenters} departments={departments} onPatch={patchLine} />
+                      costCenters={costCenters} departments={departments} onPatch={patchLine}
+                      notice={trackingNotes[l.id]} />
                   ))}
                 </TBody>
                 <TFoot>
                   <Tr className="border-t-2 bg-surface-subtle text-xs font-semibold">
-                    <Td align="right" colSpan={5} className="text-fg-muted">Lines total</Td>
+                    <Td align="right" colSpan={4} className="text-fg-muted">Lines total</Td>
                     <Td className={cn('px-3 py-2 text-right font-mono', amountGap !== 0 && 'text-danger-fg')}>{formatAmount(num(inv.lines_amount_total), ccy)}</Td>
                     <Td className={cn('px-3 py-2 text-right font-mono', taxGap !== 0 && 'text-danger-fg')}>{formatAmount(num(inv.lines_tax_total), ccy)}</Td>
                     <Td colSpan={2} className="text-fg-muted">
@@ -360,7 +387,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 // ─── One charge line ──────────────────────────────────────────────────────────
 
 function LineRow({
-  line: l, index, inv, editable, busy, anchors, lineNo, pending, costCenters, departments, onPatch,
+  line: l, index, inv, editable, busy, anchors, lineNo, pending, costCenters, departments, onPatch, notice,
 }: {
   line: FreightLine
   index: number
@@ -373,6 +400,8 @@ function LineRow({
   costCenters: Parameters<typeof CostCenterSelect>[0]['costCenters']
   departments: Parameters<typeof CostCenterSelect>[0]['departments']
   onPatch: (line: FreightLine, body: FreightLineUpdateBody) => void
+  /** What the last tracking-number change did to this line (ISS-0297). */
+  notice?: string
 }) {
   const ccy = inv.currency
   const [amount, setAmount] = useState(String(l.amount))
@@ -381,6 +410,13 @@ function LineRow({
   // PATCH the whole invoice is re-rendered from the response).
   useEffect(() => { setAmount(String(l.amount)) }, [l.amount])
   useEffect(() => { setTax(String(l.tax_amount)) }, [l.tax_amount])
+  // Tracking numbers (FRT-007): the lead number and the line's other package
+  // numbers, saved together on blur like the amount and tax.
+  const savedOthers = otherPackages(l).join(', ')
+  const [trk, setTrk] = useState(l.tracking_no ?? '')
+  const [pkgs, setPkgs] = useState(savedOthers)
+  useEffect(() => { setTrk(l.tracking_no ?? '') }, [l.tracking_no])
+  useEffect(() => { setPkgs(savedOthers) }, [savedOthers])
 
   const commit = (field: 'amount' | 'tax_amount', raw: string) => {
     const v = Number(raw)
@@ -391,6 +427,16 @@ function LineRow({
     }
     if (cents(v) === cents(cur)) return
     onPatch(l, field === 'amount' ? { amount: v } : { tax_amount: v })
+  }
+
+  const commitTracking = () => {
+    const body = trackingEdit(l, trk, pkgs)
+    if (!body) {
+      setTrk(l.tracking_no ?? '')
+      setPkgs(savedOthers)
+      return
+    }
+    onPatch(l, body)
   }
 
   const others = l.package_tracking_nos.filter((p) => p !== l.tracking_no)
@@ -406,13 +452,31 @@ function LineRow({
   return (
     <Tr className={cn('border-b border-line-subtle last:border-0 align-top', needsAttention && editable && 'bg-warning-50/40')}>
       <Td className="text-xs text-fg-muted">{index}</Td>
-      <Td className="text-xs text-fg-secondary">{CHARGE_TYPE_LABEL[l.charge_type] ?? l.charge_type}</Td>
-      <Td>
-        <span className="font-mono text-xs text-fg">{l.tracking_no ?? '—'}</span>
-        {others.length > 0 && <div className="font-mono text-2xs text-fg-muted">+ {others.join(', ')}</div>}
+      <Td className="text-xs text-fg-secondary">
+        {CHARGE_TYPE_LABEL[l.charge_type] ?? l.charge_type}
+        <div className="mt-0.5 whitespace-nowrap text-2xs text-fg-muted">{formatDate(l.ship_date)}</div>
       </Td>
-      <Td className="text-xs text-fg-secondary whitespace-nowrap">{formatDate(l.ship_date)}</Td>
-      <Td className="text-xs max-w-xs">
+      <Td>
+        {editable ? (
+          <div className="flex flex-col gap-1">
+            <Input value={trk} disabled={busy} placeholder="Tracking no"
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setTrk(e.target.value)}
+              onBlur={commitTracking}
+              inputSize="sm" className="w-36 font-mono" aria-label={`Line ${index} tracking number`} />
+            <Input value={pkgs} disabled={busy} placeholder="Other packages"
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setPkgs(e.target.value)}
+              onBlur={commitTracking}
+              inputSize="sm" className="w-36 font-mono" aria-label={`Line ${index} other packages`}
+              title="Other package numbers of this line, comma separated" />
+          </div>
+        ) : (
+          <>
+            <span className="font-mono text-xs text-fg">{l.tracking_no ?? '—'}</span>
+            {others.length > 0 && <div className="font-mono text-2xs text-fg-muted">+ {others.join(', ')}</div>}
+          </>
+        )}
+      </Td>
+      <Td className="text-xs max-w-36">
         <div className="text-fg-secondary">{l.description ?? '—'}</div>
         {l.reference && <div className="text-2xs text-fg-muted">Ref {l.reference}</div>}
       </Td>
@@ -421,7 +485,7 @@ function LineRow({
           <Input type="number" step="0.01" value={amount} disabled={busy}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setAmount(e.target.value)}
             onBlur={(e) => commit('amount', e.target.value)}
-            className={cn(INPUT_SM_CLS, 'w-24 text-right font-mono')} />
+            className={cn(INPUT_SM_CLS, 'w-20 text-right font-mono')} />
         ) : <span className="font-mono text-xs">{formatAmount(num(l.amount), ccy)}</span>}
       </Td>
       <Td align="right">
@@ -429,11 +493,13 @@ function LineRow({
           <Input type="number" step="0.01" value={tax} disabled={busy}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setTax(e.target.value)}
             onBlur={(e) => commit('tax_amount', e.target.value)}
-            className={cn(INPUT_SM_CLS, 'w-20 text-right font-mono')} />
+            className={cn(INPUT_SM_CLS, 'w-16 text-right font-mono')} />
         ) : <span className="font-mono text-xs">{formatAmount(num(l.tax_amount), ccy)}</span>}
       </Td>
       <Td>
-        <MatchBadge status={l.match_status} previouslyBilledOn={l.previously_billed_on} />
+        <MatchBadge status={l.match_status} previouslyBilledOn={l.previously_billed_on}
+          // Only the long Billed before label wraps, so the table fits its card (ISS-0310).
+          className={l.match_status === 'duplicate_billing' ? 'whitespace-normal' : undefined} />
         {l.linked_line_id && <div className="mt-1 text-2xs text-fg-muted">Follows line #{lineNo.get(l.linked_line_id) ?? '?'}</div>}
         {l.shipment_project_info && (
           <div className="mt-1 max-w-48 text-2xs text-fg-secondary">
@@ -456,7 +522,7 @@ function LineRow({
           </Button>
         )}
       </Td>
-      <Td className="min-w-56">
+      <Td className="min-w-44">
         {editable ? (
           <div className="flex flex-col gap-1.5">
             <CostCenterSelect
@@ -496,6 +562,9 @@ function LineRow({
             <div className="text-fg">{l.cost_center_code ? `${l.cost_center_code} — ${l.cost_center_name ?? ''}` : '—'}</div>
             <div className="text-2xs text-fg-muted">{l.department_name ?? ''}</div>
           </div>
+        )}
+        {notice && (
+          <p role="status" className="mt-1.5 max-w-64 text-2xs text-warning-fg">{notice}</p>
         )}
       </Td>
     </Tr>

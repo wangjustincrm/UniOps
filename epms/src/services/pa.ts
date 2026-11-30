@@ -153,6 +153,8 @@ export interface ApiPa {
   created_at: string
   updated_at: string
   current_step?: CurrentStep | null
+  /** Who a submitted settlement / deposit refund waits on at Finance BP Confirmation (ISS-0273). */
+  settlement_waiting_on?: string | null
   /** The payment date Finance entered (YYYY-MM-DD, a plain date); null until
    *  paid. Not updated_at, which any later write moves. */
   paid_on?: string | null

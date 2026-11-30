@@ -626,7 +626,8 @@ export default function PaDetailPage() {
   const zeroCashSteps = [
     ...(pa.status === 'submitted' ? [{
       label: 'Finance BP Confirmation',
-      actor: undefined as string | undefined,
+      // Who holds it, as the other waiting steps name their holders (ISS-0273).
+      actor: (pa.settlement_waiting_on ?? undefined) as string | undefined,
       date: undefined as string | undefined,
       note: 'Prepaid more than the final value — no payment; confirm the credit note.' as string | undefined,
       status: 'active' as const,

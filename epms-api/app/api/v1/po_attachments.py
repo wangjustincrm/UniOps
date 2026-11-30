@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from app.core.access_scope import role_holder_ids
+from app.core.access_scope import build_scope, is_po_visible, role_holder_ids
 from app.core.config import settings
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.crud.po import get_by_id as get_po
@@ -59,8 +59,28 @@ def _meta(att: PoAttachment) -> AttachmentMeta:
     )
 
 
+async def _po_in_scope(db, user: dict, po_id: uuid.UUID, *, creator_too: bool = False):
+    """The PO, when the caller may open it — the row scope GET /po/{id} applies
+    (is_po_visible over build_scope, which also admits the PO's sign-off
+    signatories). EPMS.md §1.3: outside it is 404, never 403, so existence
+    cannot be inferred (ISS-0309). Nobody who can open the PO loses anything.
+
+    ``creator_too`` (upload only) keeps the PO's own creator able to add files
+    to it as before: New PO saves the PO, then uploads the files picked on the
+    form, then submits."""
+    po = await get_po(db, po_id)
+    if po is None:
+        raise HTTPException(status_code=404, detail="PO not found")
+    if creator_too and po.created_by == uuid.UUID(user["sub"]):
+        return po
+    if not await is_po_visible(db, po_id, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PO not found")
+    return po
+
+
 @router.get("", response_model=list[AttachmentMeta])
-async def list_attachments(po_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
+async def list_attachments(po_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    await _po_in_scope(db, user, po_id)
     result = await db.execute(
         select(PoAttachment).where(PoAttachment.po_id == po_id).order_by(PoAttachment.created_at)
     )
@@ -72,9 +92,7 @@ async def upload_attachment(
     po_id: uuid.UUID, file: UploadFile,
     db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
-    po = await get_po(db, po_id)
-    if po is None:
-        raise HTTPException(status_code=404, detail="PO not found")
+    await _po_in_scope(db, user, po_id, creator_too=True)
     data = await file.read()
     if len(data) > MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File exceeds 25 MB limit")
@@ -108,9 +126,7 @@ async def regenerate_pdf(
     the live approval action (e.g. PMS-imported POs), or refreshes it after a
     template/logo change. Replaces any existing ``<number>.pdf`` attachment.
     """
-    po = await get_po(db, po_id)
-    if po is None:
-        raise HTTPException(status_code=404, detail="PO not found")
+    po = await _po_in_scope(db, user, po_id)
     if po.status not in _PDF_STATUSES:
         raise HTTPException(
             status_code=409,
@@ -178,8 +194,9 @@ async def regenerate_pdf(
 @router.get("/{att_id}/download")
 async def download_attachment(
     po_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _po_in_scope(db, user, po_id)
     result = await db.execute(
         select(PoAttachment).where(PoAttachment.id == att_id, PoAttachment.po_id == po_id)
     )
@@ -199,8 +216,9 @@ async def download_attachment(
 @router.delete("/{att_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_attachment(
     po_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _po_in_scope(db, user, po_id)
     result = await db.execute(
         select(PoAttachment).where(PoAttachment.id == att_id, PoAttachment.po_id == po_id)
     )

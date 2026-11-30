@@ -602,34 +602,7 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
             continue
         ln.shipment_id, ln.linked_line_id = None, None
         if ln.charge_type in ("shipment", "adjustment") and ln.package_tracking_nos:
-            hits = [shipments[n] for n in ln.package_tracking_nos if n in shipments]
-            if ln.charge_type == "adjustment":
-                # "An adjustment follows its shipment wherever it was billed"
-                # (FRT-006) — also when that is a shipment line of this very
-                # invoice; it never takes the shipment away from that line.
-                hit = hits[0] if hits else None
-            else:
-                hit = next((s for s in hits if s.id not in claimed), None)
-            if hit is None:
-                ln.cost_center_id, ln.match_status = None, "unregistered"
-                if ln.charge_type == "adjustment":
-                    ln.match_status = "unmatched"
-            elif hit.status == "pending" or ln.charge_type == "adjustment" or \
-                    await _billed_only_by(db, hit.id, inv.id):
-                # An adjustment follows the original shipment wherever it was billed.
-                # A project shipment has no cost center: pre-fill the project
-                # one and leave the line for the matcher to confirm (FRT-019).
-                if hit.is_project:
-                    ln.shipment_id, ln.cost_center_id, ln.match_status = hit.id, project_cc, "project"
-                else:
-                    ln.shipment_id, ln.cost_center_id, ln.match_status = hit.id, hit.cost_center_id, "auto"
-                if ln.charge_type == "shipment":
-                    claimed.add(hit.id)
-            else:
-                ln.shipment_id = hit.id
-                ln.cost_center_id = project_cc if hit.is_project else hit.cost_center_id
-                ln.match_status = "duplicate_billing"
-                claimed.add(hit.id)
+            await _match_by_numbers(db, inv.id, ln, shipments, claimed, project_cc)
             if ln.charge_type == "shipment" and ln.cost_center_id:
                 by_date[ln.ship_date].append(ln)
         elif ln.charge_type in ("shipment", "adjustment"):
@@ -652,6 +625,45 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
         else:
             ln.cost_center_id, ln.match_status = None, "unmatched"
     await db.flush()
+
+
+async def _match_by_numbers(db: AsyncSession, invoice_id: uuid.UUID, ln: FreightInvoiceLine,
+                            shipments: dict, claimed: set, project_cc) -> list:
+    """Match one shipment / adjustment line by its package numbers (design §6,
+    FRT-006): the rule Auto-match applies to every line, and an edit of a
+    line's tracking numbers applies to that line (ISS-0297). `shipments` maps
+    a tracking number to the carrier's non-void shipment; `claimed` holds the
+    shipments other shipment lines already have. Sets the line's shipment,
+    cost center and match status; returns the shipments its numbers hit."""
+    hits = [shipments[n] for n in ln.package_tracking_nos if n in shipments]
+    if ln.charge_type == "adjustment":
+        # "An adjustment follows its shipment wherever it was billed"
+        # (FRT-006) — also when that is a shipment line of this very
+        # invoice; it never takes the shipment away from that line.
+        hit = hits[0] if hits else None
+    else:
+        hit = next((s for s in hits if s.id not in claimed), None)
+    if hit is None:
+        ln.cost_center_id, ln.match_status = None, "unregistered"
+        if ln.charge_type == "adjustment":
+            ln.match_status = "unmatched"
+    elif hit.status == "pending" or ln.charge_type == "adjustment" or \
+            await _billed_only_by(db, hit.id, invoice_id):
+        # An adjustment follows the original shipment wherever it was billed.
+        # A project shipment has no cost center: pre-fill the project
+        # one and leave the line for the matcher to confirm (FRT-019).
+        if hit.is_project:
+            ln.shipment_id, ln.cost_center_id, ln.match_status = hit.id, project_cc, "project"
+        else:
+            ln.shipment_id, ln.cost_center_id, ln.match_status = hit.id, hit.cost_center_id, "auto"
+        if ln.charge_type == "shipment":
+            claimed.add(hit.id)
+    else:
+        ln.shipment_id = hit.id
+        ln.cost_center_id = project_cc if hit.is_project else hit.cost_center_id
+        ln.match_status = "duplicate_billing"
+        claimed.add(hit.id)
+    return hits
 
 
 async def _billed_only_by(db: AsyncSession, shipment_id: uuid.UUID, invoice_id: uuid.UUID) -> bool:
@@ -761,7 +773,9 @@ async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, pa
         ln.tax_amount = _q2(data["tax_amount"])
     if data.get("amount") is not None:
         ln.amount = _q2(data["amount"])
+    renumbered = False
     if data.get("tracking_no") is not None or data.get("package_tracking_nos") is not None:
+        old_numbers = set(ln.package_tracking_nos or [])
         lead = normalize_tracking(data.get("tracking_no")) if data.get("tracking_no") is not None \
             else ln.tracking_no
         pkgs = [p for p in (normalize_tracking(x) for x in (data.get("package_tracking_nos")
@@ -769,21 +783,68 @@ async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, pa
         if lead and lead not in pkgs:
             pkgs.insert(0, lead)
         ln.tracking_no, ln.package_tracking_nos = lead, pkgs
-    # Linking a project shipment only pre-fills its cost center — it still
-    # waits for the matcher to confirm (any cost_center_id sent confirms).
-    # Editing only the amount / tax of such a line does not confirm it either.
-    if data.get("cost_center_id") or ln.shipment_id is None:
-        still_project = False
-    elif data.get("shipment_id"):
-        still_project = (await db.get(FreightShipment, ln.shipment_id)).is_project
+        # A shipment / adjustment line whose numbers changed follows its new
+        # numbers (ISS-0297) — unless the same request links a shipment by hand.
+        renumbered = (ln.charge_type in ("shipment", "adjustment") and set(pkgs) != old_numbers
+                      and not data.get("shipment_id") and not data.get("clear_shipment"))
+    if renumbered:
+        await _rematch_renumbered_line(db, inv, ln)
+        if data.get("cost_center_id"):
+            # A cost center sent with the new numbers is the matcher's decision.
+            ln.cost_center_id, ln.match_status = data["cost_center_id"], "manual"
     else:
-        still_project = was_project
-    ln.match_status = "project" if still_project else "manual"
-    # Lines that follow this one (pickups linked to it) follow its cost centre.
-    for follower in (await db.execute(select(FreightInvoiceLine).where(
-            FreightInvoiceLine.linked_line_id == ln.id))).scalars():
-        follower.cost_center_id = ln.cost_center_id
+        # Linking a project shipment only pre-fills its cost center — it still
+        # waits for the matcher to confirm (any cost_center_id sent confirms).
+        # Editing only the amount / tax of such a line does not confirm it either.
+        if data.get("cost_center_id") or ln.shipment_id is None:
+            still_project = False
+        elif data.get("shipment_id"):
+            still_project = (await db.get(FreightShipment, ln.shipment_id)).is_project
+        else:
+            still_project = was_project
+        ln.match_status = "project" if still_project else "manual"
+    # Lines that follow this one (pickups linked to it) follow its cost centre —
+    # not to "none" when new numbers left the line without one (ISS-0297): they
+    # follow again once a cost center is chosen for it.
+    if not (renumbered and ln.cost_center_id is None):
+        for follower in (await db.execute(select(FreightInvoiceLine).where(
+                FreightInvoiceLine.linked_line_id == ln.id))).scalars():
+            follower.cost_center_id = ln.cost_center_id
     await db.flush()
+
+
+async def _rematch_renumbered_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine) -> None:
+    """ISS-0297: after its tracking numbers change, a shipment / adjustment line
+    is matched again by its new numbers with Auto-match's own rule
+    (_match_by_numbers, FRT-006): the shipment of the new number and its cost
+    center, Billed before, project or Not registered — so the shipment of the
+    old number is no longer billed by it. A shipment that another shipment line
+    of this invoice already has is refused, as for a manual link (ISS-0294)."""
+    lines = await _lines(db, inv.id)
+    shipments: dict = {}
+    if ln.package_tracking_nos:
+        for s in (await db.execute(select(FreightShipment).where(
+                FreightShipment.carrier_id == inv.freight_carrier_id,
+                FreightShipment.tracking_no.in_(ln.package_tracking_nos),
+                FreightShipment.status != "void"))).scalars():
+            shipments[s.tracking_no] = s
+    others = [(n, o) for n, o in enumerate(lines, 1)
+              if o.id != ln.id and o.charge_type == "shipment" and o.shipment_id]
+    claimed = {o.shipment_id for _, o in others}
+    if ln.charge_type == "shipment":
+        hits = [shipments[n] for n in ln.package_tracking_nos if n in shipments]
+        if hits and all(s.id in claimed for s in hits):
+            s = hits[0]
+            n, other = next((n, o) for n, o in others if o.shipment_id == s.id)
+            raise FreightError(
+                422, f"Shipment {s.tracking_no} is already matched to line #{n} "
+                     f"({other.tracking_no or 'no tracking number'}) of this invoice. "
+                     f"A shipment is billed by one shipment line only.")
+    ln.shipment_id = None
+    if ln.package_tracking_nos:
+        await _match_by_numbers(db, inv.id, ln, shipments, claimed, await project_cost_center_id(db))
+    else:
+        ln.cost_center_id, ln.match_status = None, "unmatched"
 
 
 async def finalize_blockers(db: AsyncSession, inv: Invoice, lines: list[FreightInvoiceLine]) -> list[str]:

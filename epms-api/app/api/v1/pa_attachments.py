@@ -56,8 +56,22 @@ async def _pa_in_scope(db, user: dict, pa_id: uuid.UUID):
     return pa
 
 
+async def _pa_readable(db, user: dict, pa_id: uuid.UUID):
+    """The PA, when GET /pa/{id} would show it to the caller: the same two
+    checks get_pa makes (a row that is not EPMS's, then is_pa_visible over
+    build_scope), 404 "PA not found" otherwise. Used by the read endpoints
+    below so a PA's files are listed / downloaded only by those who can open
+    it (ISS-0309, EPMS.md §1.3)."""
+    from app.api.v1.pa import _not_epms_pa
+    pa = await get_pa(db, pa_id)
+    if _not_epms_pa(pa) or not await is_pa_visible(db, pa, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PA not found")
+    return pa
+
+
 @router.get("", response_model=list[AttachmentMeta])
-async def list_attachments(pa_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
+async def list_attachments(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    await _pa_readable(db, user, pa_id)
     result = await db.execute(
         select(PaAttachment).where(PaAttachment.pa_id == pa_id).order_by(PaAttachment.created_at)
     )
@@ -151,8 +165,9 @@ async def regenerate_pdf(
 @router.get("/{att_id}/download")
 async def download_attachment(
     pa_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _pa_readable(db, user, pa_id)
     result = await db.execute(
         select(PaAttachment).where(PaAttachment.id == att_id, PaAttachment.pa_id == pa_id)
     )

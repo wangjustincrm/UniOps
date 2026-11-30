@@ -71,16 +71,33 @@ async def test_po_workflow_steps_proxies(admin_client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_pa_workflow_steps_proxies(admin_client, monkeypatch):
-    """Happy path: PA endpoint forwards doc_type='pa' to engine."""
+async def test_pa_workflow_steps_proxies(admin_client, test_engine, monkeypatch):
+    """Happy path: PA endpoint forwards doc_type='pa' to engine. Since ISS-0309
+    it first makes GET /pa/{id}'s checks, so the PA has to exist."""
+    from tests.test_doc_attachment_scope import _world
+    pa_id = (await _world(test_engine))["ids"]["pa"]
+
     async def fake(doc_type, doc_id, token):
         assert doc_type == "pa"
         return _STEPS
 
     monkeypatch.setattr("app.api.v1.pa.approval_client.get_workflow_steps", fake)
-    resp = await admin_client.get(_PA_URL)
+    resp = await admin_client.get(f"/api/v1/pa/{pa_id}/workflow-steps")
     assert resp.status_code == 200
     assert resp.json()[0]["id"] == "dept_manager"
+
+
+@pytest.mark.asyncio
+async def test_pa_workflow_steps_unknown_pa_404(admin_client, monkeypatch):
+    """A PA id EPMS does not have answers 404 "PA not found", as GET /pa/{id}
+    does (ISS-0309), without asking the engine."""
+    async def fake(doc_type, doc_id, token):
+        raise AssertionError("engine must not be asked")
+
+    monkeypatch.setattr("app.api.v1.pa.approval_client.get_workflow_steps", fake)
+    resp = await admin_client.get(_PA_URL)
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "PA not found"
 
 
 # ── Module import smoke test ──────────────────────────────────────────────────

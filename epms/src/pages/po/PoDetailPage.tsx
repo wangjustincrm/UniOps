@@ -37,6 +37,7 @@ import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
 import { canWithdrawDocument } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
+import { poCreatorLabel } from '@/lib/poTimeline'
 
 import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
@@ -82,14 +83,16 @@ const GR_STATUS_DOC: Record<GrStatus, DocumentStatus> = {
 function buildWorkflowSteps(
   nodes: WorkflowNodeDef[], status: string, stepIdx: number, events: ApiEvent[] = [],
   currentStep?: CurrentStep | null,
+  creator?: { name?: string | null; fromNc?: boolean },
 ): ApprovalStep[] {
+  // The creation step names who created the PO (product decision 18/11/2026,
+  // ISS-0273), as the PR / PA / agreement timelines do. A PO mirrored from NC
+  // reads "NC import"; a PO from the PMS history import keeps the role only —
+  // its creator was reconstructed, not recorded (its approvals are 'imported').
   const created: ApprovalStep = {
     id: 'created',
     role: 'Procurement Officer',
-    // Per product decision the Procurement Officer creation step shows the role
-    // only, no name (imported POs carry no reliable creator). Later workflow
-    // steps still show their actor.
-    actorName: undefined,
+    actorName: poCreatorLabel(creator, events),
     status: 'completed',
     action: 'Created',
     channel: 'Web',
@@ -627,7 +630,8 @@ export default function PoDetailPage() {
     )
   }
 
-  const approvalSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step)
+  const approvalSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step,
+    { name: po.created_by_name, fromNc: po.source === 'nc' })
   // Mirrors the PDF: the Sample column only appears when some line carries one,
   // so POs without samples keep their existing layout.
   const showSample = po.line_items.some((li) => li.sample)

@@ -67,25 +67,27 @@ export function ProjectBadge({ className }: { className?: string }) {
   )
 }
 
-export function MatchBadge({ status, previouslyBilledOn }: { status: MatchStatus | string; previouslyBilledOn?: string | null }) {
+/** `className` lets a narrow column wrap a long label, e.g. the courier invoice
+ *  table, which must fit its card (ISS-0310). */
+export function MatchBadge({ status, previouslyBilledOn, className }: { status: MatchStatus | string; previouslyBilledOn?: string | null; className?: string }) {
   switch (status) {
     case 'auto':
-      return <Badge variant="success">Matched</Badge>
+      return <Badge variant="success" className={className}>Matched</Badge>
     case 'manual':
-      return <Badge variant="info">Set by hand</Badge>
+      return <Badge variant="info" className={className}>Set by hand</Badge>
     case 'default':
-      return <Badge variant="neutral">Carrier default</Badge>
+      return <Badge variant="neutral" className={className}>Carrier default</Badge>
     case 'unregistered':
-      return <Badge variant="warning">Not registered</Badge>
+      return <Badge variant="warning" className={className}>Not registered</Badge>
     case 'duplicate_billing':
       // Shown as the server sends it, e.g. "X, Z ($15.00)" — not a date (ISS-0294).
-      return <Badge variant="danger">{billedBeforeLabel(previouslyBilledOn)}</Badge>
+      return <Badge variant="danger" className={className}>{billedBeforeLabel(previouslyBilledOn)}</Badge>
     case 'unmatched':
-      return <Badge variant="warning">Needs a cost center</Badge>
+      return <Badge variant="warning" className={className}>Needs a cost center</Badge>
     case 'project':
-      return <Badge variant="warning">Project — confirm cost center</Badge>
+      return <Badge variant="warning" className={className}>Project — confirm cost center</Badge>
     default:
-      return <Badge variant="neutral">{status}</Badge>
+      return <Badge variant="neutral" className={className}>{status}</Badge>
   }
 }
 

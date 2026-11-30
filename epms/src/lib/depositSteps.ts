@@ -58,7 +58,7 @@ const lastEvent = (events: readonly ApiEvent[], action: string) =>
 
 /** The refund PA's steps after "PA Created & Submitted". */
 export function depositRefundSteps(
-  pa: Pick<ApiPa, 'status' | 'notes' | 'paid_on'>,
+  pa: Pick<ApiPa, 'status' | 'notes' | 'paid_on'> & Partial<Pick<ApiPa, 'settlement_waiting_on'>>,
   events: readonly ApiEvent[],
   /** The deposit PA, when loaded: who settled it is who confirmed. */
   deposit?: Pick<ApiPa, 'settled_by_name' | 'settled_at'> | null,
@@ -86,6 +86,8 @@ export function depositRefundSteps(
   } else {
     finance = {
       label: DEPOSIT_REFUND_FINANCE_STEP,
+      // Who holds Finance BP Confirmation, as other waiting steps name it (ISS-0273).
+      actor: pa.settlement_waiting_on ?? undefined,
       note: DEPOSIT_REFUND_WAITING_NOTE,
       status: 'active',
     }
