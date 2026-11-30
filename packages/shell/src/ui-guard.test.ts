@@ -101,6 +101,20 @@ describe('ui-guard ratchet', () => {
     expect(hit('<p className="rounded bg-warning-soft px-2 py-1 text-2xs">note</p>')).toBe(0)
     expect(hit('<Badge variant="danger" size="sm">NC only</Badge>')).toBe(0)
   })
+  it('hand-accent-fill: bg-primary-600/700 with text-white in one class string, either order; not tints or tokens', async () => {
+    const guard = await import(/* @vite-ignore */ guardPath)
+    const hit = (src: string) => src.match(guard.METRICS['hand-accent-fill'])?.length ?? 0
+    expect(hit('<Link className="rounded-lg bg-primary-600 px-4 py-2 text-white hover:bg-primary-700">New</Link>')).toBe(1)
+    expect(hit("<span className={cn('x', on && 'text-white ring-4 bg-primary-700')}>1</span>")).toBe(1)
+    expect(hit('className="gap-1.5 bg-primary-600 hover:bg-primary-700 text-white"')).toBe(1)
+    expect(hit('className={`rounded ${x} bg-primary-700 text-white`}')).toBe(1)
+    // not hand fills
+    expect(hit('<span className="rounded-full bg-primary-700/10 text-primary-700">x</span>')).toBe(0)
+    expect(hit('<div className="bg-primary-700/70 text-white">x</div>')).toBe(0)
+    expect(hit('<div className="rounded-xl bg-primary-700 px-3">x</div><p className="text-white">y</p>')).toBe(0)
+    expect(hit('<Link className="bg-accent-fill text-fg-on-accent-fill hover:bg-accent-fill-hover">New</Link>')).toBe(0)
+    expect(hit('<span className="bg-primary-600 text-white-ish">x</span>')).toBe(0)
+  })
   it('a "/*" inside a string is not a comment (accept="image/*")', async () => {
     const guard = await import(/* @vite-ignore */ guardPath)
     const src = '<FileInput accept="image/*" />\n<button>x</button>\n/* gone */<input />'

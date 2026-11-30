@@ -82,6 +82,13 @@ export const METRICS = {
   // The same frame kept in a string constant (const panel = 'rounded-xl border bg-surface …').
   'card-chrome-string': new RegExp(
     String.raw`(['"\x60])(?=[^'"\x60\n]*?(?<![\w-])rounded-(?:md|lg|xl|2xl)(?![\w-]))(?=[^'"\x60\n]*?(?<![\w-])border(?![\w-]))(?=[^'"\x60\n]*?(?<![\w-])bg-surface(?![\w-]))(?![^'"\x60\n]*?(?<![\w-])(?:shadow-(?:md|lg|xl|2xl)|border-(?:dashed|line-strong|warning-line|success-line|danger-line|info-line|primary-\d+))(?![\w-]))[^'"\x60\n]*\1`, 'g'),
+  // A filled accent drawn by hand: one class string holding bg-primary-600/700 and
+  // text-white, in either order (a dark "+ New" link, a step number, a count bubble).
+  // It ignores the theme (Fresh shows it as dark teal, ISS-0302). Use <Button> or
+  // bg-accent-fill / hover:bg-accent-fill-hover / text-fg-on-accent-fill.
+  // Tints with an opacity (bg-primary-700/10) are not fills and do not count.
+  'hand-accent-fill': new RegExp(
+    String.raw`(['"\x60])(?=[^'"\x60\n]*?(?<![\w-])bg-primary-(?:600|700)(?![\w-]|\/\d))(?=[^'"\x60\n]*?(?<![\w-])text-white(?![\w-]|\/\d))[^'"\x60\n]*\1`, 'g'),
   // emoji as icons / decoration
   'emoji': /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2705}\u{274C}\u{2B06}\u{27A1}]/gu,
 }
