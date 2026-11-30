@@ -3,11 +3,12 @@ import {
   getCoreRowModel, useReactTable,
   type ColumnDef, type SortingState, type Updater,
 } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react'
+import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react'
 import { Button, Input, Pagination, Skeleton, SkeletonRow } from './shell'
 import { DropdownMenu } from './DropdownMenu'
 import { useElementWidth } from './useResponsive'
 import { HelpTip, TourMark, useTourStop } from '../help'
+import { ColumnHeader } from './ColumnHeader'
 import { cn } from '../lib/cn'
 import { CellLinkContext, RowRecordContext, type CellRef, type OwnRecord } from './cellLink'
 import { EmptyState, ErrorState } from './States'
@@ -77,6 +78,13 @@ export interface DataTableProps<T> {
   headerAddon?: (columnId: string) => ReactNode
   /** What is on for a column (e.g. its search): always shown after its title, as its sort arrow is. */
   headerMarks?: (columnId: string) => ReactNode
+  /** A sorted column's third state (none → ascending → descending → none): its sort removed. Absent: back to ascending. */
+  onSortClear?: (columnId: string) => void
+  /** Widths a person set, column id → content px (absent: the column fits its content). */
+  widths?: Record<string, number>
+  /** Given: columns can be resized (a header's right edge; ← → on it; double-click or Enter fits), the widths kept by
+   *  the caller (a list's view). */
+  onWidthsChange?: (widths: Record<string, number>) => void
   /** A narrow first header cell (e.g. the column chooser); its body cells stay empty. */
   leadingHeader?: ReactNode
   /** A row between the toolbar and the table (e.g. the active sort / filter chips). */
@@ -146,7 +154,7 @@ const FROZEN_EDGE = 'shadow-[inset_-1px_0_0_0_var(--color-neutral-200,#e5e7eb)]'
 
 export function DataTable<T>({
   columns, rows, rowKey, onRowClick, loading, fetching, stale, busyNow, highlight, fit, statusBar, errorMessage, onRetry, emptyTitle = 'Nothing here yet', emptyText, emptyAction,
-  sort, sortable = [], onSortChange, headerAddon, headerMarks, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
+  sort, sortable = [], onSortChange, onSortClear, widths, onWidthsChange, headerAddon, headerMarks, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
   toolbar, pagination, ariaLabel, density = 'normal', footer, rowAttrs, rowRecord, expand, cardsBelow = 640, cardLines = 6, locked = 1, onFrozenChange,
 }: DataTableProps<T>) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -161,6 +169,15 @@ export function DataTable<T>({
   const cards = cardsBelow !== false && width !== null && width > 0 && width < cardsBelow
   const cellPad = density === 'compact' ? 'px-2 py-1' : 'px-3 py-2'
   const [dragging, setDragging] = useState<string | null>(null)
+  // A column being resized: its width while the edge is dragged (kept by the caller once let go).
+  const [draft, setDraft] = useState<{ id: string; px: number } | null>(null)
+  const widthOf = (id: string): number | undefined => (draft?.id === id ? draft.px : widths?.[id])
+  const cycleSort = (id: string, dir: false | 'asc' | 'desc') => {
+    if (!onSortChange) return
+    if (dir === 'asc') onSortChange({ id, desc: true })
+    else if (dir === 'desc' && onSortClear) onSortClear(id)
+    else onSortChange({ id, desc: false })
+  }
   const [dropOn, setDropOn] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -454,81 +471,59 @@ export function DataTable<T>({
                     const dir = h.column.getIsSorted()
                     const priority = sorting.length > 1 ? sorting.findIndex((s) => s.id === h.column.id) + 1 : 0
                     return (
-                      <th
+                      <ColumnHeader
                         key={h.id}
-                        style={frozenStyle(hi)}
-                        data-col={h.column.id}
-                        data-frozen={frozenAt(hi) || undefined}
-                        data-locked={hi < want ? (frozenAt(hi) ? 'frozen' : 'unfrozen') : undefined}
-                        title={hi < want && !frozenAt(hi) ? `${frozenCount} of ${want} locked columns frozen: the window is too narrow` : undefined}
-                        className={cn(cellPad, 'group/th relative whitespace-nowrap font-medium', frozenAt(hi) && cn('sticky z-[2] bg-neutral-50', edgeAt(hi) && FROZEN_EDGE),
-                          dragging === h.column.id && 'opacity-40', dropOn === h.column.id && dragging !== h.column.id && 'shadow-[inset_2px_0_0_0_var(--color-primary-600,#0a7c7c)]')}
-                        aria-sort={dir ? (dir === 'desc' ? 'descending' : 'ascending') : undefined}
-                        onDragOver={onColumnMove ? (e) => { if (dragging) { e.preventDefault(); setDropOn(h.column.id) } } : undefined}
-                        onDragLeave={onColumnMove ? () => setDropOn((d) => (d === h.column.id ? null : d)) : undefined}
-                        onDrop={onColumnMove ? (e) => {
-                          e.preventDefault()
-                          const id = e.dataTransfer.getData('text/x-column') || dragging
-                          if (id && id !== h.column.id) onColumnMove(id, h.column.id)
-                          setDragging(null); setDropOn(null); onColumnDrag?.(null)
+                        cell={{
+                          style: frozenStyle(hi),
+                          'data-col': h.column.id,
+                          'data-frozen': frozenAt(hi) || undefined,
+                          'data-locked': hi < want ? (frozenAt(hi) ? 'frozen' : 'unfrozen') : undefined,
+                          title: hi < want && !frozenAt(hi) ? `${frozenCount} of ${want} locked columns frozen: the window is too narrow` : undefined,
+                          className: cn(cellPad, 'relative whitespace-nowrap font-medium', frozenAt(hi) && cn('sticky z-[2] bg-neutral-50', edgeAt(hi) && FROZEN_EDGE),
+                          dragging === h.column.id && 'opacity-40', dropOn === h.column.id && dragging !== h.column.id && 'shadow-[inset_2px_0_0_0_var(--color-primary-600,#0a7c7c)]'),
+                          'aria-sort': dir ? (dir === 'desc' ? 'descending' : 'ascending') : undefined,
+                          onDragOver: onColumnMove ? (e) => { if (dragging) { e.preventDefault(); setDropOn(h.column.id) } } : undefined,
+                          onDragLeave: onColumnMove ? () => setDropOn((d) => (d === h.column.id ? null : d)) : undefined,
+                          onDrop: onColumnMove ? (e) => {
+                            e.preventDefault()
+                            const id = e.dataTransfer.getData('text/x-column') || dragging
+                            if (id && id !== h.column.id) onColumnMove(id, h.column.id)
+                            setDragging(null); setDropOn(null); onColumnDrag?.(null)
+                          } : undefined,
+                          onDragEnd: onColumnMove ? () => { setDragging(null); setDropOn(null); onColumnDrag?.(null) } : undefined,
+                        }}
+                        id={h.column.id}
+                        name={h.isPlaceholder ? null : <Render def={h.column.columnDef.header} ctx={h.getContext()} />}
+                        label={titleOf(h.column)}
+                        marks={headerMarks?.(h.column.id)}
+                        sort={canSort ? { dir, priority, onCycle: () => cycleSort(h.column.id, dir) } : undefined}
+                        tools={headerAddon?.(h.column.id)}
+                        help={headerAddon ? undefined : h.column.columnDef.meta?.help}
+                        width={widthOf(h.column.id)}
+                        resize={onWidthsChange && !h.column.id.startsWith('__') ? {  // not the selection or actions column
+                          draft: (px) => setDraft(px === null ? null : { id: h.column.id, px }),
+                          commit: (px) => onWidthsChange(withWidth(widths, h.column.id, px)),
                         } : undefined}
-                        onDragEnd={onColumnMove ? () => { setDragging(null); setDropOn(null); onColumnDrag?.(null) } : undefined}
-                      >
-                        {/* Quiet headers (the user, 2026-11-30): at rest a header is its title and what is on (the sort arrow, a
-                            search); its tools (the grip, sort up / down, the help, the menu) show when it is pointed at or
-                            focused, over its right side, so they take no width. A touch screen shows them in line, faint. */}
-                        <span className="inline-flex items-center gap-1">
-                          {onColumnMove && (
-                            // The grip is what is dragged (a press on the sort button never starts a drag);
-                            // the keyboard way is the column chooser's ↑ ↓.
-                            <span
-                              draggable
-                              aria-hidden
-                              data-column-grip={h.column.id}
-                              title={onColumnDrag ? 'Drag to move the column, or onto Grouping to group by it' : 'Drag to move the column'}
-                              className={cn('absolute left-0 top-1/2 -translate-y-1/2 cursor-grab text-neutral-300 hover:text-neutral-500 active:cursor-grabbing', QUIET)}
-                              onDragStart={(e) => {
-                                e.dataTransfer.setData('text/x-column', h.column.id)
-                                e.dataTransfer.effectAllowed = 'move'
-                                setDragging(h.column.id)
-                                onColumnDrag?.(h.column.id)
-                              }}
-                            >
-                              <GripVertical className="h-3 w-3" />
-                            </span>
-                          )}
-                          {h.isPlaceholder ? null : canSort ? (
-                            <button
-                              type="button"
-                              className="inline-flex items-center gap-1 uppercase hover:text-neutral-800"
-                              onClick={() => onSortChange?.({ id: h.column.id, desc: dir === 'asc' })}
-                            >
-                              <Render def={h.column.columnDef.header} ctx={h.getContext()} />
-                              {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : dir === 'desc' ? <ArrowDown aria-hidden className="h-3 w-3" /> : null}
-                              {priority > 0 && <sup className="text-[10px] text-neutral-500">{priority}</sup>}
-                            </button>
-                          ) : (
-                            <Render def={h.column.columnDef.header} ctx={h.getContext()} />
-                          )}
-                          {headerMarks?.(h.column.id)}
-                        </span>
-                        <span data-column-tools={h.column.id}
-                          className={cn('absolute right-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 pl-4 normal-case',
-                            'bg-[linear-gradient(to_right,transparent,var(--color-neutral-50,#f9fafb)_1rem)]', QUIET,
-                            'pointer-coarse:static pointer-coarse:ml-1 pointer-coarse:translate-y-0 pointer-coarse:bg-none pointer-coarse:pl-0')}>
-                          {canSort && (['asc', 'desc'] as const).map((d) => (
-                            <button key={d} type="button" aria-label={`Sort ${titleOf(h.column)} ${d === 'asc' ? 'ascending' : 'descending'}`}
-                              aria-pressed={dir === d} title={d === 'asc' ? 'Sort ascending' : 'Sort descending'}
-                              onClick={() => onSortChange?.({ id: h.column.id, desc: d === 'desc' })}
-                              className={cn('inline-flex h-6 w-6 items-center justify-center rounded hover:bg-neutral-200 hover:text-neutral-800',
-                                dir === d ? 'text-primary-700' : 'text-neutral-500')}>
-                              {d === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
-                            </button>
-                          ))}
-                          {h.column.columnDef.meta?.help && <HelpTip id={h.column.columnDef.meta.help} />}
-                          {headerAddon?.(h.column.id)}
-                        </span>
-                      </th>
+                        grip={onColumnMove ? (
+                          // The grip is what is dragged (a press on the name never starts a drag); the keyboard way is the
+                          // column chooser's ↑ ↓.
+                          <span
+                            draggable
+                            aria-hidden
+                            data-column-grip={h.column.id}
+                            title={onColumnDrag ? 'Drag to move the column, or onto Grouping to group by it' : 'Drag to move the column'}
+                            className="block cursor-grab text-neutral-400 hover:text-neutral-600 active:cursor-grabbing"
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData('text/x-column', h.column.id)
+                              e.dataTransfer.effectAllowed = 'move'
+                              setDragging(h.column.id)
+                              onColumnDrag?.(h.column.id)
+                            }}
+                          >
+                            <GripVertical className="h-3 w-3" />
+                          </span>
+                        ) : undefined}
+                      />
                     )
                   })}
                 </tr>
@@ -572,7 +567,8 @@ export function DataTable<T>({
                       {r.getVisibleCells().map((c, ci) => (
                         <td key={c.id} style={frozenStyle(ci)}
                           className={cn(cellPad, 'text-neutral-700', frozenAt(ci) && cn('sticky bg-inherit', edgeAt(ci) && FROZEN_EDGE))}>
-                          <Render def={c.column.columnDef.cell} ctx={c.getContext()} />
+                          {widthOf(c.column.id) === undefined ? <Render def={c.column.columnDef.cell} ctx={c.getContext()} />
+                            : <div className="overflow-hidden text-ellipsis" style={{ width: widthOf(c.column.id) }}><Render def={c.column.columnDef.cell} ctx={c.getContext()} /></div>}
                         </td>
                       ))}
                     </tr>
@@ -650,9 +646,13 @@ function CompactPager({ page, pageSize, total, onPageChange }: { page: number; p
  *  was a new type, so the cell remounted and lost its state (an open
  *  Autocomplete closed when the list behind it refetched). Here the function
  *  is called inside one stable component instead: same cell, same state. */
-/** A header's tools: hidden at rest, shown when the header is pointed at or has the focus (a Tab reaches them), and
- *  always on a touch screen (no pointing there). Faded, never removed: they stay in the tab order. */
-const QUIET = 'opacity-0 pointer-events-none group-hover/th:pointer-events-auto group-hover/th:opacity-100 group-focus-within/th:pointer-events-auto group-focus-within/th:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100'
+/** The widths with this column's set (or, null, taken off: it fits its content again). */
+const withWidth = (widths: Record<string, number> | undefined, id: string, px: number | null): Record<string, number> => {
+  const next = { ...(widths ?? {}) }
+  if (px === null) delete next[id]
+  else next[id] = px
+  return next
+}
 
 /** A column's title for a control's name ("Sort Order ref ascending"): its header when it is text, else its id. */
 const titleOf = (c: { id: string; columnDef: { header?: unknown } }) => (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id)

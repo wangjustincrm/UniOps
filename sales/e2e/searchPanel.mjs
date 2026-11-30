@@ -126,21 +126,28 @@ async function run(name, viewport) {
       const th = page.locator('table thead th').filter({ has: page.locator('[data-column-search="partner_name"]') }).first()
       const icon = th.locator('[data-column-search="partner_name"]')
       await page.mouse.move(5, 5)
-      const op = () => icon.evaluate((el) => getComputedStyle(el).opacity)
-      check((await op()) === '0', `${name}: the faint icon is hidden while the header is not hovered (${await op()})`)
+      // v7 (user 2026-11-30): the icon is in the column's strip, closed at rest, open on pointing or a keyboard focus.
+      const op = () => icon.evaluate((el) => getComputedStyle(el.closest('[data-column-strip]')).visibility)
+      await page.waitForTimeout(600)
+      check((await op()) === 'hidden', `${name}: the strip is closed while the header is not pointed at (${await op()})`)
       await th.hover()
       await page.waitForTimeout(200)
-      check((await op()) === '1', `${name}: hovering the header shows it (${await op()})`)
+      check((await op()) === 'visible', `${name}: pointing at the header opens it (${await op()})`)
       await page.mouse.move(5, 5)
-      await icon.focus()
-      check((await op()) === '1', `${name}: keyboard focus shows it (${await op()})`)
+      await page.waitForTimeout(600)
+      await page.keyboard.press('Shift')  // the keyboard in use: its focus opens the strip (a click's focus does not)
+      await th.locator('[data-column-name]').focus()  // a Tab onto the column's name
+      check((await op()) === 'visible', `${name}: keyboard focus opens it (${await op()})`)
+      for (let i = 0; i < 6 && (await page.evaluate(() => document.activeElement?.getAttribute('data-column-search'))) !== 'partner_name'; i++) {
+        await page.keyboard.press('ArrowRight')  // → along the strip to its search
+      }
       check(await icon.getAttribute('aria-label') === 'Search Partner', `${name}: its name is "Search Partner"`)
       await page.keyboard.press('Enter')
       const pop = page.getByRole('dialog', { name: 'Search Partner' })
       await pop.waitFor({ timeout: 5000 })
       const [pb, hb, ib] = [await pop.boundingBox(), await th.boundingBox(), await icon.boundingBox()]
-      check(!!pb && !!hb && !!ib && pb.y >= ib.y + ib.height && pb.x <= hb.x + hb.width && pb.x + pb.width >= hb.x,
-        `${name}: the popover opens under its column's controls (popover ${Math.round(pb?.x)},${Math.round(pb?.y)}; column ${Math.round(hb?.x)}–${Math.round(hb?.x + hb?.width)}; icon bottom ${Math.round(ib?.y + ib?.height)})`)
+      check(!!pb && !!hb && !!ib && pb.y >= ib.y + ib.height && pb.x <= ib.x + ib.width && pb.x + pb.width >= ib.x,
+        `${name}: the popover opens under the column's search icon (popover ${Math.round(pb?.x)},${Math.round(pb?.y)}; icon ${Math.round(ib?.x)}–${Math.round(ib?.x + ib?.width)}, bottom ${Math.round(ib?.y + ib?.height)})`)
       if (axeReady) {
         const v = await axeViolations(page, 'table thead')
         check(v.length === 0, `${name}: the header's accessibility (axe, WCAG A/AA)${v.length ? ': ' + v.join('; ') : ''}`)

@@ -1,14 +1,14 @@
 import { BooleanCell, DateCell, MoneyCell, NumberCell, StackedDateTimeCell, StatusCell } from '../primitives/cells'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../primitives/shell'
-import { TourMark } from '../help'
+import { HelpTip, TourMark } from '../help'
 import { DataTable, type ColumnDef, type Grouping } from '../primitives/DataTable'
 import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
 import { formatMoney } from '../primitives/format'
 import { columnMismatch, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
 import {
-  MAX_GROUP_KEYS, clampPageSize, groupBy, setFieldFilters, sortBy, type Filter, type GroupCount, type ListTotal, type QuerySpec,
+  MAX_GROUP_KEYS, clampPageSize, groupBy, removeSort, setFieldFilters, sortBy, type Filter, type GroupCount, type ListTotal, type QuerySpec,
 } from '../resource/querySpec'
 import { MAX_LOCKED, normalizeView, viewStateOf, type Layout, type ViewState } from '../resource/viewState'
 import { errorText } from '../resource/businessError'
@@ -292,6 +292,11 @@ function QueryTableView<T>({
     rest.splice(after, 0, id)
     setLayout({ ...layout, columns: rest, hidden, locked: isLocked ? keep.length : keep.length + 1 })
   }
+  /** The widths without this column's: it fits its content again (none left: no widths). */
+  const withoutWidth = (w: Record<string, number> | undefined, id: string) => {
+    const next = Object.fromEntries(Object.entries(w ?? {}).filter(([k]) => k !== id))
+    return Object.keys(next).length ? next : undefined
+  }
   const shownKey = visibleIds.join(',')
   const shownIds = shownKey.split(',')
 
@@ -344,7 +349,7 @@ function QueryTableView<T>({
         title={searched.length ? words : `Search ${f.label}`}
         onClick={(e) => { e.stopPropagation(); e.currentTarget.focus(); setFieldSearch({ field: id, at: 'column' }) }}  // focused: it gets it back (Safari does not focus a clicked button)
         onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} draggable={false}
-        className={cn('inline-flex h-6 w-6 items-center justify-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
+        className={cn('inline-flex h-6 w-6 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
           searched.length ? 'text-primary-700' : 'text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800')}>
         <FilterIcon aria-hidden className="h-3 w-3" fill={searched.length ? 'currentColor' : 'none'} />
       </button>
@@ -413,12 +418,17 @@ function QueryTableView<T>({
         sort={(spec.sort ?? []).map((s) => ({ id: s.field, desc: !!s.desc }))}
         sortable={sortableIds}
         onSortChange={(s) => change(specFromSorting(spec, [s]))}
+        onSortClear={(id) => change(removeSort(spec, id))}
+        widths={layout.widths}
+        onWidthsChange={(w) => setLayout({ ...layout, columns: order, hidden, widths: Object.keys(w).length ? w : undefined })}
         onColumnMove={meta ? (id, beforeId) => move(id, beforeId === null ? order.length : order.filter((x) => x !== id).indexOf(beforeId)) : undefined}
         onColumnDrag={meta ? setDragging : undefined}
         leading={lead}
         headerAddon={(id) => {
           const f = fields.get(id)
           const searched = (spec.filters ?? []).filter((x) => x.field === id)
+          const helpId = byId.get(id)?.meta?.help
+          const help = helpId ? <HelpTip id={helpId} /> : null  // its ? (the menu's "What this column means" opens it)
           const menu = f ? (
             <ColumnMenu
               field={f}
@@ -428,13 +438,17 @@ function QueryTableView<T>({
               canGroup={(spec.group ?? []).length < MAX_GROUP_KEYS || (spec.group ?? []).some((g) => g.field === id)}
               onHide={() => setHidden([...hidden, id])}
               lock={{ locked: lockedIds.includes(id), full: lockedCount >= MAX_LOCKED, max: MAX_LOCKED, onToggle: () => toggleLock(id) }}
+              width={{ set: layout.widths?.[id] !== undefined, any: !!layout.widths && Object.keys(layout.widths).length > 0,
+                onFit: () => setLayout({ ...layout, columns: order, hidden, widths: withoutWidth(layout.widths, id) }),
+                onResetAll: () => setLayout({ ...layout, columns: order, hidden, widths: undefined }) }}
+              hasHelp={!!byId.get(id)?.meta?.help}
             />
           ) : null
           // The header's filter icon opens the column's own search (user 2026-11-26). Not searched: one of the header's
           // tools, shown with them; searched: a header mark (headerMarks), always there. The search itself stays here, at
           // the menu, whichever opens it (one per column, kept while the column becomes searched).
-          if (!f || !panelFields.some((p) => p.name === id)) return menu
-          return columnSearch(id, f, searched, <>{menu}{searched.length === 0 && searchMark(id, f, searched)}</>)
+          if (!f || !panelFields.some((p) => p.name === id)) return help || menu ? <>{help}{menu}</> : null
+          return columnSearch(id, f, searched, <>{searched.length === 0 && searchMark(id, f, searched)}{help}{menu}</>)
         }}
         headerMarks={(id) => {
           const f = fields.get(id)

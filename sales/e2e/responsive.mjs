@@ -318,6 +318,8 @@ async function run(name, viewport) {
     await page.getByRole('button', { name: /Show details/ }).first().click()
     await page.waitForTimeout(600)
     check(await page.locator('[data-row-detail]').count() > 0, `${name} inventory: a row opens to its lots`)
+    if (!phone) await page.locator('thead th', { hasText: 'On hand' }).first().hover()  // its ? is in the header's strip (v7)
+    await page.waitForTimeout(300)
     check(await page.getByRole('button', { name: 'What "On hand" means' }).count() > 0, `${name} inventory: the On hand column says what it holds`)
     await listChecks('inventory-lots')
   })

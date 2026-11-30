@@ -43,7 +43,8 @@ export function FieldSearch({ field, filters, open, onOpenChange, onApply, onAll
             e.preventDefault()
             // Back to what opened it (a header's filter icon, beside or in its anchor); gone (a menu's item): the anchor's button.
             const o = opener.current
-            const back = o?.isConnected && o !== document.body ? o : anchor.current?.querySelector<HTMLElement>('button')
+            const back = o?.isConnected && o !== document.body ? o
+              : anchor.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? anchor.current?.querySelector<HTMLElement>('button')  // the column menu
             if (!elsewhere.current) back?.focus()
             opener.current = null
             elsewhere.current = false

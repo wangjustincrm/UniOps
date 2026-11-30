@@ -358,15 +358,13 @@ describe("a column's search and a Search chip (#32 a, c, A, E)", () => {
 })
 
 describe("the header's filter icon opens the column's own search (user 2026-11-26)", () => {
-  // Quiet headers (user 2026-11-30): a header's tools are faint together (their container), shown on hover / focus / touch.
-  const FAINT = ['opacity-0', 'group-hover/th:opacity-100', 'group-focus-within/th:opacity-100', 'pointer-coarse:opacity-100']
-  const tools = (el: HTMLElement) => el.closest<HTMLElement>('[data-column-tools]')
+  // The column's strip (user 2026-11-30, v7): its tools float over the header, closed at rest.
+  const tools = (el: HTMLElement) => el.closest<HTMLElement>('[data-column-strip]')
 
   it('a searched column: always there, solid, named by its search; a click opens it with that search; no sort', async () => {
     const t = renderTable({ initial: { page: 1, pageSize: 50, filters: [{ field: 'code', op: 'contains', value: 'CF' }] } })
     const icon = await screen.findByRole('button', { name: 'Edit search: Item code contains "CF"' })
     expect(tools(icon)).toBeNull()                                                // a mark, not a tool: always shown
-    for (const c of FAINT) expect(icon).not.toHaveClass(c)
     expect(icon.querySelector('svg')).toHaveAttribute('fill', 'currentColor')     // solid
     const calls = t.onSpec.mock.calls.length
     fireEvent.click(icon)
@@ -381,8 +379,7 @@ describe("the header's filter icon opens the column's own search (user 2026-11-2
   it('a searchable column not searched: faint, shown on hover / focus / touch; Enter opens it empty; Space too; no drag', async () => {
     const t = renderTable({})
     const icon = await screen.findByRole('button', { name: 'Search Price' })
-    for (const c of FAINT) expect(tools(icon)).toHaveClass(c)                      // hidden until hover, focus-within or touch
-    expect(icon.closest('th')).toHaveClass('group/th')
+    expect(tools(icon)).toHaveClass('invisible')                                   // in the strip, closed until pointing or a keyboard focus
     expect(icon).toHaveAttribute('draggable', 'false')
     expect(icon.querySelector('svg')).toHaveAttribute('fill', 'none')
     const calls = t.onSpec.mock.calls.length

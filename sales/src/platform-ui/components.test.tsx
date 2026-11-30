@@ -100,7 +100,7 @@ describe('QueryTable', () => {
     expect(onSpec).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, sort: [{ field: 'code', desc: false }] }))
     fireEvent.click(screen.getByRole('button', { name: 'Code' }))
     expect(onSpec).toHaveBeenLastCalledWith(expect.objectContaining({ sort: [{ field: 'code', desc: true }] }))
-    expect(screen.queryByRole('button', { name: /Note/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Sort Note/ })).toBeNull()  // not sortable: no sort button
   })
 
   it('search goes to spec.search on Enter and resets the page', () => {
