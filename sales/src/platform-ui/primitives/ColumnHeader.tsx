@@ -19,7 +19,8 @@ import { MAX_WIDTH, MIN_WIDTH, clampWidth } from '../lib/columnWidth'
 /** How long the expanded header stays after the pointer leaves it (so the pointer can reach its tools). */
 export const CLOSE_DELAY = 300
 
-// The last input: a header expands on a keyboard focus, not on the focus a click leaves behind.
+// The last input: a header expands on a keyboard focus, not on the focus a click leaves behind. Intentionally global
+// (one pair of listeners for every header of every table) and in the capture phase (seen before any handler stops it).
 let lastInput: 'keyboard' | 'pointer' = 'pointer'
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey) lastInput = 'keyboard' }, true)
@@ -59,7 +60,6 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const cellRef = useRef<HTMLTableCellElement>(null)
   const nameRef = useRef<HTMLButtonElement>(null)
   const strip = useRef<HTMLSpanElement>(null)
-  const row = useRef<HTMLSpanElement>(null)
   const nameBlock = useRef<HTMLSpanElement>(null)
   const handle = useRef<HTMLSpanElement>(null)
   const hasStrip = !!(sort || tools || help)
@@ -75,6 +75,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const [touchOpen, setTouchOpen] = useState(false)  // a tap opened it: a tap elsewhere closes it
   const th = () => cellRef.current
   const wrapMin = useRef({ for: '', px: 0 })  // a narrow table: the least width that keeps the name to two lines
+  const endDrag = useRef<(() => void) | null>(null)  // a resize in progress: lets go of its window listeners
 
   // The column's content width as laid out (its cells' padding left out).
   const contentWidth = () => {
@@ -84,19 +85,32 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     return cell.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
   }
 
-  // The tools are reached with ← → from the name (one Tab stop per header), not with Tab. The edge says its width (a
-  // focusable separator has a value): the one set, or as laid out. A cut name has its whole text as a tooltip.
+  // The tools are reached with ← → from the name (one Tab stop per header), not with Tab: set when they change.
   useLayoutEffect(() => {
-    strip.current?.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]').forEach((el) => { el.tabIndex = -1 })
-    handle.current?.setAttribute('aria-valuenow', String(Math.round(width ?? contentWidth())))
+    strip.current?.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]').forEach((el) => { if (el.tabIndex !== -1) el.tabIndex = -1 })
+  }, [tools, help, !!sort])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The edge says its width (a focusable separator has a value): the one set, or as laid out — measured when the width
+  // changes and when the edge takes the focus, never on every render (a list renders its headers on each refetch).
+  const sayWidth = () => handle.current?.setAttribute('aria-valuenow', String(Math.round(width ?? contentWidth())))
+  useLayoutEffect(sayWidth, [width])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const side = open && dragging === null && geo ? geo.side : undefined  // expanded, and how
+  // The name's room: in a narrow table, a name with no set width wraps at about half its one-line width (two lines,
+  // whole words, never cut); a name cut anyway has its whole text as a tooltip. Only when what decides it changes.
+  useLayoutEffect(() => {
     const n = th()?.querySelector<HTMLElement>('[data-column-label]')
     if (!n) return
-    // A narrow table: the name may wrap, at about half its one-line width (two lines, whole words, never cut).
     const wrap = narrow && width === undefined
     if (wrap && wrapMin.current.for !== label) wrapMin.current = { for: label, px: Math.ceil(oneLine(n) / 2) + 8 }
-    th()?.querySelectorAll<HTMLElement>('[data-column-label], [data-column-ghost]').forEach((el) => { el.style.minWidth = wrap ? `${wrapMin.current.px}px` : '' })
-    if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1) n.title = label; else n.removeAttribute('title')
-  })
+    const least = wrap ? `${wrapMin.current.px}px` : ''
+    th()?.querySelectorAll<HTMLElement>('[data-column-label], [data-column-ghost]').forEach((el) => { if (el.style.minWidth !== least) el.style.minWidth = least })
+    if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1) n.title = label
+    else n.removeAttribute('title')
+  }, [width, narrow, label, side])
+
+  // A resize still in progress when the header goes (its list closed): let go of the window.
+  useEffect(() => () => endDrag.current?.(), [])
 
   // Expanding: over the next headers, the tools past the column's real edge; over the ones before it when that would
   // pass the table's right side (measured as it opens: the tools are laid out, hidden, all the time).
@@ -199,15 +213,24 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     const w0 = contentWidth()
     setDragging(th()?.closest('table')?.getBoundingClientRect().height ?? 0)
     const move = (ev: PointerEvent) => resize.draft(clampWidth(w0 + ev.clientX - x0))
-    const up = (ev: PointerEvent) => {
+    const end = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      endDrag.current = null
+    }
+    const up = (ev: PointerEvent) => {
+      end()
       setDragging(null)
       resize.draft(null)
       resize.commit(clampWidth(w0 + ev.clientX - x0))
     }
+    // The browser took the touch (a scroll, a gesture): nothing changes, nothing stays stuck.
+    const cancel = () => { end(); setDragging(null); resize.draft(null) }
+    endDrag.current = end
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
   }
   const resizeKeys = (e: KeyboardEvent<HTMLSpanElement>) => {
     if (!resize) return
@@ -234,11 +257,10 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     if (sort) sort.onCycle()
     else show()
   }
-  const ex = open && dragging === null && geo ? geo : null  // expanded (never while resizing)
+  const ex = side ? geo : null  // expanded (never while resizing)
   const set = width !== undefined
   const cut = !ex && set  // narrower than its name, perhaps: two lines, then …
   const rest = cut ? CUT : narrow && !set ? WRAP : 'whitespace-nowrap'  // the name at rest
-  const side = ex?.side
   return (
     // Expanded: the cell above its neighbours (its content lies over them), a frozen one too.
     <th {...cell} className={cn(cell?.className, ex && 'z-[4]')} ref={cellRef} {...live} onKeyDown={onKeyDown}>
@@ -253,7 +275,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
         </span>
       )}
       {grip && <span className={cn('absolute left-0 top-1/2 -translate-y-1/2', ex ? 'z-[5] opacity-100' : 'z-[1] opacity-0 pointer-coarse:opacity-100')}>{grip}</span>}
-      <span ref={row} data-column-head={side}
+      <span data-column-head={side}
         className={cn('flex items-center gap-1',
           ex ? cn('absolute inset-y-0 z-[3]', LOOK, side === 'cap' ? '' : 'w-max min-w-full', side === 'left' ? 'right-0 flex-row-reverse' : side === 'right' && 'left-0')
             : cn('relative z-[1]', set && 'w-0 min-w-full'))}
@@ -305,7 +327,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
       {resize ? (
         <span ref={handle} role="separator" aria-orientation="vertical" aria-label={`Width of ${label}`} tabIndex={-1}
           aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} data-column-resize={id}
-          title="Drag to resize · double-click to fit" onPointerDown={startResize} onDoubleClick={() => { setOpen(false); resize.commit(null) }} onKeyDown={resizeKeys}
+          title="Drag to resize · double-click to fit" onFocus={sayWidth} onPointerDown={startResize} onDoubleClick={() => { setOpen(false); resize.commit(null) }} onKeyDown={resizeKeys}
           // A touch screen: grabbed only while the header is expanded, then about 24 px wide — a swipe across the
           // headers scrolls the table, never resizes a column by accident.
           className={cn('group/rz absolute -right-1 top-0 z-[4] h-full w-2 cursor-col-resize touch-none outline-none',

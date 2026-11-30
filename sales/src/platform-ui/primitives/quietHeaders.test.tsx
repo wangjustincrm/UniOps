@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DataTable, type ColumnDef } from './DataTable'
 import { CLOSE_DELAY } from './ColumnHeader'
 
@@ -24,6 +24,13 @@ function table(p: { sort?: { id: string; desc: boolean } | null; widths?: Record
   const expanded = (name: string) => head(name).querySelector<HTMLElement>('[data-column-head]')
   const label = (name: string) => head(name).querySelector<HTMLElement>('[data-column-label]')!
   return { onSortChange, onSortClear, onWidthsChange, head, strip, expanded, label }
+}
+
+// A left-button press (jsdom's pointer events carry no button or position of their own).
+function press(el: HTMLElement) {
+  const e = createEvent.pointerDown(el)
+  Object.defineProperties(e, { button: { value: 0 }, clientX: { value: 100 } })
+  return e
 }
 
 describe('column headers', () => {
@@ -144,6 +151,28 @@ describe('column headers', () => {
     expect(onWidthsChange).toHaveBeenLastCalledWith({})
     expect(head('Code').querySelector('[data-column-width]')).toHaveStyle({ width: '120px' })
     expect(screen.getByText('CF0092').closest('div')).toHaveStyle({ width: '120px' })  // the column's cells hold to it
+  })
+
+  it('a drag the browser cancels (a touch taken for a scroll) changes nothing and leaves nothing listening', () => {
+    const { head, onWidthsChange } = table({ widths: { code: 120 } })
+    const edge = within(head('Code')).getByRole('separator', { name: 'Width of Code' })
+    fireEvent(edge, press(edge))
+    expect(edge.firstElementChild).toHaveClass('bg-primary-600')                  // the guide line: resizing
+    fireEvent(window, new Event('pointercancel'))
+    expect(edge.firstElementChild).not.toHaveClass('bg-primary-600')              // not stuck resizing
+    fireEvent(window, new Event('pointerup'))
+    expect(onWidthsChange).not.toHaveBeenCalled()                                 // nothing kept, no listener left
+  })
+
+  it('a header that goes mid-drag lets go of the window', () => {
+    const { head, onWidthsChange } = table({ widths: { code: 120 } })
+    const edge = within(head('Code')).getByRole('separator', { name: 'Width of Code' })
+    fireEvent(edge, press(edge))
+    expect(edge.firstElementChild).toHaveClass('bg-primary-600')
+    document.body.innerHTML = ''
+    cleanup()
+    fireEvent(window, new Event('pointerup'))
+    expect(onWidthsChange).not.toHaveBeenCalled()
   })
 
   it('a table that keeps no widths has a plain divider, no resize edge', () => {
