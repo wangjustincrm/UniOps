@@ -1,4 +1,4 @@
-import { Fragment, createElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useContext, Fragment, createElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import {
   getCoreRowModel, useReactTable,
   type ColumnDef, type SortingState, type Updater,
@@ -9,6 +9,7 @@ import { DropdownMenu } from './DropdownMenu'
 import { useElementWidth } from './useResponsive'
 import { HelpTip, TourMark, useTourStop } from '../help'
 import { cn } from '../lib/cn'
+import { CellLinkContext, type CellRef } from './cellLink'
 import { EmptyState, ErrorState } from './States'
 import { useSynced } from './useSynced'
 import { groupKey } from './groupKey'
@@ -624,6 +625,17 @@ function CompactPager({ page, pageSize, total, onPageChange }: { page: number; p
  *  Autocomplete closed when the list behind it refetched). Here the function
  *  is called inside one stable component instead: same cell, same state. */
 function Render<C>({ def, ctx }: { def: unknown; ctx: C }) {
+  const link = useContext(CellLinkContext)
+  const content = <RenderDef def={def} ctx={ctx} />
+  // A cell whose column names a record is a link to it (CellLinkContext), unless the column opts out.
+  const c = ctx as { column?: { id: string; columnDef: { meta?: { ref?: false | CellRef<never>; refRow?: (o: unknown) => unknown } } }; row?: { original: unknown } }
+  const meta = c.column?.columnDef.meta
+  if (!link || !c.column || !c.row || meta?.ref === false) return content
+  const row = meta?.refRow ? meta.refRow(c.row.original) : c.row.original
+  return <>{link(c.column.id, row, content, meta?.ref) ?? content}</>
+}
+
+function RenderDef<C>({ def, ctx }: { def: unknown; ctx: C }) {
   if (def === null || def === undefined) return null
   if (typeof def === 'function') {
     const proto = (def as { prototype?: { isReactComponent?: unknown } }).prototype

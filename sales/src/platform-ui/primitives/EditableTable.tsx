@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { Button } from './shell'
 import { LocalTable } from './LocalTable'
 import type { ColumnDef } from './DataTable'
+import type { CellRef } from './cellLink'
 
 export interface EditCell<T> {
   row: T
@@ -18,6 +19,9 @@ export interface EditableColumn<T> {
   header: ReactNode
   /** An editor built from the field primitives, or a read-only value. */
   cell: (ctx: EditCell<T>) => ReactNode
+  /** A read-only value that names a record: a link to it (readColumn sets it; an editor is never a link). `true`: by
+   *  the column's id, as in any table (item_code, lot…); or the record it names. */
+  ref?: true | CellRef<T>
 }
 
 export interface EditableTableProps<T> {
@@ -39,6 +43,8 @@ export interface EditableTableProps<T> {
 }
 
 type Indexed<T> = { row: T; index: number }
+// A link reads the key from the row itself, not the table's wrapper: refRow unwraps it first (so `ref.key` takes a T).
+const unwrap = (x: unknown) => (x as Indexed<unknown>).row
 
 /** Rows edited in place — manual order lines, delivered quantities, invoice
  *  lines: the LocalTable look with editors in the cells, row add / remove and
@@ -52,7 +58,7 @@ export function EditableTable<T>({
   const remove = (i: number) => onChange(rows.filter((_, j) => j !== i))
   const problem = (x: Indexed<T>) => errors?.(x.row, x.index) || null
   const defs: ColumnDef<Indexed<T>, unknown>[] = columns.map((c) => ({
-    id: c.id, header: () => c.header,
+    id: c.id, header: () => c.header, meta: c.ref ? { ref: (c.ref === true ? undefined : c.ref) as CellRef<Indexed<T>> | undefined, refRow: unwrap } : { ref: false },
     cell: ({ row: { original: x } }) => c.cell({ row: x.row, index: x.index, update: (p) => update(x.index, p), invalid: !!problem(x) }),
   }))
   if (errors) {

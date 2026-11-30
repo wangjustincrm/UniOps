@@ -3,6 +3,7 @@ import { DateInput, NumberInput } from './FieldInputs'
 import { Input } from './shell'
 import { Select, type SelectOption } from './Select'
 import type { EditableColumn } from './EditableTable'
+import type { CellRef } from './cellLink'
 
 // ── column builders over the field primitives ───────────────────────────────
 
@@ -36,8 +37,10 @@ export function textColumn<T>(id: string, header: ReactNode, o: FieldOpts<T>): E
   ) }
 }
 
-export function readColumn<T>(id: string, header: ReactNode, value: (row: T) => ReactNode): EditableColumn<T> {
-  return { id, header, cell: ({ row }) => value(row) }
+/** A read-only value. Named like a record key (item_code, lot…) it is a link to the record, as in any table; `ref`
+ *  names the record for another id (`{ type: 'item', key: (d) => d.line.item_code }`), or `false`: plain text. */
+export function readColumn<T>(id: string, header: ReactNode, value: (row: T) => ReactNode, ref: boolean | CellRef<T> = true): EditableColumn<T> {
+  return { id, header, cell: ({ row }) => value(row), ref: ref === false ? undefined : ref }
 }
 
 /** A choice from options that depend on the row (e.g. the units of the row's

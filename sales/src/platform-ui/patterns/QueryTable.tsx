@@ -144,6 +144,7 @@ function linked<T>(c: ColumnDef<T, unknown>, fields: Map<string, FieldMeta>, met
   const inner = c.cell
   return {
     ...c,
+    meta: { ...c.meta, ref: false },  // linked here, by the list's own /meta: not again by the app's column refs
     cell: (ctx) => {
       const content = (typeof inner === 'function' ? inner(ctx) : inner ?? ctx.renderValue()) as ReactNode
       const key = (ctx.row.original as Record<string, unknown>)[ref.key]

@@ -1,5 +1,6 @@
 import type { ColumnDef, RowData } from '@tanstack/react-table'
 import type { HelpId } from '../help'
+import type { CellRef } from './cellLink'
 
 // What a column says about itself, declared with the column (2026-11-10), so every table that
 // shows it reads the same thing: LocalTable and QueryTable / ListPage.
@@ -17,8 +18,11 @@ declare module '@tanstack/react-table' {
     chosen?: boolean
     /** A help id: a ? beside the header (and the card's label) that says what the column holds. */
     help?: HelpId
-    /** false: not a link even though its field names a record (/meta `ref`). */
-    ref?: false
+    /** A cell that names a record is a link to it. Columns named like a record key (item_code, lot, order_ref…) are
+     *  links with no option; this names the record for any other column, or `false`: not a link. */
+    ref?: false | CellRef<TData>
+    /** Where the link finds the row's fields when the table wraps its rows (EditableTable). */
+    refRow?: (original: TData) => unknown
   }
 }
 

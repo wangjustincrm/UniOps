@@ -21,6 +21,8 @@ export interface RecordNav {
   isOpen: (r: RecordKey) => boolean
   /** Told when tabs open or close (for isOpen). */
   subscribe: (notify: () => void) => () => void
+  /** Whether this person may read the type (the server's word, asked once); unknown yet: undefined. */
+  readable?: (type: string) => boolean | undefined
 }
 
 /** The record a link sits in (a list's sheet): what "← Back to …" names. */

@@ -19,8 +19,9 @@ export function RefLink({ record, readable, from, children, className }: {
   record: RecordKey; readable?: boolean; from?: { basePath: string; meta: () => Promise<ListMeta> }; children: ReactNode; className?: string
 }) {
   const meta = useListMeta(from).data
-  const mayRead = readable ?? (from ? !!meta?.refs?.[record.type]?.readable : true)
   const nav = useRecordNav()
+  // Who may read it, the server's word: given (a list cell), the record's own list (`from`), or asked once for all types.
+  const mayRead = readable ?? (from ? !!meta?.refs?.[record.type]?.readable : (nav?.readable?.(record.type) ?? true))  // not answered yet: linked (the record's page asks the server)
   const href = nav?.href(record) ?? null
   // On a phone a list's sheet takes the whole screen (it is not drawn in its tab): going to another record closes it
   // first, or the record's tab would open behind it.
