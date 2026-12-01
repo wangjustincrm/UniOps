@@ -198,6 +198,12 @@ async function run(name, viewport) {
     }
     check(await page.locator('thead th[data-frozen]:visible').count() === 3, `${name} lock columns: three columns locked from the menu`)
     check(await page.locator('thead .lucide-lock:visible').count() === 0, `${name} lock columns: no lock icon in the headers`)
+    // Names may wrap under 1024 px (2026-11-30), so these three fit in half the table at any width: Order ref is made
+    // 200 px wider from its edge (Shift+→ ×4), as a person widens a column, so the locked group no longer fits at 1024.
+    const edge = page.locator('thead th:visible[data-col="order_ref"] [data-column-resize]').first()
+    await edge.focus()
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight')
+    await page.waitForTimeout(300)
     await page.setViewportSize({ width: 1024, height: 800 })
     await page.waitForTimeout(400)
     const frozenNarrow = await page.locator('thead th[data-frozen]:visible').count()
