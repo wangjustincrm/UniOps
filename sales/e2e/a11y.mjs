@@ -20,8 +20,8 @@ export async function axeViolations(page, scope) {
   return [...new Set(found)]
 }
 
-/** The focus is inside the dialog on top. */
+/** The focus is inside the dialog on top (an alert dialog — a destructive confirm — too). */
 export const focusInDialog = (page) => page.evaluate(() => {
-  const d = [...document.querySelectorAll('[role="dialog"]')].pop()
+  const d = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].pop()
   return !!d && d.contains(document.activeElement)
 })

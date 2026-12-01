@@ -341,17 +341,18 @@ async function run(name, viewport) {
   }
   // Every kind of dialog (a create form, a record sheet, a confirmation), at both widths (step 6): the focus goes in and
   // comes back to what opened it, Esc closes it, nothing scrolls sideways, axe passes (its target-size is WCAG 2.5.8: 24 px).
-  const dialogChecks = async (what, trigger) => {
+  // `opener`: where the focus belongs back when what is clicked goes with its menu ("⋯" → an item: "⋯").
+  const dialogChecks = async (what, trigger, opener = trigger) => {
     const under = await page.getByRole('dialog').count()  // a confirmation opens over a sheet; Esc closes only it
-    await trigger.evaluate((el) => el.setAttribute('data-e2e-trigger', ''))
+    await opener.evaluate((el) => el.setAttribute('data-e2e-trigger', ''))
     await trigger.click()
-    await page.getByRole('dialog').last().waitFor({ timeout: 10000 })
+    await page.locator('[role="dialog"], [role="alertdialog"]').last().waitFor({ timeout: 10000 })
     await page.waitForTimeout(500)
     check(await focusInDialog(page), `${name} ${what}: the focus goes into the dialog`)
     const m = await measure(page)
     check(m.sheet <= 0, `${name} ${what}: sideways overflow ${m.sheet}px`)
     if (axeReady) {
-      const v = await axeViolations(page, '[role="dialog"]')
+      const v = await axeViolations(page, (await page.getByRole('alertdialog').count()) ? '[role="alertdialog"]' : '[role="dialog"]')
       check(v.length === 0, `${name} ${what}: accessibility (axe, WCAG A/AA)${v.length ? `: ${v.slice(0, 6).join(' | ')}` : ''}`)
     }
     await shot(`dialog-${what.replaceAll(' ', '-')}`)
@@ -360,7 +361,7 @@ async function run(name, viewport) {
     // Back on what opened it, or on the row it sits in (a row opens its record; the row takes the focus).
     const back = await page.evaluate(() => { const a = document.activeElement; const t = document.querySelector('[data-e2e-trigger]')
       return !!a && !!t && a !== document.body && (a === t || a.contains(t) || t.contains(a)) })
-    check(await page.getByRole('dialog').count() === under && back, `${name} ${what}: Esc closes it and the focus goes back to what opened it`)
+    check(await page.getByRole('dialog').count() === under && await page.getByRole('alertdialog').count() === 0 && back, `${name} ${what}: Esc closes it and the focus goes back to what opened it`)
     await page.evaluate(() => document.querySelectorAll('[data-e2e-trigger]').forEach((e) => e.removeAttribute('data-e2e-trigger')))
   }
   await step('dialog new manual order', async () => {
@@ -381,8 +382,9 @@ async function run(name, viewport) {
     await page.getByRole('dialog').waitFor({ timeout: 10000 })
     await page.waitForTimeout(400)
     // Cancel order is destructive: in the record's "⋯" (More actions), never a button (records stage 1, 2026-11-27).
-    await page.getByRole('dialog').getByRole('button', { name: 'More actions' }).first().click()
-    await dialogChecks('confirmation', page.getByRole('menuitem', { name: /^Cancel order/ }).first())
+    const more = page.getByRole('dialog').getByRole('button', { name: 'More actions' }).first()
+    await more.click()
+    await dialogChecks('confirmation', page.getByRole('menuitem', { name: /^Cancel order/ }).first(), more)
   })
   if (phone) {
     await step('new order form', async () => {
