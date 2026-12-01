@@ -70,9 +70,17 @@ const measure = async (label) => {
 }
 await page.goto(`${BASE}/home`, { waitUntil: 'networkidle', timeout: 60000 })
 const steps = [await measure('home only')]
+const shownTab = () => page.locator('[data-shell-tabbar] [role="tab"][aria-selected="true"]').innerText().catch(() => '')
 for (const r of ROUTES) {
-  // In-app navigation (the router, not a page load): the shell opens or focuses the route's tab.
+  // In-app navigation (the router, not a page load): the shell opens or focuses the route's tab. As a person does, the
+  // next route once this one's tab is shown: a navigation made before the last has rendered is dropped by the router's
+  // transition, so on a busy machine some list tabs never opened (14–17 of 21).
+  const was = (await shownTab()).trim()
   await page.evaluate((to) => { window.history.pushState({}, '', to); window.dispatchEvent(new PopStateEvent('popstate')) }, r)
+  await page.waitForFunction((w) => {
+    const t = document.querySelector('[data-shell-tabbar] [role="tab"][aria-selected="true"]')?.textContent?.trim()
+    return !!t && t !== w
+  }, was, { timeout: 15000 })
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(400)
   if (r === '/orders' || r === '/invoices') {
