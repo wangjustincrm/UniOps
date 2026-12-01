@@ -1726,7 +1726,7 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
     return None
 
 
-__all__ = ["supplement", "with_year_on_year", "with_two_periods", "budget_balance_sentences", "with_budget_sentences",
+__all__ = ["supplement", "with_year_on_year", "with_two_periods", "asks_in_cad", "budget_balance_sentences", "with_budget_sentences",
            "extra_amount", "with_spend_from_orders", "with_due_period_only",
            "payment_facts", "payment_sentences",
            "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
@@ -1861,3 +1861,120 @@ def _document_tax(port, message, query, result) -> None:
 
 # Supplements defined below supplement() join the list here.
 _PLAIN = (*_PLAIN, _document_tax)
+
+
+# ── Totals in CAD, at each document's own date's rate (AST-055) ──────────────
+#
+# Asked for "in CAD", amounts in other currencies are converted one day at a time at
+# the rate Finance gives that day (Finance → Exchange Rates, FIN-FX-04: Bank of Canada,
+# a weekend or holiday takes the business day before, no rate is no rate — never 1).
+# Never added across currencies otherwise. Totals only.
+
+_IN_CAD = re.compile(
+    r"(?:换算|折合|折算|转换|统一)\s*(?:成|为|到)?\s*(?:CAD|加币|加元|加拿大元)|(?:CAD|加币|加元)\s*(?:合计|总额|总计)|"
+    r"\b(?:in|into|to)\s+CAD\b|\bCAD\s+equivalent\b|\bconvert(?:ed)?\b[^.?]{0,30}\bCAD\b", re.I)
+_MOST_DAYS = 200      # = the engine's MAX_ROWS_GROUPED
+_CAD_REDONE = [r"(折合|约合|换算|相当于|合计约|equivalent|approximately|roughly|about|converted)[^。\n]{0,40}"
+               r"CAD\s*(?:约为|大约|约|approximately|about|roughly|~)?\s*\d",
+               r"CAD\s*(?:约为|大约|约|approximately|about|roughly|~)\s*\d",
+               r"(汇率|exchange rate)[^。.\n]{0,30}\d+\.\d+"]
+
+
+def asks_in_cad(message: str) -> bool:
+    return bool(_IN_CAD.search(message or ""))
+
+
+async def _in_cad(port, message, query, result) -> None:
+    if not asks_in_cad(message) or result.get("comparison") or result.get("period_comparison"):
+        return
+    split = result.get("currency_split")
+    entity = REGISTRY.get(result.get("entity") or "")
+    if not split or entity is None or [g for g in query.get("group_by") or [] if g != split]:
+        return
+    metrics = [k for k in query.get("metrics") or []
+               if k in entity.metrics and entity.metrics[k].fn == "sum" and entity.metrics[k].currency]
+    rows = result.get("rows") or []
+    if not metrics or not any((r.get(split) or "CAD").upper() != "CAD" for r in rows):
+        return
+    metric = metrics[0]
+    day_field = (query.get("period") or {}).get("field") or entity.date_field
+    if not day_field:
+        return
+    label, label_zh = _metric_words(entity, metric)
+    # Only the other currencies by day: CAD needs no rate, and its days would only use up
+    # the rows a grouped query may return (MAX_ROWS_GROUPED).
+    by_day = await port.query({**{k: v for k, v in query.items() if k not in ("order_by", "select")},
+                               "where": [*(query.get("where") or []),
+                                         {"field": split, "op": "ne", "value": "CAD"}],
+                               "metrics": [metric], "group_by": [f"{day_field}:day", split],
+                               "limit": _MOST_DAYS})
+    days = [r for r in by_day.get("rows") or [] if r.get(metric) is not None]
+    if by_day.get("truncated") or len(days) >= _MOST_DAYS:
+        _say(result, "in_cad",
+             f"Not converted to CAD: the amounts in other currencies fall on more than {_MOST_DAYS} "
+             "different days; ask for a shorter period.",
+             f"未换算成 CAD：外币金额分布在超过 {_MOST_DAYS} 个不同日期上，请缩短查询期间。")
+        _overrule(result, "in_cad", _CAD_REDONE, first=False)
+        return
+    # The CAD amount as the question's own total gave it.
+    days += [{split: r.get(split), f"{day_field}:day": None, metric: r.get(metric)}
+             for r in rows if (r.get(split) or "CAD").upper() == "CAD" and r.get(metric) is not None]
+    pairs = [{"currency": str(r.get(split) or "CAD"), "day": str(r[f"{day_field}:day"])[:10]}
+             for r in days if (r.get(split) or "CAD").upper() != "CAD"]
+    try:
+        got = (await port.ask("fx_rates", pairs=pairs)).get("rates") or []
+    except Exception:  # noqa: BLE001 — no rates is said, never guessed
+        log.info("answer_facts | fx_rates could not be read", exc_info=True)
+        _say(result, "in_cad", "Not converted to CAD: the exchange rates could not be read just now.",
+             "未换算成 CAD：暂时读不到汇率。")
+        _overrule(result, "in_cad", _CAD_REDONE, first=False)
+        return
+    rate = {(g["currency"], g["day"]): g for g in got}
+    per_cur: dict[str, dict] = {}
+    missing: list[str] = []
+    for r in days:
+        cur = str(r.get(split) or "CAD")
+        p = per_cur.setdefault(cur, {"amount": Decimal(0), "cad": Decimal(0), "rates": set()})
+        amount = calc.number(r[metric])
+        p["amount"] += amount
+        if cur.upper() == "CAD":
+            p["cad"] += amount
+            continue
+        found = rate.get((cur, str(r[f"{day_field}:day"])[:10])) or {}
+        if found.get("rate") is None:
+            missing.append(f"{cur} {text_date(str(r[f'{day_field}:day'])[:10])}")
+            continue
+        p["cad"] += (amount * calc.number(found["rate"])).quantize(Decimal("0.01"))
+        p["rates"].add(calc.number(found["rate"]))
+    if missing:
+        shown = ", ".join(missing[:5]) + (f" (+{len(missing) - 5})" if len(missing) > 5 else "")
+        _say(result, "in_cad",
+             f"Not converted to CAD: Finance has no exchange rate for {shown}. Amounts in different "
+             "currencies are not added together.",
+             f"未换算成 CAD：Finance 没有 {shown} 的汇率。不同币种的金额不直接相加。")
+        _overrule(result, "in_cad", _CAD_REDONE, first=False)
+        return
+    parts_en, parts_zh, total = [], [], Decimal(0)
+    for cur, p in sorted(per_cur.items()):
+        total += p["cad"]
+        if cur.upper() == "CAD":
+            parts_en.append(f"CAD {calc.money(p['amount'])}")
+            parts_zh.append(f"CAD {calc.money(p['amount'])}")
+            continue
+        lo, hi = min(p["rates"]), max(p["rates"])
+        lo, hi = lo.normalize(), hi.normalize()   # 1.4325, not 1.43250000
+        rates = f"{lo:f}" if lo == hi else f"{lo:f}–{hi:f}"
+        parts_en.append(f"{cur} {calc.money(p['amount'])} = CAD {calc.money(p['cad'])} (rate {rates})")
+        parts_zh.append(f"{cur} {calc.money(p['amount'])} = CAD {calc.money(p['cad'])}（汇率 {rates}）")
+    by = period_words._field_label(entity, day_field) or "the document date"
+    by_zh = period_words._field_label(entity, day_field, "zh") or "单据日期"
+    _say(result, "in_cad",
+         f"{label} in CAD, each amount at the Bank of Canada rate of its own {by} (Finance → Exchange "
+         f"Rates): " + "; ".join(parts_en) + f"; total CAD {calc.money(total)}.",
+         f"{label_zh}换算成 CAD（每笔按其{by_zh}当天的加拿大央行汇率，取自 Finance → Exchange Rates）："
+         + "；".join(parts_zh) + f"；合计 CAD {calc.money(total)}。")
+    _from_code(result, "in_cad", {"total_cad": str(total)})
+    _overrule(result, "in_cad", _CAD_REDONE)
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _in_cad)

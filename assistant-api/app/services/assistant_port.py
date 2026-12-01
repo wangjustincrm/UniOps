@@ -71,6 +71,8 @@ _DATA_MODULES = ("epms", "finance", "mrp", "mdm", "budget")
 _ANSWERED_BY = {"plan": "mrp", "producible": "mrp",
                 "budget_variance": "budget", "account_balance": "budget", "report_lineage": "budget",
                 "payment_records": "finance",
+                # Exchange rates for a CAD conversion (AST-055), Finance's own lookup.
+                "fx_rates": "finance",
                 # Only OA's guide fills cards itself (oa_guide).
                 "rules_filled": "oa"}
 # Approval chains OA tells itself (EPMS the others: both from the approval engine).

@@ -111,3 +111,31 @@ async def test_wrong_arguments(client, enabled, body):
 @pytest.mark.parametrize("name", ["plan", "payment", "nope", "__class__"])
 async def test_only_what_is_served_exists(client, enabled, name):
     assert (await client.post(URL + name, headers=_h("finance_manager"), json={})).status_code == 404
+
+# ── fx_rates: each document at its own date's rate (FIN-FX-04, AST-055) ───────
+
+async def test_fx_rates_follow_finance_lookup(client, db_session, enabled):
+    from app.models.bank import ExchangeRate
+
+    db_session.add_all([
+        ExchangeRate(from_currency="USD", to_currency="CAD", rate=Decimal("1.4271"),
+                     effective_date=date(2099, 10, 9), source="boc"),        # a Friday
+        ExchangeRate(from_currency="CNY", to_currency="CAD", rate=Decimal("0.1950"),
+                     effective_date=date(2099, 10, 9), source="boc")])
+    await db_session.flush()
+    r = await client.post(URL + "fx_rates", headers=_h("requester"), json={"pairs": [
+        {"currency": "USD", "day": "2099-10-11"},        # weekend: the Friday's rate
+        {"currency": "RMB", "day": "2099-10-09"},        # RMB is looked up as CNY
+        {"currency": "USD", "day": "2099-10-30"},        # nothing within 7 days: no rate, never 1
+        {"currency": "CAD", "day": "2099-10-30"}]})
+    assert r.status_code == 200, r.text
+    rates = r.json()["rates"]
+    assert [Decimal(x["rate"]) if x["rate"] else None for x in rates] == [
+        Decimal("1.4271"), Decimal("0.1950"), None, Decimal("1")]
+    assert rates[0]["effective_date"] == "2099-10-09"
+
+
+async def test_fx_rates_refuse_too_many_pairs(client, enabled):
+    pairs = [{"currency": "USD", "day": "2099-01-01"}] * 401
+    r = await client.post(URL + "fx_rates", headers=_h("requester"), json={"pairs": pairs})
+    assert r.status_code == 422

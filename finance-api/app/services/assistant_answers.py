@@ -6,9 +6,12 @@ first; here the caller needs View Finance, checked server-side, as the assistant
 always has (the same key the Finance -> Payments pages are behind).
 """
 import logging
+from datetime import date
+from typing import Annotated
 
 import sqlalchemy as sa
 from uniops_assistant_query import engine
+from pydantic import BaseModel, Field
 from uniops_assistant_query.answers import Answers, Caller, Number
 
 import app.core.assistant_ontology  # noqa: F401  — installs the registry the engine reads
@@ -51,3 +54,33 @@ async def payment_records(c: Caller, number: Number):
     if not c.may("view_finance"):
         return {"denied": True}
     return {"payments": await _payments(c, number), "remittance": await _remittance(c.db, number)}
+
+# ── Exchange rates for the assistant's CAD conversion (PRD draft AST-055) ─────
+#
+# "合计换算成 CAD 是多少": each document at its own date's rate, exactly as Finance
+# converts (FIN-FX-04: the day's rate, else the latest within 7 days before; no rate
+# is no rate, never 1). The rates are the Bank of Canada's published ones, so any
+# signed-in user may have them; which documents are added up is the asker's own
+# query, already limited to what they may see.
+
+class _Pair(BaseModel):
+    currency: Annotated[str, Field(max_length=8)]
+    day: date
+
+
+_MOST_PAIRS = 400       # as many days as one Finance → Exchange Rates fetch (FIN-FX-02)
+
+
+@ANSWERS.serves("fx_rates", scoped=False, remote=True)
+async def fx_rates(c: Caller, pairs: Annotated[list[_Pair], Field(max_length=_MOST_PAIRS)]):
+    """The CAD rate each (currency, document date) gets, or none."""
+    from app.services.fx_rates import rate_for
+
+    out = []
+    for p in pairs:
+        found = await rate_for(c.db, p.currency, p.day)
+        out.append({"currency": p.currency, "day": p.day.isoformat(),
+                    "rate": str(found.rate) if found else None,
+                    "effective_date": found.effective_date.isoformat() if found else None,
+                    "source": found.source if found else None})
+    return {"rates": out}
