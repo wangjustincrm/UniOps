@@ -652,3 +652,15 @@ async def _record_usage(c: Caller, user_id, stage, model, usage):
             cache_read_tokens=usage.get("cache_read_input_tokens", 0) or 0,
         ))
         await own.commit()
+
+
+@serves("tax_codes", scoped=False, remote=True)
+async def _tax_codes(c: Caller):
+    """The tax codes active today, as master data lists them to every signed-in user
+    (the PR and PO forms' tax dropdown), under the asker's own sign-in (AST-062)."""
+    from app.services.mdm_client import MdmClient
+
+    async with MdmClient(c.token) as mdm:
+        codes = await mdm.get_tax_codes()
+    return {"codes": [{k: x.get(k) for k in ("code", "name", "tax_type", "province", "rate")}
+                      for x in codes or [] if x.get("active", True)]}

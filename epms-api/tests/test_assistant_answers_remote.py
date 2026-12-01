@@ -23,6 +23,8 @@ REMOTE = {
     "pa_brief", "page_document", "payment", "placement", "po_check", "po_match", "prepayment_caps",
     "process", "receiving", "rule_book", "rule_says", "rule_values", "rules", "rules_filled", "summary",
     "unmatch", "vendor_names", "workflow",
+    # No arguments; master data's tax codes read with the asker's own token (AST-062).
+    "tax_codes",
 }
 # Never over HTTP: they write or show another person's data, or belong to another
 # module (step 3.7).

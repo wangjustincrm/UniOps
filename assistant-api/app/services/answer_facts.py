@@ -1726,7 +1726,7 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
     return None
 
 
-__all__ = ["supplement", "with_year_on_year", "with_two_periods", "asks_in_cad", "budget_balance_sentences", "with_budget_sentences",
+__all__ = ["supplement", "with_year_on_year", "with_two_periods", "asks_in_cad", "tax_estimate", "asks_plus_tax", "budget_balance_sentences", "with_budget_sentences",
            "extra_amount", "with_spend_from_orders", "with_due_period_only",
            "payment_facts", "payment_sentences",
            "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
@@ -1978,3 +1978,136 @@ async def _in_cad(port, message, query, result) -> None:
 
 
 _SUPPLEMENTS = (*_SUPPLEMENTS, _in_cad)
+
+
+# ── "X 加税是多少": tax at a tax code's rate, by code (AST-062) ────────────────
+#
+# A PR records no tax, nor does an amount typed in a question. The rate is the one
+# master data gives (Finance → Tax Settings; every signed-in user reads the codes, as
+# the PR and PO forms do): the code or province the question names, else Ontario HST,
+# where the plant is — said in the answer. Never a rate written here, never 13 %
+# assumed. A PO, PA or invoice keeps the tax it records (AST-060).
+
+_PLUS_TAX = re.compile(r"加税|含税|税后|连税|加上税|带税|算上税|plus tax|with tax|incl(?:uding|\.)? tax|"
+                       r"after tax|tax included|including hst|plus hst|with hst", re.I)
+_RECORDED_DOC = re.compile(r"\b(?:PO|PA|INV|GR|AGR)-[\w-]+", re.I)
+_PR_NUMBER = re.compile(r"\bPR-\d{8}-\d{4}\b", re.I)
+# Not a count ("3 张 PR", "3 POs"), a date or a percentage.
+_AMOUNT = re.compile(
+    r"(?<![\w.,-])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(万|千|k\b)?"
+    r"(?![\d.,]|\s*(?:[%％年月日号张个条份笔次天周项家行]|"
+    r"(?:pos?|prs?|pas?|grs?|invoices?|items?|lines?|days?|weeks?|months?|years?|times?|orders?)\b))", re.I)
+_PROVINCES = {
+    "ON": ("ontario", "安省", "安大略"), "QC": ("quebec", "québec", "魁北克", "魁省"),
+    "BC": ("british columbia", "卑诗", "不列颠哥伦比亚"), "AB": ("alberta", "阿尔伯塔", "亚省"),
+    "MB": ("manitoba", "曼尼托巴"), "SK": ("saskatchewan", "萨斯喀彻温"),
+    "NS": ("nova scotia", "新斯科舍"), "NB": ("new brunswick", "新不伦瑞克"),
+    "NL": ("newfoundland", "纽芬兰"), "PE": ("prince edward island", "爱德华王子岛"),
+}
+_PLANT_PROVINCE = "ON"
+
+
+def asks_plus_tax(message: str) -> bool:
+    return bool(_PLUS_TAX.search(message or "")) and not _RECORDED_DOC.search(message or "")
+
+
+def _typed_amount(message: str) -> Decimal | None:
+    text = _PR_NUMBER.sub(" ", message or "")
+    for m in _AMOUNT.finditer(text):
+        value = calc.number(m.group(1).replace(",", "") + (m.group(2) or ""))
+        value *= {"万": 10000, "千": 1000, "k": 1000}.get((m.group(3) or "").lower(), 1)
+        if value > 0:
+            return value
+    return None
+
+
+def _codes_for(message: str, codes: list[dict]) -> tuple[list[dict], str]:
+    """The codes the question means and how they were chosen: "named", "province", "plant"."""
+    text = (message or "").lower()
+    def written(code: str) -> str:
+        # HST_ON is also typed HST-ON or "HST ON".
+        return r"[-_\s]?".join(re.escape(p) for p in re.split(r"[-_\s]+", code.lower()) if p)
+    named = [c for c in codes if c.get("code") and re.search(
+        rf"(?<![a-z0-9]){written(str(c['code']))}(?![a-z0-9])", text)]
+    if named:
+        return named, "named"
+    for province, words in _PROVINCES.items():
+        # The abbreviation only in capitals: "ON" is Ontario, "on" is a word.
+        if any(w in text for w in words) or re.search(rf"(?<![A-Za-z]){province}(?![A-Za-z])", message or ""):
+            local = [c for c in codes if (c.get("province") or "").upper() == province]
+            if local and not any((c.get("tax_type") or "").upper() == "HST" for c in local):
+                # PST / QST / RST provinces also charge the federal GST, which has no province.
+                local = [c for c in codes if (c.get("tax_type") or "").upper() == "GST"
+                         and not c.get("province")] + local
+            return local, "province"
+    plant = [c for c in codes if (c.get("province") or "").upper() == _PLANT_PROVINCE
+             and (c.get("tax_type") or "").upper() == "HST"]
+    return plant, "plant"
+
+
+async def tax_estimate(port, message: str) -> dict | None:
+    """A reply for "X 加税是多少" with the amount typed or a PR's; None when it is not
+    such a question (the planner takes it)."""
+    if not asks_plus_tax(message):
+        return None
+    chinese = reply_language.detect(message) == "Chinese (Simplified)"
+    pr = _PR_NUMBER.search(message or "")
+    currency, of_en, of_zh = "CAD", "", ""
+    if pr:
+        got = await port.query({"entity": "purchase_request", "select": ["number", "amount", "currency"],
+                                "where": [{"field": "number", "op": "eq", "value": pr.group(0).upper()}]})
+        rows = [] if got.get("denied") else got.get("rows") or []
+        if not rows:
+            return None     # not visible, or no such PR: answered as usual
+        amount, currency = calc.number(rows[0].get("amount")), str(rows[0].get("currency") or "CAD")
+        of_en = f"{rows[0]['number']} is {currency} {calc.money(amount)} (a PR records no tax). "
+        of_zh = f"{rows[0]['number']} 金额 {currency} {calc.money(amount)}（PR 不记录税额）。"
+    else:
+        amount = _typed_amount(message)
+        if amount is None:
+            return None
+    if currency.upper() != "CAD":
+        en = (of_en + f"Tax is worked out on CAD amounts only; in {currency} UniOps leaves the tax "
+              "blank (rule card pa_tax), so no estimate is given.")
+        zh = of_zh + f"系统只对 CAD 金额计税；{currency} 的单据税额留空（规则 pa_tax），所以不做估算。"
+        return _tax_reply(en, zh, chinese)
+    codes = (await port.ask("tax_codes")).get("codes") or []
+    chosen, how = _codes_for(message, codes)
+    if not chosen:
+        en = of_en + "No matching tax code is set up in master data (Finance → Tax Settings), so no estimate is given."
+        zh = of_zh + "主数据（Finance → Tax Settings）里没有对应的税码，所以不做估算。"
+        return _tax_reply(en, zh, chinese)
+    en_parts, zh_parts, taxes = [], [], []
+    for c in chosen:
+        rate = calc.number(c.get("rate"))
+        pct = f"{(rate * 100).normalize():f}%"
+        tax = (amount * rate).quantize(Decimal("0.01"))
+        taxes.append(tax)
+        name = c.get("name") or c.get("tax_type")
+        en_parts.append(f"{c.get('code')} ({name}): {calc.money(amount)} × {pct} = {calc.money(tax)}")
+        zh_parts.append(f"{c.get('code')}（{name}）：{calc.money(amount)} × {pct} = {calc.money(tax)}")
+    total_tax = sum(taxes, Decimal(0))
+    if len(chosen) > 1:
+        sums = " + ".join(calc.money(t) for t in taxes)
+        en_parts.append(f"tax {sums} = {calc.money(total_tax)}")
+        zh_parts.append(f"税额合计 {sums} = {calc.money(total_tax)}")
+    en_parts.append(f"total with tax {calc.money(amount)} + {calc.money(total_tax)} = "
+                    f"{calc.money(amount + total_tax)}")
+    zh_parts.append(f"含税合计 {calc.money(amount)} + {calc.money(total_tax)} = {calc.money(amount + total_tax)}")
+    note_en = {"named": "", "province": "",
+               "plant": " The question names no tax code or province, so Ontario HST is used, as the plant is in Ontario."}[how]
+    note_zh = {"named": "", "province": "",
+               "plant": "问题没有指定税码或省份，按工厂所在的安大略省 HST 计算。"}[how]
+    en = (of_en + "Tax estimated at the master-data rate (CAD): " + "; ".join(en_parts) + "."
+          + note_en + " This is an estimate, not a tax recorded on a document.")
+    zh = (of_zh + "按主数据税率估算（CAD）：" + "；".join(zh_parts) + "。" + note_zh
+          + "这是估算，不是单据上记录的税额。")
+    return _tax_reply(en, zh, chinese)
+
+
+def _tax_reply(en: str, zh: str, chinese: bool) -> dict:
+    out = {"answer": zh if chinese else en, "kind": "tax_estimate", "query": None,
+           "sources": {"entity": "tax codes (master data)", "complete": True}}
+    if not chinese:
+        out["_fixed_text"] = True
+    return out

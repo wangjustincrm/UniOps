@@ -503,6 +503,9 @@ async def _chat(body: ChatRequest, port, user: dict,
     # "not EPMS" (ISS-0213). Before the schema: OA needs no EPMS access.
     if oa_guide.is_oa_question(body.message, app):
         return await _answer_oa(port, body, user)
+    # "1,000 加税是多少" / "PR-… 含税多少": worked out at the master-data rate by code (AST-062).
+    if (taxed := await answer_facts.tax_estimate(port, body.message)) is not None:
+        return taxed
     verdict = rule_verdicts.match(body.message)
     said = await rule_verdicts.sentences(verdict, port) if verdict else None
     # Another question beside the verdict's ("…还要走超预算审批吗？这个在哪里改？"): the
