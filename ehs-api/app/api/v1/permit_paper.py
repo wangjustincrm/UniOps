@@ -1,0 +1,457 @@
+"""HSE's paper permits on screen (round 20): the confined space entry permit
+HSE-CS001 and the group LOTO permit ENG-F600.01 with its sign on/off sheet
+ENG-F601.01.
+
+The permit itself, its gas readings, its signatures, issue and close stay in
+permits.py; this router carries what the paper adds — its boxes, the people
+picker limited to certified staff, the entrants log, the isolation table and
+the authorized worker sign on/off. Every read and write follows the permit's
+own access rule (permits._readable / permits._editable).
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+
+from fastapi import APIRouter, HTTPException, Path, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.v1.incidents import _user_id
+from app.api.v1.permits import _editable, _readable
+from app.core.deps import SessionDep
+from app.core.permissions import CanRequestPermit
+from app.crud import permit as crud
+from app.crud import permit_forms as paper
+from app.services import permit_forms as forms
+
+router = APIRouter()
+
+
+def _items(pairs) -> list[dict]:
+    return [{"key": k, "label": v} for k, v in pairs]
+
+
+@router.get("/permit-forms")
+async def paper_form_lists(user: CanRequestPermit):  # noqa: ARG001
+    """The paper's boxes, in its order and wording — one definition, read by
+    the screen and the printout alike."""
+    return {
+        "cs": {
+            "ventilation": _items(forms.VENTILATION.items()),
+            "gas_places": _items(forms.GAS_PLACES.items()),
+            "training_checks": _items(forms.TRAINING_CHECKS),
+            "risk_items": _items(forms.RISK_ITEMS),
+            "hazards": _items(forms.HAZARDS),
+            "ppe": _items(forms.PPE),
+            "rescue_method": _items(forms.RESCUE_METHOD),
+            "attendant_requirement": _items(forms.ATTENDANT_REQUIREMENT),
+            "entrant_comm": _items(forms.ENTRANT_COMM),
+            "entry_watch": _items(forms.ENTRY_WATCH),
+            "backup_comm": _items(forms.BACKUP_COMM),
+            "roles": [{"key": k, "label": v[0], "min": v[1], "max": v[2],
+                       "certs": [forms.CERTS[c].label for c in forms.certs_for_cs_role(k)]}
+                      for k, v in forms.ROSTER_ROLES.items()],
+            "gas_tester_certs": [forms.CERTS[c].label
+                                 for c in forms.certs_for_cs_role(forms.GAS_TESTER)],
+            "closing_checks": _items(forms.CLOSING_CHECKS),
+        },
+        "loto": {
+            "roles": [{"key": k, "label": v,
+                       "certs": [forms.CERTS[c].label for c in forms.certs_for_loto_role(k)]}
+                      for k, v in forms.LOTO_ROLES.items()],
+        },
+    }
+
+
+# ── The people picker ────────────────────────────────────────────────────────
+
+class CertOut(BaseModel):
+    key: str
+    label: str
+    valid: bool
+    found_as: str | None = None
+    expires_on: date | None = None
+
+
+class StaffOut(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    department_name: str | None = None
+    certs: list[CertOut]
+
+
+def _needs(form: str, capacity: str) -> list[str]:
+    if form == "cs":
+        if capacity not in forms.CS_CAPACITIES:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown role")
+        return forms.certs_for_cs_role(capacity)
+    if capacity not in forms.LOTO_ROLES and capacity != "worker":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown role")
+    return forms.certs_for_loto_role(capacity)
+
+
+@router.get("/permit-staff", response_model=list[StaffOut])
+async def certified_staff(
+    db: SessionDep, user: CanRequestPermit,  # noqa: ARG001
+    form: str = Query(pattern="^(cs|loto)$"),
+    capacity: str = Query(max_length=30),
+    search: str | None = Query(default=None, max_length=100),
+):
+    """★ HSE: "Staff picker limited to certified people." Only employees whose
+    certificates for this role are valid today are offered."""
+    need = _needs(form, capacity)
+    return [
+        StaffOut(user_id=u.id, full_name=u.full_name, department_name=dept,
+                 certs=[CertOut(**vars(held.certs[k])) for k in need])
+        for u, dept, held in await paper.certified_people(db, need, search=search)
+    ]
+
+
+# ── One read for the screen and the printout ────────────────────────────────
+
+class RosterOut(BaseModel):
+    id: uuid.UUID
+    capacity: str
+    user_id: uuid.UUID | None
+    person_name: str
+    signature: str | None
+    signed_at: datetime
+    recorded_by_name: str | None
+    # Each certificate the role needs, and whether it is valid today — the
+    # training verification checklist with the evidence beside it.
+    certs: list[CertOut] = Field(default_factory=list)
+
+
+class EntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    user_id: uuid.UUID | None
+    person_name: str
+    lock_applied: bool
+    time_in: datetime
+    time_out: datetime | None
+    recorded_by_name: str | None
+    out_recorded_by_name: str | None
+
+
+class PointOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    seq: int
+    device: str
+    isolation_position: str | None
+    lock_no: str | None
+    completed_initials: str | None
+    completed_at: datetime | None
+    completed_by_name: str | None
+    verified_initials: str | None
+    verified_at: datetime | None
+    verified_by_name: str | None
+    removed_initials: str | None
+    removed_at: datetime | None
+    removed_by_name: str | None
+
+
+class LotoWorkerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    user_id: uuid.UUID | None
+    person_name: str
+    sign_on_signature: str
+    signed_on_at: datetime
+    lock_no: str | None
+    verified_initials: str
+    sign_off_signature: str | None
+    signed_off_at: datetime | None
+    recorded_by_name: str | None
+
+
+class LinkOut(BaseModel):
+    id: uuid.UUID
+    permit_no: str
+    status: str
+
+
+class PaperOut(BaseModel):
+    form: str | None
+    roster: list[RosterOut]
+    entries: list[EntryOut] = Field(default_factory=list)
+    points: list[PointOut] = Field(default_factory=list)
+    workers: list[LotoWorkerOut] = Field(default_factory=list)
+    master: LinkOut | None = None
+    continuations: list[LinkOut] = Field(default_factory=list)
+    # "PAGE NUMBER": the master is page 1, its continuations follow in order.
+    page_number: int | None = None
+
+
+def _link(p) -> LinkOut:
+    return LinkOut(id=p.id, permit_no=p.permit_no, status=crud.effective(p))
+
+
+@router.get("/permits/{permit_id}/paper", response_model=PaperOut)
+async def paper_view(permit_id: uuid.UUID, db: SessionDep, user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _readable(db, user, permit)
+    form = forms.form_of(permit.details)
+    sigs = await paper.roster(db, permit.id)
+    standing = await paper.certificates(db, [s.user_id for s in sigs if s.user_id])
+    needs = forms.certs_for_cs_role if form == forms.FORM_CS else forms.certs_for_loto_role
+    roster = []
+    for s in sigs:
+        held = standing.get(s.user_id) if s.user_id else None
+        certs = ([CertOut(**vars(held.certs[k])) for k in needs(s.capacity)]
+                 if held and form else [])
+        roster.append(RosterOut(
+            id=s.id, capacity=s.capacity, user_id=s.user_id, person_name=s.person_name,
+            signature=s.signature, signed_at=s.signed_at, recorded_by_name=s.recorded_by_name,
+            certs=certs))
+    out = PaperOut(form=form, roster=roster)
+    if form == forms.FORM_CS:
+        out.entries = [EntryOut.model_validate(e) for e in await paper.entries(db, permit.id)]
+    elif form == forms.FORM_LOTO:
+        out.points = [PointOut.model_validate(p) for p in await paper.points(db, permit.id)]
+        out.workers = [LotoWorkerOut.model_validate(w)
+                       for w in await paper.loto_workers(db, permit.id)]
+        master = await db.get(type(permit), permit.master_permit_id) if permit.master_permit_id else None
+        head = master or permit
+        series = await paper.continuations(db, head.id)
+        out.master = _link(master) if master else None
+        out.continuations = [_link(p) for p in series] if master is None else []
+        out.page_number = 1 if master is None else 2 + [p.id for p in series].index(permit.id)
+    return out
+
+
+# ── The paper's boxes ────────────────────────────────────────────────────────
+
+YNA = "^(yes|na)$"
+
+
+class RescueMethodIn(BaseModel):
+    non_entry_retrieval: str | None = Field(default=None, pattern=YNA)
+    rescue_staff_onsite: str | None = Field(default=None, pattern=YNA)
+
+
+class AttendantRequirementIn(BaseModel):
+    trained_non_entry: str | None = Field(default=None, pattern=YNA)
+    summon_rescue: str | None = Field(default=None, pattern=YNA)
+
+
+def _keys(pairs) -> str:
+    return "^(" + "|".join(k for k, _ in pairs) + ")$"
+
+
+Text200 = Field(default=None, max_length=200)
+
+
+class CsDetailsIn(BaseModel):
+    """HSE-CS001 pages 1 and 2. Only the boxes given are changed."""
+    space_name: str | None = Text200
+    ventilation: str | None = Field(default=None, pattern="^(mechanical|natural)$")
+    periodic_detection: bool | None = None
+    detection_interval_min: int | None = Field(default=None, ge=1, le=1440)
+    entrant_wears_detector: bool | None = None
+    calibration_days: int | None = Field(default=None, ge=-3650, le=3650)
+    oxygen_monitor_no: str | None = Field(default=None, max_length=30)
+    training: dict[str, bool] | None = None
+    risk_items: list[str] | None = None
+    risk_other: str | None = Field(default=None, max_length=1000)
+    hazards: list[str] | None = None
+    hazards_other: str | None = Field(default=None, max_length=1000)
+    ppe: list[str] | None = None
+    ppe_other: str | None = Field(default=None, max_length=1000)
+    rescue_method: RescueMethodIn | None = None
+    attendant_requirement: AttendantRequirementIn | None = None
+    entrant_comm: list[str] | None = None
+    entrant_comm_other: str | None = Text200
+    entry_watch: list[str] | None = None
+    entry_watch_other: str | None = Text200
+    backup_comm: list[str] | None = None
+    backup_comm_other: str | None = Text200
+    # ★ HSE: "Rescue plan per permit" — the standard plan (page 4) is printed
+    # on every permit; this is what is particular to this space.
+    rescue_plan_notes: str | None = Field(default=None, max_length=4000)
+
+
+_CS_LISTS = {
+    "risk_items": forms.RISK_ITEMS, "hazards": forms.HAZARDS, "ppe": forms.PPE,
+    "entrant_comm": forms.ENTRANT_COMM, "entry_watch": forms.ENTRY_WATCH,
+    "backup_comm": forms.BACKUP_COMM, "training": forms.TRAINING_CHECKS,
+}
+
+
+class LotoDetailsIn(BaseModel):
+    building_number: str | None = Field(default=None, max_length=10, pattern=r"^[0-9A-Za-z-]*$")
+
+
+@router.put("/permits/{permit_id}/details")
+async def update_details(permit_id: uuid.UUID, payload: dict, db: SessionDep,
+                         user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    form = forms.form_of(permit.details)
+    model = CsDetailsIn if form == forms.FORM_CS else LotoDetailsIn
+    try:
+        parsed = model.model_validate(payload)
+    except Exception as exc:  # pydantic.ValidationError
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
+    fields = parsed.model_dump(exclude_unset=True, mode="json")
+    if form == forms.FORM_CS:
+        for key, pairs in _CS_LISTS.items():
+            value = fields.get(key)
+            allowed = {k for k, _ in pairs}
+            if value is None:
+                continue
+            bad = [v for v in (value if isinstance(value, list) else value.keys())
+                   if v not in allowed]
+            if bad:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    f"Not a box on the paper under {key}: {', '.join(bad)}")
+        for group in ("rescue_method", "attendant_requirement"):
+            if group in fields:
+                fields[group] = {**((permit.details or {}).get(group) or {}),
+                                 **{k: v for k, v in fields[group].items() if v is not None}}
+    updated = await paper.update_details(db, permit, fields)
+    from app.api.v1.permits import _out
+    return await _out(db, updated, with_blockers=True)
+
+
+@router.delete("/permits/{permit_id}/signatures/{signature_id}", status_code=204)
+async def remove_signature(permit_id: uuid.UUID, signature_id: uuid.UUID, db: SessionDep,
+                           user: CanRequestPermit):
+    """Take a name off the roster while the permit is being prepared — the
+    wrong person picked, or somebody who will not be there."""
+    from app.models.permit import PermitSignature
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    if crud.effective(permit) not in ("draft", "suspended"):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{permit.permit_no} is {crud.effective(permit)}: its signatures "
+                            "are part of the record now")
+    row = await db.get(PermitSignature, signature_id)
+    if row is None or row.permit_id != permit.id or row.phase != "issue":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such signature on this permit")
+    await db.delete(row)
+    await db.flush()
+
+
+# ── Confined space entrants log ──────────────────────────────────────────────
+
+class EntryIn(BaseModel):
+    user_id: uuid.UUID
+    lock_applied: bool
+    at: datetime | None = None
+
+
+class ExitIn(BaseModel):
+    at: datetime | None = None
+
+
+@router.post("/permits/{permit_id}/entries", response_model=EntryOut, status_code=201)
+async def record_entry(permit_id: uuid.UUID, payload: EntryIn, db: SessionDep,
+                       user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    return await paper.enter(db, permit, user_id=payload.user_id,
+                             lock_applied=payload.lock_applied, at=payload.at,
+                             recorder=_user_id(user))
+
+
+@router.post("/permits/{permit_id}/entries/{entry_id}/out", response_model=EntryOut)
+async def record_exit(permit_id: uuid.UUID, entry_id: uuid.UUID, payload: ExitIn,
+                      db: SessionDep, user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    return await paper.leave(db, permit, entry_id, at=payload.at, recorder=_user_id(user))
+
+
+# ── Group LOTO isolation points ──────────────────────────────────────────────
+
+class PointIn(BaseModel):
+    device: str = Field(min_length=1, max_length=200)
+    isolation_position: str | None = Field(default=None, max_length=100)
+    lock_no: str | None = Field(default=None, max_length=40)
+
+
+class PointPatch(BaseModel):
+    device: str | None = Field(default=None, min_length=1, max_length=200)
+    isolation_position: str | None = Field(default=None, max_length=100)
+    lock_no: str | None = Field(default=None, max_length=40)
+
+
+class InitialsIn(BaseModel):
+    initials: str = Field(min_length=1, max_length=10)
+
+
+@router.post("/permits/{permit_id}/loto-points", response_model=PointOut, status_code=201)
+async def add_point(permit_id: uuid.UUID, payload: PointIn, db: SessionDep,
+                    user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    return await paper.add_point(db, permit, payload.model_dump())
+
+
+@router.patch("/permits/{permit_id}/loto-points/{point_id}", response_model=PointOut)
+async def edit_point(permit_id: uuid.UUID, point_id: uuid.UUID, payload: PointPatch,
+                     db: SessionDep, user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    return await paper.edit_point(db, permit, point_id, payload.model_dump(exclude_unset=True))
+
+
+@router.delete("/permits/{permit_id}/loto-points/{point_id}", status_code=204)
+async def delete_point(permit_id: uuid.UUID, point_id: uuid.UUID, db: SessionDep,
+                       user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    await paper.delete_point(db, permit, point_id)
+
+
+@router.post("/permits/{permit_id}/loto-points/{point_id}/{step}", response_model=PointOut)
+async def mark_point(permit_id: uuid.UUID, point_id: uuid.UUID, payload: InitialsIn,
+                     db: SessionDep, user: CanRequestPermit,
+                     step: str = Path(pattern="^(completed|verified|removed)$")):
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    return await paper.mark_point(db, permit, point_id, step=step,
+                                  initials=payload.initials, user_id=_user_id(user))
+
+
+# ── Group LOTO authorized worker sign on/off ─────────────────────────────────
+
+class SignOnIn(BaseModel):
+    user_id: uuid.UUID
+    signature: str = Field(min_length=1)
+    lock_no: str = Field(min_length=1, max_length=40)
+    # ★ "… walk the isolation and confirm that the LOTO provides full
+    # protection and confirms this by signing verification."
+    verified_initials: str = Field(min_length=1, max_length=10)
+
+
+class SignOffIn(BaseModel):
+    signature: str = Field(min_length=1)
+
+
+async def _self_or_editable(db, user: dict, permit, person_id: uuid.UUID | None) -> None:
+    """An authorized worker signs themself on and off; whoever runs the permit
+    may record it for them on the shared tablet."""
+    if person_id is not None and person_id == _user_id(user):
+        return
+    await _editable(db, user, permit)
+
+
+@router.post("/permits/{permit_id}/loto-workers", response_model=LotoWorkerOut, status_code=201)
+async def sign_on(permit_id: uuid.UUID, payload: SignOnIn, db: SessionDep,
+                  user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _self_or_editable(db, user, permit, payload.user_id)
+    return await paper.sign_on(db, permit, payload.model_dump(), recorder=_user_id(user))
+
+
+@router.post("/permits/{permit_id}/loto-workers/{worker_id}/sign-off", response_model=LotoWorkerOut)
+async def sign_off(permit_id: uuid.UUID, worker_id: uuid.UUID, payload: SignOffIn,
+                   db: SessionDep, user: CanRequestPermit):
+    from app.models.permit import LotoWorker
+    permit = await crud.get_permit(db, permit_id)
+    row = await db.get(LotoWorker, worker_id)
+    await _self_or_editable(db, user, permit, row.user_id if row else None)
+    return await paper.sign_off(db, permit, worker_id, signature=payload.signature)

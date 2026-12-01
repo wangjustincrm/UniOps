@@ -45,6 +45,12 @@ import {
   Card, Empty, ErrorNote, Field, inputClass, LoadFailedNote, PageHeader, primaryButton,
   secondaryButton, SectionTitle, Tabs,
 } from '@/components/ui'
+// ★ Round 20: HSE's paper confined space and group LOTO permits.
+import { PaperForm } from '@/components/permits/PaperForm'
+import { CsCloseDialog } from '@/components/permits/CsCloseDialog'
+import {
+  FORM_CS, FORM_LOTO, formOf, usePaper, usePaperLists,
+} from '@/components/permits/paper'
 
 interface Precaution { key: string; label: string; help?: string }
 interface PermitType {
@@ -69,6 +75,15 @@ interface Permit {
   /** Round 12, PMT-01: picked from HSE's lists. */
   hazard_items?: { id: string; label: string }[]
   control_items?: { id: string; label: string }[]
+  /** Round 20: the paper form's boxes; `details.form` names the paper. */
+  details: Record<string, unknown>
+  document_no?: string | null
+  master_permit_id?: string | null
+  /** Confined space: who is inside now. */
+  inside_now?: string[]
+  /** Group LOTO: how many are signed on, and so whether it is valid. */
+  signed_on?: number | null
+  loto_valid?: boolean | null
   status: string
   blockers: string[]
 }
@@ -77,6 +92,7 @@ interface GasReading {
   oxygen_pct: string | null; lel_pct: string | null
   h2s_ppm: string | null; co_ppm: string | null
   other_note: string | null; instrument: string | null
+  place?: string | null; initials?: string | null
   is_acceptable: boolean; failed: string[]; is_fresh: boolean
 }
 interface Signature {
@@ -174,6 +190,7 @@ function LinkedPermit({ id }: { id: string }) {
             {p.suspended_reason && <span className="mt-1 block font-medium text-warning-700">
               Suspended: {p.suspended_reason}
             </span>}
+            <PaperNote permit={p} />
           </span>
           <StatusPill status={p.status} />
         </div>
@@ -305,6 +322,7 @@ function PermitList() {
                         Suspended: {p.suspended_reason}
                       </span>
                     )}
+                    <PaperNote permit={p} />
                   </span>
                   <StatusPill status={p.status} />
                 </button>
@@ -330,6 +348,33 @@ function validityNote(p: Permit): string {
   if (p.status === 'scheduled') return `Starts ${formatDateTime(p.valid_from)}, until ${until}`
   if (p.status === 'draft') return `Until ${until}`
   return `${p.status === 'issued' ? 'Valid until' : 'Ran to'} ${until}`
+}
+
+/**
+ * ★ Round 20: what the paper form says at a glance — who is inside a confined
+ * space, and a group LOTO that nobody is signed on to: "If no one is signed
+ * on, the LOTO is not valid."
+ */
+function PaperNote({ permit }: { permit: Permit }) {
+  const form = formOf(permit)
+  if (form === FORM_CS && (permit.inside_now?.length ?? 0) > 0) {
+    return (
+      <span className="mt-1 block text-xs font-semibold text-warning-700">
+        Inside now: {permit.inside_now?.join(', ')}
+      </span>
+    )
+  }
+  if (form === FORM_LOTO) {
+    return (
+      <span className="mt-0.5 block text-xs text-neutral-500">
+        {permit.document_no && <>Document {permit.document_no}</>}
+        {permit.status === 'issued' && (permit.loto_valid
+          ? <> · {permit.signed_on} signed on</>
+          : <span className="font-semibold text-danger-700"> · Not valid: nobody signed on</span>)}
+      </span>
+    )
+  }
+  return null
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -360,10 +405,12 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
   })
 
   const type = types.data?.find((t) => t.id === permit.type_id)
+  const form = formOf(permit)
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['permits'] })
     queryClient.invalidateQueries({ queryKey: ['permit-gas', permit.id] })
     queryClient.invalidateQueries({ queryKey: ['permit-signatures', permit.id] })
+    queryClient.invalidateQueries({ queryKey: ['permit-paper', permit.id] })
   }
 
   const issue = useMutation({
@@ -423,9 +470,14 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
                         onSaved={invalidate} />
       )}
 
+      {form && (
+        <PaperForm permit={permit} editable={mayChange}
+                   mayRecord={permit.requested_by === me || mayIssue} />
+      )}
+
       {type?.requires_gas_test && (
         <GasPanel permit={permit} readings={readings.data ?? []} onSaved={invalidate}
-                  allGases={type.requires_all_gases ?? false}
+                  allGases={type.requires_all_gases ?? false} paperCs={form === FORM_CS}
                   mayRecord={(permit.requested_by === me || mayIssue)
                     && permit.status !== 'closed' && permit.status !== 'cancelled'} />
       )}
@@ -440,7 +492,7 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
       )}
 
       <SignaturePanel permit={permit} type={type} signatures={signatures.data ?? []}
-                      editable={mayChange} onSaved={invalidate} />
+                      editable={mayChange && !form} onSaved={invalidate} paperForm={Boolean(form)} />
 
       {permit.issued_at && (
         <p className="mt-3 text-xs text-neutral-500">
@@ -462,7 +514,8 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
             <button type="button" className={primaryButton}
                     disabled={permit.blockers.length > 0 || issue.isPending}
                     onClick={() => { if (!issue.isPending) issue.mutate() }}>
-              {issue.isPending ? 'Issuing…' : 'Issue the permit'}
+              {issue.isPending ? 'Issuing…'
+                : form === FORM_CS ? 'Make it live (CS supervisor)' : 'Issue the permit'}
             </button>
           )}
           {(permit.status === 'issued' || permit.status === 'scheduled') && (
@@ -489,8 +542,9 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
         </div>
       )}
 
-      {closing && (
-        <CloseDialog permit={permit} onClose={() => setClosing(false)} onDone={invalidate} />
+      {closing && (form === FORM_CS
+        ? <CsClosing permit={permit} onClose={() => setClosing(false)} onDone={invalidate} />
+        : <CloseDialog permit={permit} onClose={() => setClosing(false)} onDone={invalidate} />
       )}
 
       {/* ★ Round 12, HAZ-03 ("pictures on all forms"): permits this round. */}
@@ -672,10 +726,12 @@ function PrecautionList(
 }
 
 function GasPanel(
-  { permit, readings, onSaved, allGases, mayRecord }: {
+  { permit, readings, onSaved, allGases, mayRecord, paperCs }: {
     permit: Permit; readings: GasReading[]; onSaved: () => void
     /** Every gas must be measured, not oxygen alone. */
     allGases: boolean
+    /** ★ Round 20, HSE-CS001: each reading carries the paper's Place and initials. */
+    paperCs: boolean
     /** Whoever raised it or issues permits, until it is finished — the server's rule. */
     mayRecord: boolean
   },
@@ -686,6 +742,10 @@ function GasPanel(
   const [h2s, setH2s] = useState('')
   const [co, setCo] = useState('')
   const [instrument, setInstrument] = useState('')
+  const [place, setPlace] = useState('')
+  const [initials, setInitials] = useState('')
+  const lists = usePaperLists()
+  const places = lists.data?.cs.gas_places ?? []
 
   const record = useMutation({
     mutationFn: () => api.post(`/api/v1/permits/${permit.id}/gas`, {
@@ -694,9 +754,10 @@ function GasPanel(
       h2s_ppm: h2s === '' ? null : Number(h2s),
       co_ppm: co === '' ? null : Number(co),
       instrument: instrument || null,
+      ...(paperCs ? { place, initials } : {}),
     }),
     onSuccess: () => {
-      setAdding(false); setO2(''); setLel(''); setH2s(''); setCo('')
+      setAdding(false); setO2(''); setLel(''); setH2s(''); setCo(''); setPlace('')
       onSaved()
     },
   })
@@ -741,7 +802,10 @@ function GasPanel(
                   <p className="mt-1 text-xs text-danger-700">{r.failed.join('; ')}</p>
                 )}
                 <p className="mt-0.5 text-xs text-neutral-500">
+                  {r.place && <span className="font-semibold text-neutral-700">
+                    {places.find((x) => x.key === r.place)?.label ?? r.place} · </span>}
                   {formatDateTime(r.taken_at)}
+                  {r.initials && ` · ${r.initials}`}
                   {r.taken_by_name && ` · ${r.taken_by_name}`}
                   {r.instrument && ` · ${r.instrument}`}
                 </p>
@@ -772,6 +836,21 @@ function GasPanel(
                        onChange={(e) => setCo(e.target.value)} />
               </Field>
             </div>
+            {paperCs && (
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <Field label="Place">
+                  <select className={inputClass} value={place}
+                          onChange={(e) => setPlace(e.target.value)}>
+                    <option value="">Select…</option>
+                    {places.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                  </select>
+                </Field>
+                <Field label="Initials of the tester">
+                  <input className={inputClass} value={initials} maxLength={10}
+                         onChange={(e) => setInitials(e.target.value)} />
+                </Field>
+              </div>
+            )}
             <div className="mt-2">
               <Field label="Instrument">
                 <input className={inputClass} value={instrument}
@@ -790,7 +869,8 @@ function GasPanel(
             <div className="mt-2 flex justify-end gap-2">
               <button type="button" className={secondaryButton}
                       onClick={() => setAdding(false)}>Cancel</button>
-              <button type="button" className={primaryButton} disabled={record.isPending}
+              <button type="button" className={primaryButton}
+                      disabled={record.isPending || (paperCs && (!place || !initials.trim()))}
                       onClick={() => { if (!record.isPending) record.mutate() }}>
                 {record.isPending ? 'Recording…' : 'Record the test'}
               </button>
@@ -809,9 +889,12 @@ function GasPanel(
 }
 
 function SignaturePanel(
-  { permit, type, signatures, editable, onSaved }: {
+  { permit, type, signatures, editable, onSaved, paperForm }: {
     permit: Permit; type: PermitType | undefined
     signatures: Signature[]; editable: boolean; onSaved: () => void
+    /** The paper form draws its own roster; only the QR code and the close
+     *  signature are left to show here. */
+    paperForm: boolean
   },
 ) {
   const profile = useMyProfile()
@@ -848,6 +931,14 @@ function SignaturePanel(
           />
         </div>
       )}
+      {paperForm ? (
+        signatures.some((s) => s.phase === 'close') && (
+          <p className="text-sm text-neutral-700">
+            Signed off at close by {signatures.filter((s) => s.phase === 'close')
+              .map((s) => s.person_name).join(', ')}
+          </p>
+        )
+      ) : <>
       <SectionTitle className="mb-1.5">Signatures</SectionTitle>
       {signatures.length === 0 ? (
         <p className="text-sm text-neutral-500">Nobody has signed yet.</p>
@@ -863,6 +954,7 @@ function SignaturePanel(
           ))}
         </ul>
       )}
+      </>}
 
       {editable && needed.length > 0 && (
         <div className="mt-2 rounded-lg border border-neutral-200 p-2.5">
@@ -895,6 +987,21 @@ function SignaturePanel(
         </div>
       )}
     </div>
+  )
+}
+
+/** The confined space closing (HSE-CS001 page 3), with the roster it signs from. */
+function CsClosing({ permit, onClose, onDone }: {
+  permit: Permit; onClose: () => void; onDone: () => void
+}) {
+  const lists = usePaperLists()
+  const paper = usePaper(permit.id)
+  if (!lists.data || !paper.data) return null
+  return (
+    <CsCloseDialog permitId={permit.id} permitNo={permit.permit_no}
+                   checks={lists.data.cs.closing_checks} roster={paper.data.roster}
+                   inside={paper.data.entries.filter((e) => !e.time_out).map((e) => e.person_name)}
+                   onClose={onClose} onDone={onDone} />
   )
 }
 
@@ -980,12 +1087,26 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
   const [madeId, setMadeId] = useState<string | null>(null)
   const [from, setFrom] = useState(() => toLocalInput(new Date().toISOString()))
   const [to, setTo] = useState('')
+  // ★ Round 20, HSE's paper forms.
+  const [spaceName, setSpaceName] = useState('')
+  const [building, setBuilding] = useState('')
+  const [masterId, setMasterId] = useState('')
 
   const types = useQuery({
     queryKey: ['permit-types'],
     queryFn: () => api.get<PermitType[]>('/api/v1/permit-types'),
   })
   const type = types.data?.find((t) => t.id === typeId)
+  const isCs = type?.code === 'CONFINED_SPACE'
+  const isLoto = type?.code === 'LOTO'
+  // A continuation is attached to a group LOTO master that is still open.
+  const permits = useQuery({
+    queryKey: ['permits'],
+    queryFn: () => api.get<Permit[]>('/api/v1/permits'),
+    enabled: isLoto,
+  })
+  const masters = (permits.data ?? []).filter((p) => formOf(p) === FORM_LOTO && !p.master_permit_id
+    && ['draft', 'scheduled', 'issued', 'suspended'].includes(p.status))
 
   const create = useMutation({
     mutationFn: async () => {
@@ -1000,6 +1121,8 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         valid_to: to ? new Date(to).toISOString() : null,
         hazard_ids: hazardIds,
         control_ids: controlIds,
+        ...(isCs ? { space_name: spaceName || null } : {}),
+        ...(isLoto ? { building_number: building || null, master_permit_id: masterId || null } : {}),
       })).id
       setMadeId(id)
       await uploadPhotos('permit', id, photos)
@@ -1052,6 +1175,35 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
           <input type="datetime-local" className={inputClass} value={to}
                  onChange={(e) => setTo(e.target.value)} />
         </Field>
+        {isCs && (
+          <Field label="Space name" hint="As on HSE-CS001: the space being entered">
+            <input className={inputClass} value={spaceName}
+                   onChange={(e) => setSpaceName(e.target.value)} placeholder="Silo 3" />
+          </Field>
+        )}
+        {isLoto && (
+          <>
+            <Field label="Master or continuation"
+                   hint="A continuation extends an open master document and carries its number">
+              <select className={inputClass} value={masterId}
+                      onChange={(e) => setMasterId(e.target.value)}>
+                <option value="">Master document</option>
+                {masters.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    Continuation of {m.permit_no}{m.document_no ? ` (${m.document_no})` : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {!masterId && (
+              <Field label="Building number"
+                     hint="Document number = building number + YYYYMMDD. Left blank, it is taken from the area name (e.g. 103 – Dryer).">
+                <input className={inputClass} value={building} inputMode="numeric"
+                       onChange={(e) => setBuilding(e.target.value)} placeholder="103" />
+              </Field>
+            )}
+          </>
+        )}
         <Field label="Contractor" hint="Leave blank for our own people">
           <input className={inputClass} value={contractor}
                  onChange={(e) => setContractor(e.target.value)} />
@@ -1074,7 +1226,14 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         <PhotoCapture photos={photos} onChange={setPhotos} />
       </div>
 
-      {type && (
+      {type && (isCs || isLoto) && (
+        <p className="mt-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+          {isCs
+            ? 'Follows HSE-CS001: once raised, fill in the permit boxes, name and sign the rescue team, first aid attendant, supervisors, attendant, workers and gas tester, and record the pre-entry gas test. The Confined Space Supervisor makes it live.'
+            : 'Follows the Group LOTO permit ENG-F600.01: once raised, list the isolation points, sign approved / prepared / completed / verified, then issue it. Authorized workers sign on and off on ENG-F601.01.'}
+        </p>
+      )}
+      {type && !isCs && !isLoto && (
         <p className="mt-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
           {type.name} needs {type.precautions.length} precautions confirmed
           {type.requires_gas_test && ', an atmospheric test'}

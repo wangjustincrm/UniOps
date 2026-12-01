@@ -19,6 +19,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from app.api.v1.incidents import _user_id
 from app.core.deps import SessionDep
@@ -27,6 +28,7 @@ from uniops_authz import has_permission
 from app.core.permissions import CanIssuePermit, CanManageSettings, CanRequestPermit
 from app.crud import permit as crud
 from app.services import permit as rules
+from app.services import permit_forms as forms
 
 router = APIRouter()
 
@@ -58,6 +60,12 @@ class PermitIn(BaseModel):
     # ★ Round 12, PMT-01.
     hazard_ids: list[uuid.UUID] = Field(default_factory=list, max_length=30)
     control_ids: list[uuid.UUID] = Field(default_factory=list, max_length=60)
+    # ★ Round 20, HSE's paper forms. Confined space: the space's name. Group
+    # LOTO: the building number for the document number (typed — the plant
+    # areas carry none), or the master this one continues.
+    space_name: str | None = Field(default=None, max_length=200)
+    building_number: str | None = Field(default=None, max_length=10, pattern=r"^[0-9A-Za-z-]*$")
+    master_permit_id: uuid.UUID | None = None
 
 
 class PermitPatch(BaseModel):
@@ -84,6 +92,9 @@ class GasReadingIn(BaseModel):
     other_note: str | None = Field(default=None, max_length=200)
     instrument: str | None = Field(default=None, max_length=100)
     taken_at: datetime | None = None
+    # ★ Round 20, HSE-CS001: the paper's Place column and the tester's initials.
+    place: str | None = Field(default=None, pattern="^(near|before_vent|after_vent|subsequent)$")
+    initials: str | None = Field(default=None, max_length=10)
 
 
 class GasReadingOut(BaseModel):
@@ -98,6 +109,8 @@ class GasReadingOut(BaseModel):
     co_ppm: Decimal | None
     other_note: str | None
     instrument: str | None
+    place: str | None = None
+    initials: str | None = None
     is_acceptable: bool
     failed: list
     # Computed on read: a passing test goes stale, and a two-hour-old reading
@@ -105,8 +118,14 @@ class GasReadingOut(BaseModel):
     is_fresh: bool = True
 
 
+# The generic capacities, then the paper forms' roles (round 20).
+CAPACITY_PATTERN = "^(" + "|".join(sorted(
+    {"issuer", "receiver", "attendant", "gas_tester", "fire_watch"}
+    | forms.CS_CAPACITIES | set(forms.LOTO_ROLES))) + ")$"
+
+
 class SignatureIn(BaseModel):
-    capacity: str = Field(pattern="^(issuer|receiver|attendant|gas_tester|fire_watch)$")
+    capacity: str = Field(pattern=CAPACITY_PATTERN)
     user_id: uuid.UUID | None = None
     person_name: str = Field(min_length=1, max_length=255)
     person_role: str | None = Field(default=None, max_length=150)
@@ -124,11 +143,28 @@ class SignatureOut(BaseModel):
     person_role: str | None
     external_company: str | None
     signed_at: datetime
+    user_id: uuid.UUID | None = None
+    recorded_by_name: str | None = None
+
+
+class ClosingIn(BaseModel):
+    """★ HSE-CS001 page 3, "Confined Space Closing (Yes / No / N/A)", and the
+    time work completed."""
+    gas_alarm: str = Field(pattern="^(yes|no|na)$")
+    gas_alarm_note: str | None = Field(default=None, max_length=1000)
+    barriers_reinstalled: str = Field(pattern="^(yes|no|na)$")
+    feeds_reconnected: str = Field(pattern="^(yes|no|na)$")
+    loto_removed: str = Field(pattern="^(yes|no|na)$")
+    crew_accounted: str = Field(pattern="^(yes|no|na)$")
+    equipment_removed: str = Field(pattern="^(yes|no|na)$")
+    work_completed_at: datetime
 
 
 class CloseIn(BaseModel):
     closeout_note: str = Field(min_length=1)
     signature: SignatureIn
+    # Required for a confined space permit raised on HSE's paper form.
+    closing: ClosingIn | None = None
 
 
 class SuspendIn(BaseModel):
@@ -164,6 +200,16 @@ class PermitOut(BaseModel):
     qr_token: str | None
     hazard_items: list = Field(default_factory=list)
     control_items: list = Field(default_factory=list)
+    # ★ Round 20: HSE's paper forms (permit_forms).
+    details: dict = Field(default_factory=dict)
+    document_no: str | None = None
+    master_permit_id: uuid.UUID | None = None
+    # Confined space: who is inside now, from the entrants log.
+    inside_now: list[str] = Field(default_factory=list)
+    # Group LOTO: how many authorized workers are signed on, and so whether
+    # the LOTO is valid — ★ "If no one is signed on, the LOTO is not valid."
+    signed_on: int | None = None
+    loto_valid: bool | None = None
 
     # What it actually is now, versus what the row last said. The stored value
     # is deliberately not exposed — nobody should be reading it.
@@ -174,6 +220,14 @@ class PermitOut(BaseModel):
 async def _out(db, permit, *, with_blockers: bool = False) -> PermitOut:
     item = PermitOut.model_validate(permit)
     item.status = crud.effective(permit)
+    form = forms.form_of(permit.details)
+    if form == forms.FORM_CS:
+        from app.crud import permit_forms as paper
+        item.inside_now = [e.person_name for e in await paper.inside_now(db, permit.id)]
+    elif form == forms.FORM_LOTO:
+        from app.crud import permit_forms as paper
+        item.signed_on = len(await paper.active_workers(db, permit.id))
+        item.loto_valid = item.status == "issued" and item.signed_on > 0
     if with_blockers and item.status in ("draft", "suspended"):
         item.blockers = await crud.blockers(db, permit)
     return item
@@ -282,10 +336,36 @@ async def _readable(db, payload: dict, permit) -> None:
 
     The sub-resources are part of the document, so they follow the document.
     """
-    if permit.requested_by != _user_id(payload) and not await _may_browse(db, payload):
+    if not await _may_open(db, payload, permit):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "You can only open permits you raised")
+            "You can only open permits you raised, are named on, or that are live")
+
+
+async def _may_open(db, payload: dict, permit) -> bool:
+    """Who may open a permit (UAT 20).
+
+    ★ ENG-F601.01: "All Authorized Workers of LOTO for this job, must be signed
+    on to this form." A worker signs themself on, so a worker must be able to
+    open a LOTO raised by somebody else — and an entrant, a rescuer or the
+    attendant must be able to read the confined space permit they are named
+    on. A live permit is what hangs on the board by the job on paper, and its
+    QR code leads to it, so any employee may read one; a draft stays with the
+    person who raised it, the people named on it, and the register's readers.
+    Reading only: changing a permit keeps its own rule (`_editable`).
+    """
+    me = _user_id(payload)
+    if permit.requested_by == me or await _may_browse(db, payload):
+        return True
+    if crud.effective(permit) in ("issued", "suspended"):
+        return True
+    from app.models.permit import LotoWorker, PermitEntry, PermitSignature
+    for model in (PermitSignature, PermitEntry, LotoWorker):
+        named = (await db.execute(select(model.id).where(
+            model.permit_id == permit.id, model.user_id == me).limit(1))).first()
+        if named:
+            return True
+    return False
 
 
 @router.get("/permits", response_model=list[PermitOut])
@@ -325,10 +405,7 @@ async def create_permit(payload: PermitIn, db: SessionDep, user: CanRequestPermi
 async def get_permit(permit_id: uuid.UUID, db: SessionDep, user: CanRequestPermit):
     """One permit. Your own always; anyone else's needs the register."""
     permit = await crud.get_permit(db, permit_id)
-    if permit.requested_by != _user_id(user) and not await _may_browse(db, user):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "You can only open permits you raised")
+    await _readable(db, user, permit)
     return await _out(db, permit, with_blockers=True)
 
 
@@ -338,7 +415,8 @@ async def update_permit(
 ):
     permit = await crud.get_permit(db, permit_id)
     await _editable(db, user, permit)
-    updated = await crud.update_permit(db, permit, payload.model_dump(exclude_unset=True))
+    updated = await crud.update_permit(db, permit, payload.model_dump(exclude_unset=True),
+                                       user_id=_user_id(user))
     return await _out(db, updated, with_blockers=True)
 
 
@@ -391,7 +469,10 @@ async def add_signature(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{permit.permit_no} is {crud.effective(permit)}: it can no longer be signed")
-    return await crud.sign(db, permit, payload.model_dump(), phase="issue")
+    from app.crud import permit_forms as paper
+    await paper.check_roster_add(db, permit, payload.model_dump())
+    return await crud.sign(db, permit, payload.model_dump(), phase="issue",
+                           recorded_by=_user_id(user))
 
 
 @router.post("/permits/{permit_id}/issue", response_model=PermitOut)
@@ -419,5 +500,6 @@ async def close_permit(
     permit = await crud.get_permit(db, permit_id)
     closed = await crud.close(
         db, permit, user_id=_user_id(user), note=payload.closeout_note,
-        signature=payload.signature.model_dump())
+        signature=payload.signature.model_dump(),
+        closing=payload.closing.model_dump(mode="json") if payload.closing else None)
     return await _out(db, closed)

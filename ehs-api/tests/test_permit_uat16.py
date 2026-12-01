@@ -32,6 +32,16 @@ async def _type(db, code, *, gas=True):
     return row
 
 
+@pytest.fixture(autouse=True)
+def _raised_before_the_paper_forms(monkeypatch):
+    """★ Round 20 put confined space and LOTO permits on HSE's paper forms
+    (test_permit_paper_forms.py). These tests are about the gas and time rules
+    every permit keeps; they run on permits raised as before, which is what a
+    permit raised before round 20 still is."""
+    from app.services import permit_forms
+    monkeypatch.setattr(permit_forms, "FORM_FOR_TYPE", {})
+
+
 @pytest.fixture
 async def confined(db_session):
     return await _type(db_session, "CONFINED_SPACE")

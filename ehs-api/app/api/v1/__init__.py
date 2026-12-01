@@ -28,6 +28,7 @@ from app.api.v1.incidents import router as incidents_router
 from app.api.v1.jhsc import router as jhsc_router
 from app.api.v1.labels import router as labels_router
 from app.api.v1.permits import router as permits_router
+from app.api.v1.permit_paper import router as permit_paper_router
 from app.api.v1.qr import router as qr_router
 from app.api.v1.quizzes import router as quizzes_router
 from app.api.v1.reports import router as reports_router
@@ -101,6 +102,8 @@ api_router.include_router(chemicals_router, tags=["chemicals"])
 api_router.include_router(labels_router, tags=["chemicals"])
 # Carries its own /permits and /permit-types prefixes.
 api_router.include_router(permits_router, tags=["permits"])
+# ★ Round 20: HSE's paper confined space and group LOTO permits.
+api_router.include_router(permit_paper_router, tags=["permits"])
 # Carries its own /drills and /emergency prefixes. /drills/trend is
 # declared before /drills/{id} inside it.
 api_router.include_router(change_log_router, tags=["audit"])

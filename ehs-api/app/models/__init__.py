@@ -35,7 +35,7 @@ from app.models.mirrors import (  # noqa: F401
 )
 from app.models.schedule import FormSchedule, FormScheduleRun  # noqa: F401
 from app.models.permit import (  # noqa: F401
-    Permit, PermitGasReading, PermitSignature, PermitType,
+    LotoPoint, LotoWorker, Permit, PermitEntry, PermitGasReading, PermitSignature, PermitType,
 )
 from app.models.quiz import Quiz, QuizAttempt, QuizQuestion  # noqa: F401
 from app.models.risk import RiskAssessment, RiskLikelihood, RiskSeverity  # noqa: F401

@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.mirrors import Department, Location, User
 from app.models.permit import Permit, PermitGasReading, PermitSignature, PermitType
 from app.services import permit as rules
+from app.services import permit_forms as forms
 from app.services import tasks as task_service
 from app.services.numbering import next_number
 from app.services.day_range import plant_today
@@ -125,6 +126,49 @@ async def _lists(db: AsyncSession, fields: dict, permit: Permit | None = None) -
                                               getattr(permit, out_key) if permit else None)
 
 
+async def _paper_form(db: AsyncSession, permit_type: PermitType, payload: dict,
+                      path: str | None) -> tuple[dict, str | None, uuid.UUID | None]:
+    """★ Round 20: a confined space or LOTO permit follows HSE's paper form.
+
+    Returns (details, document_no, master_permit_id)."""
+    form = forms.FORM_FOR_TYPE.get(permit_type.code)
+    if form is None:
+        return {}, None, None
+    details: dict = {"form": form}
+    if form == forms.FORM_CS:
+        if payload.get("space_name"):
+            details["space_name"] = payload["space_name"].strip()
+        return details, None, None
+
+    master_id = payload.get("master_permit_id")
+    if master_id:
+        master = await db.get(Permit, master_id)
+        if master is None or forms.form_of(master.details) != forms.FORM_LOTO:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "A continuation is attached to a group LOTO master document.")
+        if master.master_permit_id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"{master.permit_no} is itself a continuation; attach this one "
+                                "to its master document.")
+        if effective(master) in ("closed", "cancelled", "expired"):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                f"{master.permit_no} is {effective(master)}: it cannot be continued.")
+        details["building_number"] = (master.details or {}).get("building_number")
+        # ★ ENG-F601.01: "DOCUMENT NUMBER (same building/Y/M/D number as the
+        # permit it is attached to)" — a continuation carries its master's.
+        return details, master.document_no, master.id
+
+    # ★ The plant areas carry no building number, so it is typed — suggested
+    # from the area's name, which the screen offers.
+    building = (payload.get("building_number") or "").strip() or forms.building_from_path(path)
+    if building:
+        details["building_number"] = building
+    start = payload.get("valid_from") or datetime.now(timezone.utc)
+    from app.services.day_range import ONTARIO
+    day = start.astimezone(ONTARIO).date() if start.tzinfo else start.date()
+    return details, (forms.loto_document_number(building, day) if building else None), None
+
+
 async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.UUID) -> Permit:
     payload = dict(payload)
     await _lists(db, payload)
@@ -132,6 +176,7 @@ async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.U
     path, dept_id, dept_name = await _place(db, payload.get("location_id"))
     from app.services import equipment_ref
     await equipment_ref.check(db, payload.get("equipment_id"))
+    details, document_no, master_id = await _paper_form(db, permit_type, payload, path)
 
     permit = Permit(
         id=uuid.uuid4(),
@@ -153,19 +198,35 @@ async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.U
         hazard_items=payload.get("hazard_items") or [],
         control_items=payload.get("control_items") or [],
         qr_token=_new_qr_token(),
+        details=details, document_no=document_no, master_permit_id=master_id,
     )
     db.add(permit)
     await db.flush()
     return permit
 
 
-async def update_permit(db: AsyncSession, permit: Permit, fields: dict) -> Permit:
+async def update_permit(db: AsyncSession, permit: Permit, fields: dict,
+                        *, user_id: uuid.UUID | None = None) -> Permit:
     if effective(permit) not in ("draft", "suspended"):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{permit.permit_no} is {effective(permit)} and cannot be edited. "
             "Close it and raise a new one.")
     fields = dict(fields)
+    if "precautions_confirmed" in fields and user_id is not None:
+        # ★ Round 20, HSE: "anyone named ticks (record who ticked)". Kept beside
+        # the ticks, so the record says who confirmed each check and when.
+        was = permit.precautions_confirmed or {}
+        now_ticked = fields["precautions_confirmed"] or {}
+        who = await _name(db, user_id)
+        ticked_by = dict((permit.details or {}).get("ticked_by") or {})
+        for key, value in now_ticked.items():
+            if value and not was.get(key):
+                ticked_by[key] = {"name": who, "at": datetime.now(timezone.utc).isoformat()}
+        for key in list(ticked_by):
+            if not now_ticked.get(key):
+                ticked_by.pop(key)
+        permit.details = {**(permit.details or {}), "ticked_by": ticked_by}
     await _lists(db, fields, permit)
     if "location_id" in fields:
         (permit.location_path, permit.department_id,
@@ -175,6 +236,13 @@ async def update_permit(db: AsyncSession, permit: Permit, fields: dict) -> Permi
         await equipment_ref.check(db, fields["equipment_id"], permit.equipment_id)
     for key, value in fields.items():
         setattr(permit, key, value)
+    building = (permit.details or {}).get("building_number")
+    if ("valid_from" in fields and building and not permit.master_permit_id
+            and forms.form_of(permit.details) == forms.FORM_LOTO):
+        # The date in the document number follows the date the LOTO is for.
+        from app.services.day_range import ONTARIO
+        start = permit.valid_from or permit.created_at or datetime.now(timezone.utc)
+        permit.document_no = forms.loto_document_number(building, start.astimezone(ONTARIO).date())
     await db.flush()
     return permit
 
@@ -200,6 +268,16 @@ async def record_reading(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{permit.permit_no} is {effective(permit)}: its gas tests are part of the record now")
+    if forms.form_of(permit.details) == forms.FORM_CS:
+        # ★ HSE-CS001's ATMOSPHERIC VERIFICATION: every reading has its Place
+        # and the tester's initials.
+        if payload.get("place") not in forms.GAS_PLACES:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "Say where the reading was taken: near the enclosed space, "
+                                "before ventilation, after ventilation, or a subsequent reading.")
+        if not (payload.get("initials") or "").strip():
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "The reading needs the tester's initials.")
     permit_type = await get_type(db, permit.type_id) if permit.type_id else None
     def dec(value) -> Decimal | None:
         return Decimal(str(value)) if value is not None else None
@@ -221,6 +299,8 @@ async def record_reading(
         co_ppm=dec(payload.get("co_ppm")),
         other_note=payload.get("other_note"),
         instrument=payload.get("instrument"),
+        place=payload.get("place"),
+        initials=(payload.get("initials") or "").strip() or None,
         is_acceptable=verdict.acceptable,
         failed=verdict.failed,
     )
@@ -251,6 +331,7 @@ async def signatures_for(
 
 async def sign(
     db: AsyncSession, permit: Permit, payload: dict, *, phase: str,
+    recorded_by: uuid.UUID | None = None,
 ) -> PermitSignature:
     row = PermitSignature(
         id=uuid.uuid4(), permit_id=permit.id, phase=phase,
@@ -261,6 +342,8 @@ async def sign(
         external_company=payload.get("external_company"),
         signature=payload.get("signature"),
         signed_on=plant_today(),
+        recorded_by=recorded_by,
+        recorded_by_name=await _name(db, recorded_by),
     )
     db.add(row)
     await db.flush()
@@ -301,8 +384,11 @@ async def blockers(db: AsyncSession, permit: Permit) -> list[str]:
         ):
             problems.append(f"Not confirmed: {label}")
 
+        # ★ Round 20: a paper-form permit names its people in the paper's own
+        # roles (permit_forms.blockers below), not the type's generic ones.
         signed = {s.capacity for s in await signatures_for(db, permit.id, phase="issue")}
-        for capacity in permit_type.required_signatures or []:
+        for capacity in ([] if forms.form_of(permit.details)
+                         else permit_type.required_signatures or []):
             if capacity not in signed:
                 problems.append(f"No signature from the {capacity.replace('_', ' ')}.")
 
@@ -323,6 +409,8 @@ async def blockers(db: AsyncSession, permit: Permit) -> list[str]:
                     f"The last gas test is more than "
                     f"{rules.GAS_READING_VALID_MINUTES} minutes old — retest before entry.")
 
+    from app.crud import permit_forms as paper
+    problems += await paper.blockers(db, permit)
     return problems
 
 
@@ -334,6 +422,8 @@ async def issue(db: AsyncSession, permit: Permit, *, user_id: uuid.UUID) -> Perm
             status.HTTP_409_CONFLICT,
             f"{permit.permit_no} is {effective(permit)} and cannot be issued")
 
+    from app.crud import permit_forms as paper
+    await paper.check_issuer(db, permit, user_id)
     problems = await blockers(db, permit)
     if problems:
         raise HTTPException(
@@ -390,7 +480,7 @@ async def suspend(db: AsyncSession, permit: Permit, *, reason: str) -> Permit:
 
 async def close(
     db: AsyncSession, permit: Permit, *, user_id: uuid.UUID, note: str,
-    signature: dict | None = None,
+    signature: dict | None = None, closing: dict | None = None,
 ) -> Permit:
     """Hand the area back.
 
@@ -407,8 +497,11 @@ async def close(
             status.HTTP_409_CONFLICT,
             f"{permit.permit_no} has not been issued, so there is nothing to close")
 
+    from app.crud import permit_forms as paper
+    await paper.check_close(db, permit, signature=signature, closing=closing)
+
     if signature:
-        await sign(db, permit, signature, phase="close")
+        await sign(db, permit, signature, phase="close", recorded_by=user_id)
     if not await signatures_for(db, permit.id, phase="close"):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,

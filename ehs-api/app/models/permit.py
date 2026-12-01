@@ -120,6 +120,22 @@ class Permit(UUIDPrimaryKey, TimestampMixin, Base):
     control_items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list,
                                                 server_default="[]")
 
+    # ★ Round 20: HSE's paper forms. The flat boxes of the paper (space name,
+    # ventilation, checklists, PPE, communication, closing answers…) as one
+    # document, `details["form"]` naming which paper it follows — see
+    # app/services/permit_forms.py. Empty on a permit raised before then,
+    # which keeps the rules it was raised under.
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
+                                          server_default="{}")
+    # Group LOTO: ★ "DOCUMENT NUMBER = (building number)(Year)(month)(Day)".
+    # Not unique — a continuation carries its master's number, as on paper.
+    document_no: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+    # ★ "This document can be extended by using it as a continuation of the
+    # MASTER DOCUMENT": a continuation points at its master.
+    master_permit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ehs_permits.id", ondelete="SET NULL"),
+        nullable=True, index=True)
+
 
 class PermitGasReading(UUIDPrimaryKey, Base):
     """One atmospheric test.
@@ -150,6 +166,10 @@ class PermitGasReading(UUIDPrimaryKey, Base):
     failed: Mapped[list] = mapped_column(JSONB, nullable=False,
                                          default=list, server_default="[]")
     instrument: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # ★ Round 20, HSE-CS001 "ATMOSPHERIC VERIFICATION": which row of the paper
+    # (near | before_vent | after_vent | subsequent) and the tester's initials.
+    place: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
 
 
 class PermitSignature(UUIDPrimaryKey, Base):
@@ -180,3 +200,89 @@ class PermitSignature(UUIDPrimaryKey, Base):
     signed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default="now()")
     signed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # ★ Round 20: "Several people sign on one shared tablet" and, for LOTO,
+    # "anyone named ticks (record who ticked)" — whose session the signature
+    # was put down on, which is not always the person who signed.
+    recorded_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    recorded_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class PermitEntry(UUIDPrimaryKey, Base):
+    """One entry into a confined space and the exit from it.
+
+    ★ HSE-CS001 page 3: "Time in and out refers to the time the worker entered
+    and exited the confined space", with Time in / Time out repeated per
+    entrant. Each entry is its own row, so who is inside now is simply the
+    rows with no time out — and a permit is not closed while there are any.
+    """
+
+    __tablename__ = "ehs_permit_entries"
+
+    permit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ehs_permits.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    person_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # "Lock applied (Y / N)".
+    lock_applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                               server_default="false")
+    time_in: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    time_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recorded_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    out_recorded_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class LotoPoint(UUIDPrimaryKey, Base):
+    """One line of the group LOTO isolation table (ENG-F600.01).
+
+    # | Energy Isolating Device | Isolation Position | Lock # | Completed
+    (Initial) | Verification (Initial) | Removal (Initial) (Reverse Order).
+    """
+
+    __tablename__ = "ehs_permit_loto_points"
+
+    permit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ehs_permits.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    device: Mapped[str] = mapped_column(String(200), nullable=False)
+    isolation_position: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    lock_no: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    completed_initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verified_initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    removed_initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class LotoWorker(UUIDPrimaryKey, Base):
+    """One line of the Group LOTO AUTHORIZED Worker Sign On/Off (ENG-F601.01).
+
+    ★ "All Authorized Workers of LOTO for this job, must be signed on to this
+    form. If no one is signed on, the LOTO is not valid." A hand-over is a new
+    line: "the relief person taking responsibility for the job must sign on to
+    this form and walk the isolation … and confirms this by signing
+    verification."
+    """
+
+    __tablename__ = "ehs_permit_loto_workers"
+
+    permit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ehs_permits.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    person_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sign_on_signature: Mapped[str] = mapped_column(Text, nullable=False)
+    signed_on_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    lock_no: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    verified_initials: Mapped[str] = mapped_column(String(10), nullable=False)
+    sign_off_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+    signed_off_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recorded_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
