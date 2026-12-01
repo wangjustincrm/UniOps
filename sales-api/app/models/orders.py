@@ -271,7 +271,7 @@ Order.partner_name_sql = order_fact(
     select(Partner.name).where(Partner.code == Order.partner_code).correlate_except(Partner).scalar_subquery())
 
 # Where the order is filed (sales37), as a path of names: its list cells, sort and export (user 2026-12-01).
-from app.models.customers import CustomerNode, Place  # noqa: E402 — the trees name sales_partners (config)
+from app.models.customers import Customer, CustomerNode, Place  # noqa: E402 — the trees name sales_partners (config)
 
 Order.customer_group_sql = order_fact(path_text(CustomerNode, Order.customer_node_id))
 Order.place_sql = order_fact(path_text(Place, Order.place_id))
@@ -356,3 +356,19 @@ Order.backordered_ea_sql = order_fact(select(
     func.sum(func.greatest(OrderLine.qty_ea - OrderLine.shipped_ea, 0))).where(
     OrderLine.order_id == Order.id, OrderLine.removed.is_(False), OrderLine.shipped_ea.is_not(None),
     OrderLine.qty_ea.is_not(None)).correlate_except(OrderLine).scalar_subquery())
+
+
+# A customer's facts, from their orders (sales.customer.read: the Customers page, user 2026-12-01): deferred like an
+# order's, read by the customer's own reads only (CustomerRepository).
+_theirs = Order.customer_id == Customer.id
+Customer.order_count_sql = order_fact(
+    select(func.count(Order.id)).where(_theirs).correlate_except(Order).scalar_subquery())
+# What they spent: each order's net (its total less its refunds), its total while Shopify has sent no net.
+Customer.net_spent_sql = order_fact(
+    select(func.sum(func.coalesce(Order.net_amount, Order.total))).where(_theirs).correlate_except(Order).scalar_subquery())
+Customer.currency_sql = order_fact(  # their orders' currency (the amount's)
+    select(func.min(Order.currency)).where(_theirs).correlate_except(Order).scalar_subquery())
+# Where they last ordered to: the place of their latest order that has one, as a path of names.
+_last_place_id = (select(Order.place_id).where(_theirs, Order.place_id.is_not(None))
+                  .order_by(Order.first_received_at.desc(), Order.id.desc()).limit(1).correlate_except(Order).scalar_subquery())
+Customer.last_place_sql = order_fact(path_text(Place, _last_place_id))

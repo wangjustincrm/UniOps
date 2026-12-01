@@ -50,7 +50,7 @@ def mounted(svc) -> set[str]:
 
 
 def test_there_are_the_lists_we_know():
-    assert len(LISTS) == 25, [c.__name__ for c in LISTS]
+    assert len(LISTS) == 26, [c.__name__ for c in LISTS]
     assert all(c.resolved().path for c in LISTS), [c.__name__ for c in LISTS if not c.resolved().path]
     assert all(c.resolved().path is None for c in NOT_MOUNTED)
 
@@ -100,17 +100,19 @@ def test_all_fields_never_says_less_than_a_view_shows(svc):
 
 
 def test_the_lists_with_a_history_are_the_configuration_tables():
-    """The eight that had one before it was declared; a record's history names values of every field of it."""
+    """The eight that had one before it was declared; a record's history names values of every field of it — and
+    Customers (user 2026-12-01), behind its own key, whose personal fields the trail names without their values
+    (Customer.__audit_redacted__)."""
     assert {c.__name__ for c in LISTS if c.resolved().history} == {
         "PartnerService", "ItemService", "PartnerCodeService", "DcRoutingService", "WarehouseService", "CarrierService",
-        "ConnectionService", "NotificationRuleService"}
+        "ConnectionService", "NotificationRuleService", "CustomerService"}
 
 
 DETAILED = [c for c in LISTS if c.resolved().detail is not None]
 
 
 def test_a_declared_detail_is_the_list_s_own_and_goes_through_the_one_check():
-    assert {c.__name__ for c in DETAILED} == {"OrderService", "TransferService", "InvoiceService"}
+    assert {c.__name__ for c in DETAILED} == {"OrderService", "TransferService", "InvoiceService", "CustomerService"}
     for c in DETAILED:
         assert c.detail is ReadOnlyService.detail and c._detail is not ReadOnlyService._detail, c.__name__
 

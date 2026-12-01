@@ -63,7 +63,7 @@ from app.models.payments import (
     OrderRefundLine,
 )
 from app.models.shipments import Shipment, ShipmentRow
-from app.platform.authorization import requires
+from app.platform.authorization import may, requires
 from app.platform.commands import VersionArg, check_version
 from app.platform.errors import BusinessError, InvalidInput, NotFound
 from app.platform.query import FilterRule
@@ -73,6 +73,7 @@ from app.platform.resource import RecordFile, Resource
 from app.platform.services import ReadOnlyService, Service
 from app.platform.views import Preset
 from app.schemas.orders import (
+    CustomerLink,
     InvoicePricesIn,
     Later945,
     Later945Item,
@@ -130,6 +131,9 @@ ORDER_STATE_SQL = case(
 )
 
 
+CUSTOMER_READ = "sales.customer.read"  # the customers' personal data (services/customers.py)
+
+
 class OrderRepository(Repository[Order]):
     model = Order
     # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
@@ -138,6 +142,9 @@ class OrderRepository(Repository[Order]):
                     "auto_settlement_label": "worked out when read", "auto_settled_on": "worked out when read"}
     # Its own Order ref is a link too (to the order's tab), as an order ref is in every other list (user 2026-11-27).
     refs = {"parent_order_id": Ref("sales.order"), "source_reference": Ref("sales.order", "id")}
+    # The online buyer's key (sales37): filters the orders of one customer — personal data, so only for those who may
+    # read customers; to anyone else the field does not exist (Repository.gated).
+    gated = {"customer_id": CUSTOMER_READ}
     detail_refs = ("sales.item", "sales.lot")  # its lines name items; its packing, lots
 
     def base_query(self):
@@ -167,7 +174,8 @@ class OrderRepository(Repository[Order]):
               "parent_reference": "Reorder of", "received_month": "Month", "ordered_ea": "EA",
               "payment_status": "Payment", "settled_on": "Settled on", "settled_reference": "Settlement ref",
               "settled_amount": "Settled amount", "settled_note": "Settlement note", "settled_at": "Marked settled",
-              "settled_by_name": "Settled by", "customer_group": "Customer group", "place": "Place"}
+              "settled_by_name": "Settled by", "customer_group": "Customer group", "place": "Place",
+              "customer_id": "Customer"}
     enums = {"source_type": SOURCE_TYPES, "fulfillment_status": tuple(s.value for s in F),
              "invoice_status": tuple(s.value for s in Inv), "hold_reason": HOLD_REASONS,
              "order_state": ORDER_STATES, "order_status": ORDER_STATUSES, "on_hold_reason": ON_HOLD_REASONS,
@@ -190,6 +198,7 @@ class OrderRepository(Repository[Order]):
                 "payment_status": Order.payment_status_sql,
                 "customer_group": Order.customer_group_sql, "place": Order.place_sql}
     filterable = {"customer_group": FilterRule(Order.customer_node_id, tree=CustomerNode),  # under a node (sales37)
+                  "customer_id": FilterRule(Order.customer_id, ops=frozenset({"eq", "in"})),
                   "place": FilterRule(Order.place_id, tree=Place),
                   "order_state": FilterRule(ORDER_STATE_SQL, kind="text"),
                   # "Has a line with item X" (user 2026-11-27: an item's Orders): an order with a line of it, not removed.
@@ -217,7 +226,7 @@ class OrderRepository(Repository[Order]):
                    "connection_name", "order_type", "department", "tags", "manual_reason", "parent_reference", "parent_order_id",
                    "item_code")),
         ("Partner", ("partner_name", "partner_code")),
-        ("Customer group", ("customer_group", "place")),  # sales37: where it is filed
+        ("Customer group", ("customer_group", "place", "customer_id")),  # sales37: where it is filed, and who
         ("Dates", ("order_date", "first_received_at", "paid_at", "requested_delivery_date", "cancel_date", "do_not_deliver_after",
                    "received_month", "archived_in_shopify_at", "source_cancelled_at")),
         ("Shipments", ("applied_945s", "over_shipped_ea", "ordered_ea", "returned_ea")),
@@ -420,6 +429,8 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
             payment_gateways=o.payment_gateways, discount_codes=o.discount_codes, tax_lines=o.tax_lines,
             **await self._payments(id),
             dc_number=await self._dc_number(o), ship_to_flags=address_flags(o.ship_to),
+            # Its online buyer, as a link to their page: only for whom may read customers (personal data).
+            customer=CustomerLink(id=o.customer_id) if o.customer_id and await may(self.uow, CUSTOMER_READ) else None,
             timeline=sorted(await timeline_of(s, "order", id) + await self._reorders(id),
                             key=lambda e: e.at, reverse=True),
         )

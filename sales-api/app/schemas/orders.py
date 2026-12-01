@@ -349,6 +349,11 @@ class Later945(BaseModel):
     items: list[Later945Item] = []
 
 
+class CustomerLink(BaseModel):
+    """The order's online buyer, named by key only (their page has the rest, for whom may read it)."""
+    id: int
+
+
 class OrderDetail(OrderRead):
     bill_to: dict[str, Any] | None = None
     contact: dict[str, Any] | None = None
@@ -362,6 +367,7 @@ class OrderDetail(OrderRead):
     dc_number: str | None = None
     # Non-blocking warnings about the ship-to (a PO box), shown with it.
     ship_to_flags: list[str] = []
+    customer: CustomerLink | None = None  # sales.customer.read only
     documents: list[OrderDocumentRead] = []
     shipments: list[ShipmentRead] = []
     cancellable: bool = False                # Cancel order is offered

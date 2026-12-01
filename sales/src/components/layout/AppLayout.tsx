@@ -13,7 +13,7 @@ const TAB_ROUTES = withTabActivity(moduleRoutes)
 // reach. Sales keeps its own cap on record tabs only, said with Reopen (SalesTabBar, user 2026-11-27).
 const SHELL_TAB_CAP = 500
 import {
-  Home, Building2, Plug, FileText, Activity, ScrollText, ShoppingCart, Package, Tags, Route as RouteIcon, Truck, Receipt, CreditCard, Landmark, ArrowLeftRight, Warehouse, HeartPulse, Network, MapPin, Mail, Bell, Boxes, PackageCheck, ChartColumn,
+  Home, Building2, Plug, FileText, Activity, ScrollText, ShoppingCart, Package, Tags, Route as RouteIcon, Truck, Receipt, CreditCard, Landmark, ArrowLeftRight, Warehouse, HeartPulse, Network, MapPin, Users, Mail, Bell, Boxes, PackageCheck, ChartColumn,
   ArrowLeft, Menu, ChevronLeft, ChevronRight, LogOut, User, ChevronDown,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -59,6 +59,8 @@ const NAV: NavItem[] = [
   { label: 'Home', href: '/home', icon: Home, perm: MODULE_PERMS[0], section: 'Sales' },
   { label: 'Orders', href: '/orders', icon: ShoppingCart, perm: 'sales.read', section: 'Orders' },
   { label: 'Sales by group', href: '/reports/sales-by-group', icon: ChartColumn, perm: 'sales.read', section: 'Orders' },
+  // Personal data (user 2026-12-01): only for whom holds the customers' key.
+  { label: 'Customers', href: '/customers', icon: Users, perm: 'sales.customer.read', section: 'Orders' },
   { label: 'Transfers', href: '/transfers', icon: ArrowLeftRight, perm: 'sales.read', section: 'Transfers' },
   { label: 'Delivery confirmation', href: '/deliveries', icon: Truck, perm: 'sales.read', section: 'Invoicing' },
   { label: 'Invoices', href: '/invoices', icon: Receipt, perm: 'sales.read', section: 'Invoicing' },

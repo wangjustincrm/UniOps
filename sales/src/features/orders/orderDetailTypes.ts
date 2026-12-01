@@ -91,6 +91,8 @@ export interface OrderDetail extends OrderRead {
   edi_mailbox?: string | null
   /** Non-blocking warnings about the ship-to (a PO box). */
   ship_to_flags?: string[]
+  /** Its online buyer, by key: only for whom may read customers (the server leaves it out for anyone else). */
+  customer?: { id: number } | null
   notes: string | null
   subtotal?: string | null
   tax?: string | null

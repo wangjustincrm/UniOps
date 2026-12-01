@@ -137,3 +137,44 @@ def test_limits_on_page_in_lists_and_search():
     assert len(parse_filter("code:in:" + "|".join(str(i) for i in range(MAX_IN_VALUES))).value) == MAX_IN_VALUES
     with pytest.raises(InvalidInput):
         parse_filter("code:eq:" + "x" * 201)
+
+
+class GatedWidgetRepository(WidgetRepository):
+    """The price only for pt.config: to anyone else it is a field that is not there (Repository.gated)."""
+    gated = {"price": "pt.config"}
+
+
+@pytest.mark.parametrize("spec", [
+    QuerySpec(sort=[SortKey(field="price")]),
+    QuerySpec(filters=[parse_filter("price:range:1.50..3.00")]),
+    QuerySpec(scope=[parse_filter("price:range:1.50..3.00")]),
+])
+async def test_a_gated_field_is_unknown_to_whom_may_not_use_it_and_a_field_to_whom_may(uow_factory, spec):
+    from tests.platform.conftest import actor_with
+    await _seed(uow_factory, ROWS[:3])
+    async with uow_factory(actor_with("pt.read")) as uow:
+        with pytest.raises(InvalidInput) as e:
+            await GatedWidgetRepository(uow).list(spec)
+        assert e.value.code == "query.unknown_field" and e.value.details == {"field": "price"}
+        with pytest.raises(InvalidInput):
+            await GatedWidgetRepository(uow).count(spec)
+    async with uow_factory(actor_with("pt.read", "pt.config")) as uow:
+        assert (await GatedWidgetRepository(uow).list(spec)).total >= 2
+        assert await GatedWidgetRepository(uow).count(spec) >= 2
+
+
+async def test_a_gated_field_is_left_out_of_what_an_unknown_field_error_offers(uow_factory):
+    from tests.platform.conftest import actor_with
+    async with uow_factory(actor_with("pt.read", "pt.config")) as uow:
+        with pytest.raises(InvalidInput) as e:
+            await GatedWidgetRepository(uow).list(QuerySpec(sort=[SortKey(field="email")]))
+        assert "price" not in e.value.details["allowed"] and "code" in e.value.details["allowed"]
+    assert "price" not in {f["name"] for f in GatedWidgetRepository.field_meta(without=["price"])}
+    assert "price" in {f["name"] for f in GatedWidgetRepository.field_meta()}
+
+
+def test_a_gated_key_is_a_field_and_never_suggested():
+    with pytest.raises(TypeError, match="gated"):
+        type("Stray", (WidgetRepository,), {"gated": {"nope": "pt.config"}})
+    with pytest.raises(TypeError, match="gated"):
+        type("Suggested", (WidgetRepository,), {"gated": {"code": "pt.config"}, "suggestable": ("code",)})

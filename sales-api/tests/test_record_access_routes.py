@@ -28,6 +28,7 @@ READS = {
     "/api/v1/config/partner-codes/{id}/audit": "sales.item_partner_code",
     "/api/v1/config/partners/{id}/audit": "sales.partner",
     "/api/v1/config/warehouses/{id}/audit": "sales.warehouse",
+    "/api/v1/customers/{id}/audit": "sales.customer",
 }
 # Found by the walk but not a read about one record, and why.
 NOT_RECORD_READS = {

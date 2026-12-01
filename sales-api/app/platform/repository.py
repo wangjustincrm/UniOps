@@ -20,7 +20,7 @@ never removed. Models that opt in to SoftDeletable get `soft_delete`.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from types import UnionType
@@ -30,6 +30,7 @@ from pydantic import BaseModel
 from sqlalchemy import Select, and_, func, not_, or_, select, true
 
 from app.platform.record_types import Ref
+from app.platform.authorization import may
 from app.platform.clock import clock
 from app.platform.relative_dates import is_relative, period
 from app.platform.entities import SoftDeletable
@@ -116,6 +117,10 @@ class Repository(Generic[T]):
     # difference lives on the record, not in the tables); only open-work lists
     # (`open_work=True`) leave them out. Jobs keep their own guard (FR-OB-17).
     historical_column: ClassVar[str | None] = None
+    # A field only some may use (field -> its permission), e.g. a key naming a person's record: to anyone else it does
+    # not exist — /meta leaves it out, and a query naming it (filter, scope, sort, group) is refused as an unknown
+    # field, as one that is not there. Its holders use it as any other. Never for the system actor (`may`).
+    gated: ClassVar[Mapping[str, str]] = {}
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
@@ -123,6 +128,9 @@ class Repository(Generic[T]):
             cols = {n: getattr(cls.model, n) for n in cls.list_fields}
             cls.sortable = {**cols, **cls.sortable}
             cls.filterable = {**{n: FilterRule(c) for n, c in cols.items()}, **cls.filterable}
+        stray = [n for n in cls.gated if (n not in cls.filterable and n not in cls.sortable) or n in cls.suggestable]
+        if stray:
+            raise TypeError(f"{cls.__name__}.gated: not a field, or offered by /suggest: {stray}")
         missing = [n for n in cls.suggestable if n not in cls.filterable]
         if missing:
             raise TypeError(f"{cls.__name__}.suggestable: not filterable: {missing}")
@@ -158,7 +166,15 @@ class Repository(Generic[T]):
             raise NotFound(self.model.__name__, id)
         return row
 
+    async def _admit(self, spec: QuerySpec) -> None:
+        """Refuses a query naming a gated field (`gated`) its caller may not use, as an unknown field."""
+        named = {f.field for f in [*spec.scope, *spec.filters]} | {k.field for k in [*spec.sort, *spec.group]}
+        for name in sorted(named & set(self.gated)):
+            if not await may(self.uow, self.gated[name]):
+                raise InvalidInput("query.unknown_field", f"cannot use {name!r}", {"field": name})
+
     async def list(self, spec: QuerySpec, *, open_work: bool = False) -> Page[T]:
+        await self._admit(spec)
         q = self._apply(self.base_query(), spec, open_work=open_work)
         # Counted over the keys only: over the full row, SQL would compute every computed field of
         # every matching row just to count them (8755 orders: 5 s).
@@ -183,6 +199,7 @@ class Repository(Generic[T]):
 
     async def count(self, spec: QuerySpec) -> int:
         """How many rows the list's query selects: its filters and search, nothing else (no totals, groups or rows)."""
+        await self._admit(spec)
         q = self._apply(self.base_query(), spec, open_work=False)
         pk = self.model.__mapper__.primary_key[0]
         return (await self.session.execute(select(func.count()).select_from(self._only(q, pk).order_by(None).subquery()))).scalar_one()
@@ -190,6 +207,7 @@ class Repository(Generic[T]):
     async def matching_ids(self, spec: QuerySpec, limit: int) -> list[int]:
         """The ids the list's query selects (its filters and search; no paging), at most `limit`, in its order:
         a record action's "all matching" (platform/bulk_actions.py)."""
+        await self._admit(spec)
         pk = self.model.__mapper__.primary_key[0]
         q = self._order(self._apply(self.base_query(), spec, open_work=False), spec)
         return [r[0] for r in (await self.session.execute(self._only(q, pk).limit(limit))).all()]
@@ -237,7 +255,7 @@ class Repository(Generic[T]):
             if k.field not in self.groupable:
                 raise InvalidInput(
                     "query.not_groupable", f"cannot group by {k.field!r}",
-                    {"field": k.field, "allowed": list(self.groupable)},
+                    {"field": k.field, "allowed": [g for g in self.groupable if g not in self.gated]},
                 )
             col = self.sortable.get(k.field)
             if col is None:
@@ -318,6 +336,7 @@ class Repository(Generic[T]):
         """Of these ids, those the scope does not select (a scoped page's action on records it never showed)."""
         if not scope:
             return []
+        await self._admit(QuerySpec(scope=list(scope)))
         pk = self.model.__mapper__.primary_key[0]
         q = self._apply(self.base_query(), QuerySpec(scope=list(scope)), open_work=False).where(pk.in_(list(ids)))
         inside = {r[0] for r in (await self.session.execute(self._only(q, pk))).all()}
@@ -353,10 +372,10 @@ class Repository(Generic[T]):
         return sorted(named - known)
 
     @classmethod
-    def field_meta(cls, read_schema: type[BaseModel] | None = None) -> list[dict[str, Any]]:
+    def field_meta(cls, read_schema: type[BaseModel] | None = None, without: Collection[str] = ()) -> list[dict[str, Any]]:
         """Every field a client can show, filter or sort: the read schema's
         scalar fields, then any other declared key. JSON / list fields are
-        left out (nothing to filter, sort or show in a cell)."""
+        left out (nothing to filter, sort or show in a cell); so are `without` (gated fields its caller may not use)."""
         names: list[str] = []
         for name, info in (read_schema.model_fields.items() if read_schema else ()):
             if _scalar(info.annotation):
@@ -365,7 +384,7 @@ class Repository(Generic[T]):
         # the list filters by (only a scalar field is offered on its own).
         in_row = set(read_schema.model_fields) if read_schema else set()
         currency = cls.money_currency or cls.sum_currency
-        names = [n for n in dict.fromkeys([*names, *cls.filterable, *cls.sortable]) if n not in cls.meta_hidden]  # each once, schema order first
+        names = [n for n in dict.fromkeys([*names, *cls.filterable, *cls.sortable]) if n not in cls.meta_hidden and n not in without]  # each once, schema order first
         out = []
         for n in names:
             out.append({
@@ -401,7 +420,7 @@ class Repository(Generic[T]):
         if rule is None:
             raise InvalidInput(
                 "query.unknown_field", f"cannot filter on {f.field!r}",
-                {"field": f.field, "allowed": sorted(self.filterable)},
+                {"field": f.field, "allowed": sorted(set(self.filterable) - set(self.gated))},
             )
         allowed = self.field_ops(f.field)
         op = "between" if f.op == "range" else f.op
@@ -463,7 +482,7 @@ class Repository(Generic[T]):
             if col is None:
                 raise InvalidInput(
                     "query.unknown_field", f"cannot sort on {k.field!r}",
-                    {"field": k.field, "allowed": sorted(self.sortable)},
+                    {"field": k.field, "allowed": sorted(set(self.sortable) - set(self.gated))},
                 )
             clauses.append(col.desc() if k.desc else col.asc())
         # Stable paging: equal sort values never swap between pages.

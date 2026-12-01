@@ -17,6 +17,8 @@ import { documentsClient } from '@/features/operations/operationsApi'
 import { DocumentSheet } from '@/features/operations/DocumentsPage'
 import { settlementsClient } from '@/features/settlements/settlementsApi'
 import { SettlementDetail } from '@/features/settlements/SettlementsPage'
+import { customersClient, fetchCustomer } from '@/features/customers/customersApi'
+import { CustomerRecord } from '@/features/customers/CustomerRecord'
 import LotRecordPage from './LotRecordPage'
 import { RecordRoute } from './RecordRoute'
 
@@ -116,6 +118,12 @@ export const RECORD_PAGES = [
     type: 'sales.gateway_settlement', noun: 'Settlement', path: '/settlements/:id', icon: 'Landmark', list: { path: '/settlements', title: 'Settlements' },
     tabTitle: (id) => `Settlement ${id}`,
     view: sheetOf(byListField(settlementsClient, 'id'), (s) => `Settlement ${s.id}`, (s) => <SettlementDetail s={s} />, (id) => `Settlement ${id}`),
+  }),
+  declare({
+    // An online buyer (sales.customer.read: personal data; the server refuses the read to anyone else).
+    type: 'sales.customer', noun: 'Customer', path: '/customers/:id', icon: 'Users', list: { path: '/customers', title: 'Customers' },
+    tabTitle: (id) => `Customer #${id}`,
+    view: sheetOf(byId(customersClient, fetchCustomer), (c) => c.name ?? c.email, (c) => <CustomerRecord row={c} />, (id) => `Customer #${id}`),
   }),
 ] as const
 

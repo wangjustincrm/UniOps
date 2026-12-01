@@ -26,6 +26,7 @@ import NotificationRulesPage from '@/features/configuration/notifications/Notifi
 import NotificationHistoryPage from '@/features/configuration/notifications/NotificationHistoryPage'
 import HealthPage from '@/features/health/HealthPage'
 import { recordRoutes } from '@/app/records/recordPages'
+import CustomersPage from '@/features/customers/CustomersPage'
 
 // Module routes. Every list route also appears in NAV (components/layout/AppLayout)
 // with the permission key that gates it. A record's own route (one tab per record, keyStrategy 'param', as EPMS
@@ -53,6 +54,7 @@ export const moduleRoutes: RouteDef[] = [
   },
   { path: '/orders', element: <OrdersPage />, tab: { title: 'Orders', icon: 'ShoppingCart', keyStrategy: 'static' } },
   { path: '/reports/sales-by-group', element: <SalesRollupPage />, tab: { title: 'Sales by group', icon: 'ChartColumn', keyStrategy: 'static' } },
+  { path: '/customers', element: <CustomersPage />, tab: { title: 'Customers', icon: 'Users', keyStrategy: 'static' } },
   { path: '/config/items', element: <ItemsPage />, tab: { title: 'Items', icon: 'Package', keyStrategy: 'static' } },
   { path: '/config/partner-codes', element: <PartnerCodesPage />, tab: { title: 'Partner codes', icon: 'Tags', keyStrategy: 'static' } },
   { path: '/config/dc-routing', element: <DcRoutingPage />, tab: { title: 'DC routing', icon: 'Route', keyStrategy: 'static' } },

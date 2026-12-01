@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Button, Cluster, DetailList, PathCell, Stack, Text, TreePicker, pathText, useCan, useNotices, type FoundNode } from '@/platform-ui'
+import { Button, Cluster, DetailList, PathCell, RefLink, Stack, Text, TreePicker, pathText, useCan, useNotices, type FoundNode } from '@/platform-ui'
 import { readMoved } from '@/features/common/moved'
 import { api } from '@/lib/api'
 import { CUSTOMER_KINDS, PLACE_KINDS, customerGroupsTree, placesTree } from '@/features/trees/trees'
@@ -11,8 +11,9 @@ type Picked = { id: number; text: string } | null
 const pick = (n: FoundNode): Picked => ({ id: n.id, text: pathText(n.path) })
 
 /** Where the order is filed (user 2026-12-01): its customer group and its place, set from the order itself or by a
- *  person (sales.order.operate) — a person's filing stays until it is given back ("File automatically again"). */
-export function FilingTab({ o }: { o: OrderRead }) {
+ *  person (sales.order.operate) — a person's filing stays until it is given back ("File automatically again"); and its
+ *  online buyer, a link to their page, for whom may read customers (the server sends `customer` to them only). */
+export function FilingTab({ o }: { o: OrderRead & { customer?: { id: number } | null } }) {
   const qc = useQueryClient()
   const notices = useNotices()
   const [editing, setEditing] = useState(false)
@@ -28,9 +29,13 @@ export function FilingTab({ o }: { o: OrderRead }) {
       notices.notify({ tone: 'error', key: 'filing', text: e instanceof Error ? e.message : String(e) })
     }
   }
+  const items: Parameters<typeof DetailList>[0]['items'] = [
+    ['Customer group', <PathCell key="g" value={o.customer_group} max={6} />], ['Place', <PathCell key="p" value={o.place} max={6} />],
+    ...(o.customer ? [['Customer', <RefLink key="c" record={{ type: 'sales.customer', key: o.customer.id }}>Open customer #{o.customer.id}</RefLink>] as [string, ReactNode]] : []),
+  ]
   return (
     <Stack gap={3}>
-      <DetailList items={[['Customer group', <PathCell key="g" value={o.customer_group} max={6} />], ['Place', <PathCell key="p" value={o.place} max={6} />]]} />
+      <DetailList items={items} />
       <Text tone="soft" size="xs">
         {o.classified_by === 'person' ? 'Set by a person: a change of the order does not move it.'
           : o.classified_by === 'auto' ? 'Filed from the order (its partner and ship-to), and kept up to date.' : 'Not filed yet.'}

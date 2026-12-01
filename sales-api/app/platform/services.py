@@ -286,7 +286,8 @@ class ReadOnlyService(Service, Generic[T, R]):
         operators — from the same declaration the list query uses."""
         await self._authorize(self.read_permission)
         repo = self.repo_cls
-        return {"version": self.META_VERSION, "fields": repo.field_meta(self.read_schema),
+        denied = [n for n, key in repo.gated.items() if not await may(self.uow, key)]
+        return {"version": self.META_VERSION, "fields": repo.field_meta(self.read_schema, without=denied),
                 "searchable": bool(repo.search_fields), "default_sort": list(repo.default_sort),
                 "client_columns": list(repo.client_columns),
                 "views": [p.as_dict() for p in repo.presets],

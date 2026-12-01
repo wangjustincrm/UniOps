@@ -29,6 +29,16 @@ describe('the Filing tab', () => {
     expect(screen.queryByRole('button', { name: 'File automatically again' })).toBeNull()  // already automatic
   })
 
+  it('names its customer only when the server sent one (to whom may read customers): the pair', () => {
+    const { unmount } = renderAs(['sales.read', 'sales.customer.read'], { ...order(), customer: { id: 42 } } as OrderRead)
+    expect(screen.getByText('Customer')).toBeInTheDocument()
+    expect(screen.getByText('Open customer #42')).toBeInTheDocument()
+    unmount()
+    renderAs(['sales.read'], { ...order(), customer: null } as OrderRead)
+    expect(screen.queryByText('Customer')).toBeNull()
+    expect(screen.queryByText(/Open customer/)).toBeNull()
+  })
+
   it('a filing a person set can be given back to the derivation', () => {
     renderAs(['sales.read', 'sales.order.operate'], order({ classified_by: 'person' }))
     expect(screen.getByText(/Set by a person/)).toBeInTheDocument()

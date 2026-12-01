@@ -36,7 +36,8 @@ const META = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/meta.json'), '
 const EXEC = process.env.CHROMIUM ?? fs.readdirSync('/ms-playwright').filter((d) => d.startsWith('chromium_headless_shell'))
   .map((d) => `/ms-playwright/${d}/chrome-linux/headless_shell`).find((p) => fs.existsSync(p))
 
-const PERMS = ['sales.read', 'sales.order.operate', 'sales.invoice.manage', 'sales.inventory.adjust', 'sales.transfer.manage', 'sales.config']
+const PERMS = ['sales.read', 'sales.order.operate', 'sales.invoice.manage', 'sales.inventory.adjust', 'sales.transfer.manage', 'sales.config',
+  'sales.customer.read']
 const session = { state: { token: 'placeholder-not-a-token', refreshToken: null, isAuthenticated: true,
   user: { id: '00000000-0000-0000-0000-000000000001', email: 'e2e@example.invalid', full_name: 'E2E', role: 'system_admin', department_id: null } }, version: 0 }
 
@@ -85,11 +86,17 @@ function answer(url) {
   if (p === 'operations/dashboard') return F.dashboard
   if (p === 'config/partners') return { items: F.partners, total: F.partners.length }
   if (p === 'config/items') return { items: F.items, total: F.items.length }
+  // A customer (synthetic: no real name, email or address).
+  const customer = { id: 1, name: 'Example Buyer', email: 'buyer@example.invalid', phone: null, shopify_customer_id: null,
+    first_order_at: '2026-10-01T12:00:00Z', last_order_at: '2026-11-20T12:00:00Z', order_count: 2, net_spent: '140.00', currency: 'CAD',
+    last_place: 'Canada › Ontario › Toronto', version: 1, created_at: '2026-10-01T12:00:00Z', updated_at: null }
+  if (p === 'customers') return { items: [customer], total: 1 }
+  if (p === 'customers/1') return { ...customer, addresses: [{ address: { city: 'Toronto', province: 'ON', country: 'CA' }, orders: 2, last_used: '2026-11-20T12:00:00Z' }] }
   return { items: [], total: 0 }
 }
 
 // Every route in src/app/routes.tsx.
-const ROUTES = ['/home', '/orders', '/transfers', '/deliveries', '/invoices', '/payments', '/documents', '/runs', '/inventory', '/lots',
+const ROUTES = ['/home', '/orders', '/customers', '/transfers', '/deliveries', '/invoices', '/payments', '/documents', '/runs', '/inventory', '/lots',
   '/health', '/notifications', '/config/partners', '/config/partner-codes', '/config/items', '/config/dc-routing', '/config/warehouses',
   '/config/carriers', '/config/connections', '/config/notifications', '/config/customer-groups', '/config/places',
   '/reports/sales-by-group']
