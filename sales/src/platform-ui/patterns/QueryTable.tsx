@@ -451,6 +451,8 @@ function QueryTableView<T>({
         onColumnDrag={meta ? setDragging : undefined}
         leading={lead}
         columnGroup={meta ? (id) => {
+          // Only a list field (never the selection or row-tools columns: their header is not a column of data).
+          if (!fields.has(id)) return undefined
           const level = (spec.group ?? []).findIndex((g) => g.field === id) + 1
           return { level, refusal: groupRefusal(id), icon: QUERY_KINDS.group.icon,
             onToggle: () => change(level > 0 ? removeGroup(spec, id) : groupBy(spec, id, false)) }

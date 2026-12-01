@@ -184,3 +184,18 @@ describe("a header's group button", () => {
     expect(t.last().group).toEqual([{ field: 'status', desc: false }])
   })
 })
+
+
+describe('the group button and columns that are not fields', () => {
+  it('a column that is no field of the list (a selection or tools column) gets no group button; a field column does (the pair)', async () => {
+    const extra: ColumnDef<Row, unknown>[] = [{ id: 'tools', header: () => <button type="button">Tools</button> }, ...columns]
+    render(<QueryClientProvider client={new QueryClient()}>
+      <QueryTable<Row> ariaLabel="Things" columns={extra} rows={rows} total={1} spec={{ page: 1, pageSize: 50 }} layout={{ columns: [], hidden: [] }}
+        onLayoutChange={() => {}} onSpecChange={() => {}} resource={{ basePath: '/things', meta: async () => meta }} rowKey={(r) => r.id} />
+    </QueryClientProvider>)
+    await screen.findByRole('button', { name: 'Item code column menu' })
+    expect(document.querySelector('[data-column-group="tools"]')).toBeNull()
+    expect(document.querySelector('[data-column-group="code"]')).not.toBeNull()
+    expect(document.querySelectorAll('button button')).toHaveLength(0)  // no button around the header's own control
+  })
+})
