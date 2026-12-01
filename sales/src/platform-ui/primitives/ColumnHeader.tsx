@@ -40,6 +40,9 @@ export interface ColumnHeaderProps {
   /** What is on besides the sort (e.g. its search): always shown after the name. */
   marks?: ReactNode
   sort?: { dir: SortDir; priority: number; onCycle: () => void }
+  /** Grouping by this column: its level (0: not grouped; 1 the outermost), why it cannot be grouped now (null: it can),
+   *  its icon (the list's), and the press (group as the next level, or stop). A button beside the sort; a mark at rest. */
+  group?: { level: number; refusal: string | null; icon: ReactNode; onToggle: () => void }
   /** The list's tools for this column (its search, its ▾ menu): in the expanded header. */
   tools?: ReactNode
   help?: HelpId
@@ -61,13 +64,13 @@ export interface ColumnHeaderProps {
 const sortName = (label: string, dir: SortDir) =>
   dir === 'asc' ? `Sort ${label} descending` : dir === 'desc' ? `Clear the sort on ${label}` : `Sort ${label} ascending`
 
-export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, width, resize, cell, narrow = false, least = MIN_WIDTH }: ColumnHeaderProps) {
+export function ColumnHeader({ id, name, label, marks, sort, group, tools, help, grip, width, resize, cell, narrow = false, least = MIN_WIDTH }: ColumnHeaderProps) {
   const cellRef = useRef<HTMLTableCellElement>(null)
   const nameRef = useRef<HTMLButtonElement>(null)
   const strip = useRef<HTMLSpanElement>(null)
   const nameBlock = useRef<HTMLSpanElement>(null)
   const handle = useRef<HTMLSpanElement>(null)
-  const hasStrip = !!(sort || tools || help)
+  const hasStrip = !!(sort || group || tools || help)
   const [open, setOpen] = useState(false)
   // Expanded: how it lies (measured as it opens) — its side, the cell's padding, the room the name takes so the tools
   // start past the real edge, and what the name gave the column at rest (held while it lies over the neighbours).
@@ -298,8 +301,9 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const cut = !ex && set  // narrower than its name, perhaps: two lines, then …
   const rest = cut ? CUT : narrow && !set ? WRAP : 'whitespace-nowrap'  // the name at rest
   return (
-    // Expanded: the cell above its neighbours (its content lies over them), a frozen one too.
-    <th {...cell} className={cn(cell?.className, ex && 'z-[4]')} ref={cellRef} {...live} onKeyDown={onKeyDown}>
+    // Expanded: the cell above its neighbours (its content lies over them), a frozen one too — and above every other
+    // header's resize edge (z-[4]; later in the page wins a tie), so its tools are never under a neighbour's edge.
+    <th {...cell} className={cn(cell?.className, ex && 'z-[6]')} ref={cellRef} {...live} onKeyDown={onKeyDown}>
       {/* The column's least width (or the one a person set). */}
       <span aria-hidden data-column-width={width ?? undefined} className="block h-0" style={{ width: width ?? least }} />
       {/* Expanded: what the name gave the column at rest, held (hidden) while it lies over the neighbours, so the
@@ -338,6 +342,12 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
             {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
           </span>}
           {(sort?.priority ?? 0) > 0 && <sup className="flex-none text-[10px] text-primary-700">{sort!.priority}</sup>}
+          {group && group.level > 0 && (
+            <span data-column-grouped={group.level} role="img" aria-label={`grouped, level ${group.level}`}
+              className="flex flex-none items-center text-primary-700 [&_svg]:h-3 [&_svg]:w-3">
+              {group.icon}<sup className="text-[10px]">{group.level}</sup>
+            </span>
+          )}
           {marks && <span className="flex flex-none items-center">{marks}</span>}
         </span>
         {hasStrip && (
@@ -351,6 +361,17 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
                   : <ArrowUpDown aria-hidden className="h-3.5 w-3.5" />}
               </button>
             )}
+            {group && (() => {
+              const blocked = group.level === 0 && group.refusal !== null  // aria-disabled: ← → still reach it, and its reason
+              const name = blocked ? group.refusal! : group.level > 0 ? `Stop grouping by ${label}` : `Group by ${label}`
+              return (
+                <button type="button" data-column-group={id} aria-label={name} title={name} aria-disabled={blocked || undefined}
+                  onClick={() => { if (!blocked) group.onToggle() }}
+                  className={cn(TOOL, '[&_svg]:h-3.5 [&_svg]:w-3.5', group.level > 0 ? 'text-primary-700' : 'text-neutral-500', blocked && 'cursor-not-allowed opacity-40')}>
+                  {group.icon}
+                </button>
+              )
+            })()}
             {help && <HelpTip id={help} className={cn(TOOL, 'm-0 text-neutral-500')} />}
             {tools}
           </span>

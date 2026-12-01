@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { QueryTable } from './patterns/QueryTable'
 import { type FieldMeta, type ListMeta } from './resource/listMeta'
 import type { Layout } from './resource/viewState'
 
-// Grouping by drag and drop (user 2026-11-18): a header's grip dropped on the Grouping row groups by it, with the
+// Grouping by drag and drop (user 2026-11-18; the bar 2026-12-01): a header's grip dropped on the chip bar groups by it, with the
 // column menu's rules (groupable, MAX_GROUP_KEYS) and the same spec; a drop on another header still only moves
 // the column; a grouping chip is dragged to another level, or onto "Drop here to remove" (a cancelled drag: nothing).
 
@@ -52,7 +52,7 @@ const dragHeaderTo = (id: string, target: () => Element) => {
 }
 
 describe('grouping by drag and drop', () => {
-  it('the Grouping row appears only while a header is dragged, and says what a drop does', async () => {
+  it('the chip bar is a drop target only while a header is dragged, and says what a drop does', async () => {
     await setup()
     expect(row()).toBeNull()
     fireEvent.dragStart(grip('status'), { dataTransfer: transfer() })
@@ -62,7 +62,7 @@ describe('grouping by drag and drop', () => {
     expect(row()).toBeNull()
   })
 
-  it('a drop on the row groups by the column — the same spec as the menu, page 1, and no column moved', async () => {
+  it('a drop on the bar groups by the column — the same spec as the menu, page 1, and no column moved', async () => {
     const t = await setup()
     dragHeaderTo('status', () => row()!)
     const dropped = t.last()
@@ -120,5 +120,67 @@ describe('grouping by drag and drop', () => {
     fireEvent.dragOver(bin, { dataTransfer: out })
     fireEvent.drop(bin, { dataTransfer: out })
     expect(t.last().group?.map((g) => g.field)).toEqual(['status'])
+  })
+})
+
+// The header's group button (user 2026-12-01): beside the sort, the same rule as the menu and the drop (groupRefusal).
+describe("a header's group button", () => {
+  const button = (id: string) => document.querySelector(`[data-column-group="${id}"]`) as HTMLButtonElement
+
+  it('groups by the column as the next level, shows its level at rest, and stops grouping on the next press', async () => {
+    const t = await setup({ page: 1, pageSize: 50, group: [{ field: 'code' }] })
+    expect(button('status')).toHaveAccessibleName('Group by Status')
+    fireEvent.click(button('status'))
+    expect(t.last().group).toEqual([{ field: 'code' }, { field: 'status', desc: false }])
+    expect(t.last().page).toBe(1)
+    expect(screen.getByRole('img', { name: 'grouped, level 2' })).toBeInTheDocument()
+    expect(button('status')).toHaveAccessibleName('Stop grouping by Status')
+    fireEvent.click(button('status'))
+    expect(t.last().group).toEqual([{ field: 'code' }])
+  })
+
+  it('a column that cannot be grouped is refused alike by the header, the drop and the menu (and one that can is not)', async () => {
+    const t = await setup()
+    expect(button('price')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('price')).toHaveAttribute('title', 'Price cannot be grouped')
+    fireEvent.click(button('price'))
+    expect(t.onSpec).not.toHaveBeenCalled()
+    fireEvent.dragStart(grip('price'), { dataTransfer: transfer() })
+    expect(screen.getByRole('status')).toHaveTextContent(button('price').title)  // the same words
+    fireEvent.dragEnd(grip('price'), { dataTransfer: transfer() })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Price column menu' }), { key: 'Enter' })
+    expect(within(await screen.findByRole('menu')).queryByText('Group ascending')).toBeNull()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(button('status')).not.toHaveAttribute('aria-disabled')  // the admission half
+  })
+
+  it('a fourth level is refused at the header with the drop\'s words; a column already grouped can still be stopped', async () => {
+    await setup({ page: 1, pageSize: 50, group: [{ field: 'code' }, { field: 'status' }, { field: 'kind' }] })
+    expect(button('lot')).toHaveAttribute('title', 'At most 3 groupings: remove one first')
+    expect(button('lot')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('kind')).not.toHaveAttribute('aria-disabled')
+    expect(button('kind')).toHaveAccessibleName('Stop grouping by Kind')
+  })
+
+  it('← → along the header reach it, after the sort button', async () => {
+    await setup()
+    const sort = document.querySelector('[data-column-sort="status"]') as HTMLButtonElement
+    sort.focus()
+    fireEvent.keyDown(sort, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(button('status'))
+    button('price').focus()  // a refused one is reached too (its reason is its name)
+    expect(document.activeElement).toBe(button('price'))
+  })
+
+  it('a tap on a collapsed header never groups', async () => {
+    const t = await setup()
+    const name = document.querySelector('[data-column-name="status"]') as HTMLElement
+    const tap = createEvent.pointerDown(name)
+    Object.defineProperty(tap, 'pointerType', { value: 'touch' })  // jsdom's pointer events carry no pointerType
+    fireEvent(name, tap)
+    fireEvent.click(name)  // expands the header: neither a sort nor a grouping
+    expect(t.onSpec).not.toHaveBeenCalled()
+    fireEvent.click(button('status'))  // the admission half: once expanded, its group button groups
+    expect(t.last().group).toEqual([{ field: 'status', desc: false }])
   })
 })

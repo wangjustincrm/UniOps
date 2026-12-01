@@ -11,12 +11,18 @@ export interface ChipProps {
   /** The ×'s accessible name, e.g. "Remove sort by Code". */
   removeLabel?: string
   className?: string
+  /** A small mark before the text (ChipBar: what kind of chip it is). Absent: none. */
+  icon?: ReactNode
+  /** Classes for the chip's colours (ChipBar: a light tone per kind). Absent: the neutral look. */
+  tone?: string
 }
 
 /** A small rounded token: an active sort or filter, or a value in a tag input. */
-export function Chip({ children, onClick, onRemove, removeLabel = 'Remove', className }: ChipProps) {
+export function Chip({ children, onClick, onRemove, removeLabel = 'Remove', className, icon, tone }: ChipProps) {
   return (
-    <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full border border-neutral-200 bg-neutral-50 py-0.5 pl-2.5 pr-1 text-xs text-neutral-700', !onRemove && 'pr-2.5', className)}>
+    <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs',
+      tone ?? 'border-neutral-200 bg-neutral-50 text-neutral-700', !onRemove && 'pr-2.5', className)}>
+      {icon}
       {onClick
         ? <button type="button" onClick={onClick} className="truncate hover:text-neutral-900">{children}</button>
         : <span className="truncate">{children}</span>}

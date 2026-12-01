@@ -105,8 +105,8 @@ describe('QueryTable with /meta', () => {
     const t = renderTable({ locked: ['status'], initial: { page: 2, pageSize: 50, search: 'milk',
       sort: [{ field: 'code' }, { field: 'price', desc: true }],
       filters: [{ field: 'status', op: 'eq', value: 'Review' }, { field: 'code', op: 'contains', value: ['l', 'm'] }] } })
-    const chips = await screen.findByRole('group', { name: 'Active sort, grouping and search' })
-    expect(within(chips).getByText('Sorting')).toBeInTheDocument()
+    const chips = await screen.findByRole('group', { name: 'Active search, grouping and sort' })
+    expect(within(chips).getByRole('img', { name: 'Sort: Item code, ascending' })).toBeInTheDocument()  // each chip says its kind
     expect(within(chips).getByText('Item code contains "l" or "m"')).toBeInTheDocument()
     expect(within(chips).getByText('Status is "Review"')).toBeInTheDocument()
     expect(within(chips).queryByRole('button', { name: /Remove Status/ })).toBeNull()  // locked
@@ -123,7 +123,7 @@ describe('QueryTable with /meta', () => {
   it("a page's own filter reads by its label, and only the exact key is sent", async () => {
     const spec: QuerySpec = { page: 1, pageSize: 50, filters: [{ field: 'status', op: 'eq', value: '866', label: 'Batch ID 1079550860' }] }
     renderTable({ locked: ['status'], initial: spec })
-    const chips = await screen.findByRole('group', { name: 'Active sort, grouping and search' })
+    const chips = await screen.findByRole('group', { name: 'Active search, grouping and sort' })
     expect(within(chips).getByText('Batch ID 1079550860')).toBeInTheDocument()
     expect(within(chips).queryByText(/866/)).toBeNull()
     expect(toSearchParams(spec).getAll('filter')).toEqual(['status:eq:866'])
@@ -184,15 +184,15 @@ describe('QueryTable with /meta', () => {
     expect(screen.getByText('SKU-92')).toBeInTheDocument()  // a generic cell for a /meta field
   })
 
-  it('groups from the column menu: GROUPING chips, nesting order, flip and remove, at most 3', async () => {
+  it('groups from the column menu: group chips, nesting order, flip and remove, at most 3', async () => {
     const t = renderTable()
     fireEvent.click(within(await openMenu('Status')).getByText('Group ascending'))
     expect(t.request().get('group')).toBe('status')
     expect(t.last().page).toBe(1)
     fireEvent.click(within(await openMenu('Code')).getByText('Group descending'))
     expect(t.request().get('group')).toBe('status,-code')
-    const chips = screen.getByRole('group', { name: 'Active sort, grouping and search' })
-    expect(within(chips).getByText('Grouping')).toBeInTheDocument()
+    const chips = screen.getByRole('group', { name: 'Active search, grouping and sort' })
+    expect(within(chips).getByRole('img', { name: 'Group: Status, ascending' })).toBeInTheDocument()
     fireEvent.click(within(chips).getByText('Status'))
     expect(t.request().get('group')).toBe('-status,-code')
     fireEvent.click(within(chips).getByRole('button', { name: 'Remove grouping by Item code' }))

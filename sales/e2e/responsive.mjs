@@ -176,7 +176,7 @@ async function run(name, viewport) {
     check(await page.getByText(/110\.00/).count() > 0, `${name} column chooser: the field ticked shows (Subtotal 110.00)`)
   })
   if (!phone) await step('drag to group', async () => {
-    // Grouping by drag and drop (user 2026-11-18): a header's grip onto the Grouping row groups by it.
+    // Grouping by drag and drop (user 2026-11-18; the chip bar 2026-12-01): a header's grip onto the chip bar groups by it.
     // The browser's own drag events with one DataTransfer (a pointer-driven HTML5 drag does not run headless).
     await open('/payments')
     // The first column stays put while the table scrolls sideways (user 2026-11-18).
@@ -226,15 +226,15 @@ async function run(name, viewport) {
     await grip.dispatchEvent('dragstart', { dataTransfer: dt })
     const zone = page.locator('[data-group-drop]')
     await zone.waitFor({ timeout: 5000 })
-    check(Math.abs((await tableTop()) - top0) < 1, `${name} drag to group: the table does not move when the Grouping row shows`)
-    check(await zone.getAttribute('data-group-drop') === 'open', `${name} drag to group: the Grouping row opens for a groupable column`)
+    check(Math.abs((await tableTop()) - top0) < 1, `${name} drag to group: the table does not move when the chip bar shows`)
+    check(await zone.getAttribute('data-group-drop') === 'open', `${name} drag to group: the chip bar opens for a groupable column`)
     await zone.dispatchEvent('dragenter', { dataTransfer: dt })
     await zone.dispatchEvent('dragover', { dataTransfer: dt })
     await shot('drag-to-group')
     await zone.dispatchEvent('drop', { dataTransfer: dt })
     await grip.dispatchEvent('dragend', { dataTransfer: dt })
     await page.waitForTimeout(600)
-    check(await page.locator('[data-group-chip="method"]').count() === 1, `${name} drag to group: dropping Method on Grouping groups by it`)
+    check(await page.locator('[data-group-chip="method"]').count() === 1, `${name} drag to group: dropping Method on the chip bar groups by it`)
     await shot('dragged-group')
   })
   if (phone) await step('upload form with the keyboard up', async () => {

@@ -27,10 +27,10 @@ export const DEFAULT_SLOTS: Record<string, SlotDef> = {
   'list.search': { order: 20, group: 'lists' }, 'list.statusFind': { order: 22, group: 'lists', v: 2 }, 'list.phone': { order: 25, group: 'lists' },
   // #32 (2026-11-26): the search on the right, a column's own search: new again for everyone (v 2)
   'list.searchPanel': { order: 30, group: 'lists', tour: false, v: 2 }, 'list.columnSearch': { order: 31, group: 'lists', tour: false },
-  'list.chips': { order: 32, group: 'lists', tour: false, v: 2 },
+  'list.chips': { order: 32, group: 'lists', tour: false, v: 3 },
   'row.status': { order: 35, group: 'page' }, 'list.columns': { order: 38, group: 'lists', tour: false },
   'list.rowOpen': { order: 40, group: 'lists' }, 'list.sortGroup': { order: 45, group: 'lists' },
-  'list.rowDetails': { order: 50, group: 'lists', tour: false }, 'list.links': { order: 51, group: 'lists', tour: false }, 'list.scope': { order: 5, group: 'lists', tour: false }, 'list.groups': { order: 52, group: 'lists', tour: false },
+  'list.rowDetails': { order: 50, group: 'lists', tour: false }, 'list.links': { order: 51, group: 'lists', tour: false }, 'list.scope': { order: 5, group: 'lists', tour: false }, 'list.groups': { order: 52, group: 'lists', tour: false, v: 2 },
   'list.totals': { order: 54, group: 'lists', tour: false }, 'list.moreColumns': { order: 56, group: 'lists', tour: false },
   'list.refresh': { order: 60, group: 'lists', tour: false }, 'list.export': { order: 70, group: 'lists', tour: false },
   'list.select': { order: 36, group: 'lists', tour: false },

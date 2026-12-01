@@ -8,7 +8,7 @@ import { Button, Input, Pagination, Skeleton, SkeletonRow } from './shell'
 import { DropdownMenu } from './DropdownMenu'
 import { useElementWidth } from './useResponsive'
 import { HelpTip, TourMark, useTourStop } from '../help'
-import { ColumnHeader } from './ColumnHeader'
+import { ColumnHeader, type ColumnHeaderProps } from './ColumnHeader'
 import { cn } from '../lib/cn'
 import { CellLinkContext, RowRecordContext, type CellRef, type OwnRecord } from './cellLink'
 import { EmptyState, ErrorState } from './States'
@@ -76,6 +76,8 @@ export interface DataTableProps<T> {
   /** A column's tools (e.g. its menu, its search): shown with the header's other tools when it is pointed at or
    *  focused, over its right side (the user, 2026-11-30: quiet headers). */
   headerAddon?: (columnId: string) => ReactNode
+  /** Grouping by a column from its header (a button beside the sort, a mark at rest): ColumnHeader's `group`. */
+  columnGroup?: (columnId: string) => ColumnHeaderProps['group']
   /** What is on for a column (e.g. its search): always shown after its title, as its sort arrow is. */
   headerMarks?: (columnId: string) => ReactNode
   /** A sorted column's third state (none → ascending → descending → none): its sort removed. Absent: back to ascending. */
@@ -156,7 +158,7 @@ const FROZEN_EDGE = 'shadow-[inset_-1px_0_0_0_var(--color-neutral-200,#e5e7eb)]'
 
 export function DataTable<T>({
   columns, rows, rowKey, onRowClick, loading, fetching, stale, busyNow, highlight, fit, statusBar, errorMessage, onRetry, emptyTitle = 'Nothing here yet', emptyText, emptyAction,
-  sort, sortable = [], onSortChange, onSortClear, widths, onWidthsChange, headerAddon, headerMarks, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
+  sort, sortable = [], onSortChange, onSortClear, widths, onWidthsChange, headerAddon, columnGroup, headerMarks, leadingHeader, chips, grouping, leading, afterSearch, onColumnMove, onColumnDrag, search, filters,
   toolbar, pagination, ariaLabel, density = 'normal', footer, rowAttrs, rowRecord, expand, cardsBelow = 640, cardLines = 6, locked = 1, onFrozenChange,
 }: DataTableProps<T>) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -498,6 +500,7 @@ export function DataTable<T>({
                         name={h.isPlaceholder ? null : <Render def={h.column.columnDef.header} ctx={h.getContext()} />}
                         label={titleOf(h.column)}
                         marks={headerMarks?.(h.column.id)}
+                        group={columnGroup?.(h.column.id)}
                         sort={canSort ? { dir, priority, onCycle: () => cycleSort(h.column.id, dir) } : undefined}
                         tools={headerAddon?.(h.column.id)}
                         help={headerAddon ? undefined : h.column.columnDef.meta?.help}

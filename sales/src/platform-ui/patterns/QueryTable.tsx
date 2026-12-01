@@ -8,7 +8,7 @@ import { groupKey } from '../primitives/groupKey'
 import { formatMoney } from '../primitives/format'
 import { columnMismatch, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
 import {
-  MAX_GROUP_KEYS, clampPageSize, groupBy, removeSort, setFieldFilters, sortBy, type Filter, type GroupCount, type ListTotal, type QuerySpec,
+  MAX_GROUP_KEYS, clampPageSize, groupBy, removeGroup, removeSort, setFieldFilters, sortBy, type Filter, type GroupCount, type ListTotal, type QuerySpec,
 } from '../resource/querySpec'
 import { MAX_LOCKED, normalizeView, viewStateOf, type Layout, type ViewState } from '../resource/viewState'
 import { errorText } from '../resource/businessError'
@@ -17,7 +17,8 @@ import { columnId, startsHidden } from '../primitives/columnMeta'
 import { ViewActions, ViewPicker } from './ViewPicker'
 import type { ViewPickerModel } from './views'
 import { ColumnMenu } from './ColumnMenu'
-import { FilterChips } from './FilterChips'
+import { QueryChips } from './QueryChips'
+import { QUERY_KINDS } from './queryKinds'
 import { SearchPanel } from './SearchPanel'
 import { useNotices } from './notices'
 import { cn } from '../lib/cn'
@@ -208,6 +209,16 @@ function QueryTableView<T>({
     say(total)
   }, [view.rows])  // eslint-disable-line react-hooks/exhaustive-deps -- the rows of the new search
   const [dragging, setDragging] = useState<string | null>(null)  // a header's column being dragged (grouping by drop)
+  // Why a column cannot be grouped now (null: it can) — the one rule of the ▾ menu's Group by, a header dropped on the
+  // chips and the header's group button: the field's own groupable, and MAX_GROUP_KEYS (a column already grouped by
+  // is never refused for the second rule: its level is changed or removed).
+  const groupRefusal = (id: string): string | null => {
+    const f = fields.get(id)
+    if (!f?.groupable) return `${f?.label ?? headerText(byId.get(id) ?? { id }, f)} cannot be grouped`
+    const group = spec.group ?? []
+    if (!group.some((g) => g.field === id) && group.length >= MAX_GROUP_KEYS) return `At most ${MAX_GROUP_KEYS} groupings: remove one first`
+    return null
+  }
 
   // The page's columns, then every other field /meta describes (hidden at first).
   const pageIds = useMemo(() => new Set(columns.map(columnId)), [columns])
@@ -439,6 +450,11 @@ function QueryTableView<T>({
         onColumnMove={meta ? (id, beforeId) => move(id, beforeId === null ? order.length : order.filter((x) => x !== id).indexOf(beforeId)) : undefined}
         onColumnDrag={meta ? setDragging : undefined}
         leading={lead}
+        columnGroup={meta ? (id) => {
+          const level = (spec.group ?? []).findIndex((g) => g.field === id) + 1
+          return { level, refusal: groupRefusal(id), icon: QUERY_KINDS.group.icon,
+            onToggle: () => change(level > 0 ? removeGroup(spec, id) : groupBy(spec, id, false)) }
+        } : undefined}
         headerAddon={(id) => {
           const f = shown(id)
           const searched = (spec.filters ?? []).filter((x) => x.field === id)
@@ -450,7 +466,7 @@ function QueryTableView<T>({
               onSearch={() => (panelFields.some((p) => p.name === id) ? setFieldSearch({ field: id, at: 'column' }) : setPanel({ open: true, focus: id }))}
               onSort={(desc) => change(sortBy(spec, id, desc))}
               onGroup={(desc) => change(groupBy(spec, id, desc))}
-              canGroup={(spec.group ?? []).length < MAX_GROUP_KEYS || (spec.group ?? []).some((g) => g.field === id)}
+              canGroup={groupRefusal(id) === null}
               onHide={() => setHidden([...hidden, id])}
               lock={{ locked: lockedIds.includes(id), full: lockedCount >= MAX_LOCKED, max: MAX_LOCKED, onToggle: () => toggleLock(id) }}
               width={{ set: layout.widths?.[id] !== undefined, any: !!layout.widths && Object.keys(layout.widths).length > 0,
@@ -484,7 +500,8 @@ function QueryTableView<T>({
           />
         ) : undefined}
         chips={meta ? (
-          <FilterChips spec={spec} onSpecChange={change} fields={fields} locked={locked}
+          <QueryChips spec={spec} onSpecChange={change} fields={fields} locked={locked}
+            count={view.loading ? undefined : { total }}
             editor={(field, at, chip) => {
               const f = fields.get(field)
               if (!f || !panelFields.some((p) => p.name === field)) return chip
@@ -501,14 +518,9 @@ function QueryTableView<T>({
             onEdit={(field, at) => setFieldSearch({ field, at })}
             groupDrop={{
               dragging,
-              // The same rules as the column menu's Group by (MAX_GROUP_KEYS, the field's own groupable).
-              refuse: (id) => {
-                const f = fields.get(id)
-                if (!f?.groupable) return `${f?.label ?? headerText(byId.get(id) ?? { id }, f)} cannot be grouped`
-                if ((spec.group ?? []).some((g) => g.field === id)) return `Already grouped by ${f.label}`
-                if ((spec.group ?? []).length >= MAX_GROUP_KEYS) return `At most ${MAX_GROUP_KEYS} groupings: remove one first`
-                return null
-              },
+              // The column menu's rules (groupRefusal); a drop also refuses a column already grouped by.
+              refuse: (id) => groupRefusal(id)
+                ?? ((spec.group ?? []).some((g) => g.field === id) ? `Already grouped by ${fields.get(id)?.label ?? id}` : null),
               onGroup: (id) => { setDragging(null); change(groupBy(spec, id, false)) },
             }}
             labelOf={(f) => { const c = columns.find((x) => columnId(x) === f); return c ? headerText(c) : f }} />
