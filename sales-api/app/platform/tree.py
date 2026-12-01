@@ -23,11 +23,13 @@ not the one its parents give, `rebuild_paths` writes them all again from `parent
 
 What the tree is for, in SQL: `under(tree, ids)` (a node and everything below it), `child_of(column, tree, ids)` (a
 record filed under those subtrees) and `rollup(tree, facts)` (a fact counted once at every node above it, however many
-of its nodes share an ancestor — one work order on three assets of one system counts once for that system).
+of its nodes share an ancestor — one work order on three assets of one system counts once for that system);
+`rollup_level` and `rollup_total` (one level of it — the nodes at a depth under a node — with sums of the records'
+own measures, and the total it is a part of: a report read one level at a time).
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
@@ -268,3 +270,39 @@ def rollup(model: type, facts, *, node: str = "node_id", record: str = "record_i
     return (select(top.id.label("node_id"), func.count(func.distinct(f.c[record])).label("n"))
             .select_from(f).join(leaf, leaf.id == f.c[node]).join(top, leaf.path.startswith(top.path))
             .group_by(top.id))
+
+
+def _measured(per, sums: Sequence[str], key: str | None):
+    """Per `key` (None: one row), the distinct records and their sums (a missing sum is 0)."""
+    cols = [func.count().label("n"), *[func.coalesce(func.sum(per.c[m]), 0).label(m) for m in sums]]
+    return select(per.c[key], *cols).group_by(per.c[key]) if key else select(*cols)
+
+
+def rollup_level(model: type, facts, *, depth: int, under_path: str | None = None, node: str = "node_id",
+                 record: str = "record_id", sums: Sequence[str] = ()):
+    """One level of a roll-up: per node at `depth` (1: the roots) — below the node whose path is `under_path` (None:
+    the whole tree) — the distinct records filed at it or anywhere below it (`n`) and the sums of the columns `sums`
+    over those records. A record is counted once per node however many of its facts are under it; a sum's column is
+    the record's own value (the same on each of its facts), so it is summed once per node too.
+
+    The node a fact rolls up to is read from its filed node's own path (its `depth`-th id), not by joining every
+    ancestor: one pass over the facts, for a level of a report read one level at a time (a tree table)."""
+    f = facts.subquery() if hasattr(facts, "subquery") else facts
+    leaf = aliased(model)
+    at = cast(func.split_part(leaf.path, SEP, depth + 1), Integer).label("node_id")
+    conds = [leaf.depth >= depth, *([leaf.path.startswith(under_path, autoescape=True)] if under_path else [])]
+    per = (select(at, f.c[record].label("record_id"), *[f.c[m] for m in sums]).select_from(f)
+           .join(leaf, leaf.id == f.c[node]).where(*conds).distinct().subquery())
+    return _measured(per, sums, "node_id")
+
+
+def rollup_total(model: type, facts, *, under_path: str | None = None, node: str = "node_id",
+                 record: str = "record_id", sums: Sequence[str] = ()):
+    """One row: the distinct records filed at the node whose path is `under_path` or below it (None: anywhere in the
+    tree), and their sums — the total a level of `rollup_level` is a part of."""
+    f = facts.subquery() if hasattr(facts, "subquery") else facts
+    leaf = aliased(model)
+    conds = [leaf.path.startswith(under_path, autoescape=True)] if under_path else []
+    per = (select(f.c[record].label("record_id"), *[f.c[m] for m in sums]).select_from(f)
+           .join(leaf, leaf.id == f.c[node]).where(*conds).distinct().subquery())
+    return _measured(per, sums, None)

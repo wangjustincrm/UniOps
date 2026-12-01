@@ -1,0 +1,76 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { TreeTable, type TreeColumn, type TreeTableNode } from './primitives/TreeTable'
+import { treeTableRows } from './primitives/treeTableRows'
+import { csvText } from './lib/csv'
+
+// TreeTable (a roll-up report's tree with figures): a row opens to the rows under it, loaded once; a failure is a
+// Retry row; a new resetKey closes everything. And its rows as CSV.
+
+type Row = TreeTableNode & { orders: number }
+const r = (id: number, name: string, child_count = 0, orders = 0): Row => ({ id, name, child_count, orders })
+const ROOTS = [r(1, 'Retail', 2, 5), r(2, 'Online', 0, 1)]
+const UNDER: Record<number, Row[]> = { 1: [r(10, 'Loblaws', 0, 3), r(11, 'Sobeys', 0, 2)] }
+const COLS: TreeColumn<Row>[] = [{ id: 'orders', header: 'Orders', cell: (l) => String(l.node.orders), text: (l) => String(l.node.orders) }]
+const open = (name: string) => screen.getByRole('button', { name: `Open ${name}` })
+
+describe('TreeTable', () => {
+  it('opens a row by loading the rows under it once; closing and opening again asks nothing more', async () => {
+    const load = vi.fn(async (n: Row) => UNDER[n.id] ?? [])
+    const shown = vi.fn()
+    render(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} onShown={shown} />)
+    expect(screen.queryByRole('button', { name: 'Open Online' })).toBeNull()  // nothing under it: no chevron
+    fireEvent.click(open('Retail'))
+    fireEvent.click(screen.getByRole('button', { name: 'Close Retail' }))
+    fireEvent.click(open('Retail'))  // opened again while its first load is under way
+    expect(await screen.findByText('Loblaws')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close Retail' })).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Close Retail' }))
+    expect(screen.queryByText('Loblaws')).toBeNull()
+    fireEvent.click(open('Retail'))
+    expect(screen.getByText('Sobeys')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+    const last = shown.mock.calls.at(-1)![0] as { node: Row; level: number; parent: Row | null }[]
+    expect(last.map((l) => [l.node.name, l.level, l.parent?.name ?? null])).toEqual(
+      [['Retail', 1, null], ['Loblaws', 2, 'Retail'], ['Sobeys', 2, 'Retail'], ['Online', 1, null]])
+    expect(treeTableRows(last, COLS, 'Group')).toEqual([['Level', 'Group', 'Orders'], ['1', 'Retail', '5'], ['2', 'Loblaws', '3'],
+      ['2', 'Sobeys', '2'], ['1', 'Online', '1']])
+  })
+
+  it('a level that failed says so with Retry, and Retry loads it', async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(UNDER[1])
+    render(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} />)
+    fireEvent.click(open('Retail'))
+    fireEvent.click(await screen.findByRole('button', { name: "Couldn't load — Retry" }))
+    expect(await screen.findByText('Loblaws')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('a new resetKey closes every row and drops what was loaded (an answer for the old key is ignored)', async () => {
+    let answer: (rows: Row[]) => void = () => {}
+    const load = vi.fn((n: Row) => (n.id === 1 && load.mock.calls.length === 1
+      ? new Promise<Row[]>((res) => { answer = res }) : Promise.resolve(UNDER[n.id] ?? [])))
+    const shown = vi.fn()
+    const { rerender } = render(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} resetKey="a" onShown={shown} />)
+    fireEvent.click(open('Retail'))
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    const before = shown.mock.calls.length
+    rerender(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} resetKey="b" onShown={shown} />)
+    await act(async () => { answer([r(99, 'Stale')]) })
+    expect(shown.mock.calls.length - before).toBeLessThan(3)  // told once of the closed rows, not on every render
+    expect((shown.mock.calls.at(-1)![0] as unknown[]).length).toBe(2)
+    expect(screen.queryByText('Stale')).toBeNull()
+    expect(open('Retail')).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(open('Retail'))
+    expect(await screen.findByText('Loblaws')).toBeInTheDocument()  // the admission half: loaded again for the new key
+    expect(load).toHaveBeenCalledTimes(2)
+    expect((shown.mock.calls.at(-1)![0] as unknown[]).length).toBe(4)
+    expect(within(screen.getByRole('table')).getAllByRole('row').length).toBeGreaterThan(3)
+  })
+})
+
+describe('csvText', () => {
+  it('quotes what must be, keeps a formula as text and a negative number as a number', () => {
+    expect(csvText([['a,b', 'say "hi"', '=SUM(A1)', '-12.50', '@x']])).toBe('"a,b","say ""hi""",\'=SUM(A1),-12.50,\'@x\r\n')
+  })
+})

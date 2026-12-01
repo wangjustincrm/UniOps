@@ -16,6 +16,7 @@ import TransfersPage from '@/features/transfers/TransfersPage'
 import WarehousesPage from '@/features/configuration/warehouses/WarehousesPage'
 import CustomerGroupsPage from '@/features/trees/CustomerGroupsPage'
 import PlacesPage from '@/features/trees/PlacesPage'
+import SalesRollupPage from '@/features/reports/SalesRollupPage'
 import CarriersPage from '@/features/configuration/carriers/CarriersPage'
 import OrdersPage from '@/features/orders/OrdersPage'
 import ItemsPage from '@/features/configuration/items/ItemsPage'
@@ -53,6 +54,7 @@ export const moduleRoutes: RouteDef[] = [
     tab: { title: 'Documents', icon: 'FileText', keyStrategy: 'static' },
   },
   { path: '/orders', element: <OrdersPage />, tab: { title: 'Orders', icon: 'ShoppingCart', keyStrategy: 'static' } },
+  { path: '/reports/sales-by-group', element: <SalesRollupPage />, tab: { title: 'Sales by group', icon: 'ChartColumn', keyStrategy: 'static' } },
   { path: '/config/items', element: <ItemsPage />, tab: { title: 'Items', icon: 'Package', keyStrategy: 'static' } },
   { path: '/config/partner-codes', element: <PartnerCodesPage />, tab: { title: 'Partner codes', icon: 'Tags', keyStrategy: 'static' } },
   { path: '/config/dc-routing', element: <DcRoutingPage />, tab: { title: 'DC routing', icon: 'Route', keyStrategy: 'static' } },
