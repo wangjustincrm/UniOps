@@ -105,7 +105,8 @@ class ItemUnit(Record, Audited, Versioned, Deactivatable, Base, record_type="sal
 
 
 class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_partner_code",
-                      label="Item partner code", read="sales.read", write="sales.config", parent="sales.item"):
+                      label="Item partner code", read="sales.read", write="sales.config", parent="sales.item",
+                      parent_key="item_code"):
     """FR-OB-02: buyer part numbers are scoped per partner."""
     __tablename__ = "sales_item_partner_codes"
     __table_args__ = (
@@ -120,7 +121,7 @@ class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_
 
 
 class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="DC routing",
-                read="sales.read", write="sales.config", parent="sales.partner"):
+                read="sales.read", write="sales.config", parent="sales.partner", parent_key="partner_code"):
     __tablename__ = "sales_dc_routing"
     __table_args__ = (
         UniqueConstraint("partner_code", "ship_to_gln", name="uq_sales_dc_routing_partner_gln"),

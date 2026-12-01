@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Table, event, inspect
+from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
 from app.platform.audit import changed_columns
@@ -38,7 +38,8 @@ _PENDING = "_record_events_pending"
 
 def raises_events(model: type) -> bool:
     """Whether a write of `model` through a unit of work raises record events: a record type mapped on a table."""
-    return record_type_of(model) is not None and isinstance(getattr(model, "__table__", None), Table)
+    rt = record_type_of(model)
+    return rt is not None and not rt.virtual
 
 
 def _key(obj: Any, rt: RecordType) -> str | None:

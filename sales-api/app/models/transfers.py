@@ -83,7 +83,7 @@ class Receipt(Record, CreationAudited, Base, record_type="sales.receipt", label=
 
 
 class ReceiptRow(Record, Base, record_type="sales.receipt_row", label="Receipt row", read="sales.read", write=None,
-                 parent="sales.receipt"):
+                 parent="sales.receipt", parent_key="receipt_id"):
     __tablename__ = "sales_receipt_rows"
     __table_args__ = (UniqueConstraint("receipt_id", "position", name="uq_sales_receipt_rows_position"),)
 

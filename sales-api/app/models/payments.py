@@ -28,7 +28,7 @@ from app.platform.records import Record
 
 
 class OrderPayment(Record, Audited, Base, record_type="sales.payment", label="Payment", read="sales.read", write=None,
-                   parent="sales.order"):
+                   parent="sales.order", parent_key="order_id"):
     __tablename__ = "sales_order_payments"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_payments_shopify"),)
 
@@ -51,7 +51,7 @@ class OrderPayment(Record, Audited, Base, record_type="sales.payment", label="Pa
 
 
 class OrderRefund(Record, Audited, Base, record_type="sales.refund", label="Refund", read="sales.read", write=None,
-                  parent="sales.order"):
+                  parent="sales.order", parent_key="order_id"):
     __tablename__ = "sales_order_refunds"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_refunds_shopify"),)
 
@@ -69,7 +69,7 @@ class OrderRefund(Record, Audited, Base, record_type="sales.refund", label="Refu
 
 
 class OrderRefundLine(Record, Base, record_type="sales.refund_line", label="Refund line", read="sales.read",
-                      write=None, parent="sales.refund"):
+                      write=None, parent="sales.refund", parent_key="refund_id"):
     __tablename__ = "sales_order_refund_lines"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_refund_lines_shopify"),)
 
@@ -87,7 +87,7 @@ class OrderRefundLine(Record, Base, record_type="sales.refund_line", label="Refu
 
 
 class OrderRefundAdjustment(Record, Base, record_type="sales.refund_adjustment", label="Refund adjustment",
-                            read="sales.read", write=None, parent="sales.refund"):
+                            read="sales.read", write=None, parent="sales.refund", parent_key="refund_id"):
     __tablename__ = "sales_order_refund_adjustments"
     __table_args__ = (UniqueConstraint("shopify_id", name="uq_sales_order_refund_adjustments_shopify"),)
 

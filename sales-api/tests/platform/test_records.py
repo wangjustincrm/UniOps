@@ -10,8 +10,8 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, configure_mappers, mapped_column, relationship
 
 from app.platform.entities import Audited, Versioned
-from app.platform.records import (Capability, Record, RecordType, finalize_record_types, pending_finalize, record_type_of,
-                                  validate_record_types)
+from app.platform.records import (MAX_DEPTH, Capability, Record, RecordType, finalize_record_types, pending_finalize,
+                                  record_type_of, validate_record_types)
 from app.platform.registry import Registry
 
 
@@ -166,7 +166,8 @@ def test_a_record_with_a_relationship_to_a_class_not_defined_yet_registers():
         id: Mapped[int] = mapped_column(primary_key=True)
         lines = relationship("LineDefinedLater")
 
-    class LineDefinedLater(R, Base, record_type="pt.line", label="Line", read="pt.read", parent="pt.head"):
+    class LineDefinedLater(R, Base, record_type="pt.line", label="Line", read="pt.read", parent="pt.head",
+                           parent_key="head_id"):
         __tablename__ = "pt_rec_lines"
         id: Mapped[int] = mapped_column(primary_key=True)
         head_id: Mapped[int] = mapped_column(ForeignKey("pt_rec_heads.id"))
@@ -214,6 +215,126 @@ def test_validate_names_a_parent_cycle():
     # pt.c only hangs off the cycle: it is reported for the cycle it reaches, never as its own.
     assert "pt.c: parent chain pt.c → pt.a → pt.b → pt.a is a cycle" in problems
     assert len(problems) == 3
+
+
+def test_validate_names_a_chain_longer_than_max_depth():
+    keys = [f"pt.l{i}" for i in range(MAX_DEPTH + 1)]
+    types = [_rt(keys[0])] + [_rt(k, parent=p) for p, k in zip(keys, keys[1:], strict=False)]
+    problems = validate_record_types(types, {"pt.read"})
+    assert problems == [f"{keys[-1]}: parent chain {' → '.join(reversed(keys))} is longer than {MAX_DEPTH}"]
+    assert validate_record_types(types[:-1], {"pt.read"}) == []  # one shorter: fine
+
+
+# parent_key (design F0.4): how a child reaches its parent — a foreign key to the parent's key, agreeing with __part_of__.
+
+def _family(Base, R, **line_kw):
+    class Head(R, Base, record_type="pt.head", label="Head", read="pt.read", key_field="code"):
+        __tablename__ = "pt_pk_heads"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        code: Mapped[str] = mapped_column(String(20), unique=True)
+        other: Mapped[str] = mapped_column(String(20), unique=True)
+
+    class Line(R, Base, record_type="pt.line", label="Line", read="pt.read", parent="pt.head", **line_kw):
+        __tablename__ = "pt_pk_lines"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        head_id: Mapped[int] = mapped_column(ForeignKey("pt_pk_heads.id"))
+        head_code: Mapped[str] = mapped_column(ForeignKey("pt_pk_heads.code"))
+        head_other: Mapped[str] = mapped_column(ForeignKey("pt_pk_heads.other"))
+        plain: Mapped[int] = mapped_column(Integer)
+
+    configure_mappers()
+    return [R.__record_registry__.get(k) for k in ("pt.head", "pt.line")], Head, Line
+
+
+@pytest.mark.parametrize("fk", ["head_id", "head_code"])
+def test_a_child_s_parent_key_is_a_foreign_key_to_its_parent_s_primary_key_or_key_field(fk):
+    Base, R = _fresh()
+    types, _h, _l = _family(Base, R, parent_key=fk)
+    assert types[1].parent_key == fk
+    assert validate_record_types(types, {"pt.read"}) == []
+
+
+@pytest.mark.parametrize("fk", ["head_other", "plain"])
+def test_a_parent_key_to_another_column_or_no_foreign_key_is_named(fk):
+    """Two foreign keys to the parent's table: only one to its key counts (a unique column that is not the key does not)."""
+    Base, R = _fresh()
+    types, _h, _l = _family(Base, R, parent_key=fk)
+    assert validate_record_types(types, {"pt.read"}) == [
+        f"pt.line: parent_key {fk!r} is not a foreign key to pt.head's key"]
+
+
+def test_a_child_without_parent_key_or_part_of_is_refused():
+    Base, R = _fresh()
+    with pytest.raises(TypeError, match="names its parent's column: parent_key="):
+        _family(Base, R)
+
+
+def test_parent_key_must_be_a_column_and_needs_a_parent():
+    Base, R = _fresh()
+    with pytest.raises(TypeError, match="parent_key 'nope' is not a column"):
+        _family(Base, R, parent_key="nope")
+    Base, R = _fresh()
+    with pytest.raises(ValueError, match="parent_key 'x' without parent="):
+        class Lone(R, Base, record_type="pt.lone", label="L", read="pt.read", parent_key="x"):
+            __tablename__ = "pt_pk_lone"
+            id: Mapped[int] = mapped_column(primary_key=True)
+
+
+def test_part_of_gives_the_parent_key_and_must_agree_with_parent():
+    from app.platform.parts import PartOf
+    Base, R = _fresh()
+
+    class Head(R, Base, record_type="pt.head", label="Head", read="pt.read"):
+        __tablename__ = "pt_po_heads"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    class Other(R, Base, record_type="pt.other", label="Other", read="pt.read"):
+        __tablename__ = "pt_po_others"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    class Line(R, Base, record_type="pt.line", label="Line", read="pt.read", parent="pt.head"):
+        __tablename__ = "pt_po_lines"
+        __part_of__ = PartOf(Head, "head_id")
+        id: Mapped[int] = mapped_column(primary_key=True)
+        head_id: Mapped[int] = mapped_column(ForeignKey("pt_po_heads.id"))
+
+    class Wrong(R, Base, record_type="pt.wrong", label="Wrong", read="pt.read", parent="pt.other", parent_key="other_id"):
+        __tablename__ = "pt_po_wrongs"
+        __part_of__ = PartOf(Head, "head_id")
+        id: Mapped[int] = mapped_column(primary_key=True)
+        head_id: Mapped[int] = mapped_column(ForeignKey("pt_po_heads.id"))
+        other_id: Mapped[int] = mapped_column(ForeignKey("pt_po_others.id"))
+
+    class WrongKey(R, Base, record_type="pt.wrong_key", label="W", read="pt.read", parent="pt.head"):
+        __tablename__ = "pt_po_wrong_keys"
+        __part_of__ = PartOf(Head, "head_id", "code")  # names Head by a column its foreign key does not point at
+        id: Mapped[int] = mapped_column(primary_key=True)
+        head_id: Mapped[int] = mapped_column(ForeignKey("pt_po_heads.id"))
+
+    configure_mappers()
+    reg = R.__record_registry__
+    assert reg.get("pt.line").parent_key == "head_id"  # derived from __part_of__
+    assert validate_record_types([reg.get(k) for k in reg.keys()], {"pt.read"}) == [
+        "pt.wrong: __part_of__ (Head.head_id) and parent= (pt.other.other_id) disagree",
+        "pt.wrong_key: __part_of__ (Head.head_id) and parent= (pt.head.head_id) disagree"]
+
+
+def test_a_virtual_record_type_is_one_on_a_select():
+    from sqlalchemy import select
+    Base, R = _fresh()
+
+    class Real(R, Base, record_type="pt.real", label="Real", read="pt.read"):
+        __tablename__ = "pt_v_real"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        tag: Mapped[str] = mapped_column(String(10))
+
+    view = select(Real.__table__.c.id, Real.__table__.c.tag).subquery("pt_v_view")
+
+    class View(R, Base, record_type="pt.view", label="View", read="pt.read", key_field="tag"):
+        __table__ = view
+        __mapper_args__ = {"primary_key": [view.c.id]}
+
+    assert R.__record_registry__.get("pt.view").virtual and not R.__record_registry__.get("pt.real").virtual
 
 
 # Capabilities: the hook F4 (Stateful, Workflowed) and F5 (Hierarchical) stand on.

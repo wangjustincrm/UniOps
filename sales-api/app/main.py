@@ -19,6 +19,8 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
         "Starting up %s v%s [%s]",
         settings.APP_NAME, settings.APP_VERSION, settings.ENVIRONMENT,
     )
+    from app.core import records as record_declarations
+    record_declarations.check_record_types()  # first: a broken declaration stops the start (F0.4)
     from app.db.session import AsyncSessionLocal
     from app.platform.auditing import use_store
     from app.runtime import get_runtime

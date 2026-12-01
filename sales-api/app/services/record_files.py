@@ -22,6 +22,10 @@ from app.models.invoices import Invoice, InvoiceLine
 from app.models.orders import Order, OrderLine
 from app.models.records import AuditRecord
 from app.models.transfers import Transfer, TransferLine
+from app.core.record_refs import DOCUMENT_LINKS
+from app.platform.record_access import RECORD_ACCESS
+from app.platform.record_refs import record_type_for
+from app.platform.records import record_types_of
 from app.platform.services import Service
 from app.platform.errors import BusinessError, NotFound
 from app.schemas.orders import TimelineEntry
@@ -188,9 +192,10 @@ class Attachments(Service):
         return rec
 
     async def list(self, entity_type: str, entity_id: int) -> list[AttachmentRead]:
-        k = kind_of(entity_type)
-        await self._authorize(k.read)
-        await self._record(k, entity_id)
+        kind_of(entity_type)
+        # The read contract (platform/record_access.py): the record type's read (403), the row there and visible (404).
+        rt = record_type_for(DOCUMENT_LINKS, entity_type, record_types_of())
+        await RECORD_ACCESS.may_read(self.uow, rt.key, entity_id, by_pk=True)
         return [AttachmentRead(**d.model_dump()) for d in await documents_of(self.s, entity_type, entity_id) if d.kind == "ATTACHMENT"]
 
     async def attach(self, entity_type: str, entity_id: int, *, name: str, data: bytes, note: str | None) -> AttachmentRead:

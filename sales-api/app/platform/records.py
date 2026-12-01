@@ -11,8 +11,11 @@ restrict: it inherits `Record` and declares itself once, in its class line —
 
 The class line registers a `RecordType` in `RECORD_TYPES` (key → type). The key is `<module>.<name>`, stable
 and never the table name: other tables point at a record by `record_type` + `record_id`, so a key is never
-renamed. `parent` makes a child record: its access follows the parent's (F0.4). `key_field` is what names
-the record in a link (an item by `item_code`, a lot by its lot); `id_type` is that field's type.
+renamed. `parent` makes a child record: its access follows the parent's (record_access.py); `parent_key` is the
+child's column that names its parent — a foreign key to the parent's primary key or `key_field`, taken from
+`__part_of__` when the model has one (and then the two must agree). `key_field` is what names the record in a link (an
+item by `item_code`, a lot by its lot); `id_type` is that field's type. A record type on a select instead of a table
+(`virtual`) is never flushed, and its key may name several rows.
 
 Bases go in this order (the convention; only the keywords are enforced): `Record` and its capabilities
 first, the data mixins (`Audited`, `Versioned`, …) next, the declarative `Base` last. `Record` takes its own class keywords before the declarative base sees
@@ -39,11 +42,13 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, ClassVar
 
+from sqlalchemy import Table
 from sqlalchemy.orm import configure_mappers
 
 from app.platform.registry import Registry
 
 KEY = re.compile(r"[a-z][a-z0-9]*\.[a-z][a-z0-9_]*")
+MAX_DEPTH = 5  # a record and its parents: a longer chain is a mistake (and a cycle in the data cannot loop)
 
 
 @dataclass(frozen=True)
@@ -57,10 +62,17 @@ class RecordType:
     key_field: str = "id"
     id_type: str = "int"  # "int" | "str" | "uuid": the type of key_field
     capabilities: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    parent_key: str | None = None  # a child's column that names its parent (a foreign key to the parent's key)
 
     @property
     def is_child(self) -> bool:
         return self.parent is not None
+
+    @property
+    def virtual(self) -> bool:
+        """A read model (its `__table__` is a select): never flushed, and its key may name
+        several rows — it is resolved as the set of rows with that key, never by `session.get`."""
+        return not isinstance(self.model.__table__, Table)
 
 
 RECORD_TYPES: Registry[str, RecordType] = Registry("record types")
@@ -122,14 +134,15 @@ class Record:
 
     def __init_subclass__(cls, *, record_type: str | None = None, label: str | None = None,
                           read: str | None = None, write: str | None = None, parent: str | None = None,
-                          key_field: str = "id", **kw: Any) -> None:
+                          parent_key: str | None = None, key_field: str = "id", **kw: Any) -> None:
         caps = _capabilities_of(cls)
         cap_kw: dict[type[Capability], dict[str, Any]] = {}
         for cap in caps:
             cap_kw[cap] = {k: kw.pop(k) for k in cap.kwargs if k in kw}
         if record_type is None:
             stray = {k for c in cap_kw.values() for k in c} | {
-                k for k, v in (("label", label), ("read", read), ("write", write), ("parent", parent)) if v}
+                k for k, v in (("label", label), ("read", read), ("write", write), ("parent", parent),
+                               ("parent_key", parent_key)) if v}
             if key_field != "id":
                 stray.add("key_field")
             if stray:
@@ -147,19 +160,47 @@ class Record:
             raise ValueError(f"{cls.__name__}: parent {parent!r} is not '<module>.<name>'")
         if parent == record_type:
             raise ValueError(f"{cls.__name__}: record type {record_type!r} is its own parent")
+        if parent_key is not None and parent is None:
+            raise ValueError(f"{cls.__name__}: parent_key {parent_key!r} without parent=")
 
         super().__init_subclass__(**kw)  # the declarative base maps the class here
         if cls.__dict__.get("__mapper__") is None:
             raise TypeError(f"{cls.__name__}: a record type must be a mapped class (put the declarative Base last)")
 
         id_type = _id_type(cls, key_field)
+        if parent is not None:
+            parent_key = parent_key or _part_fk(cls)
+            if parent_key is None:
+                raise TypeError(f"{cls.__name__}: a child record names its parent's column: parent_key= (or __part_of__)")
+            if parent_key not in cls.__mapper__.columns:
+                raise TypeError(f"{cls.__name__}: parent_key {parent_key!r} is not a column")
         capabilities = {cap.capability: cap.configure(cls, **cap_kw[cap]) for cap in caps}
         rt = RecordType(key=record_type, model=cls, label=label, read=read, write=write, parent=parent,
-                        key_field=key_field, id_type=id_type, capabilities=MappingProxyType(capabilities))
+                        key_field=key_field, id_type=id_type, capabilities=MappingProxyType(capabilities),
+                        parent_key=parent_key)
         cls.__record_registry__.register(record_type, rt)
         cls.__record_type__ = rt
         if caps:
             _PENDING.append((cls.__record_registry__, rt, caps))
+
+
+def _part_fk(cls: type) -> str | None:
+    part = getattr(cls, "__part_of__", None)
+    return getattr(part, "fk", None)
+
+
+def parent_target(child: RecordType, parent: RecordType) -> str | None:
+    """The parent's column that the child's `parent_key` points at (its foreign key's target), if it is the parent's
+    primary key or `key_field` — else None."""
+    column = child.model.__mapper__.columns.get(child.parent_key) if child.parent_key else None
+    if column is None or not hasattr(parent.model, "__mapper__"):
+        return None
+    table = parent.model.__table__
+    allowed = {c.name for c in table.primary_key.columns} | {parent.model.__mapper__.columns[parent.key_field].name}
+    for fk in column.foreign_keys:
+        if fk.column.table is table and fk.column.name in allowed:
+            return fk.column.name
+    return None
 
 
 # Record types whose capabilities still wait for finalize: (registry, record type, capabilities).
@@ -185,7 +226,9 @@ def pending_finalize(registry: Registry[str, RecordType] = RECORD_TYPES) -> list
 
 def validate_record_types(types: Iterable[RecordType], known_permissions: Iterable[str]) -> list[str]:
     """Every problem of a set of record types, in words (empty: all fine): a permission that is not known,
-    a parent that is not a record type, a parent chain that comes back to itself."""
+    a parent that is not a record type, a parent chain that comes back to itself or is longer than MAX_DEPTH, a child
+    whose `parent_key` is not a foreign key to its parent's key, a part (`__part_of__`) whose record parent says
+    otherwise."""
     types = list(types)
     known = set(known_permissions)
     by_key = {t.key: t for t in types}
@@ -196,6 +239,16 @@ def validate_record_types(types: Iterable[RecordType], known_permissions: Iterab
                 problems.append(f"{t.key}: {what} permission {perm!r} is not a known permission")
         if t.parent is not None and t.parent not in by_key:
             problems.append(f"{t.key}: parent {t.parent!r} is not a record type")
+        mapped = hasattr(t.model, "__mapper__")  # a type built by hand (a test of permissions or parents) has no columns
+        if mapped and t.parent in by_key and parent_target(t, by_key[t.parent]) is None:
+            problems.append(f"{t.key}: parent_key {t.parent_key!r} is not a foreign key to {t.parent}'s key")
+        part = getattr(t.model, "__part_of__", None) if mapped else None
+        if part is not None:
+            root = record_type_of(part.root)
+            target = parent_target(t, by_key[t.parent]) if t.parent in by_key else None
+            if root is None or root.key != t.parent or part.fk != t.parent_key or (target is not None and target != part.key):
+                problems.append(f"{t.key}: __part_of__ ({part.root.__name__}.{part.fk}) and parent= "
+                                f"({t.parent}.{t.parent_key}) disagree")
     for t in types:
         seen = [t.key]
         p = t.parent
@@ -205,6 +258,8 @@ def validate_record_types(types: Iterable[RecordType], known_permissions: Iterab
                 break
             seen.append(p)
             p = by_key[p].parent
+        if len(seen) > MAX_DEPTH:
+            problems.append(f"{t.key}: parent chain {' → '.join(seen)} is longer than {MAX_DEPTH}")
     return problems
 
 

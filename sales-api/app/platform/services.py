@@ -39,6 +39,8 @@ from app.platform.entities import Deactivatable, Versioned
 from app.platform.errors import BusinessError, InvalidInput
 from app.platform.options import ResourceOptions, options
 from app.platform.query import Page, QuerySpec
+from app.platform.record_access import RECORD_ACCESS, RecordAccess
+from app.platform.records import record_type_of
 from app.platform.repository import Repository, _humanise
 from app.platform.resource import ResolvedResource, Resource, resolve
 from app.platform.uow import Savepoint
@@ -251,8 +253,16 @@ class ReadOnlyService(Service, Generic[T, R]):
                          groups=page.groups, groups_truncated=page.groups_truncated, totals=page.totals)
 
     async def history(self, id: int) -> list[AuditEntryRead]:
-        """A record's audit history, newest first, read with the permission that reads the record."""
-        await self._authorize(self.read_permission)
+        """A record's audit history, newest first. A record type's history goes through the read contract
+        (record_access.py: its read, its parents' read, its row visible; else 403 / 404); another model's, through the
+        list's read permission."""
+        rt = record_type_of(self.repo_cls.model)
+        if rt is not None:
+            registry = self.repo_cls.model.__record_registry__  # where its class line registered it
+            access = RECORD_ACCESS if registry is RECORD_ACCESS.types else RecordAccess(registry, visible=RECORD_ACCESS.visible)
+            await access.may_read(self.uow, rt.key, id, by_pk=True)
+        else:
+            await self._authorize(self.read_permission)
         trail = self.uow.audit.model
         rows = (await self.s.execute(
             select(trail).where(trail.entity == self.repo_cls.model.__tablename__, trail.entity_id == str(id))

@@ -1,5 +1,5 @@
-"""Every public async method of an application service checks its permission (@requires, or
-self._authorize in its body), is a hook the checked base method calls, or belongs to an engine
+"""Every public async method of an application service checks its permission (@requires,
+self._authorize in its body, or the record read contract RECORD_ACCESS.may_read / may_write, which authorizes), is a hook the checked base method calls, or belongs to an engine
 that only the scheduler, the outbox or a checked facade call (review 2026-11-10). A new method
 that answers a person without a check fails here instead of shipping; this test found
 OrderService.packing_list (the customer's name and address) open to anyone signed in."""
@@ -48,7 +48,7 @@ ENGINES = {
 def _checked_inline(fn) -> bool:
     try:
         # its own check, or the checked base method it extends (an enriching list() / get())
-        return bool(re.search(r"\bself\._authorize\(|\bauthorize\(self\.uow|\bsuper\(\)\.(list|get)\(", inspect.getsource(fn)))
+        return bool(re.search(r"\bself\._authorize\(|\bauthorize\(self\.uow|\bsuper\(\)\.(list|get)\(|\bRECORD_ACCESS\.may_(read|write)\(self\.uow", inspect.getsource(fn)))
     except OSError:
         return False
 
