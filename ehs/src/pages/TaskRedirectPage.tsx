@@ -11,10 +11,12 @@ import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
+import { useRetargetTab } from '@/hooks/useRetargetTab'
 
 export default function TaskRedirectPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const retarget = useRetargetTab()
   const where = useQuery({
     queryKey: ['task-path', id],
     queryFn: () => api.get<{ path: string }>(`/api/v1/actions/tasks/${encodeURIComponent(id)}/open`),
@@ -22,9 +24,16 @@ export default function TaskRedirectPage() {
     retry: false,
   })
 
+  // ★ UAT 18: "I am taken to the list of safety equipment and not the specific
+  // piece of equipment". The register is a static tab told what to show by its
+  // query; already open, the shell only focused it and it kept showing the
+  // last item (or the whole list). Moved to the link first, as a QR scan does.
   useEffect(() => {
-    if (where.data) navigate(where.data.path, { replace: true })
-  }, [where.data, navigate])
+    if (where.data) {
+      retarget(where.data.path)
+      navigate(where.data.path, { replace: true })
+    }
+  }, [where.data, navigate, retarget])
 
   if (where.error) {
     return (

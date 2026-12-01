@@ -23,6 +23,15 @@ export function formatDateTime(value: string | null | undefined): string {
     `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
 }
 
+/** ★ UAT 18: the time of day of a timestamp, in the viewer's timezone — for a
+ *  list whose rows already say the day (a check's "completed at"). */
+export function formatTime(value: string | null | undefined): string {
+  if (!value) return ''
+  const dt = new Date(value)
+  if (Number.isNaN(dt.getTime())) return ''
+  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+}
+
 /** Whole days between a date-only value and today, positive when overdue. */
 export function daysOverdue(dueDate: string | null | undefined): number | null {
   if (!dueDate) return null

@@ -18,7 +18,8 @@ import { AlertTriangle, ClipboardCheck, History, Plus, QrCode, X } from 'lucide-
 import { api } from '@/lib/api'
 import { Pagination, SearchBox, useListView } from '@/components/ListView'
 import QrPanel from '@/components/QrPanel'
-import { formatDate, formatDateTime } from '@/lib/formatDate'
+import { formatDate, formatDateTime, formatTime } from '@/lib/formatDate'
+import { HseReviewCheck } from '@/components/HseReviewCheck'
 import { usePermissions } from '@/hooks/usePermissions'
 import { LocationSelect } from '@/components/LocationSelect'
 import { ActionFields, actionIsComplete, inDays, type ActionDraft } from '@/components/ActionFields'
@@ -46,6 +47,9 @@ interface Inspection {
 }
 interface Coverage { label: string; in_service: number; out_of_service: number }
 
+/** ★ UAT 18: whether the register says what kind of item this is. */
+const hasKind = (a: Asset) => Boolean(a.asset_type_label?.trim())
+
 const FREQUENCIES = [
   { key: 'monthly', label: 'Monthly' },
   { key: 'quarterly', label: 'Quarterly' },
@@ -71,8 +75,13 @@ export default function SafetyEquipmentPage() {
   // is what the third round reported as scanning not recording a check. The
   // camera knows which item it is; the screen should not ask again.
   const checkNow = params.get('check') === '1'
+  // ★ UAT 18: a check's task opens here with ?inspection=<that check>, which
+  // opens it on Checks due — recorded against the check that was owed, so the
+  // task closes (a check recorded from the register is a check of its own).
+  const inspectionId = params.get('inspection')
   const [tab, setTab] = useState<TabKey>(focused ? 'register' : 'due')
   useEffect(() => { if (focused) setTab('register') }, [focused])
+  useEffect(() => { if (inspectionId) setTab('due') }, [inspectionId])
   const { can } = usePermissions()
   const mayManage = can('ehs.asset.manage')
   const mayInspect = can('ehs.asset.inspect')
@@ -118,7 +127,15 @@ export default function SafetyEquipmentPage() {
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
 
       {tab === 'due' && (
-        <DueTab checks={checks.data ?? []} assets={assets.data ?? []} mayInspect={mayInspect} />
+        <DueTab checks={checks.data ?? []} assets={assets.data ?? []} mayInspect={mayInspect}
+                loaded={checks.isSuccess && assets.isSuccess}
+                openId={inspectionId}
+                onOpened={() => {
+                  // Spent as it is used, as ?check=1 is below.
+                  const next = new URLSearchParams(params)
+                  next.delete('inspection')
+                  setParams(next, { replace: true })
+                }} />
       )}
       {tab === 'register' && (
         <RegisterTab
@@ -144,10 +161,21 @@ export default function SafetyEquipmentPage() {
 }
 
 function DueTab(
-  { checks, assets, mayInspect }: { checks: Inspection[]; assets: Asset[]; mayInspect: boolean },
+  { checks, assets, mayInspect, loaded, openId, onOpened }: {
+    checks: Inspection[]; assets: Asset[]; mayInspect: boolean
+    loaded?: boolean; openId?: string | null; onOpened?: () => void
+  },
 ) {
   const [recording, setRecording] = useState<Inspection | null>(null)
   const assetOf = (id: string) => assets.find((a) => a.id === id)
+  useEffect(() => {
+    if (!openId || !loaded) return
+    const owed = checks.find((c) => c.id === openId)
+    if (owed && mayInspect) setRecording(owed)
+    onOpened?.()
+    // `onOpened` is written inline by the caller; the check asked for decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, loaded])
 
   if (checks.length === 0) {
     return (
@@ -305,9 +333,16 @@ function RegisterTab({
   // ★ Round 12, Q3: a retired item leaves the working list; it is one press away.
   const [showRetired, setShowRetired] = useState(false)
   const retiredCount = assets.filter((a) => a.status === 'retired').length
+  // ★ UAT 18 (TC-09 failed): Report usage on a scan is offered by the item's
+  // kind, and SA-2026-0001 "Fire Extinguisher" had none. Flagged so HSE can
+  // fix them; nothing here changes the data.
+  const noKind = assets.filter((a) => a.status !== 'retired' && !hasKind(a))
+  const [onlyNoKind, setOnlyNoKind] = useState(false)
+  // Once every kind is set the note goes, and so must the filter it offered.
+  useEffect(() => { if (noKind.length === 0) setOnlyNoKind(false) }, [noKind.length])
   const shown = focusedId
     ? assets.filter((a) => a.id === focusedId)
-    : assets.filter((a) => showRetired || a.status !== 'retired')
+    : assets.filter((a) => (showRetired || a.status !== 'retired') && (!onlyNoKind || !hasKind(a)))
 
   // The item a code was just scanned on, once it has arrived from the server.
   const scanned = checkOnOpen && focusedId && mayInspect
@@ -364,6 +399,22 @@ function RegisterTab({
         </div>
       )}
 
+      {!focusedId && noKind.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-800">
+          <span>
+            {noKind.length === 1 ? '1 item has' : `${noKind.length} items have`} no kind.
+            Report usage on a scanned fire extinguisher or eye wash is offered by its
+            kind, so {noKind.length === 1 ? 'it is' : 'these are'} never offered it.
+            {mayManage && ' Edit each to set its kind.'}
+          </span>
+          <button type="button" onClick={() => setOnlyNoKind(!onlyNoKind)}
+                  aria-pressed={onlyNoKind}
+                  className="text-xs font-semibold text-warning-800 underline">
+            {onlyNoKind ? 'Show every item' : 'Show only these'}
+          </button>
+        </div>
+      )}
+
       {mayManage && !focusedId && (
         <div className="mb-3 flex justify-end">
           <button type="button" className={primaryButton} onClick={() => setAdding(true)}>
@@ -404,6 +455,11 @@ function RegisterTab({
                       {a.asset_no}
                       {a.asset_type_label && ` · ${a.asset_type_label}`}
                       {a.serial_no && ` · s/n ${a.serial_no}`}
+                      {!hasKind(a) && (
+                        <span className="ml-1.5 rounded-full bg-warning-50 px-2 py-0.5 text-[11px] font-semibold text-warning-700">
+                          No kind
+                        </span>
+                      )}
                     </span>
                     {a.location_path && (
                       <span className="block text-xs text-neutral-500">{a.location_path}</span>
@@ -499,6 +555,11 @@ function RegisterTab({
                     </div>
                   </div>
                 )}
+                {/* ★ UAT 18: HSE's review, ticked on the item — on the one
+                    a My Actions review opens, or with its checks. */}
+                {(focusedId === a.id || historyFor === a.id) && (
+                  <HseReviewCheck docType="ehs_asset" docId={a.id} className="mt-3" />
+                )}
                 {historyFor === a.id && <CheckHistory assetId={a.id} />}
                 {codeFor === a.id && (
                   <div className="mt-3 border-t border-neutral-100 pt-3">
@@ -569,8 +630,11 @@ function CheckHistory({ assetId }: { assetId: string }) {
         <ul className="flex flex-col gap-1.5">
           {done.map((c) => (
             <li key={c.id} className="flex flex-wrap items-baseline gap-x-2 text-xs">
+              {/* ★ UAT 18: "add the time the equipment check was completed to
+                  ensure the order of checks is in sequential order." */}
               <span className="font-medium tabular-nums text-neutral-800">
                 {formatDate(c.performed_on)}
+                {c.completed_at && `, ${formatTime(c.completed_at)}`}
               </span>
               <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
                 c.result === 'failed' ? 'bg-danger-50 text-danger-700'

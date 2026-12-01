@@ -25,6 +25,7 @@ import { ActionHistory } from '@/components/ActionHistory'
 import { ChangeHistory } from '@/components/ChangeHistory'
 import { RecordPhotos } from '@/components/RecordPhotos'
 import { RatingBadge } from '@/components/RiskScoring'
+import { HseReviewCheck } from '@/components/HseReviewCheck'
 import { Card, LoadFailedNote, LoadProblem, SectionTitle } from '@/components/ui'
 import { CONTROL_LEVELS, HazardForm, hazardKinds, type Hazard } from '@/pages/HazardsPage'
 
@@ -107,6 +108,11 @@ export default function HazardDetailPage() {
           </button>
         </div>
       )}
+
+      {/* ★ UAT 18: HSE's review, ticked on the hazard itself. More corrective
+          actions are added with Edit as before; one raised asks for the review
+          again when it closes. */}
+      <HseReviewCheck docType="ehs_haz" docId={h.id} className="mb-3" />
 
       <Card>
         <dl className="flex flex-col gap-2.5">

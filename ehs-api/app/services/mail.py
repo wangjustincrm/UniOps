@@ -197,6 +197,8 @@ DOC_NUMBER_SQL: dict[str, str] = {
     "ehs_haz": "select hazard_no from ehs_hazards where id = :id",
     "ehs_ptw": "select permit_no from ehs_permits where id = :id",
     "ehs_sub": "select submission_no from ehs_form_submissions where id = :id",
+    # ★ UAT 18: "Safety equipment reported used" is filed on the item.
+    "ehs_asset": "select asset_no from ehs_safety_assets where id = :id",
 }
 
 

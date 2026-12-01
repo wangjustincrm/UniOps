@@ -504,6 +504,79 @@ async def action_escalated(
     )
 
 
+# ── Safety equipment ─────────────────────────────────────────────────────────
+
+# ★ UAT 18: the "Who is told" list for a fire extinguisher or eye wash station
+# reported used. Kept in the same two JSON settings the incident lists use —
+# the people under `incident_notify_groups`, the boxes under
+# `incident_notify_include` — under a key no incident type can have, so no
+# schema change. The area box is on until HSE turns it off: HSE asked for
+# "the area supervisor should also be notified".
+ASSET_USED_LIST = "safety_equipment_used"
+ASSET_USED_DEFAULTS = {"area_owners": True, "reporter": False}
+
+
+def asset_used_flags(cfg) -> dict:
+    return {**ASSET_USED_DEFAULTS, **_include_flags(cfg, ASSET_USED_LIST)}
+
+
+async def safety_equipment_used(
+    db: AsyncSession, asset, *, by_id: uuid.UUID | None, note: str | None, action=None,
+) -> None:
+    """Tell the people on "Safety equipment reported used" that an item is out
+    of service because somebody used it.
+
+    Email and no task: the work is the corrective action, which reaches its
+    owner (HSE) on its own. The area's responsible people (Settings → Plant
+    areas) are the defaults, as on a new incident report.
+    """
+    from app.services import area_scope
+
+    cfg = await _config(db)
+    flags = asset_used_flags(cfg)
+    groups = (cfg.incident_notify_groups if cfg else None) or {}
+    ids: list[uuid.UUID] = [uuid.UUID(str(i)) for i in groups.get(ASSET_USED_LIST) or []]
+    owners = await area_scope.owners_of(db, asset.location_id) if flags["area_owners"] else []
+    ids += [uid for uid, _, _ in owners]
+    if flags["reporter"] and by_id:
+        ids.append(by_id)
+    people = await mail.recipients(db, list(dict.fromkeys(ids)))
+    if not people:
+        return
+
+    reporter = await db.get(User, by_id) if by_id else None
+    who = ", ".join(sorted({name for _, name, _ in owners if name}))
+    where = ", ".join(sorted({path for _, _, path in owners}))
+    values = {
+        "asset_no": asset.asset_no,
+        "name": asset.name,
+        "kind": asset.asset_type_label or "",
+        "where": (asset.location_path or "").replace("/", " › ") or "the plant",
+        "used_by": reporter.full_name if reporter is not None else "Somebody",
+        "note": note or "",
+        "action_no": action.action_no if action is not None else "",
+        "action_note": (f"Corrective action {action.action_no} was raised for "
+                        f"{action.owner_name or 'HSE'}.") if action is not None else "",
+        "area_owner_note": (f"{who} is copied as the area owner for {where}." if who else ""),
+    }
+    links = {asset.asset_no: mail.module_link(f"/equipment?asset={asset.id}")}
+    if action is not None:
+        links[action.action_no] = mail.module_link(f"/actions/{action.id}")
+    subject, body = await email_templates.compose(db, "safety_equipment_used", values)
+    await mail.queue(
+        db,
+        to=[u.email for u in people],
+        subject=subject,
+        body=body,
+        links=links,
+        doc_type=task_service.DOC_ASSET,
+        doc_id=asset.id,
+        template_key="safety_equipment_used",
+        link=mail.module_link(f"/equipment?asset={asset.id}"),
+        link_label="Open the item",
+    )
+
+
 # ── Scheduled work ───────────────────────────────────────────────────────────
 
 async def inspection_due(

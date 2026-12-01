@@ -346,8 +346,9 @@ export default function IncidentDetailPage() {
             {/* ★ Named as the form names it. It was "Description", which is
                 what the column is called — and the same round reported "what
                 else should we know" as not displayed, when it was, under a
-                heading nobody had typed anything under. */}
-            <Row label="What else should we know" value={inc.description} block />
+                heading nobody had typed anything under. ★ UAT 18: the form
+                calls it "Describe the incident" now, so this does too. */}
+            <Row label="Describe the incident" value={inc.description} block />
             <Row label="Product batch code" value={inc.batch_code} />
             <Row label="Equipment" value={equipmentName} />
             <Row label="Equipment, as described" value={inc.equipment_involved} />
@@ -937,7 +938,8 @@ function EditReport({ incident, isHse, onDone, onCancel }: {
       {/* ★ Round 12, INC-17: "the fields on incident forms does not match the
           fields on the same incident form when it is reopened." The same
           questions, in the same words and order, as the report. */}
-      <label className="sm:col-span-2 text-xs font-medium text-neutral-700">What happened?
+      {/* ★ UAT 18: the report's new wording, so the reopened form still matches. */}
+      <label className="sm:col-span-2 text-xs font-medium text-neutral-700">What happened in a few words
         <input className={box} value={form.title} onChange={(e) => set('title', e.target.value)}
                placeholder="A short description" />
       </label>
@@ -977,7 +979,7 @@ function EditReport({ incident, isHse, onDone, onCancel }: {
         <EquipmentSelect value={form.equipment_id || null} onChange={(id) => set('equipment_id', id ?? '')}
                          locationId={form.location_id || null} />
       </div>
-      <label className="sm:col-span-2 text-xs font-medium text-neutral-700">What else should we know?
+      <label className="sm:col-span-2 text-xs font-medium text-neutral-700">Describe the incident
         <textarea className={area} value={form.description} onChange={(e) => set('description', e.target.value)} />
       </label>
       {/* The report no longer asks these; a record from before that answered

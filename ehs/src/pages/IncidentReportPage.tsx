@@ -455,7 +455,11 @@ export default function IncidentReportPage() {
         </p>
       )}
 
-      <Field label={form.kind === 'medical' ? 'In a few words' : 'What happened?'} required>
+      {/* ★ UAT 18: "on the someone was hurt incident form, change the name of
+          'in a few words' to be 'what happened in a few words'", and on the
+          equipment and near miss forms "change the name of 'what happened' to
+          be 'what happened in a few words'". One label on all three now. */}
+      <Field label="What happened in a few words" required>
         <input
           className={inputClass}
           value={form.title}
@@ -625,6 +629,19 @@ export default function IncidentReportPage() {
       )}
 
 
+      {/* ★ UAT 13: on the someone-was-hurt form "move the 'what else should we
+          know' field up to above the 'what treatment was given'" and "rename it
+          to 'What happened'". ★ UAT 18: renamed "describe the incident", and
+          moved above the body part and kind of injury too: HSE's Tab order is
+          "… who was hurt, which system was involved, describe the incident",
+          and Tab follows the page's order. */}
+      {form.kind === 'medical' && (
+        <Field label="Describe the incident">
+          <textarea className={inputClass} rows={3} value={form.description}
+                    onChange={(e) => set('description', e.target.value)} />
+        </Field>
+      )}
+
       {/* ★ Round 7: "make the following fields viewable only when a name is
           entered into the who was hurt, what part of the body, what kind of
           injury, who gave treatment, and what treatment was given." */}
@@ -641,16 +658,6 @@ export default function IncidentReportPage() {
                               onChange={(v) => set('natureOfInjury', v)} />
           </Field>
         </div>
-      )}
-
-      {/* ★ UAT 13: on the someone-was-hurt form "move the 'what else should we
-          know' field up to above the 'what treatment was given'" and "rename it
-          to 'What happened'". */}
-      {form.kind === 'medical' && (
-        <Field label="What happened">
-          <textarea className={inputClass} rows={3} value={form.description}
-                    onChange={(e) => set('description', e.target.value)} />
-        </Field>
       )}
 
       {form.kind === 'medical' && namedInjured && (
@@ -733,8 +740,10 @@ export default function IncidentReportPage() {
       )}
 
 
+      {/* ★ UAT 18: "change … 'what else should we know' to 'describe the
+          incident'" on the equipment and near miss forms. */}
       {form.kind !== 'medical' && (
-        <Field label="What else should we know?">
+        <Field label="Describe the incident">
           <textarea className={inputClass} rows={3} value={form.description}
                     onChange={(e) => set('description', e.target.value)} />
         </Field>
@@ -778,7 +787,11 @@ export default function IncidentReportPage() {
           disabled={submit.isPending || !canSubmit}
           className="min-h-[44px] flex-[2] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {submit.isPending ? 'Submitting…' : 'Submit'}
+          {/* ★ UAT 18: "on incident forms, rename the submit button to Save
+              progress and proceed to next step". What it does is unchanged:
+              it files the report (create + submit), which tells HSE and the
+              people on "Who is told", then opens the filed report. */}
+          {submit.isPending ? 'Saving…' : 'Save progress and proceed to next step'}
         </button>
       </div>
     </form>

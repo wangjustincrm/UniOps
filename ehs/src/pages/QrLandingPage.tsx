@@ -32,6 +32,8 @@ interface QrTarget {
   /** A quiz the document asks for before it is signed, and whether it is passed. */
   quiz_id?: string | null
   quiz_passed?: boolean | null
+  /** ★ UAT 18: a safety item's kind on the register, when it has one. */
+  asset_kind?: string | null
 }
 
 const ICONS: Record<string, typeof MapPin> = {
@@ -182,6 +184,17 @@ export default function QrLandingPage() {
         )}
         {t.actions.includes('report_usage') && (
           <ReportUsage assetId={t.id} label={t.label} />
+        )}
+        {/* ★ UAT 18 (TC-09 failed: "the button is not available"): Report usage
+            is offered on a fire extinguisher or eye wash by its kind on the
+            register, and SA-2026-0001 has none. Said here rather than left as
+            a missing button. */}
+        {t.kind === 'safety_asset' && !t.asset_kind && (
+          <p className="rounded-xl border border-warning-500/40 bg-warning-50 px-3.5 py-3 text-sm text-warning-800">
+            This item has no kind on the register, so Report usage is not offered.
+            HSE can set its kind (Fire Extinguisher or Eye Wash) under Safety
+            equipment → Edit.
+          </p>
         )}
       </div>
     </div>

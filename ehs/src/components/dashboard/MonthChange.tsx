@@ -73,7 +73,9 @@ export function MonthChange({ now, before, month, previous, percent, upIsGood = 
  *  a link to it. */
 export function DashboardTitles({ current }: { current: 'hse' | 'food' }) {
   const items = [
-    { key: 'hse', label: 'HSE dashboard', to: '/dashboard' },
+    // ★ UAT 18: "change the name from dashboard to HSE 360"; "the food
+    // safety dashboard keeps its own name."
+    { key: 'hse', label: 'HSE 360', to: '/dashboard' },
     { key: 'food', label: 'Food Safety', to: '/dashboard/food-safety' },
   ] as const
   return (

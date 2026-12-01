@@ -61,6 +61,9 @@ class QrTarget(BaseModel):
     # What can be done from here, so the landing screen offers the right
     # buttons rather than a fixed set that is wrong for three of the four.
     actions: list[str]
+    # ★ UAT 18 (TC-09): a safety item's kind as the register has it, so the
+    # landing screen can say why Report usage is not offered on one with none.
+    asset_kind: str | None = None
 
 
 @router.get("/{token}", response_model=QrTarget)
@@ -85,6 +88,7 @@ async def resolve(token: str, db: SessionDep, user: CanReportIncident):  # noqa:
     if asset is not None:
         return QrTarget(
             kind="safety_asset", id=asset.id, label=f"{asset.asset_no} · {asset.name}",
+            asset_kind=(asset.asset_type_label or "").strip() or None,
             # The register, narrowed to this item — there is no per-asset page,
             # and inventing one for a screen reached by camera would be a page
             # nobody navigates to any other way.

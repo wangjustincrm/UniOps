@@ -50,7 +50,7 @@ interface IncidentTypeOption {
 interface Config {
   incident_notify_groups: Record<string, string[]>
   incident_status_notify: Record<string, string[]>
-  incident_notify_include: Record<string, Include>
+  incident_notify_include: Record<string, Include | AssetUsed>
   jhsc_answered_notify?: JhscAnswered
   action_assigned_notify?: ActionAssigned
 }
@@ -59,6 +59,15 @@ interface Config {
  *  somebody. Its owner always; these on top. */
 interface ActionAssigned { people: string[]; previous_owner: boolean; reporter: boolean; supervisor: boolean }
 const ACTION_ASSIGNED_DEFAULT: ActionAssigned = { people: [], previous_owner: true, reporter: false, supervisor: false }
+
+/** ★ UAT 18: "the area supervisor should also be notified that equipment in
+ *  their area is out of service. make this a 'who is told' editable rule."
+ *  Stored beside the incident lists, under a key no incident type has
+ *  (app.services.notify.ASSET_USED_LIST): the people in
+ *  incident_notify_groups, the boxes in incident_notify_include. */
+const ASSET_USED = 'safety_equipment_used'
+interface AssetUsed { area_owners: boolean; reporter: boolean }
+const ASSET_USED_DEFAULT: AssetUsed = { area_owners: true, reporter: false }
 
 /** Round 9: who is told a JHSC recommendation was answered. */
 interface JhscAnswered { people: string[]; sender: boolean }
@@ -94,6 +103,7 @@ export default function NotifyGroupsPage() {
   const [include, setInclude] = useState<Record<string, Include>>({})
   const [jhsc, setJhsc] = useState<JhscAnswered>({ people: [], sender: true })
   const [assigned, setAssigned] = useState<ActionAssigned>(ACTION_ASSIGNED_DEFAULT)
+  const [assetUsed, setAssetUsed] = useState<AssetUsed>(ASSET_USED_DEFAULT)
 
   const config = useQuery({
     queryKey: ['settings', 'config'],
@@ -129,7 +139,9 @@ export default function NotifyGroupsPage() {
     if (config.data && groups === null) {
       setGroups(config.data.incident_notify_groups ?? {})
       setOnStatus(config.data.incident_status_notify ?? {})
-      setInclude(config.data.incident_notify_include ?? {})
+      const { [ASSET_USED]: used, ...lists } = config.data.incident_notify_include ?? {}
+      setInclude(lists as Record<string, Include>)
+      setAssetUsed({ ...ASSET_USED_DEFAULT, ...(used as AssetUsed | undefined) })
       setJhsc(config.data.jhsc_answered_notify ?? { people: [], sender: true })
       setAssigned(config.data.action_assigned_notify ?? ACTION_ASSIGNED_DEFAULT)
     }
@@ -139,7 +151,7 @@ export default function NotifyGroupsPage() {
     mutationFn: () => api.put('/api/v1/settings/config', {
       incident_notify_groups: groups ?? {},
       incident_status_notify: onStatus ?? {},
-      incident_notify_include: include,
+      incident_notify_include: { ...include, [ASSET_USED]: assetUsed },
       jhsc_answered_notify: jhsc,
       action_assigned_notify: assigned,
     }),
@@ -269,6 +281,20 @@ export default function NotifyGroupsPage() {
                 ]}
                 empty="Nobody else named — the owner and the boxes ticked below are told."
                 onChange={(ids) => setAssigned({ ...assigned, people: ids })} />
+
+      <SectionTitle className="mb-1 mt-6">Safety equipment</SectionTitle>
+      <ListCard label="Safety equipment reported used"
+                hint="When somebody presses Report usage on a scanned fire extinguisher or eye wash station. The item goes out of service and a corrective action is raised for HSE. Filed on the item."
+                ids={groups[ASSET_USED] ?? []} nameOf={nameOf}
+                checks={[
+                  { label: "The people responsible for the item's area (Settings → Plant areas)",
+                    checked: assetUsed.area_owners,
+                    onChange: (v) => setAssetUsed({ ...assetUsed, area_owners: v }) },
+                  { label: 'The person who reported it used', checked: assetUsed.reporter,
+                    onChange: (v) => setAssetUsed({ ...assetUsed, reporter: v }) },
+                ]}
+                empty="Nobody else named — only the boxes ticked below are told."
+                onChange={(ids) => setFor(ASSET_USED, ids)} />
 
       <ErrorNote error={save.error} />
       <div className="mt-3 flex items-center justify-end gap-3">

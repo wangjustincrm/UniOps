@@ -90,7 +90,8 @@ const NAV: NavGroup[] = [
     // worker opens this at all.
     title: 'Day to day',
     items: [
-      { label: 'Dashboard',          href: '/dashboard',     icon: BarChart3,       permission: 'ehs.incident.read' },
+      // ★ UAT 18: "change the name from dashboard to HSE 360."
+      { label: 'HSE 360',            href: '/dashboard',     icon: BarChart3,       permission: 'ehs.incident.read' },
       { label: 'Report an Incident', href: '/report',        icon: TriangleAlert },
       { label: 'My Actions',         href: '/actions/mine',  icon: ClipboardCheck, badge: 'my-actions-new' },
       // No permission: filling in an inspection is the same kind of act as
@@ -231,7 +232,10 @@ function Sidebar({
   const newOnMyActions = seen.data?.my_actions ?? 0
 
   const brandName = branding?.name || 'UniOps'
-  const brandTagline = branding?.tagline || 'Safety'
+  // ★ UAT 18: "HSE 360 should be the name of the safety application". The
+  // fallback only: Portal → Admin → Company settings sets the line shown here
+  // per module, and where it is set that wins.
+  const brandTagline = branding?.tagline || 'HSE 360'
   const brandLogo = branding?.logo_data_url || null
   const brandInitials =
     brandName.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'SF'

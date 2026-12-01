@@ -188,10 +188,16 @@ class ConfigUpdate(BaseModel):
         if v is None:
             return v
         from app.services.incident_type import BY_CODE
-        from app.services.notify import STATUS_EVENTS
+        from app.services.notify import ASSET_USED_DEFAULTS, ASSET_USED_LIST, STATUS_EVENTS
         known = {"*", *BY_CODE, *(f"status:{e}" for e in STATUS_EVENTS)}
         out: dict[str, dict[str, bool]] = {}
         for key, flags in v.items():
+            # ★ UAT 18: "Safety equipment reported used" has its own two boxes.
+            if key == ASSET_USED_LIST:
+                if not isinstance(flags, dict) or set(flags) - set(ASSET_USED_DEFAULTS):
+                    raise ValueError(f"The list '{key}' takes area_owners and reporter, nothing else")
+                out[key] = {k: bool(flags.get(k, d)) for k, d in ASSET_USED_DEFAULTS.items()}
+                continue
             if key not in known:
                 raise ValueError(f"'{key}' is not a list on Who is told")
             if not isinstance(flags, dict) or set(flags) - {"reporter", "supervisor"}:

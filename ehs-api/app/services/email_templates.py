@@ -368,6 +368,31 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         {"form": "The form", "where": "“ — ” and the department, when there is one", "due_date": "When it is due"},
         {"form": "Monthly eyewash check", "where": " — Packaging", "due_date": "20 November 2026"},
         group="Toolbox talks and inspections"),
+    # ★ UAT 18: "the area supervisor should also be notified that equipment in
+    # their area is out of service. make this a 'who is told' editable rule."
+    Template(
+        "safety_equipment_used", "Safety equipment is reported used",
+        "The people under Settings → Who is told → Safety equipment reported used, "
+        "and the area's responsible people where ticked",
+        "When somebody presses Report usage on a scanned fire extinguisher or eye wash station",
+        "Out of service: {asset_no} {name} was used",
+        "{asset_no} {name} at {where} was reported used by {used_by} and is now out of service.\n\n"
+        "{note}\n\n"
+        "{action_note}\n\n"
+        "{area_owner_note}\n\n"
+        "It stays out of service until it is refilled, recharged or replaced and put back in service.",
+        {"asset_no": "The item's number (a link in the email)", "name": "What it is called",
+         "kind": "Its kind (Fire Extinguisher, Eye Wash…)", "where": "Where it is",
+         "used_by": "Who reported it used", "note": "What they wrote, when they wrote something",
+         "action_no": "The corrective action raised for HSE (a link in the email)",
+         "action_note": "“Corrective action … was raised for …” — when one was raised",
+         "area_owner_note": "Who is copied as the owner of the area, as a sentence — empty when nobody is"},
+        {"asset_no": "SA-2026-0003", "name": "Eye wash station 3", "kind": "Eye Wash",
+         "where": "Production › 104 – Packaging", "used_by": "Dario Okafor",
+         "note": "Chemical splash at the CIP station.", "action_no": "ACT-2026-0150",
+         "action_note": "Corrective action ACT-2026-0150 was raised for Kirk Smith.",
+         "area_owner_note": "Ken Boucher is copied as the area owner for Production/104 – Packaging."},
+        group="Safety equipment", linked=("asset_no", "action_no")),
     Template(
         "feedback_answered", "HSE replies to feedback",
         "The person who left the comment",

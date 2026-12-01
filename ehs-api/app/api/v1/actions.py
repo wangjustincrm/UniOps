@@ -598,11 +598,58 @@ async def mark_reviewed(task_id: uuid.UUID, db: SessionDep, user: CanReadAction)
         # review, and closes this.
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Open the recommendation and verify it; that closes this review")
-    if not task.is_completed:
-        task.is_completed, task.completed_at = True, datetime.now(timezone.utc)
-        task.completed_by = _user_id(user)
-        await db.flush()
+    # ★ UAT 18: one way to record it, whichever screen it is pressed on.
+    from app.services import capa_review
+    await capa_review.mark_reviewed(db, task, user_id=_user_id(user))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class RecordReviewOut(BaseModel):
+    """★ UAT 18: HSE's review on the hazard or safety equipment item itself."""
+    asked: bool
+    reviewed_at: datetime | None
+    reviewed_by_name: str | None
+    # Whether this person may tick it — the review is HSE's (REVIEWER_ROLE).
+    may_mark: bool
+
+
+async def _record_review(db, user, doc_type: str, doc_id: uuid.UUID) -> RecordReviewOut:
+    from app.services import capa_review
+    if doc_type not in capa_review.REVIEW_ON_RECORD:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No review is kept on that record")
+    state = await capa_review.review_state(db, doc_type, doc_id)
+    roles = await notify.roles_held_by(db, _user_id(user), user.get("role", ""))
+    return RecordReviewOut(asked=state.open_task_id is not None,
+                           reviewed_at=state.reviewed_at,
+                           reviewed_by_name=state.reviewed_by_name,
+                           may_mark=capa_review.REVIEWER_ROLE in roles)
+
+
+@router.get("/reviews/{doc_type}/{doc_id}", response_model=RecordReviewOut)
+async def record_review(doc_type: str, doc_id: uuid.UUID, db: SessionDep, user: CanReadAction):
+    """Whether HSE's review is asked for on this hazard or item, and the last
+    one recorded."""
+    return await _record_review(db, user, doc_type, doc_id)
+
+
+@router.post("/reviews/{doc_type}/{doc_id}", response_model=RecordReviewOut)
+async def mark_record_reviewed(doc_type: str, doc_id: uuid.UUID, db: SessionDep,
+                               user: CanReadAction):
+    """★ UAT 18: "create a checkbox indicating the HSE review has been completed
+    which will remove it from the HSE my actions register." HSE only, as the
+    Reviewed button on My Actions is; refused when no review is asked for, so
+    a tick never records a review of nothing."""
+    from app.services import capa_review
+    state = await _record_review(db, user, doc_type, doc_id)
+    if not state.may_mark:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This review is HSE's")
+    open_id = (await capa_review.review_state(db, doc_type, doc_id)).open_task_id
+    if open_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "No HSE review is asked for on this record. One is asked for "
+                            "when its last corrective action is closed.")
+    await capa_review.mark_reviewed(db, await db.get(Task, open_id), user_id=_user_id(user))
+    return await _record_review(db, user, doc_type, doc_id)
 
 
 @router.get("/{action_id}", response_model=ActionDetail)

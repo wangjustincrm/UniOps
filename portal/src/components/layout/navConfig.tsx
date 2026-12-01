@@ -96,7 +96,9 @@ export const PORTAL_NAV_SECTIONS: NavSectionDef[] = [
       // ehs.incident.report — because reporting an injury is the reason a
       // production worker opens UniOps at all. Gating it on a narrower key
       // would hide the module from the people it exists for.
-      { label: 'Safety',      icon: HardHat,      href: 'ehs', permission: 'ehs.incident.report' },
+      // ★ UAT 18: "HSE 360 should be the name of the safety application on
+      // the main menu".
+      { label: 'HSE 360',     icon: HardHat,      href: 'ehs', permission: 'ehs.incident.report' },
       // Inventory: WMS and NC stock side by side. Every page reads under
       // inventory.view; cost columns and Settings writes have their own keys
       // and are gated inside the module.

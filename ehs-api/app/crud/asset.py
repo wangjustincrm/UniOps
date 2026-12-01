@@ -164,8 +164,13 @@ async def inspections_for(
         stmt = stmt.where(AssetInspection.asset_id == asset_id)
     if result_in:
         stmt = stmt.where(AssetInspection.result.in_(result_in))
+    # ★ UAT 18: "add the time the equipment check was completed to ensure the
+    # order of checks is in sequential order." Within a day, by the time each
+    # result was recorded — latest first, like the days.
     return list((await db.execute(
-        stmt.order_by(AssetInspection.due_on.desc()).limit(limit))).scalars())
+        stmt.order_by(AssetInspection.due_on.desc(),
+                      AssetInspection.completed_at.desc().nulls_last())
+        .limit(limit))).scalars())
 
 
 async def get_inspection(db: AsyncSession, inspection_id: uuid.UUID) -> AssetInspection:
@@ -498,11 +503,12 @@ async def back_in_service_if_done(db: AsyncSession, action, *, user_id: uuid.UUI
     cancelled) — one fixed with another still open is not fixed (review,
     uniops-8b).
 
-    Called on an effective verification. Actions cannot be cancelled today
-    (the update takes open, in progress or awaiting verification only); if
+    Called on an effective verification. The update still cannot cancel an
+    action (it takes open, in progress or awaiting verification only); if
     that is added, call this there too — but a cancelled action is not a
     repair, so require at least one action on the item to have been verified
-    before putting it back automatically."""
+    before putting it back automatically. (★ UAT 18 cancels actions only once
+    the item is already back by hand — `_close_actions_on_return`.)"""
     from app.crud.action import OPEN_STATUSES
     from app.models.action import Action
     if action.asset_id is None:
@@ -549,8 +555,104 @@ async def report_usage(db: AsyncSession, asset: SafetyAsset, *, user_id: uuid.UU
     asset.status = "out_of_service"
     await status_event(db, asset, "out_of_service", by_id=user_id,
                        reason="Used" + (f": {note}" if note else ""))
+    # ★ UAT 18: "for all safety equipment a corrective action should be raised
+    # for HSE . the area supervisor should also be notified that equipment in
+    # their area is out of service. make this a 'who is told' editable rule."
+    action = await _raise_usage_action(db, asset, user_id=user_id, note=note)
+    from app.services import notify
+    await notify.safety_equipment_used(db, asset, by_id=user_id, note=note, action=action)
     await db.flush()
     return asset
+
+
+async def hse_action_owner(db: AsyncSession) -> User | None:
+    """Who owns a corrective action raised "for HSE" (UAT 18).
+
+    An action has one owner, and nothing in the module picked an HSE person for
+    one before: HSE's work otherwise reaches them as a task on the HSE Manager
+    role (a review, a statutory clock). So the holder of that role — in the
+    live system one person (UAT 18: "kirk smith is the HSE manager") — and, if
+    several hold it, the first by name so the choice is the same every time.
+    The coordinator when nobody does; nobody (no action) when neither is held.
+    """
+    from app.services.notify import by_roles
+    for role in ("ehs_manager", "ehs_coordinator"):
+        people = sorted(await by_roles(db, (role,)),
+                        key=lambda u: ((u.full_name or "").lower(), str(u.id)))
+        if people:
+            return people[0]
+    return None
+
+
+async def _raise_usage_action(db: AsyncSession, asset: SafetyAsset, *,
+                              user_id: uuid.UUID, note: str | None):
+    """The corrective action reporting usage raises — one per item, as a
+    failed check's is (`_raise_repair_action`): none while one is open."""
+    from app.crud.action import OPEN_STATUSES, create as create_action
+    from app.models.action import Action
+    from app.schemas.action import ActionCreate
+    already = (await db.execute(select(Action.id).where(
+        Action.asset_id == asset.id, Action.status.in_(OPEN_STATUSES)).limit(1))).first()
+    if already:
+        return None
+    owner = await hse_action_owner(db)
+    if owner is None:
+        return None
+    who = (await db.execute(select(User.full_name).where(User.id == user_id))).scalar()
+    action = await create_action(db, ActionCreate(
+        source_type="asset", source_id=asset.id,
+        title=f"Refill, recharge or replace {asset.name} — reported used",
+        description=(f"{asset.asset_no} {asset.name}"
+                     + (f" at {asset.location_path}" if asset.location_path else "")
+                     + f" was reported used on {plant_today():%-d %b %Y}"
+                     + (f" by {who}" if who else "")
+                     + (f": {note}" if note else ".")
+                     + " It is out of service until this is verified."),
+        owner_id=owner.id,
+        due_date=plant_today() + timedelta(days=7),
+        priority="high"),
+        source_ref=asset.asset_no, raised_by=user_id)
+    action.asset_id = asset.id
+    await db.flush()
+    return action
+
+
+async def _close_actions_on_return(db: AsyncSession, asset: SafetyAsset, *,
+                                   user_id: uuid.UUID | None, reason: str | None) -> int:
+    """★ UAT 18: "the HSE reviewed the out of service equipment and was able to
+    put it back into service before the supervisor was able to complete the
+    work on the capa ... It should be removed from the supervisor's 'my
+    actions' list once it is back in service."
+
+    Put back by hand, the item's open corrective actions are no longer work
+    anybody owes, so each is cancelled — not closed: closed means verified, and
+    nobody verified this repair. Said on the action in the words HSE will read,
+    with who put it back and why, and its open tasks (do it / verify it) are
+    closed with that note rather than stamped as done by somebody."""
+    from app.crud.action import OPEN_STATUSES
+    from app.models.action import Action, ActionUpdate
+    open_ = list((await db.execute(select(Action).where(
+        Action.asset_id == asset.id, Action.status.in_(OPEN_STATUSES)))).scalars())
+    if not open_:
+        return 0
+    name = (await db.execute(select(User.full_name).where(User.id == user_id))).scalar() \
+        if user_id else None
+    body = (f"Closed: item put back in service by {name or 'somebody'}"
+            + (f" — {reason}" if reason else ""))
+    now = datetime.now(timezone.utc)
+    for action in open_:
+        action.status = "cancelled"
+        action.closed_at = now
+        db.add(ActionUpdate(id=uuid.uuid4(), action_id=action.id, author_id=user_id,
+                            author_name=name, body=body, file_ids=[],
+                            new_status="cancelled"))
+        await task_service.close_tasks_for(
+            db, doc_type=task_service.DOC_ACTION, doc_id=action.id, completed_by=None,
+            note=f"Closed without being done: {asset.asset_no} was put back in service by "
+                 f"{name or 'somebody'} on {plant_today():%Y-%m-%d}"
+                 + (f" ({reason})" if reason else "") + ".")
+    await db.flush()
+    return len(open_)
 
 
 async def return_to_service(db: AsyncSession, asset: SafetyAsset, *,
@@ -563,6 +665,10 @@ async def return_to_service(db: AsyncSession, asset: SafetyAsset, *,
     if asset.status != "in_service":
         await status_event(db, asset, "in_service", by_id=user_id, reason=reason,
                            action_id=action_id)
+        # ★ UAT 18: by hand (no verified action put it back) — what was still
+        # open on it goes. Put back by a verification, nothing else is open.
+        if action_id is None:
+            await _close_actions_on_return(db, asset, user_id=user_id, reason=reason)
     asset.status = "in_service"
     if asset.inspection_frequency:
         asset.next_due_on = next_due(plant_today(), asset.inspection_frequency)

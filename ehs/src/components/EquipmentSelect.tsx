@@ -18,7 +18,7 @@
  * Offers what is in service; a record that already names one since retired
  * shows it as itself, marked so, and keeps it (the server checks the same).
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -175,9 +175,26 @@ export default function EquipmentSelect({
       : ''
   const items = page.data?.items ?? []
   const listId = `${id ?? 'equipment'}-list`
+  // ★ UAT 18: "pressing the tab keyboard button should take the user to the
+  // next field on the form". The open list's choices and its "Show all areas"
+  // were all Tab stops, so Tab from here walked through up to thirty machines
+  // before reaching "describe the incident". They are out of the Tab order
+  // now (as a listbox's options are); the arrow keys move through them and
+  // Enter picks, so they stay reachable from the keyboard.
+  // "Show all areas" is in the same arrow-key run, ahead of the machines, so it
+  // is still reachable from the keyboard without being a Tab stop.
+  const listRef = useRef<HTMLDivElement>(null)
+  const moveFocus = (from: EventTarget | null, step: 1 | -1) => {
+    const buttons = Array.from(listRef.current?.querySelectorAll('button') ?? [])
+    const at = buttons.indexOf(from as HTMLButtonElement)
+    const next = at + step
+    if (next < 0) { (listRef.current?.closest('div[data-equipment-picker]')
+      ?.querySelector('input') as HTMLInputElement | null)?.focus(); return }
+    buttons[Math.min(next, buttons.length - 1)]?.focus()
+  }
 
   return (
-    <div onBlur={(e) => {
+    <div data-equipment-picker onBlur={(e) => {
       if (!e.currentTarget.contains(e.relatedTarget)) { setOpen(false); setTerm('') }
     }}>
       {!fixedSystem && (systems.data?.systems ?? []).length > 0 && (
@@ -208,6 +225,7 @@ export default function EquipmentSelect({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && open && items[0]) { e.preventDefault(); pick(items[0].id) }
             if (e.key === 'Escape') setOpen(false)
+            if (e.key === 'ArrowDown' && open && items[0]) { e.preventDefault(); moveFocus(null, 1) }
           }}
         />
         {value && !open && (
@@ -219,7 +237,12 @@ export default function EquipmentSelect({
         )}
       </div>
       {open && (
-        <div onMouseDown={(e) => e.preventDefault()}
+        <div onMouseDown={(e) => e.preventDefault()} ref={listRef}
+             onKeyDown={(e) => {
+               if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(e.target, 1) }
+               if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(e.target, -1) }
+               if (e.key === 'Escape') setOpen(false)
+             }}
              className="mt-1 rounded-lg border border-neutral-200 bg-white">
           {locationId && (
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-neutral-100 px-3 py-2 text-xs text-neutral-600">
@@ -232,17 +255,19 @@ export default function EquipmentSelect({
                       : 'No equipment is registered in this area'
                     : 'Finding equipment in this area…'}
               </span>
-              <button type="button"
+              <button type="button" tabIndex={-1}
                       onClick={(e) => { e.preventDefault(); setEverywhere(!everywhere) }}
                       className="min-h-[28px] font-medium text-primary-700 hover:underline">
                 {everywhere ? 'Only this area' : 'Show all areas'}
               </button>
             </div>
           )}
-          <ul id={listId} role="listbox" aria-label="Equipment" className="max-h-60 overflow-y-auto">
+          <ul id={listId} role="listbox" aria-label="Equipment"
+              className="max-h-60 overflow-y-auto">
             {items.map((e) => (
               <li key={e.id} role="option" aria-selected={e.id === value}>
-                <button type="button" onClick={(ev) => { ev.preventDefault(); pick(e.id) }}
+                <button type="button" tabIndex={-1}
+                        onClick={(ev) => { ev.preventDefault(); pick(e.id) }}
                         className="block min-h-[40px] w-full px-3 py-2 text-left hover:bg-neutral-50">
                   <span className="block text-sm text-neutral-800">{equipmentLabel(e)}</span>
                   <span className="block text-xs text-neutral-500">

@@ -80,7 +80,8 @@ export function InjurySummary({ incidentId, title, kind, where, description, per
     <section aria-label="Injury and medical summary" className="mb-4">
       <SectionTitle className="mb-2.5">Injury and medical summary</SectionTitle>
       <dl className="rounded-lg border border-neutral-200 bg-white px-3.5 py-1.5">
-        <Item label="What happened" value={title} />
+        {/* ★ UAT 18: the report's wording for the title. */}
+        <Item label="What happened in a few words" value={title} />
         <Item label="Kind of incident" value={kind} />
         <Item label="Where it happened" value={where ? where.split('/').join(' › ') : null} />
         {injured.map((p) => (
@@ -103,7 +104,7 @@ export function InjurySummary({ incidentId, title, kind, where, description, per
           </div>
         ))}
         <Item label="Who gave treatment" value={aiders.join(', ')} />
-        <Item label="What else we should know" value={description} />
+        <Item label="Describe the incident" value={description} />
       </dl>
 
       {medical.isError && (

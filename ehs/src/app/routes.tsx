@@ -66,7 +66,8 @@ export const ehsRoutes: RouteDef[] = [
   {
     path: '/dashboard',
     element: <DashboardPage />,
-    tab: { title: 'Dashboard', icon: 'BarChart3', keyStrategy: 'static' },
+    // ★ UAT 18: "change the name from dashboard to HSE 360."
+    tab: { title: 'HSE 360', icon: 'BarChart3', keyStrategy: 'static' },
   },
   {
     path: '/report',

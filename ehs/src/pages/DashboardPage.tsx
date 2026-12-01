@@ -587,7 +587,9 @@ export default function DashboardPage() {
                 sub={h.dart_rate === null ? 'needs hours worked' : 'medical aid + lost time'} />
           <Stat value={h.lost_time_hours || '—'} label="Lost time hours" />
           <Stat value={h.cost_total ? `$${h.cost_total.toLocaleString()}` : '—'}
-                label="Incident cost"
+                // ★ UAT 18: "on the dashboard, rename 'incident cost' to be
+                // 'Estimated Incident Cost'". The figure is unchanged.
+                label="Estimated Incident Cost"
                 // ★ Only what has been entered, and how much of the year that
                 // is — a partial sum must not read as the whole cost.
                 sub={`${h.cost_known_count} of ${h.incidents} incidents have a cost`} />

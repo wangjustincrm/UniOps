@@ -734,7 +734,8 @@ export default function PortalHome() {
     ...(hasSafetyAccess ? [{
       icon: <HardHat className="h-5 w-5 text-teal-600" />,
       iconBg: 'bg-teal-50',
-      label: 'Safety',
+      // ★ UAT 18: "HSE 360 should be the name of the safety application".
+      label: 'HSE 360',
       description: 'Report an incident, corrective actions, statutory deadlines',
       href: safetyHref,
       healthy: undefined,

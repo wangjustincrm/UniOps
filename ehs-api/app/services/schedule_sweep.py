@@ -102,7 +102,12 @@ async def generate_due(db: AsyncSession, *, today: date | None = None) -> list[F
                 task_type=TASK_DO_FORM,
                 doc_type=DOC_FORM_RUN,
                 doc_id=run.id,
-                doc_number=f"{template.code}/{due_on.isoformat()}",
+                # ★ The task's number holds 40 characters and a form's code
+                # may itself be 40 ("milk_receiving_gantry_and_canbus_inspect",
+                # 27 Nov): code plus date was 51, and the whole hourly sweep
+                # failed on it, so no scheduled form raised anything at all.
+                # The date is what tells the rounds apart; the code gives way.
+                doc_number=f"{template.code[:task_service.TASK_NUMBER_MAX - 11]}/{due_on.isoformat()}",
                 title=f"{template.name}{where}",
                 assigned_role=sched.assigned_role or "ehs_coordinator",
                 assigned_user_id=sched.assigned_user_id,

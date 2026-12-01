@@ -35,6 +35,8 @@ EVERY_EMAIL = {
     "jhsc_minutes", "jhsc_reassigned", "toolbox_chase", "inspection_due",
     "course_reminder", "cert_expiry_notice", "document_published",
     "feedback_left", "feedback_answered", "work_reassigned",
+    # ★ UAT 18: Report usage on a fire extinguisher or eye wash station.
+    "safety_equipment_used",
 }
 
 

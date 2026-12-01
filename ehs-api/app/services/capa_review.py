@@ -130,3 +130,69 @@ async def close_for(db: AsyncSession, doc_type: str, doc_id: uuid.UUID,
     await task_service.close_tasks_for(
         db, doc_type=doc_type, doc_id=doc_id, task_type=task_service.TASK_REVIEW_CAPAS,
         completed_by=user_id)
+
+
+# ★ UAT 18: "on each safety equipment and hazard assessment form, create a
+# checkbox indicating the HSE review has been completed which will remove it
+# from the HSE my actions register." The two records that review is asked for
+# on and that had no way to answer it there. The task row keeps who and when
+# (completed_by, completed_at) as it does for the Reviewed button; the
+# record's own History of changes says it too, so it reads on the record
+# without the inbox — the change log is written directly, because the task
+# table belongs to epms-api and is not logged here.
+REVIEW_ON_RECORD: dict[str, str] = {
+    task_service.DOC_HAZARD: "ehs_hazards",
+    task_service.DOC_ASSET: "ehs_safety_assets",
+}
+REVIEW_LOG_FIELD = "HSE review"
+
+
+@dataclass(frozen=True)
+class ReviewState:
+    open_task_id: uuid.UUID | None
+    reviewed_at: object | None
+    reviewed_by_name: str | None
+
+
+async def review_state(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -> ReviewState:
+    """Whether HSE's review is asked for on this record, and the last one done.
+
+    A review withdrawn because another action was raised (`completed_by` empty)
+    is not a review anybody did, so it is not "the last one done"."""
+    from app.models.mirrors import User
+    open_id = (await db.execute(select(Task.id).where(
+        Task.type == task_service.TASK_REVIEW_CAPAS, Task.document_type == doc_type,
+        Task.document_id == doc_id, Task.is_completed.is_(False))
+        .order_by(Task.created_at.desc()).limit(1))).scalar()
+    last = (await db.execute(select(Task.completed_at, User.full_name)
+        .outerjoin(User, User.id == Task.completed_by)
+        .where(Task.type == task_service.TASK_REVIEW_CAPAS, Task.document_type == doc_type,
+               Task.document_id == doc_id, Task.is_completed.is_(True),
+               Task.completed_by.is_not(None))
+        .order_by(Task.completed_at.desc()).limit(1))).first()
+    return ReviewState(open_id, last[0] if last else None, last[1] if last else None)
+
+
+async def mark_reviewed(db: AsyncSession, task: Task, *, user_id: uuid.UUID) -> bool:
+    """HSE has reviewed the record — from My Actions (Reviewed) or, ★ UAT 18,
+    on the hazard or the safety equipment item itself. Returns whether it was
+    still open."""
+    from datetime import datetime, timezone
+
+    from app.models.change_log import ChangeLogEntry
+    from app.models.mirrors import User
+    if task.is_completed:
+        return False
+    now = datetime.now(timezone.utc)
+    task.is_completed, task.completed_at, task.completed_by = True, now, user_id
+    table = REVIEW_ON_RECORD.get(task.document_type or "")
+    if table and task.document_id:
+        name = (await db.execute(select(User.full_name).where(User.id == user_id))).scalar()
+        db.add(ChangeLogEntry(
+            id=uuid.uuid4(), table_name=table, row_id=str(task.document_id),
+            row_ref=(task.document_number or None) and task.document_number[:40],
+            action="update", field=REVIEW_LOG_FIELD, old_value="Asked for",
+            new_value="Completed", changed_by=user_id, changed_by_name=name, changed_at=now))
+    await db.flush()
+    return True
+

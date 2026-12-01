@@ -99,7 +99,12 @@ DOC_PATHS: dict[str, str] = {
     "ehs_doc": "/documents/{id}",
     "ehs_crs": "/training",
     "ehs_cert": "/training",
-    "ehs_asset": "/equipment",
+    # ★ UAT 18: "when clicking on a HSE my action items for SA-2026-0003, I am
+    # taken to the list of safety equipment and not the specific piece of
+    # equipment". The id on an ehs_asset task is the item's (a review, a
+    # notice) — except a check's task, which hangs off the check; that one is
+    # in TASK_PATHS below.
+    "ehs_asset": "/equipment?asset={id}",
     "ehs_inc": "/incidents/{id}",
     # ★ To the recommendation, now that the task hangs off one. It was "/jhsc" —
     # the committee's list page — so somebody told to write a statutory reply
@@ -134,6 +139,9 @@ TASK_PATHS: dict[str, str] = {
     # ★ Round 9: "open the recommendation directly". The page is open to the
     # people it was sent to, who mostly cannot read the committee's pages.
     TASK_JHSC_REPLY: "/jhsc/recommendations/{id}",
+    # ★ UAT 18: a check that is due hangs off the check, not the item; the
+    # register finds the item it is for.
+    TASK_ASSET_INSPECT: "/equipment?inspection={id}",
 }
 
 
@@ -143,6 +151,12 @@ def path_for(task) -> str:
     template = TASK_PATHS.get(task.type) or DOC_PATHS.get(task.document_type)
     return (template.format(id=task.document_id, ref=quote(task.document_number or ""))
             if template else "")
+
+
+# The inbox's columns (epms-api owns the table): a value longer than these is
+# refused by the database, and the whole transaction with it.
+TASK_NUMBER_MAX = 40
+TASK_TITLE_MAX = 255
 
 
 async def open_task(
@@ -170,10 +184,12 @@ async def open_task(
         priority=priority,
         document_type=doc_type,
         document_id=doc_id,
-        document_number=doc_number,
+        # ★ Cut to fit rather than refused: one long name must not stop every
+        # other task raised in the same sweep (27 Nov: a 51-character number).
+        document_number=doc_number[:TASK_NUMBER_MAX],
         assigned_role=assigned_role,
         assigned_user_id=assigned_user_id,
-        title=title,
+        title=title[:TASK_TITLE_MAX],
         description=description,
         is_completed=False,
     )
