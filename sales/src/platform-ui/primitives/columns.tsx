@@ -2,12 +2,13 @@ import type { ReactNode } from 'react'
 import type { ColumnDef } from './DataTable'
 import {
   BooleanCell, CountdownCell, DateCell, DurationCell, FileCell, MoneyCell, NumberCell, PlaceCell, ReferenceCell, RefsCell, RelativeCell,
-  StackedDateTimeCell, StatusCell, TagsCell, TrackingCell,
+  SiteLink, StackedDateTimeCell, StatusCell, TagsCell, TrackingCell,
 } from './cells'
 import type { BadgeVariant } from './StatusBadge'
 import type { RecordRef } from './cells'
 import { onCard } from './columnMeta'
 import { PathCell } from './PathCell'
+import { fillTemplate, type RowTemplate } from './linkTemplate'
 
 type Key<T> = Extract<keyof T, string>
 type Value = string | number | null | undefined
@@ -44,6 +45,22 @@ export function columnsOf<T>() {
         return id == null || label == null || label === '' ? <span className="text-xs text-neutral-500">—</span>
           : <RefsCell refs={[{ id, label: String(label) }]} onOpen={() => opts.onOpen(id, r)} max={1} />
       }),
+    /** A link to a record of the app, by templates of the row's fields: `text` shown (default the column's own field),
+     *  `ref` the record type, `key` its key — `col.recordLink('settlement_ref', 'Batch', { ref: 'x.settlement', key:
+     *  '{settlement_id}' })`. It is the table's own reference link (RefLink: read permission, right-click, new tab,
+     *  Back); an empty key gives the text, never a guessed link. An unknown {field} fails tsc. */
+    recordLink: <K extends string, S extends string = never>(key: Key<T>, header: string,
+      opts: { ref: string; key: RowTemplate<T, K>; text?: RowTemplate<T, S> }): ColumnDef<T, unknown> => ({
+      accessorKey: key, header,
+      cell: ({ row }) => fillTemplate(opts.text ?? `{${key}}`, row.original) ?? <span className="text-neutral-500">—</span>,
+      meta: { ref: { type: opts.ref, key: (r: T) => fillTemplate(opts.key, r) } },
+    }),
+    /** A link to another site, by templates of the row's fields: `text` shown (default the column's own field), `href`
+     *  its address (each value URL-encoded) — on a host the app allows (allowLinkHosts), in a new browser tab. An empty
+     *  field or a host not allowed gives the text. An unknown {field} fails tsc. */
+    siteLink: <H extends string, S extends string = never>(key: Key<T>, header: string,
+      opts: { href: RowTemplate<T, H>; text?: RowTemplate<T, S> }): ColumnDef<T, unknown> =>
+      cell(key, header, (r) => <SiteLink text={fillTemplate(opts.text ?? `{${key}}`, r)} href={fillTemplate(opts.href, r, 'url')} />),
     tracking: (key: Key<T>, header: string, opts?: { url?: Key<T> }) =>
       cell(key, header, (r) => <TrackingCell value={read(r, key) as string | null} url={opts?.url ? read(r, opts.url) as string | null : undefined} />),
     duration: (id: string, header: string, from: Key<T>, to: Key<T>): ColumnDef<T, unknown> => (

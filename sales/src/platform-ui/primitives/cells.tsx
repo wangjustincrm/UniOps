@@ -8,6 +8,7 @@ import { Popover } from './Popover'
 import { TrackingLink } from './TrackingLink'
 import { dateAndTime, formatDate, formatDateTime, formatDuration, formatMoney, formatNumber, instant, statusTone, timeFromNow } from './format'
 import { useNow } from './useNow'
+import { isAllowedHref } from './linkTemplate'
 
 // The standard cells (and detail values) of every list: one way to show a
 // date-time, a date, an amount and a status.
@@ -154,5 +155,17 @@ export function PlaceCell({ address, withName }: { address: Record<string, unkno
       {name && <span className="line-clamp-1">{name}</span>}
       <span className={name ? 'text-xs text-neutral-500' : 'whitespace-nowrap'}>{where || '—'}</span>
     </span>
+  )
+}
+
+/** Another site's page, in a new browser tab (rel=noopener): only https on a host the app allows; else the text. */
+export function SiteLink({ text, href }: { text: string | null; href: string | null }) {
+  if (text == null) return <span className="text-neutral-500">—</span>
+  if (!href || !isAllowedHref(href)) return <>{text}</>
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`${text}: opens in a new browser tab`}
+      className="whitespace-nowrap text-primary-700 underline decoration-primary-300 underline-offset-2 hover:decoration-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
+      {text}
+    </a>
   )
 }

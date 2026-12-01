@@ -135,3 +135,4 @@ export { RecordSheet, RecordSheetHostContext, FormSheet } from './patterns/Recor
 export { Section } from './patterns/Section'
 export type { RecordFact, RecordTab } from './patterns/RecordSheet'
 export { PAGE_ACTIVITY_OPTIONS, PageActivityContext, usePageActive, type PageActivity } from './patterns/pageActivity'
+export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkTemplate, type RowTemplate, type TemplateFields } from './primitives/linkTemplate'
