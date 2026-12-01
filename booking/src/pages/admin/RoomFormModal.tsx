@@ -24,7 +24,7 @@ import { ApiError } from '@/lib/api'
 import { AuthImage } from '@/components/AuthImage'
 
 import { Checkbox, FileInput, Input, Select, Textarea, Button, Modal } from '@uniops/shell'
-// ── File-api base URL for thumbnail rendering ─────────────────────────────────
+// ── File-api base URL (image upload goes straight to file-api) ────────────────
 
 const FILE_API_BASE = (import.meta.env.VITE_FILE_API_URL as string | undefined) ?? ''
 
@@ -83,6 +83,14 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
   // for new rooms, generate a client-side UUID once per modal session so all
   // images uploaded before save share the same doc_id.
   const docIdRef = useRef<string>(room?.id ?? crypto.randomUUID())
+  // Thumbnails of images picked in this session, from the local file itself:
+  // they are not on the room yet, so booking-api's room image endpoint does not
+  // serve them until the room is saved (ISS-0312).
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({})
+  const localPreviewsRef = useRef<Record<string, string>>({})
+  useEffect(() => () => {
+    Object.values(localPreviewsRef.current).forEach((u) => URL.revokeObjectURL(u))
+  }, [])
 
   useEffect(() => {
     setForm(room ? roomToForm(room) : EMPTY_FORM)
@@ -122,6 +130,10 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
         ...prev,
         image_file_ids: [...(prev.image_file_ids ?? []), ...ids],
       }))
+      const next = { ...localPreviewsRef.current }
+      ids.forEach((id, i) => { next[id] = URL.createObjectURL(files[i]) })
+      localPreviewsRef.current = next
+      setLocalPreviews(next)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Image upload failed.')
     } finally {
@@ -356,15 +368,24 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
             <label className="block text-xs font-medium text-fg-secondary mb-1">Room Images</label>
 
             {/* Thumbnail grid with per-image remove */}
-            {(form.image_file_ids ?? []).length > 0 && FILE_API_BASE && (
+            {(form.image_file_ids ?? []).length > 0 && (
               <div className="flex flex-wrap gap-2 mb-2">
                 {(form.image_file_ids ?? []).map((fid) => (
                   <div key={fid} className="relative group">
-                    <AuthImage
-                      src={`${FILE_API_BASE}/files/v1/files/${fid}`}
-                      alt="Room image"
-                      className="h-20 w-28 rounded-lg object-cover border border-line"
-                    />
+                    {localPreviews[fid] ? (
+                      <img
+                        src={localPreviews[fid]}
+                        alt="Room image"
+                        className="h-20 w-28 rounded-lg object-cover border border-line"
+                      />
+                    ) : room ? (
+                      <AuthImage
+                        roomId={room.id}
+                        fileId={fid}
+                        alt="Room image"
+                        className="h-20 w-28 rounded-lg object-cover border border-line"
+                      />
+                    ) : null}
                     <Button variant="danger" size="icon-xs"
                       type="button"
                       onClick={() => removeImage(fid)}

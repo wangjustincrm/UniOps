@@ -193,23 +193,20 @@ export default function RoomDetailPage() {
               </div>
             )}
 
-            {/* Image thumbnails — authenticated via AuthImage (file-api requires Bearer token) */}
-            {room.image_file_ids.length > 0 && (() => {
-              const fileBase = (import.meta.env.VITE_FILE_API_URL as string | undefined) ?? ''
-              if (!fileBase) return null
-              return (
-                <div className="mt-4 flex gap-2 flex-wrap">
-                  {room.image_file_ids.map((fid) => (
-                    <AuthImage
-                      key={fid}
-                      src={`${fileBase}/files/v1/files/${fid}`}
-                      alt={room.name}
-                      className="h-20 w-28 rounded-lg object-cover border border-line"
-                    />
-                  ))}
-                </div>
-              )
-            })()}
+            {/* Image thumbnails — read through booking-api via AuthImage (ISS-0312) */}
+            {room.image_file_ids.length > 0 && (
+              <div className="mt-4 flex gap-2 flex-wrap">
+                {room.image_file_ids.map((fid) => (
+                  <AuthImage
+                    key={fid}
+                    roomId={room.id}
+                    fileId={fid}
+                    alt={room.name}
+                    className="h-20 w-28 rounded-lg object-cover border border-line"
+                  />
+                ))}
+              </div>
+            )}
 
             {/* Book button */}
             <div className="mt-6">

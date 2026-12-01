@@ -9,10 +9,13 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import Response
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.plant_time import plant_tz
 from app.core.deps import SessionDep
 from app.core.permissions import CurrentUser
@@ -22,6 +25,7 @@ from app.models.user_mirror import User
 from app.schemas.booking import BookingSlimOut
 from app.schemas.room import RoomDetailOut, RoomOut, RoomWithStatusOut
 from app.services.availability import compute_room_status
+from app.services.service_token import mint_service_token
 
 router = APIRouter()
 
@@ -345,4 +349,41 @@ async def get_room_detail(
         next_meeting_at=next_at,
         today_bookings=today_slim,
         week_bookings=week_slim,
+    )
+
+
+@router.get("/{room_id}/images/{file_id}")
+async def get_room_image(
+    room_id: uuid.UUID,
+    file_id: uuid.UUID,
+    db: SessionDep,
+    _user: CurrentUser,
+) -> Response:
+    """One of the room's images, read from file-api as booking-api (ISS-0312).
+
+    file-api no longer serves files to a user's own token, so the browser gets
+    room images through here. Same access as the room detail above (any user
+    with view_booking); only ids listed in this room's image_file_ids are served.
+    """
+    result = await db.execute(select(MeetingRoom).where(MeetingRoom.id == room_id))
+    room = result.scalar_one_or_none()
+    if room is None or str(file_id) not in {str(i) for i in (room.image_file_ids or [])}:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(
+                f"{settings.FILE_SERVER_URL}/files/{file_id}",
+                headers={"Authorization": f"Bearer {mint_service_token()}"},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="File server unreachable")
+    if resp.status_code == 404:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+    if not resp.is_success:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=f"File server error {resp.status_code}")
+    return Response(
+        content=resp.content,
+        media_type=resp.headers.get("content-type", "application/octet-stream"),
     )
