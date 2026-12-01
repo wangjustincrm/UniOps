@@ -313,11 +313,13 @@ export default function BookingCreatePage() {
   if (!room) {
     return (
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-2xl px-4 py-6">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="max-w-2xl">
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4" />
             Room not found.
           </div>
+        </div>
         </div>
       </div>
     )
@@ -325,7 +327,8 @@ export default function BookingCreatePage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <div className="max-w-2xl space-y-6">
         {/* Back nav */}
         <BackLink to={`/rooms/${roomId}`}
           className="flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary transition-colors"
@@ -516,6 +519,7 @@ export default function BookingCreatePage() {
             </Button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   )

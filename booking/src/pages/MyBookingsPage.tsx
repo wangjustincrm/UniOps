@@ -307,7 +307,8 @@ export default function MyBookingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-4">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <div className="max-w-5xl space-y-4">
         {/* Header */}
         <h1 className="text-2xl font-semibold text-fg">My Bookings</h1>
 
@@ -408,6 +409,7 @@ export default function MyBookingsPage() {
             )}
           </Card>
         )}
+      </div>
       </div>
 
       {/* Cancel dialog */}

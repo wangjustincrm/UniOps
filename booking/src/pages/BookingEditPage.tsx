@@ -378,7 +378,8 @@ export default function BookingEditPage() {
   if (notFound) {
     return (
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-2xl px-4 py-6">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="max-w-2xl">
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4" />
             Booking not found.
@@ -389,6 +390,7 @@ export default function BookingEditPage() {
             <ArrowLeft className="h-4 w-4" />
             Back to My Bookings
           </BackLink>
+        </div>
         </div>
       </div>
     )
@@ -408,7 +410,8 @@ export default function BookingEditPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <div className="max-w-2xl space-y-6">
         {/* Back nav */}
         <BackLink to="/my"
           className="flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary transition-colors"
@@ -602,6 +605,7 @@ export default function BookingEditPage() {
             </Button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   )
