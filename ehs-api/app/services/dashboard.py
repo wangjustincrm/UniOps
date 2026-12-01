@@ -69,14 +69,32 @@ async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -
           count(*) filter (where injury_class in ('medical_aid','lost_time')) as dart,
           coalesce(sum(cost), 0)                                    as cost_total,
           count(*) filter (where cost is not null)                  as cost_known,
-          coalesce(sum(lost_time_hours), 0)                         as lost_hours
+          coalesce(sum(lost_time_hours), 0)                         as lost_hours,
+          coalesce(sum(lost_time_hours) filter (where cost is null), 0) as uncosted_hours,
+          count(*) filter (where injury_class = 'lost_time'
+                              and lost_time_hours is null)          as hours_not_entered
         from ehs_incidents
        where occurred_at >= :start and occurred_at < :end
          and status <> 'draft'
     """), {"start": start, "end": end})).one()
 
     (incidents, injuries, first_aid, medical, lost_time, recordable, dart,
-     cost_total, cost_known, lost_hours) = row
+     cost_total, cost_known, lost_hours, uncosted_hours, hours_not_entered) = row
+
+    # ★ UAT 19 (SF-15): the Estimated Incident Cost, by HSE's confirmed math
+    # (services/incident_cost.py) for every incident sent, once HSE's rates are
+    # set under Rules. A cost entered on an incident itself still wins for that
+    # incident — none can be entered from a screen today, but one that is there
+    # is a fact and the estimate is not.
+    from app.services import incident_cost
+    rules = (await db.execute(text("select lost_time_rules from ehs_config where id = 1"))).scalar()
+    r = incident_cost.rates(rules)
+    cost_total = Decimal(str(cost_total or 0))
+    if r is not None:
+        uncosted = incidents - cost_known
+        cost_total += (uncosted * incident_cost.per_incident(r)
+                       + Decimal(str(uncosted_hours or 0)) * r["employee_wage"])
+        cost_known = incidents
 
     # Days since the last injury, not since the last record of any kind.
     #
@@ -124,6 +142,14 @@ async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -
         "cost_average": (round(float(cost_total) / cost_known, 2) if cost_known else None),
         "cost_known_count": cost_known,
         "lost_time_hours": float(lost_hours or 0),
+        # ★ UAT 19: lost-time injuries whose hours HSE has not entered yet —
+        # the hours, and the cost with them, are short by those.
+        "lost_time_hours_missing": hours_not_entered,
+        # What the cost still needs, in words; None once it is complete.
+        "cost_note": (
+            None if r is not None else
+            "Set the wages, the office rate and the hours under Settings → Rules "
+            "to estimate every incident's cost."),
         "hours_worked": float(hours) if hours else None,
         # Says which months are missing when some are, rather than presenting a
         # rate computed on a short divisor as though it were complete.
@@ -386,6 +412,68 @@ def month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
     return day_bounds(date(year, month, 1), last)
 
 
+# ★ UAT 19: where each part of the chart by supervisor opens.
+SUPERVISOR_PATHS = {"near_miss": "/incidents/{id}", "hazard_assessment": "/hazards/{id}",
+                    "toolbox_talk": "/toolbox-talks?delivery={id}"}
+
+
+async def _supervisor_records(db: AsyncSession, *, year: int, month: int) -> dict[str, list[tuple]]:
+    """The records the chart by supervisor counts, part by part, as
+    (column, id, reference, title, when). See supervisor_activity for whose
+    column a record goes in.
+
+    ★ UAT 19: the chart counts these rows and opening a column part lists the
+    same rows — one query each, so the two cannot drift apart.
+    """
+    start, end = month_bounds(year, month)
+    params = {"start": start, "end": end}
+
+    from app.crud.toolbox import SUPERVISORY_ROLES
+    from app.services.notify import by_roles
+    params["sups"] = [u.id for u in await by_roles(db, SUPERVISORY_ROLES)]
+    whose = """case when u.id = any(cast(:sups as uuid[])) then u.id
+                     else u.supervisor_id end"""
+
+    near = (await db.execute(text(f"""
+        select case when i.is_anonymous then null else {whose} end,
+               i.id, i.incident_no, i.title, coalesce(i.submitted_at, i.created_at)
+          from ehs_incidents i
+          left join users u on u.id = i.reported_by
+         where i.form_kind = 'near_miss' and i.status <> 'draft'
+           and coalesce(i.submitted_at, i.created_at) >= :start
+           and coalesce(i.submitted_at, i.created_at) < :end
+    """), params)).all()
+
+    hazards = (await db.execute(text(f"""
+        select {whose}, h.id, h.hazard_no, h.title, h.created_at
+          from ehs_hazards h
+          left join users u on u.id = h.created_by
+         where h.created_at >= :start and h.created_at < :end
+    """), params)).all()
+
+    talks = (await db.execute(text("""
+        select d.supervisor_id, d.id, k.talk_no, k.title, d.held_at
+          from ehs_tbt_deliveries d
+          left join ehs_toolbox_talks k on k.id = d.talk_id
+         where d.status = 'delivered' and d.held_at >= :start and d.held_at < :end
+    """), params)).all()
+    return {"near_miss": near, "hazard_assessment": hazards, "toolbox_talk": talks}
+
+
+async def supervisor_records(db: AsyncSession, *, year: int, month: int,
+                             supervisor_id: object | None, part: str) -> list[dict]:
+    """★ UAT 19: the records behind one part of one column — what clicking it
+    shows. `supervisor_id` None is the "No supervisor set" column."""
+    rows = (await _supervisor_records(db, year=year, month=month))[part]
+    want = str(supervisor_id) if supervisor_id else None
+    out = [{"id": str(rid), "ref": ref, "title": title,
+            "at": at.isoformat() if at is not None else None,
+            "path": SUPERVISOR_PATHS[part].format(id=rid)}
+           for sup, rid, ref, title, at in rows if (str(sup) if sup else None) == want]
+    out.sort(key=lambda r: r["at"] or "", reverse=True)
+    return out
+
+
 async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dict:
     """Near misses, hazard assessments and toolbox talks for one month, by
     supervisor (round 9; round 10 q10-supervisors).
@@ -410,8 +498,6 @@ async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dic
     report would say who wrote it. It goes with the records whose person has no
     supervisor, in the unassigned column. Drafts are not counted.
     """
-    start, end = month_bounds(year, month)
-    params = {"start": start, "end": end}
     cols: dict[object, dict] = {}
 
     def bucket(sup_id) -> dict:
@@ -419,39 +505,9 @@ async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dic
             "supervisor_id": str(sup_id) if sup_id else None,
             "near_miss": 0, "hazard_assessment": 0, "toolbox_talk": 0})
 
-    from app.crud.toolbox import SUPERVISORY_ROLES
-    from app.services.notify import by_roles
-    params["sups"] = [u.id for u in await by_roles(db, SUPERVISORY_ROLES)]
-    whose = """case when u.id = any(cast(:sups as uuid[])) then u.id
-                     else u.supervisor_id end"""
-
-    for sup, n in (await db.execute(text(f"""
-        select case when i.is_anonymous then null else {whose} end, count(*)
-          from ehs_incidents i
-          left join users u on u.id = i.reported_by
-         where i.form_kind = 'near_miss' and i.status <> 'draft'
-           and coalesce(i.submitted_at, i.created_at) >= :start
-           and coalesce(i.submitted_at, i.created_at) < :end
-      group by 1
-    """), params)).all():
-        bucket(sup)["near_miss"] += n
-
-    for sup, n in (await db.execute(text(f"""
-        select {whose}, count(*)
-          from ehs_hazards h
-          left join users u on u.id = h.created_by
-         where h.created_at >= :start and h.created_at < :end
-      group by 1
-    """), params)).all():
-        bucket(sup)["hazard_assessment"] += n
-
-    for sup, n in (await db.execute(text("""
-        select supervisor_id, count(*)
-          from ehs_tbt_deliveries
-         where status = 'delivered' and held_at >= :start and held_at < :end
-      group by 1
-    """), params)).all():
-        bucket(sup)["toolbox_talk"] += n
+    for part, rows in (await _supervisor_records(db, year=year, month=month)).items():
+        for sup, *_ in rows:
+            bucket(sup)[part] += 1
 
     ids = [k for k in cols if k is not None]
     names = {}

@@ -15,6 +15,7 @@ import { api, apiBlob, useFileOpener } from '@/lib/api'
 import { Pagination, useListView, DateRangeFilter, useDateFilter } from '@/components/ListView'
 import { Pagination as ShellPagination, SortTh, sortParams, useSort } from '@uniops/shell'
 import { CoursePicker } from '@/components/CoursePicker'
+import AddByPosition from '@/components/AddByPosition'
 import { formatDate, todayForInput } from '@/lib/formatDate'
 import { usePermissions } from '@/hooks/usePermissions'
 import { PersonPicker, EMPTY_PERSON, type PersonValue } from '@/components/PersonPicker'
@@ -347,6 +348,17 @@ function NewSessionForm({ onClose }: { onClose: () => void }) {
             setAdding(EMPTY_PERSON)
           }} />
         </Field>
+        {/* ★ UAT 19: a whole position's people who still need the course,
+            added in one go (round 18: no scheduling by department). */}
+        <div className="mt-3">
+          <AddByPosition url={courseId ? `/api/v1/training/courses/${courseId}/by-position` : null}
+                         already={learners.map((l) => l.userId).filter((x): x is string => Boolean(x))}
+                         addLabel={(n) => `Add ${n} ${n === 1 ? 'person' : 'people'} to who is coming`}
+                         onAdd={(people) => setLearners([...learners, ...people.map((p) => ({
+                           ...EMPTY_PERSON, userId: p.user_id, name: p.name ?? 'Unknown person',
+                           departmentName: p.department_name,
+                         }))])} />
+        </div>
         {learners.length > 0 && (
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {learners.map((l) => (

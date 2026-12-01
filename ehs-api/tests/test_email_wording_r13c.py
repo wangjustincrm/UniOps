@@ -79,7 +79,10 @@ async def test_hse_change_the_wording_and_the_next_email_uses_it(
     preview = (await hse.post(f"{url}/preview", json={
         "subject": "Action {action_no} for {owner_name}",
         "body": "Please do {title} by {due_date} ({priority})."})).json()
-    assert preview["problems"] == [] and preview["subject"] == "Action ACT-2026-0142 for Dario Okafor"
+    # ★ UAT 19: the example is an action on an incident, so the preview shows
+    # the incident's category added after the subject, as it is sent.
+    assert preview["problems"] == [] and \
+        preview["subject"] == "Action ACT-2026-0142 for Dario Okafor — First Aid Injury"
     assert "Fit an interlocked guard to the capping head" in preview["html"]
 
     saved = await hse.put(url, json={"subject": "Action {action_no} for {owner_name}",
@@ -90,8 +93,11 @@ async def test_hse_change_the_wording_and_the_next_email_uses_it(
     owner = await make_user(test_engine, full_name="Wendy Wording")
     action = await _raise(hse, iid, owner)
     m = await _capa_mail(db_session, action["id"], iid)
-    assert m.subject == f"Action {action['action_no']} for Wendy Wording"
-    assert m.body_text.startswith("Please do Fit an interlocked guard by")
+    # ★ UAT 19: raised on a near miss — its category after the subject, the
+    # kind and the category at the top of the message.
+    assert m.subject == f"Action {action['action_no']} for Wendy Wording — Near Miss"
+    assert m.body_text.startswith("What kind of incident was this: Near Miss\n"
+                                  "Incident category: Near Miss\n\nPlease do Fit an interlocked guard by")
 
     reset = (await hse.delete(url)).json()
     assert reset["customised"] is False and reset["subject"] == et.TEMPLATES["action_owner_told"].subject

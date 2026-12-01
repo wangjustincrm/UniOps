@@ -132,7 +132,16 @@ async def list_actions(
 ):
     # Without the browse marker the list narrows to your own rather than
     # refusing — the same shape as the incident register.
-    if not await _may_browse(db, user):
+    # ★ UAT 19, TC-06: a worker who submitted a form with failed checks read
+    # "The failed checks raised nothing — tell us, because they should have."
+    # The actions had been raised — for HSE, not for them, so the narrowing
+    # hid every one. The actions of one form (or one safety equipment item)
+    # are part of that record: whoever may open the record sees them, as the
+    # history below already allows. Incidents, hazards and the rest still
+    # narrow to your own here.
+    if not await _may_browse(db, user) and not (
+            source_type in ("inspection", "asset") and source_id is not None
+            and await _source_readable(db, user, source_type, source_id)):
         owner_id = _user_id(user)
     rows = await crud.list_(
         db, owner_id=owner_id, statuses=status_in, source_type=source_type,
@@ -514,6 +523,10 @@ async def _source_readable(db, user: dict, source_type: str, source_id) -> bool:
         hazard = await db.get(Hazard, source_id)
         # A worker sees a hazard once it has been assessed (round 12, Q11).
         return hazard is not None and hazard.risk_assessment_id is not None
+    if source_type == "asset":
+        # The item's own page asks for ehs.asset.read.
+        return await has_permission(
+            db, _user_id(user), user.get("role", ""), "ehs.asset.read")
     if source_type == "inspection":
         from app.api.v1.forms import _submission
         try:
@@ -637,18 +650,18 @@ async def mark_record_reviewed(doc_type: str, doc_id: uuid.UUID, db: SessionDep,
                                user: CanReadAction):
     """★ UAT 18: "create a checkbox indicating the HSE review has been completed
     which will remove it from the HSE my actions register." HSE only, as the
-    Reviewed button on My Actions is; refused when no review is asked for, so
-    a tick never records a review of nothing."""
+    Reviewed button on My Actions is.
+
+    ★ UAT 19, TC-09: "while not a checkbox, the reviewed button on the my
+    actions does the same thing." It was refused when no review was asked
+    for, so the box was only there while My Actions had the same button. Now
+    HSE may record a review on the record at any time (`record_review`)."""
     from app.services import capa_review
     state = await _record_review(db, user, doc_type, doc_id)
     if not state.may_mark:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This review is HSE's")
-    open_id = (await capa_review.review_state(db, doc_type, doc_id)).open_task_id
-    if open_id is None:
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            "No HSE review is asked for on this record. One is asked for "
-                            "when its last corrective action is closed.")
-    await capa_review.mark_reviewed(db, await db.get(Task, open_id), user_id=_user_id(user))
+    if not await capa_review.record_review(db, doc_type, doc_id, user_id=_user_id(user)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such record")
     return await _record_review(db, user, doc_type, doc_id)
 
 

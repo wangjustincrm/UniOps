@@ -27,9 +27,11 @@ import { useSectionB } from '@/hooks/useSectionB'
 import { InjurySummary } from '@/components/InjurySummary'
 import { CommunicationLog } from '@/components/CommunicationLog'
 import { ReturnToWorkPanel } from '@/components/ReturnToWorkPanel'
+import LostTimeHours from '@/components/LostTimeHours'
 import { NewActionDialog } from '@/components/NewActionDialog'
 import { FoodSafetyRisk, investigateButton } from '@/components/FoodSafetyRisk'
 import RiskAssessmentSection from '@/components/RiskAssessmentSection'
+import { RiskScoringHistory } from '@/components/RiskScoring'
 import { LocationSelect } from '@/components/LocationSelect'
 import { useTabTitle } from '@uniops/shell'
 import { ehsRoutes } from '@/app/routes'
@@ -288,6 +290,12 @@ export default function IncidentDetailPage() {
     return <p className="p-4 text-sm text-danger-700">{(incident.error as ApiError).message}</p>
   }
   const inc = incident.data!
+  // The risk assessment shares a row with the investigation button (UAT 17) or
+  // the food-safety assessment (UAT 14); its results then go full width below.
+  const splitRow = Boolean(inc.food_safety_near_miss || canInvestigate)
+  const riskEmptyNote = canInvestigate
+    ? 'Not scored against the matrix yet. Scoring an incident is how a one-off becomes a ranked hazard.'
+    : 'Not scored against the matrix yet.'
 
   return (
     <div className="min-w-0">
@@ -414,12 +422,9 @@ export default function IncidentDetailPage() {
         {/* ★ UAT 17: "on all incident forms except the near miss food safety
             form, make the 'assess the risk' button and the 'edit the
             investigation' buttons the same size and side by side". */}
-        <div className={`px-4 pb-4 ${inc.food_safety_near_miss || canInvestigate
-          ? 'grid gap-4 sm:grid-cols-2' : ''}`}>
+        <div className={`px-4 pb-4 ${splitRow ? 'grid gap-4 sm:grid-cols-2' : ''}`}>
           <RiskAssessmentSection sourceType="incident" sourceId={id} mayAssess={canInvestigate} showHazard
-            emptyNote={canInvestigate
-              ? 'Not scored against the matrix yet. Scoring an incident is how a one-off becomes a ranked hazard.'
-              : 'Not scored against the matrix yet.'} />
+            historyElsewhere={splitRow} emptyNote={riskEmptyNote} />
           {inc.food_safety_near_miss
             ? <FoodSafetyRisk incidentId={id} mayAssess={canInvestigate} />
             : canInvestigate && (
@@ -433,6 +438,15 @@ export default function IncidentDetailPage() {
               </section>
             )}
         </div>
+        {/* ★ UAT 19: the completed assessment is laid out like the food-safety
+            one — Before controls and After controls side by side with Judged on
+            at the left — which needs the page's full width. Beside the
+            investigation button it was cut off after "How bad". */}
+        {splitRow && (
+          <div className="px-4 pb-4">
+            <RiskScoringHistory sourceType="incident" sourceId={id} showHazard emptyNote={riskEmptyNote} />
+          </div>
+        )}
 
         {/* ── Causes and what is being done ─────────────────────────────── */}
         <section className="p-4">
@@ -760,6 +774,11 @@ export default function IncidentDetailPage() {
               key, and the panel hides itself rather than showing an empty
               state — "no plan" and "you cannot see the plan" must not look
               the same to a supervisor. */}
+          {/* ★ UAT 19 (SF-15): HSE's hours lost on a lost-time injury, and
+              the Estimated Incident Cost they make — HSE only. */}
+          {inc.injury_class === 'lost_time' && can('ehs.settings.manage') && (
+            <LostTimeHours incidentId={id} />
+          )}
           <ReturnToWorkPanel incidentId={id} medical={inc.form_kind === 'medical'} />
 
           {/* Everything the system said about this incident, and to whom.

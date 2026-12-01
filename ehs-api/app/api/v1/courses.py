@@ -147,6 +147,28 @@ class MarkIn(BaseModel):
         return self
 
 
+class PositionPersonOut(BaseModel):
+    user_id: uuid.UUID
+    name: str | None
+    department_name: str | None
+    # missing | expired | current — the compliance report's words.
+    need: str
+    expires_on: date | None
+    # Already on this session's roster.
+    enrolled: bool = False
+
+
+class PositionNeedOut(BaseModel):
+    """★ UAT 19: a position's people and whether they still need the course."""
+
+    position_id: uuid.UUID
+    code: str
+    name: str
+    # The position lists this course among what it requires.
+    requires: bool
+    people: list[PositionPersonOut]
+
+
 async def _with_counts(db, deliveries) -> list[DeliveryOut]:
     out: list[DeliveryOut] = []
     for delivery in deliveries:
@@ -374,6 +396,25 @@ async def get_roster(delivery_id: uuid.UUID, db: SessionDep, user: CanReportInci
     delivery = await crud.get_delivery(db, delivery_id)
     await _require_session_access(db, user, delivery)
     return await crud.roster(db, delivery_id)
+
+
+@router.get("/{delivery_id}/by-position", response_model=list[PositionNeedOut])
+async def roster_by_position(delivery_id: uuid.UUID, db: SessionDep, user: CanReportIncident):
+    """★ UAT 19: "build the schedule a course session by position." Whoever may
+    build this roster — its coordinator, who may hold no training permission,
+    or HSE — sees each position's people and who still needs the course, and
+    who is on the roster already."""
+    from app.crud import training as training_crud
+    delivery = await crud.get_delivery(db, delivery_id)
+    await _require_roster_rights(db, user, delivery)
+    if delivery.course_id is None:
+        return []
+    on = {e.user_id for e in await crud.roster(db, delivery.id) if e.user_id}
+    rows = await training_crud.needs_by_position(db, delivery.course_id)
+    for row in rows:
+        for person in row["people"]:
+            person["enrolled"] = person["user_id"] in on
+    return rows
 
 
 @router.post("/{delivery_id}/roster", response_model=list[EnrolmentOut],

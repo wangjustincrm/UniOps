@@ -14,6 +14,8 @@ from fastapi import APIRouter, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 
+from uniops_authz import has_permission
+
 from app.core.deps import BearerToken, SessionDep
 from app.core.permissions import (
     CanManageSettings, CanReadDocument, CanReadIncident, CanReportIncident,
@@ -81,14 +83,33 @@ async def reporting_guidance(db: SessionDep, user: CanReportIncident):  # noqa: 
 
 
 @router.get("/config", response_model=ConfigOut)
-async def get_config(db: SessionDep, user: CanReadIncident):  # noqa: ARG001
-    return ConfigOut.model_validate(await _config_row(db))
+async def get_config(db: SessionDep, user: CanReadIncident):
+    out = ConfigOut.model_validate(await _config_row(db))
+    # ★ UAT 19: the Estimated Incident Cost rates include what employees and
+    # investigators are paid. This endpoint is read by everybody who can read
+    # incidents (supervisors, JHSC, auditors) for the guidance and timings;
+    # the wage rates are HSE's, so only the people who set them see them.
+    if not await has_permission(db, uuid.UUID(user["sub"]), user.get("role", ""),
+                                "ehs.settings.manage"):
+        rules = dict(out.lost_time_rules or {})
+        rules.pop("cost", None)
+        out.lost_time_rules = rules
+    return out
 
 
 @router.put("/config", response_model=ConfigOut)
 async def update_config(payload: ConfigUpdate, db: SessionDep, user: CanManageSettings):  # noqa: ARG001
     row = await _config_row(db)
     changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    if "lost_time_rules" in changes:
+        # ★ UAT 19 (SF-15): the rates the Estimated Incident Cost is worked out
+        # with. A rate that is not a number would be read as "not set" and the
+        # cost quietly left out, so it is refused here instead.
+        from app.services import incident_cost
+        try:
+            incident_cost.check_rates((changes["lost_time_rules"] or {}).get("cost"))
+        except ValueError as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e)) from None
     for field, value in changes.items():
         setattr(row, field, value)
 
@@ -714,8 +735,13 @@ async def preview_email_template(key: str, payload: EmailTemplateIn,
     found = et.problems(key, payload.subject, payload.body)
     if found:
         return EmailPreviewOut(subject="", html="", problems=found)
-    subject = et.one_line(et.fill(payload.subject, t.sample, drop_empty_lines=False))
-    body = et.fill(payload.body, t.sample).strip()
+    subj, text = payload.subject, payload.body
+    if t.incident_fields:
+        # ★ UAT 19: as it is sent — the incident's kind and category added
+        # where the wording leaves them out (email_templates.with_incident).
+        subj, text = et.with_incident(subj, text)
+    subject = et.one_line(et.fill(subj, t.sample, drop_empty_lines=False))
+    body = et.fill(text, t.sample).strip()
     links = {t.sample[k]: "#" for k in t.linked if t.sample.get(k)}
     return EmailPreviewOut(subject=subject, problems=[],
                            html=mail.render(body, title=subject, link="#", links=links))

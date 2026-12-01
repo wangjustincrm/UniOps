@@ -6,7 +6,7 @@
  * figures above it — a mark that can be opened opens the records it counted,
  * and a mark that cannot says so by not being a link.
  */
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import TabLink from '@/components/TabLink'
 
 export interface CountRow { label: string; count: number; id?: string | null }
@@ -277,10 +277,19 @@ export function BodyMap({ regions, names, rows, offPicture, linkFor }: {
 export interface Series<T> { key: keyof T & string; label: string; cls: string }
 
 /** Twelve months, one or two series side by side. */
-export function MonthColumns<T extends { month: string }>({ rows, series, linkFor, height = 'h-28', titleFor, stacked = false }: {
+export function MonthColumns<T extends { month: string }>({
+  rows, series, linkFor, seriesLinkFor, height = 'h-28', titleFor, stacked = false,
+}: {
   rows: T[]
   series: Series<T>[]
+  /** The whole month's column opens one list. With `seriesLinkFor` as well,
+   *  this is what the month's letter under the column opens. */
   linkFor?: (row: T, index: number) => string
+  /** ★ UAT 19: "every bar on the bar graphs on the dashboard should be
+   *  clickable to allow for us to click on the data and see the records."
+   *  Each bar — each series, each part of a stacked column — opens the
+   *  records it counts. Bars with nothing in them open nothing. */
+  seriesLinkFor?: (row: T, index: number, key: Series<T>['key']) => string
   height?: string
   titleFor?: (row: T, index: number) => string
   /** One column of parts — for a composition (injuries by severity), where
@@ -290,36 +299,52 @@ export function MonthColumns<T extends { month: string }>({ rows, series, linkFo
   const value = (r: T, k: keyof T) => Number(r[k] ?? 0)
   const total = (r: T) => series.reduce((n, s) => n + value(r, s.key), 0)
   const max = Math.max(1, ...rows.flatMap((r) => stacked ? [total(r)] : series.map((s) => value(r, s.key))))
+  /** One bar or one part: a link to its records when it has any. */
+  const bar = (r: T, i: number, s: Series<T>, cls: string, style: CSSProperties) => {
+    const n = value(r, s.key)
+    if (!seriesLinkFor || n <= 0) return <div key={s.key} className={cls} style={style} />
+    return (
+      <TabLink key={s.key} to={seriesLinkFor(r, i, s.key)} style={style}
+               title={`${MONTH_NAMES[i]}, ${s.label}: ${n} — open these`}
+               aria-label={`${MONTH_NAMES[i]}, ${s.label}: ${n}`}
+               className={`${cls} block transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500`} />
+    )
+  }
   return (
     <>
       {/* items-stretch: percentage heights need a parent with a definite one. */}
       <div className={`flex ${height} items-stretch gap-1.5`}>
         {rows.map((r, i) => {
+          const letter = <span className="text-[11px] text-neutral-400">{MONTHS[i]}</span>
           const inner = (
             <>
               {stacked ? (
                 <div className="flex w-full flex-1 flex-col justify-end">
                   <div className="flex w-full flex-col-reverse overflow-hidden rounded-sm"
                        style={{ height: `${(total(r) / max) * 100}%` }}>
-                    {series.map((s) => value(r, s.key) > 0 && (
-                      <div key={s.key} className={s.cls}
-                           style={{ height: `${(value(r, s.key) / Math.max(total(r), 1)) * 100}%` }} />
-                    ))}
+                    {series.map((s) => value(r, s.key) > 0 && bar(r, i, s, s.cls,
+                      { height: `${(value(r, s.key) / Math.max(total(r), 1)) * 100}%` }))}
                   </div>
                 </div>
               ) : (
                 <div className="flex w-full flex-1 items-end gap-px">
-                  {series.map((s) => (
-                    <div key={s.key} className={`flex-1 rounded-sm ${s.cls}`}
-                         style={{ height: `${(value(r, s.key) / max) * 100}%` }} />
-                  ))}
+                  {series.map((s) => bar(r, i, s, `flex-1 rounded-sm ${s.cls}`,
+                    { height: `${(value(r, s.key) / max) * 100}%` }))}
                 </div>
               )}
-              <span className="text-[11px] text-neutral-400">{MONTHS[i]}</span>
+              {seriesLinkFor && linkFor ? (
+                <TabLink to={linkFor(r, i)} className={`px-0.5 ${markLink}`}
+                         title={`${MONTH_NAMES[i]} — open all of them`}>{letter}</TabLink>
+              ) : letter}
             </>
           )
           const title = titleFor?.(r, i) ?? `${MONTH_NAMES[i]}: ${series
             .map((s) => `${s.label} ${value(r, s.key)}`).join(', ')}`
+          if (seriesLinkFor) {
+            return (
+              <div key={r.month} title={title} className="flex flex-1 flex-col items-center gap-1.5">{inner}</div>
+            )
+          }
           return linkFor ? (
             <TabLink key={r.month} to={linkFor(r, i)} title={`${title} — open these`}
                      className={`flex flex-1 flex-col items-center gap-1.5 ${markLink}`}>{inner}</TabLink>
@@ -334,10 +359,13 @@ export function MonthColumns<T extends { month: string }>({ rows, series, linkFo
 }
 
 /** Columns of stacked parts, one per supervisor. */
-export function StackedColumns({ columns, parts, empty }: {
+export function StackedColumns({ columns, parts, empty, onPick, picked }: {
   columns: { key: string; name: string; values: Record<string, number> }[]
   parts: { key: string; label: string; cls: string }[]
   empty: ReactNode
+  /** ★ UAT 19: a part of a column, picked to see the records it counts. */
+  onPick?: (column: string, part: string) => void
+  picked?: { column: string; part: string } | null
 }) {
   const totals = columns.map((c) => parts.reduce((n, p) => n + (c.values[p.key] ?? 0), 0))
   const max = Math.max(1, ...totals)
@@ -356,10 +384,21 @@ export function StackedColumns({ columns, parts, empty }: {
               <div className="flex w-full flex-1 flex-col justify-end">
                 <div className="flex w-full flex-col-reverse overflow-hidden rounded-sm"
                      style={{ height: `${(totals[i] / max) * 100}%` }}>
-                  {parts.map((p) => (c.values[p.key] ?? 0) > 0 && (
-                    <div key={p.key} className={p.cls}
-                         style={{ height: `${((c.values[p.key] ?? 0) / Math.max(totals[i], 1)) * 100}%` }} />
-                  ))}
+                  {parts.map((p) => {
+                    const n = c.values[p.key] ?? 0
+                    if (n <= 0) return null
+                    const style = { height: `${(n / Math.max(totals[i], 1)) * 100}%` }
+                    if (!onPick) return <div key={p.key} className={p.cls} style={style} />
+                    const on = picked?.column === c.key && picked?.part === p.key
+                    return (
+                      <button key={p.key} type="button" style={style} aria-pressed={on}
+                              aria-label={`${c.name}, ${p.label}: ${n}`}
+                              title={`${c.name}, ${p.label}: ${n} — show these`}
+                              onClick={() => onPick(c.key, p.key)}
+                              className={`${p.cls} block w-full transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 ${
+                                on ? 'ring-2 ring-inset ring-neutral-900' : ''}`} />
+                    )
+                  })}
                 </div>
               </div>
               <span className="w-full truncate text-center text-[11px] text-neutral-500">{c.name}</span>

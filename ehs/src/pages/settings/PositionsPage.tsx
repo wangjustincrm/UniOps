@@ -15,15 +15,16 @@
  * no requirements, is a matrix somebody started and did not finish, and it
  * reads as such at a glance.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronDown, ChevronRight, Plus, UserMinus, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatDate } from '@/lib/formatDate'
 import { usePermissions } from '@/hooks/usePermissions'
 import { PersonPicker, EMPTY_PERSON, type PersonValue } from '@/components/PersonPicker'
+import { SearchBox } from '@/components/ListView'
 import {
-  Card, Empty, ErrorNote, Field, inputClass, PageHeader, primaryButton, secondaryButton, SectionTitle,
+  Card, Empty, ErrorNote, Field, inputClass, PageHeader, Pill, primaryButton, secondaryButton, SectionTitle,
 } from '@/components/ui'
 
 interface Position {
@@ -46,10 +47,13 @@ export default function PositionsPage() {
   const mayWrite = can('ehs.worker.write')
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  // ★ UAT 19: retired positions are off the list, with a way to see them
+  // again and restore one — as forms have "Include archived".
+  const [showRetired, setShowRetired] = useState(false)
 
   const positions = useQuery({
-    queryKey: ['positions'],
-    queryFn: () => api.get<Position[]>('/api/v1/positions'),
+    queryKey: ['positions', showRetired],
+    queryFn: () => api.get<Position[]>(`/api/v1/positions${showRetired ? '?include_retired=true' : ''}`),
   })
 
   return (
@@ -67,6 +71,12 @@ export default function PositionsPage() {
       </PageHeader>
 
       {creating && <NewPositionForm onClose={() => setCreating(false)} />}
+
+      <label className="mb-3 flex items-center gap-2 text-xs text-neutral-600">
+        <input type="checkbox" checked={showRetired}
+               onChange={(e) => setShowRetired(e.target.checked)} />
+        Include retired positions
+      </label>
 
       {positions.data?.length === 0 && !creating ? (
         <Empty>
@@ -86,7 +96,10 @@ export default function PositionsPage() {
                     ? <ChevronDown className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
                     : <ChevronRight className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />}
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-neutral-900">{p.name}</span>
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-neutral-900">
+                      {p.name}
+                      {!p.is_active && <Pill>Retired</Pill>}
+                    </span>
                     <span className="mt-0.5 block font-mono text-xs text-neutral-500">
                       {p.code}
                     </span>
@@ -96,8 +109,9 @@ export default function PositionsPage() {
 
                 {open === p.id && (
                   <div className="border-t border-neutral-100 p-3.5">
-                    <RequirementsEditor position={p} mayWrite={mayWrite} />
-                    <HoldersEditor position={p} mayWrite={mayWrite} />
+                    <RequirementsEditor position={p} mayWrite={mayWrite && p.is_active} />
+                    {p.is_active && <HoldersEditor position={p} mayWrite={mayWrite} />}
+                    {mayWrite && <RetireBox position={p} onDone={() => setOpen(null)} />}
                   </div>
                 )}
               </Card>
@@ -191,6 +205,7 @@ function RequirementsEditor(
   const queryClient = useQueryClient()
   const [dirty, setDirty] = useState(false)
   const [chosen, setChosen] = useState<Set<string> | null>(null)
+  const [term, setTerm] = useState('')
 
   const courses = useQuery({
     queryKey: ['courses'],
@@ -218,6 +233,17 @@ function RequirementsEditor(
     },
   })
 
+  // ★ UAT 19: "the list of 'Training this position requires' is too long as
+  // more training gets entered, make it a 3 columns to shorten the list and
+  // make this list searchable to allow for quick checkbox entry." The search
+  // only narrows what is shown; what is ticked stays ticked, and is counted.
+  const shown = useMemo(() => {
+    const t = term.trim().toLowerCase()
+    const all = courses.data ?? []
+    return t ? all.filter((c) => `${c.name} ${c.code}`.toLowerCase().includes(t)) : all
+  }, [courses.data, term])
+  const ticked = (courses.data ?? []).filter((c) => !c.applies_to_all && current.has(c.id)).length
+
   const toggle = (id: string) => {
     const next = new Set(current)
     if (next.has(id)) next.delete(id); else next.add(id)
@@ -227,9 +253,16 @@ function RequirementsEditor(
 
   return (
     <>
-      <SectionTitle className="mb-1.5">Training this position requires</SectionTitle>
-      <ul className="flex flex-col gap-1">
-        {courses.data?.map((c) => (
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+        <SectionTitle className="mb-0">Training this position requires</SectionTitle>
+        <span className="text-xs text-neutral-500">{ticked} ticked</span>
+      </div>
+      <SearchBox value={term} onChange={setTerm} placeholder="Search the courses by name or code" />
+      {shown.length === 0 && term.trim() && (
+        <p className="text-sm text-neutral-500">No course matches “{term.trim()}”.</p>
+      )}
+      <ul className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((c) => (
           <li key={c.id}>
             <label className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm ${
               c.applies_to_all ? 'text-neutral-400' : 'text-neutral-800 hover:bg-neutral-50'}`}>
@@ -237,10 +270,12 @@ function RequirementsEditor(
                      checked={c.applies_to_all || current.has(c.id)}
                      disabled={!mayWrite || c.applies_to_all}
                      onChange={() => toggle(c.id)} />
-              <span className="min-w-0 flex-1">{c.name}</span>
-              {c.applies_to_all && (
-                <span className="shrink-0 text-xs">Everyone takes this</span>
-              )}
+              <span className="min-w-0 flex-1">
+                {c.name}
+                {c.applies_to_all && (
+                  <span className="block text-xs">Everyone takes this</span>
+                )}
+              </span>
             </label>
           </li>
         ))}
@@ -329,6 +364,46 @@ function HoldersEditor({ position, mayWrite }: { position: Position; mayWrite: b
         Adding somebody here is what makes this position&rsquo;s training required of
         them, and what puts them in the compliance report when it lapses.
       </p>
+    </div>
+  )
+}
+
+/**
+ * ★ UAT 19: "when there are no staff in a position, allow that position to be
+ * retired and remove it from the list of positions." Offered only when nobody
+ * holds it (the server refuses otherwise, and says how many do); a retired one
+ * is restored here.
+ */
+function RetireBox({ position, onDone }: { position: Position; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const act = useMutation({
+    mutationFn: () => api.post(
+      `/api/v1/positions/${position.id}/${position.is_active ? 'retire' : 'restore'}`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['positions'] })
+      queryClient.invalidateQueries({ queryKey: ['training', 'gaps'] })
+      onDone()
+    },
+  })
+  if (position.is_active && position.holders > 0) {
+    return (
+      <p className="mt-4 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
+        A position can be retired once nobody is in it.
+      </p>
+    )
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-neutral-100 pt-3">
+      <p className="min-w-0 flex-1 text-xs text-neutral-500">
+        {position.is_active
+          ? 'Nobody is in this position. Retiring it takes it off the list; it can be restored.'
+          : 'Retired. Restoring it puts it back on the list with what it requires.'}
+      </p>
+      <button type="button" className={secondaryButton} disabled={act.isPending}
+              onClick={() => { if (!act.isPending) act.mutate() }}>
+        {act.isPending ? 'Saving…' : position.is_active ? 'Retire this position' : 'Restore this position'}
+      </button>
+      <ErrorNote error={act.error} />
     </div>
   )
 }

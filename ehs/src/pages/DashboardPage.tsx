@@ -49,6 +49,8 @@ interface Headline {
   days_since_last_incident: number | null
   cost_total: number; cost_average: number | null; cost_known_count: number
   lost_time_hours: number; rir_note: string | null
+  /** UAT 19 (SF-15): lost-time injuries with no hours entered; what the cost still needs. */
+  lost_time_hours_missing?: number; cost_note?: string | null
 }
 interface MonthRow { month: string; first_aid: number; medical_aid: number; lost_time: number }
 interface NearMissRow { month: string; this_year: number; last_year: number }
@@ -89,6 +91,7 @@ interface Settings {
   metrics: { key: string; label: string; higher_is_better: boolean }[]
   regions: { key: string; label: string }[]
 }
+interface SupervisorRecord { id: string; ref: string | null; title: string | null; at: string | null; path: string }
 interface SupervisorColumn {
   supervisor_id: string | null; name: string
   near_miss: number; hazard_assessment: number; toolbox_talk: number
@@ -126,6 +129,8 @@ function drillTo(year: number, via: string, params: Record<string, string | stri
   }
   q.set('occurred_from', `${year}-01-01`)
   q.set('occurred_to', `${year}-12-31`)
+  // ★ UAT 19: drafts out, as every figure here counts them.
+  q.set('sent_only', 'true')
   q.set('via', via)
   return `/incidents?${q.toString()}`
 }
@@ -141,8 +146,40 @@ function monthDrill(year: number, monthIndex: number, via: string,
   }
   q.set('occurred_from', `${year}-${pad(monthIndex + 1)}-01`)
   q.set('occurred_to', `${year}-${pad(monthIndex + 1)}-${pad(last)}`)
+  q.set('sent_only', 'true')
   q.set('via', `${via} ${year}`)
   return `/incidents?${q.toString()}`
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+/**
+ * ★ UAT 19: a bar that counts something other than incidents opens Reports,
+ * narrowed to the same month the bar is — grouped in plant time there as it
+ * is here — with the records listed. `filters` are the engine's own
+ * `dimension:value`.
+ */
+function reportDrill(entity: string, year: number, monthIndex: number, via: string,
+                     filters: string[] = []): string {
+  const q = new URLSearchParams({ entity })
+  q.append('filter', `month:${year}-${pad2(monthIndex + 1)}`)
+  for (const f of filters) q.append('filter', f)
+  q.set('records', '1')
+  q.set('via', `${via} ${MONTH_NAMES[monthIndex]} ${year}`)
+  return `/reports?${q.toString()}`
+}
+
+/** ★ UAT 19: the hazards recorded in a month, eliminated ones included — what
+ *  the hazard assessments chart counts. */
+function hazardDrill(year: number, monthIndex: number): string {
+  const last = new Date(year, monthIndex + 1, 0).getDate()
+  const q = new URLSearchParams({
+    recorded_from: `${year}-${pad2(monthIndex + 1)}-01`,
+    recorded_to: `${year}-${pad2(monthIndex + 1)}-${pad2(last)}`,
+    eliminated: 'include',
+    via: `hazard assessments recorded in ${MONTH_NAMES[monthIndex]} ${year}`,
+  })
+  return `/hazards?${q.toString()}`
 }
 
 /** What "still open" means in the register: sent, and not closed. */
@@ -244,6 +281,8 @@ const SUPERVISOR_PARTS = [
  *  month. create a button on the graph to see last months data." HSE only. */
 function SupervisorPanel() {
   const [ago, setAgo] = useState<0 | 1>(0)
+  // ★ UAT 19: a part of a column picked, and the records it counted.
+  const [picked, setPicked] = useState<{ column: string; part: string } | null>(null)
   const now = new Date()
   const at = new Date(now.getFullYear(), now.getMonth() - ago, 1)
   const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`
@@ -251,6 +290,12 @@ function SupervisorPanel() {
     queryKey: ['dashboard', 'supervisor-activity', month],
     queryFn: () => api.get<{ month: string; rows: SupervisorColumn[]; unassigned: SupervisorColumn | null }>(
       `/api/v1/dashboard/supervisor-activity?month=${month}`),
+  })
+  const records = useQuery({
+    queryKey: ['dashboard', 'supervisor-activity', month, picked],
+    queryFn: () => api.get<SupervisorRecord[]>(
+      `/api/v1/dashboard/supervisor-activity/records?month=${month}&part=${picked!.part}&supervisor=${picked!.column}`),
+    enabled: picked !== null,
   })
   const columns = [...(q.data?.rows ?? []), ...(q.data?.unassigned ? [q.data.unassigned] : [])]
     .map((c) => ({ key: c.supervisor_id ?? 'none', name: c.name,
@@ -265,7 +310,7 @@ function SupervisorPanel() {
            aside={
              <div className="flex gap-1" role="group" aria-label="Which month">
                {([0, 1] as const).map((n) => (
-                 <button key={n} type="button" onClick={() => setAgo(n)} aria-pressed={ago === n}
+                 <button key={n} type="button" onClick={() => { setAgo(n); setPicked(null) }} aria-pressed={ago === n}
                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${ago === n
                            ? 'bg-primary-600 text-white' : 'text-neutral-600 hover:bg-neutral-100'}`}>
                    {n === 0 ? 'This month' : 'Last month'}
@@ -277,8 +322,36 @@ function SupervisorPanel() {
         : q.isError ? <EmptyNote>Could not load this chart.</EmptyNote>
           : (
             <StackedColumns columns={columns} parts={SUPERVISOR_PARTS}
-                            empty={<EmptyNote>Nothing recorded for this month yet.</EmptyNote>} />
+                            empty={<EmptyNote>Nothing recorded for this month yet.</EmptyNote>}
+                            picked={picked}
+                            onPick={(column, part) => setPicked(
+                              picked?.column === column && picked?.part === part ? null : { column, part })} />
           )}
+      {picked && (
+        <div className="mt-3 border-t border-neutral-100 pt-3">
+          <div className="mb-1.5 flex items-baseline justify-between gap-2">
+            <SectionTitle className="mb-0">
+              {SUPERVISOR_PARTS.find((p) => p.key === picked.part)?.label}
+              {' — '}{columns.find((c) => c.key === picked.column)?.name}
+              {records.data ? ` (${records.data.length})` : ''}
+            </SectionTitle>
+            <button type="button" onClick={() => setPicked(null)}
+                    className="text-xs font-semibold text-neutral-500 hover:text-neutral-900">Close</button>
+          </div>
+          {records.isError && <EmptyNote>Could not load these records.</EmptyNote>}
+          <ul className="flex flex-col divide-y divide-neutral-100">
+            {records.data?.map((r) => (
+              <li key={r.id}>
+                <TabLink to={r.path} className="flex items-center gap-3 py-1.5 hover:bg-neutral-50">
+                  <span className="w-28 shrink-0 font-mono text-xs text-neutral-500">{r.ref}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-neutral-800">{r.title}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-neutral-500">{r.at ? formatDate(r.at) : ''}</span>
+                </TabLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Panel>
   )
 }
@@ -373,6 +446,9 @@ export default function DashboardPage() {
                    { key: 'medical_aid', label: 'Medical aid', cls: 'bg-warning-400' },
                    { key: 'lost_time', label: 'Lost time', cls: 'bg-danger-500' }]}
           height="h-32" stacked
+          seriesLinkFor={(_, i, key) => monthDrill(year, i,
+            `${SEVERITY.find((x) => x.key === key)?.label.toLowerCase()} injuries in ${MONTH_NAMES[i]}`,
+            { injury_class: key })}
           linkFor={(_, i) => monthDrill(year, i, `injuries in ${MONTH_NAMES[i]}`, { injured_only: 'true' })} />
       </Panel>
     ),
@@ -387,7 +463,8 @@ export default function DashboardPage() {
           rows={data.near_misses}
           series={[{ key: 'this_year', label: 'This year', cls: 'bg-primary-500' },
                    { key: 'last_year', label: 'Last year', cls: 'bg-neutral-200' }]}
-          linkFor={(_, i) => monthDrill(year, i, `near misses in ${MONTH_NAMES[i]}`, { form_kind: 'near_miss' })} />
+          seriesLinkFor={(_, i, key) => monthDrill(key === 'last_year' ? year - 1 : year, i,
+            `near misses in ${MONTH_NAMES[i]}`, { form_kind: 'near_miss' })} />
       </Panel>
     ),
     resolution: (
@@ -415,7 +492,10 @@ export default function DashboardPage() {
           series={[{ key: 'days', label: 'Average days', cls: 'bg-primary-500' }]}
           titleFor={(r, i) => `${MONTH_NAMES[i]}: ${r.average_days ?? 'none closed'}${
             r.average_days !== null ? ' days' : ''} · ${r.closed} closed, ${r.still_open} still open`}
-          linkFor={(_, i) => monthDrill(year, i, `incidents in ${MONTH_NAMES[i]}`, {})} />
+          // ★ UAT 19: the average is over the incidents of the month that
+          // are closed, so the bar opens those.
+          seriesLinkFor={(_, i) => monthDrill(year, i, `incidents of ${MONTH_NAMES[i]} that are closed`,
+                                              { status: 'closed' })} />
       </Panel>
     ),
     capa: (
@@ -424,7 +504,10 @@ export default function DashboardPage() {
         <MonthColumns
           rows={data.capa}
           series={[{ key: 'created', label: 'Raised', cls: 'bg-warning-400' },
-                   { key: 'resolved', label: 'Closed', cls: 'bg-success-500' }]} />
+                   { key: 'resolved', label: 'Closed', cls: 'bg-success-500' }]}
+          seriesLinkFor={(_, i, key) => key === 'created'
+            ? reportDrill('action', year, i, 'corrective actions raised in')
+            : reportDrill('action_closed', year, i, 'corrective actions closed in')} />
       </Panel>
     ),
     assessments: (
@@ -435,7 +518,10 @@ export default function DashboardPage() {
           // ★ UAT 14: "add an additional bar for the number of hazard capa's
           // resolved just like the corrective actions."
           series={[{ key: 'count', label: 'Assessments', cls: 'bg-primary-500' },
-                   { key: 'capa_resolved', label: 'Hazard corrective actions closed', cls: 'bg-success-500' }]} />
+                   { key: 'capa_resolved', label: 'Hazard corrective actions closed', cls: 'bg-success-500' }]}
+          seriesLinkFor={(_, i, key) => key === 'count'
+            ? hazardDrill(year, i)
+            : reportDrill('action_closed', year, i, 'hazard corrective actions closed in', ['source:hazard'])} />
       </Panel>
     ),
     supervisor_activity: isHse ? <SupervisorPanel /> : null,
@@ -486,11 +572,13 @@ export default function DashboardPage() {
                       <span className="block text-[11px] text-neutral-400">{formatDate(m.held_on)}</span>
                     )}
                   </span>
-                  <span className="flex h-4 flex-1 overflow-hidden rounded-sm bg-neutral-100">
+                  {/* ★ UAT 19: the bar opens the meeting, where who was there is. */}
+                  <TabLink to={`/jhsc/meetings/${m.id}`}
+                           title={`${m.present} of ${m.invited} attended — open the meeting`}
+                           className="flex h-4 flex-1 overflow-hidden rounded-sm bg-neutral-100 hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500">
                     <span className={pct >= 50 ? 'bg-success-500' : 'bg-warning-400'}
-                          style={{ width: `${(m.present / invited) * 100}%` }}
-                          title={`${m.present} of ${m.invited} attended`} />
-                  </span>
+                          style={{ width: `${(m.present / invited) * 100}%` }} />
+                  </TabLink>
                   <span className="w-16 text-xs font-semibold tabular-nums text-neutral-800">
                     {m.present}/{m.invited}
                   </span>
@@ -585,14 +673,21 @@ export default function DashboardPage() {
                 sub={h.lost_time_rate === null ? 'needs hours worked' : 'per 200,000 hours'} />
           <Stat value={h.dart_rate ?? '—'} label="DART rate"
                 sub={h.dart_rate === null ? 'needs hours worked' : 'medical aid + lost time'} />
-          <Stat value={h.lost_time_hours || '—'} label="Lost time hours" />
+          {/* ★ UAT 19 (SF-15): HSE's hours entered on each lost-time injury,
+              and how many have none yet — a short total must not read as the whole. */}
+          <Stat value={h.lost_time_hours || '—'} label="Lost time hours"
+                sub={(h.lost_time_hours_missing ?? 0) > 0
+                  ? `${h.lost_time_hours_missing} lost time ${h.lost_time_hours_missing === 1 ? 'injury has' : 'injuries have'} no hours yet`
+                  : h.lost_time > 0 ? `from ${h.lost_time} lost time ${h.lost_time === 1 ? 'injury' : 'injuries'}` : undefined}
+                subTo={h.lost_time > 0
+                  ? drillTo(year, `lost time injuries in ${year}`, { injury_class: 'lost_time' }) : undefined} />
           <Stat value={h.cost_total ? `$${h.cost_total.toLocaleString()}` : '—'}
                 // ★ UAT 18: "on the dashboard, rename 'incident cost' to be
                 // 'Estimated Incident Cost'". The figure is unchanged.
                 label="Estimated Incident Cost"
                 // ★ Only what has been entered, and how much of the year that
                 // is — a partial sum must not read as the whole cost.
-                sub={`${h.cost_known_count} of ${h.incidents} incidents have a cost`} />
+                sub={h.cost_note ?? `${h.cost_known_count} of ${h.incidents} incidents have a cost`} />
         </div>
         {tones.trir && (
           <p className={`mt-2 text-[11px] font-semibold ${TONE_STYLE[tones.trir].value}`}>

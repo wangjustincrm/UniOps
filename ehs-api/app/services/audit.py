@@ -275,9 +275,9 @@ async def high_risk_work(db: AsyncSession, period: Period) -> dict:
               and status = 'expired' and closed_at is null)                   as expired_open,
           (select count(*) from ehs_jsa where status = 'active')              as active_jsa,
           (select count(*) from ehs_hazards
-            where status <> 'eliminated')                                     as open_hazards,
+            where status not in ('eliminated', 'closed'))                     as open_hazards,
           (select count(*) from ehs_hazards
-            where status <> 'eliminated' and lower(coalesce(current_rating,'')) = 'critical')
+            where status not in ('eliminated', 'closed') and lower(coalesce(current_rating,'')) = 'critical')
                                                                               as critical_hazards
     """, period.params)
     issued, closed, expired_open, jsa, hazards, critical = row

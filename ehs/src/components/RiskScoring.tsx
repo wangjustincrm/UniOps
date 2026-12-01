@@ -18,7 +18,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { formatDate, formatDateTime } from '@/lib/formatDate'
+import { formatDateTime } from '@/lib/formatDate'
 import { LoadFailedNote } from '@/components/ui'
 
 /** The matrix's own order, not the alphabet's. */
@@ -39,6 +39,8 @@ export interface Assessment {
   hazard_label: string | null
   residual_likelihood_code: string | null; residual_severity_level: number | null
   residual_rating: string | null
+  /** ★ UAT 19: how likely as a number (the matrix's order, from 0). */
+  likelihood_number?: number | null; residual_likelihood_number?: number | null
   assessed_by_name: string | null; assessed_at: string
   by_anonymous_reporter?: boolean
   hierarchy_controls?: { id: string; label: string }[]
@@ -107,119 +109,131 @@ export function RiskScoringHistory({
   // ★ Round 8, question 5: on an incident, "can the results be laid out in
   // spreadsheet format with the following headings: Completed by, date & time,
   // Hazard, judged on, how likely, how bad, risk level, Hazard controls, how
-  // likely, how bad, final assessment."
-  if (showHazard) return <AssessmentTable rows={scorings.data} />
-
+  // likely, how bad, final assessment." ★ UAT 19 changed the look, not the
+  // content: "make the incident risk assessment on all the other forms look
+  // the same as the food safety risk assessment once it is completed. lay it
+  // out with 'before controls' on top of 'how likely' and 'how bad' and 'after
+  // controls' over the 'how likely' and 'how bad'. make sure the 'Judged on'
+  // is also one of the columns on the left side of the assessment." So each
+  // assessment is a card, as the food safety one is, its figures numbers in
+  // grey boxes under their headings. One look for every record scored against
+  // the matrix (UAT 15), the hazard's included.
   return (
     <ul className="mt-3 flex flex-col gap-2.5 border-t border-neutral-100 pt-3">
       {scorings.data.map((a) => (
-        <li key={a.id} className="text-xs">
-          <span className="flex flex-wrap items-center gap-2">
-            <RatingBadge rating={a.rating} />
-            <span className="text-neutral-500">
-              judged on <span className="font-semibold capitalize text-neutral-800">{a.consequence_type.replace('_', ' ')}</span>
-            </span>
-            <span className="text-neutral-400">·</span>
-            <span className="text-neutral-600">
-              {a.by_anonymous_reporter ? 'The reporter (anonymous)' : a.assessed_by_name ?? 'Unknown'}, {formatDate(a.assessed_at)}
-            </span>
-          </span>
-          {showHazard && a.hazard_label && (
-            <span className="mt-1 block font-medium text-neutral-800">{a.hazard_label}</span>
-          )}
-          <span className="mt-1 block text-neutral-700">
-            Likelihood {a.likelihood_code}
-            {a.likelihood_label && ` — ${a.likelihood_label}`}
-            {' · '}
-            Severity {a.severity_level}
-            {a.severity_label && ` — ${a.severity_label}`}
-          </span>
-          {a.residual_rating && (
-            <span className="mt-0.5 block text-neutral-500">
-              Once the controls are in: <span className="capitalize">{a.residual_rating}</span>
-              {a.residual_likelihood_code && ` (${a.residual_likelihood_code}`}
-              {a.residual_severity_level !== null && `/${a.residual_severity_level})`}
-            </span>
-          )}
-          {a.controls_in_place && (
-            <span className="mt-0.5 block text-neutral-600">Controls in place: {a.controls_in_place}</span>
-          )}
-          {a.controls && (
-            <span className="mt-0.5 block text-neutral-600">Remaining: {a.controls}</span>
-          )}
-        </li>
+        <li key={a.id}><AssessmentCard a={a} showHazard={showHazard} /></li>
       ))}
     </ul>
   )
 }
 
 
-interface MatrixLabels { consequences?: { code: string; label: string }[] }
+interface MatrixLabels {
+  consequences?: { code: string; label: string }[]
+  likelihood?: { code: string; label: string; number?: number }[]
+}
 
-function AssessmentTable({ rows }: { rows: Assessment[] }) {
-  const matrix = useQuery({
+export function useMatrixLabels() {
+  return useQuery({
     queryKey: ['risk-matrix'],
     queryFn: () => api.get<MatrixLabels>('/api/v1/risk/matrix'),
   })
-  const judgedOn = (code: string) =>
-    matrix.data?.consequences?.find((c) => c.code === code)?.label
-    ?? code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-  const th = 'whitespace-nowrap px-2 py-1.5 text-left font-semibold text-neutral-600'
-  const td = 'px-2 py-1.5 align-top text-neutral-800'
+}
+
+/** ★ UAT 19: how likely as a number — 0 Virtually impossible, 1 Only slightly
+ *  possible, and so on. The server's number; the letter only if it has none. */
+export function likelihoodNumber(code: string | null, number: number | null | undefined,
+                                 matrix?: MatrixLabels): string {
+  if (!code) return '—'
+  const n = number ?? matrix?.likelihood?.find((l) => l.code === code)?.number
+  return n === undefined || n === null ? code : String(n)
+}
+
+const FIGURE_BOX = 'rounded-md bg-neutral-50 px-1.5 py-1.5 text-center align-top'
+
+/** A number in a grey box with its words under it — the food safety card's figure. */
+function Figure({ value, words }: { value: string | number; words?: string | null }) {
   return (
-    <div className="mt-3 overflow-x-auto border-t border-neutral-100 pt-3">
-      <table className="min-w-[900px] text-xs">
-        <thead className="bg-neutral-50">
-          <tr>
-            <th className={th}>Completed by</th>
-            <th className={th}>Date &amp; time</th>
-            <th className={th}>Hazard</th>
-            <th className={th}>Judged on</th>
-            <th className={th}>How likely</th>
-            <th className={th}>How bad</th>
-            <th className={th}>Risk level</th>
-            <th className={th}>Hazard controls</th>
-            <th className={th}>How likely</th>
-            <th className={th}>How bad</th>
-            <th className={th}>Final assessment</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-neutral-100">
-          {rows.map((a) => {
-            const controls = [...(a.hierarchy_controls ?? []), ...(a.hazard_controls ?? [])]
-            const final = a.residual_rating
-            return (
-              <tr key={a.id}>
-                <td className={td}>{a.by_anonymous_reporter ? 'The reporter (anonymous)' : a.assessed_by_name ?? 'Unknown'}</td>
-                <td className={`${td} whitespace-nowrap`}>{formatDateTime(a.assessed_at)}</td>
-                <td className={td}>{a.hazard_label ?? '—'}</td>
-                {/* Round 12, HAZ-08: Judged on in bold. */}
-                <td className={`${td} font-semibold`}>{judgedOn(a.consequence_type)}</td>
-                <td className={td}>{a.likelihood_code}{a.likelihood_label && ` — ${a.likelihood_label}`}</td>
-                <td className={td}>{a.severity_level}{a.severity_label && ` — ${a.severity_label}`}</td>
-                <td className={td}><RatingBadge rating={a.rating} /></td>
-                <td className={td}>
-                  {controls.length ? controls.map((c) => c.label).join('; ') : '—'}
-                  {a.controls_in_place && <span className="mt-1 block text-neutral-600">In place: {a.controls_in_place}</span>}
-                  {a.controls && <span className="mt-1 block text-neutral-500">Remaining: {a.controls}</span>}
-                </td>
-                <td className={td}>{a.residual_likelihood_code ?? '—'}</td>
-                <td className={td}>{a.residual_severity_level ?? '—'}</td>
-                <td className={td}>
-                  {final ? (
-                    <>
-                      <RatingBadge rating={final} />
-                      <span className={`mt-1 block font-medium ${final === 'acceptable' ? 'text-success-700' : 'text-danger-700'}`}>
-                        {final === 'acceptable' ? 'Acceptable' : 'Still too high'}
-                      </span>
-                    </>
-                  ) : <span className="text-neutral-500">Not reassessed</span>}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+    <td className={FIGURE_BOX}>
+      <span className="block text-lg font-semibold tabular-nums text-neutral-900">{value}</span>
+      {words && <span className="block text-[11px] leading-snug text-neutral-600">{words}</span>}
+    </td>
+  )
+}
+
+function AssessmentCard({ a, showHazard }: { a: Assessment; showHazard: boolean }) {
+  const matrix = useMatrixLabels()
+  const judgedOn = matrix.data?.consequences?.find((c) => c.code === a.consequence_type)?.label
+    ?? a.consequence_type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+  // The residual likelihood's wording is not kept on the assessment; the
+  // matrix's own is shown for it.
+  const residualLabel = matrix.data?.likelihood?.find((l) => l.code === a.residual_likelihood_code)?.label
+  const controls = [...(a.hierarchy_controls ?? []), ...(a.hazard_controls ?? [])]
+  const final = a.residual_rating
+  const group = 'px-1 pb-0.5 text-center text-[11px] font-semibold uppercase tracking-wide text-neutral-700'
+  const head = 'px-1 text-center text-[11px] font-normal uppercase tracking-wide text-neutral-500'
+  const box = FIGURE_BOX
+  return (
+    <div className="rounded-lg border border-neutral-200 bg-white p-3">
+      {showHazard && a.hazard_label && (
+        <p className="mb-1.5 text-sm font-semibold text-neutral-900">{a.hazard_label}</p>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] border-separate border-spacing-1 text-xs">
+          <thead>
+            <tr>
+              <th rowSpan={2} className={`${head} w-[18%] text-left align-bottom`}>Judged on</th>
+              <th colSpan={3} className={`${group} border-b border-neutral-200`}>Before controls</th>
+              <th colSpan={3} className={`${group} border-b border-neutral-200`}>After controls</th>
+            </tr>
+            <tr>
+              <th className={head}>How likely</th>
+              <th className={head}>How bad</th>
+              <th className={head}>Risk level</th>
+              <th className={head}>How likely</th>
+              <th className={head}>How bad</th>
+              <th className={head}>Final assessment</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {/* Round 12, HAZ-08: Judged on in bold. */}
+              <td className="rounded-md bg-neutral-50 px-2 py-1.5 align-middle text-sm font-semibold text-neutral-900">
+                {judgedOn}
+              </td>
+              <Figure value={likelihoodNumber(a.likelihood_code, a.likelihood_number, matrix.data)}
+                      words={a.likelihood_label} />
+              <Figure value={a.severity_level} words={a.severity_label} />
+              <td className={`${box} align-middle`}><RatingBadge rating={a.rating} /></td>
+              <Figure value={likelihoodNumber(a.residual_likelihood_code, a.residual_likelihood_number, matrix.data)}
+                      words={residualLabel} />
+              <Figure value={a.residual_severity_level ?? '—'} />
+              <td className={`${box} align-middle`}>
+                {final ? (
+                  <>
+                    <RatingBadge rating={final} />
+                    <span className={`mt-1 block text-[11px] font-medium ${final === 'acceptable' ? 'text-success-700' : 'text-danger-700'}`}>
+                      {final === 'acceptable' ? 'Acceptable' : 'Still too high'}
+                    </span>
+                  </>
+                ) : <span className="text-neutral-500">Not reassessed</span>}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {controls.length > 0 && (
+        <p className="mt-2 text-sm text-neutral-700">
+          <span className="font-medium text-neutral-800">Hazard controls:</span> {controls.map((c) => c.label).join('; ')}
+        </p>
+      )}
+      {a.controls_in_place && (
+        <p className="mt-1 text-sm text-neutral-700">Controls in place: {a.controls_in_place}</p>
+      )}
+      {a.controls && <p className="mt-1 text-sm text-neutral-700">Remaining: {a.controls}</p>}
+      <p className="mt-1 text-xs text-neutral-500">
+        {a.by_anonymous_reporter ? 'The reporter (anonymous)' : a.assessed_by_name ?? 'Someone'} · {formatDateTime(a.assessed_at)}
+      </p>
     </div>
   )
 }

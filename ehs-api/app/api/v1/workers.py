@@ -178,6 +178,14 @@ async def retire_position(position_id: uuid.UUID, db: SessionDep, user: CanWrite
     return PositionOut.model_validate(await crud.retire_position(db, position))
 
 
+@router.post("/positions/{position_id}/restore", response_model=PositionOut)
+async def restore_position(position_id: uuid.UUID, db: SessionDep, user: CanWriteWorker):  # noqa: ARG001
+    """★ UAT 19: retired positions are hidden, with a way to show and restore
+    them — as forms have "Include archived"."""
+    position = await crud.get_position(db, position_id)
+    return PositionOut.model_validate(await crud.restore_position(db, position))
+
+
 @router.get("/positions/{position_id}/requirements", response_model=list[RequirementOut])
 async def get_requirements(
     position_id: uuid.UUID, db: SessionDep, user: CanReadTraining,  # noqa: ARG001

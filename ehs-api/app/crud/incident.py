@@ -224,8 +224,15 @@ async def list_(
     investigation_outstanding_only: bool = False,
     food_safety_only: bool = False,
     investigation_signed: bool | None = None,
+    sent_only: bool = False,
 ) -> list[Incident]:
     stmt = select(Incident)
+    if sent_only:
+        # ★ UAT 19: every chart on the dashboard leaves drafts out (a draft is
+        # not an incident yet), and the register lists them — so a bar opened
+        # without this showed somebody's unsent report beside the ones the bar
+        # counted, and the rows outnumbered the bar.
+        stmt = stmt.where(Incident.status != "draft")
     if investigation_signed is not None:
         # ★ UAT 15, J: the Food Safety dashboard's Open (not signed) and Under
         # investigation (signed, not yet closed).

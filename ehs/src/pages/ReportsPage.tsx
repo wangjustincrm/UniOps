@@ -17,6 +17,7 @@
  */
 import TabLink from '@/components/TabLink'
 import { useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, TrendingDown, TrendingUp, X } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -71,6 +72,22 @@ function periodBounds(period: Period, from: string, to: string): [string, string
   return null
 }
 
+const MONTH_WORDS = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December']
+
+/** A narrowing named in a link — `dimension:value` — and how it reads. */
+function linkedFilters(raw: string[]): Filter[] {
+  return raw.map((item) => {
+    const at = item.indexOf(':')
+    const dim = at < 0 ? item : item.slice(0, at)
+    const value = at < 0 ? '' : item.slice(at + 1)
+    const month = dim === 'month' ? /^(\d{4})-(\d{2})$/.exec(value) : null
+    const label = month ? `${MONTH_WORDS[Number(month[2]) - 1]} ${month[1]}`
+      : value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Not recorded'
+    return { dim, value: value || null, label }
+  })
+}
+
 function query(params: Record<string, string>, filters: Filter[]): string {
   const q = new URLSearchParams(params)
   // Nothing after the colon is the "Not recorded" bar.
@@ -79,14 +96,35 @@ function query(params: Record<string, string>, filters: Filter[]): string {
 }
 
 export default function ReportsPage() {
-  const [entity, setEntity] = useState('incident')
+  // ★ UAT 19: "every bar on the bar graphs on the dashboard should be
+  // clickable to allow for us to click on the data and see the records." A bar
+  // that counts corrective actions opens this page already narrowed —
+  // `?entity=…&filter=dimension:value&records=1` — with the records listed.
+  // Followed when the link changes, as this tab stays mounted.
+  const [params] = useSearchParams()
+  const linkedEntity = params.get('entity')
+  const linked = params.toString()
+  const fromLink = () => ({
+    entity: linkedEntity ?? 'incident',
+    filters: linkedFilters(params.getAll('filter')),
+    records: params.get('records') === '1',
+  })
+  const [entity, setEntity] = useState(() => fromLink().entity)
   const [dimension, setDimension] = useState('incident_type')
   const [compare, setCompare] = useState(false)
-  const [filters, setFilters] = useState<Filter[]>([])
+  const [filters, setFilters] = useState<Filter[]>(() => fromLink().filters)
   const [period, setPeriod] = useState<Period>('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const [showRecords, setShowRecords] = useState(false)
+  const [showRecords, setShowRecords] = useState(() => fromLink().records)
+  const [lastLinked, setLastLinked] = useState(linked)
+  if (linked !== lastLinked) {
+    setLastLinked(linked)
+    const next = fromLink()
+    setEntity(next.entity); setFilters(next.filters); setShowRecords(next.records)
+    setCompare(false); setPeriod('all')
+  }
+  const cameFrom = params.get('via')
 
   const entities = useQuery({
     queryKey: ['report-entities'],
@@ -104,8 +142,10 @@ export default function ReportsPage() {
   const current = entities.data?.find((e) => e.key === entity)
   const narrowed = new Set(filters.map((f) => f.dim))
   // Switching entity can leave a dimension the new one does not have; fall back
-  // rather than asking the server a question it will refuse.
-  const dim = current?.dimensions.includes(dimension) ? dimension : current?.dimensions[0]
+  // rather than asking the server a question it will refuse — and grouping by
+  // something already narrowed to one value answers nothing, so not that.
+  const dim = current?.dimensions.includes(dimension) && !narrowed.has(dimension)
+    ? dimension : current?.dimensions.find((d) => !narrowed.has(d)) ?? current?.dimensions[0]
 
   const bounds = periodBounds(period, from, to)
   const dated: Record<string, string> = {}
@@ -172,6 +212,17 @@ export default function ReportsPage() {
         The recordable, lost-time and DART rates are on the{' '}
         <TabLink to="/dashboard" className="font-medium text-primary-700 hover:underline">dashboard</TabLink>.
       </p>
+
+      {cameFrom && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-primary-50 px-3 py-2">
+          <p className="min-w-0 flex-1 text-xs text-primary-900">
+            Showing {cameFrom}, from the dashboard.
+          </p>
+          <Link to="/reports" className="shrink-0 text-xs font-semibold text-primary-700 underline">
+            Start a new report
+          </Link>
+        </div>
+      )}
 
       {/* ── Builder ──────────────────────────────────────────────────────── */}
       <section className="rounded-xl border border-neutral-200 bg-white p-4">

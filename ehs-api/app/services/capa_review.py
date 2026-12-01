@@ -173,10 +173,12 @@ async def review_state(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -> Re
     return ReviewState(open_id, last[0] if last else None, last[1] if last else None)
 
 
-async def mark_reviewed(db: AsyncSession, task: Task, *, user_id: uuid.UUID) -> bool:
+async def mark_reviewed(db: AsyncSession, task: Task, *, user_id: uuid.UUID,
+                        asked: bool = True) -> bool:
     """HSE has reviewed the record — from My Actions (Reviewed) or, ★ UAT 18,
     on the hazard or the safety equipment item itself. Returns whether it was
-    still open."""
+    still open. `asked` is False for a review HSE recorded with none asked for
+    (`record_review`), and the History of changes says so."""
     from datetime import datetime, timezone
 
     from app.models.change_log import ChangeLogEntry
@@ -191,8 +193,71 @@ async def mark_reviewed(db: AsyncSession, task: Task, *, user_id: uuid.UUID) -> 
         db.add(ChangeLogEntry(
             id=uuid.uuid4(), table_name=table, row_id=str(task.document_id),
             row_ref=(task.document_number or None) and task.document_number[:40],
-            action="update", field=REVIEW_LOG_FIELD, old_value="Asked for",
+            action="update", field=REVIEW_LOG_FIELD,
+            old_value="Asked for" if asked else "Not asked for",
             new_value="Completed", changed_by=user_id, changed_by_name=name, changed_at=now))
+    # ★ UAT 19 (round 19 answer): hazards — "mark this item closed." HSE's
+    # review of a hazard whose corrective actions are all done closes it.
+    if task.document_type == task_service.DOC_HAZARD and task.document_id:
+        await close_hazard_if_done(db, task.document_id)
     await db.flush()
+    return True
+
+
+async def _record_number(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -> str | None:
+    if doc_type == task_service.DOC_HAZARD:
+        from app.models.hazard import Hazard
+        row = await db.get(Hazard, doc_id)
+        return row.hazard_no if row else None
+    if doc_type == task_service.DOC_ASSET:
+        from app.models.asset import SafetyAsset
+        row = await db.get(SafetyAsset, doc_id)
+        return row.asset_no if row else None
+    return None
+
+
+async def record_review(db: AsyncSession, doc_type: str, doc_id: uuid.UUID, *,
+                        user_id: uuid.UUID) -> bool:
+    """★ UAT 19, TC-09: "while not a checkbox, the reviewed button on the my
+    actions does the same thing." The box on a hazard or a safety equipment
+    item is there for HSE whether or not a review is asked for, and ticking it
+    records one the same way: the open review closes; with none open, a review
+    task is written already done — who and when, as the Reviewed button
+    leaves it — so the record reads "HSE review completed" and its History of
+    changes says it was not asked for. Returns False when the record does not
+    exist."""
+    state = await review_state(db, doc_type, doc_id)
+    if state.open_task_id is not None:
+        await mark_reviewed(db, await db.get(Task, state.open_task_id), user_id=user_id)
+        return True
+    number = await _record_number(db, doc_type, doc_id)
+    if number is None:
+        return False
+    task = await task_service.open_task(
+        db, task_type=task_service.TASK_REVIEW_CAPAS, doc_type=doc_type, doc_id=doc_id,
+        doc_number=number, title=f"Review {number}", assigned_role=REVIEWER_ROLE,
+        description="Reviewed by HSE on the record; no review had been asked for.")
+    await mark_reviewed(db, task, user_id=user_id, asked=False)
+    return True
+
+
+# ★ Round 19 answer, hazards: "mark this item closed." `controlled` and
+# `eliminated` are HSE's own judgments of the hazard and are left as they are;
+# an open one whose corrective actions are all done, and which HSE has
+# reviewed, is closed. Reopened by HSE with a reason (crud.hazard.reopen).
+HAZARD_CLOSED = "closed"
+
+
+async def close_hazard_if_done(db: AsyncSession, hazard_id: uuid.UUID) -> bool:
+    from app.models.hazard import Hazard
+    hazard = await db.get(Hazard, hazard_id)
+    if hazard is None or hazard.status != "open":
+        return False
+    still = (await db.execute(select(Action.id).where(
+        Action.source_type == "hazard", Action.source_id == hazard_id,
+        Action.status.in_(OPEN_STATUSES)).limit(1))).first()
+    if still:
+        return False
+    hazard.status = HAZARD_CLOSED
     return True
 

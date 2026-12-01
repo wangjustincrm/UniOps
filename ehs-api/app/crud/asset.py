@@ -488,12 +488,25 @@ async def _raise_repair_action(db: AsyncSession, asset: SafetyAsset, inspection,
                      + f" failed its check on {inspection.performed_on:%-d %b %Y}"
                      + (f": {notes}" if notes else ".")
                      + " It is out of service until this is verified."),
-        owner_id=asset.assigned_user_id or user_id,
+        # ★ UAT 19, TC-06: "a failed inspection ... does not put a corrective
+        # action on the HSE my actions dashboard." HSE's, as a usage report's
+        # is (`_raise_usage_action`); the item's assignee, then whoever
+        # recorded the check, only when nobody holds an HSE role. Somebody who
+        # filled the action in themselves (the draft above) chose its owner.
+        owner_id=await failed_check_owner(db, fallback=asset.assigned_user_id or user_id),
         due_date=plant_today() + timedelta(days=7),
         priority="high"),
         source_ref=asset.asset_no, raised_by=user_id)
     action.asset_id = asset.id
     await db.flush()
+
+
+async def failed_check_owner(db: AsyncSession, *, fallback: uuid.UUID) -> uuid.UUID:
+    """Who owns the corrective action a failed check raises when nobody said:
+    HSE (`hse_action_owner`), else `fallback`. Used by the check recorded by
+    hand and by the failed answers of a submitted form, so the two agree."""
+    owner = await hse_action_owner(db)
+    return owner.id if owner is not None else fallback
 
 
 async def back_in_service_if_done(db: AsyncSession, action, *, user_id: uuid.UUID) -> None:
@@ -574,13 +587,26 @@ async def hse_action_owner(db: AsyncSession) -> User | None:
     live system one person (UAT 18: "kirk smith is the HSE manager") — and, if
     several hold it, the first by name so the choice is the same every time.
     The coordinator when nobody does; nobody (no action) when neither is held.
+
+    ★ UAT 19, TC-06: "a failed inspection and a usage reported on safety
+    equipment does not put a corrective action on the HSE my actions
+    dashboard." The role is held two ways — as somebody's job (`users.role`)
+    and in addition to it (`user_roles`) — and the first by name across both
+    was somebody in procurement who also holds HSE Manager, ahead of the HSE
+    Manager herself. Whose job it is comes first; somebody holding the role in
+    addition only when nobody holds it as their job.
     """
     from app.services.notify import by_roles
+
+    def first(people):
+        return sorted(people, key=lambda u: ((u.full_name or "").lower(), str(u.id)))[0]
+
     for role in ("ehs_manager", "ehs_coordinator"):
-        people = sorted(await by_roles(db, (role,)),
-                        key=lambda u: ((u.full_name or "").lower(), str(u.id)))
-        if people:
-            return people[0]
+        people = await by_roles(db, (role,))
+        if not people:
+            continue
+        as_job = [u for u in people if u.role == role]
+        return first(as_job or people)
     return None
 
 

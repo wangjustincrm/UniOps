@@ -472,6 +472,74 @@ async def training_gaps(db: AsyncSession, *, today: date | None = None) -> GapRe
     )
 
 
+async def needs_by_position(
+    db: AsyncSession, course_id: uuid.UUID, *, today: date | None = None,
+) -> list[dict]:
+    """Each position's people, and whether they still need this course.
+
+    ★ Round 18 (SF-18, "a session scheduled for everybody in a position") and
+    UAT 19: "build the schedule a course session by position as documented
+    from the last round." HSE's round 18 answer: no scheduling by department;
+    the coordinator picks a position and the people in it who still need the
+    training are shown. Needing it means what the compliance report means by
+    it (training_gaps): no record of the course, or the latest one expired.
+    Everybody in the position is listed, so somebody up to date can still be
+    added on purpose; only the ones who need it are offered ticked.
+
+    Positions in force today, active people only, retired positions left out —
+    the same "holds" and "who counts" as the compliance report.
+    """
+    from app.models.worker import JobPosition
+    today = today or plant_today()
+    positions = {p.id: p for p in (await db.execute(
+        select(JobPosition).where(JobPosition.is_active.is_(True)))).scalars()}
+    requires = set((await db.execute(
+        select(PositionRequirement.position_id).where(
+            PositionRequirement.requirement_type == "training",
+            PositionRequirement.course_id == course_id))).scalars())
+    members: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for held in (await db.execute(select(WorkerPosition).where(
+            WorkerPosition.position_id.in_(list(positions) or [uuid.uuid4()])))).scalars():
+        if worker_crud.holds_on(held, today):
+            members.setdefault(held.position_id, set()).add(held.user_id)
+    user_ids = {u for us in members.values() for u in us}
+    users = {u.id: u for u in (await db.execute(select(User).where(
+        User.id.in_(list(user_ids) or [uuid.uuid4()]), User.is_active.is_(True)))).scalars()}
+    departments = {d.id: d.name for d in (await db.execute(select(Department))).scalars()}
+    # The latest record of this course for each of them: its expiry decides.
+    latest: dict[uuid.UUID, date | None] = {}
+    for rec in (await db.execute(select(TrainingRecord).where(
+            TrainingRecord.course_id == course_id,
+            TrainingRecord.user_id.in_(list(users) or [uuid.uuid4()]))
+            .order_by(TrainingRecord.completed_on))).scalars():
+        latest[rec.user_id] = rec.expires_on
+
+    out = []
+    for pid, position in positions.items():
+        people = []
+        for uid in members.get(pid, ()):
+            user = users.get(uid)
+            if user is None:
+                continue
+            if uid not in latest:
+                need, expires = "missing", None
+            else:
+                expires = latest[uid]
+                need = "expired" if expires is not None and expires < today else "current"
+            people.append({
+                "user_id": uid, "name": user.full_name,
+                "department_name": departments.get(user.department_id) if user.department_id else None,
+                "need": need, "expires_on": expires})
+        if not people:
+            continue
+        people.sort(key=lambda r: (r["need"] == "current", r["name"] or ""))
+        out.append({"position_id": pid, "code": position.code, "name": position.name,
+                    "requires": pid in requires, "people": people})
+    # The positions that require this course first, then by name.
+    out.sort(key=lambda r: (not r["requires"], r["name"]))
+    return out
+
+
 async def get_training_record(db: AsyncSession, record_id: uuid.UUID) -> TrainingRecord:
     record = (await db.execute(
         select(TrainingRecord).where(TrainingRecord.id == record_id)

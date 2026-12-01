@@ -5,7 +5,7 @@ round trips on a phone is eight chances to render half a dashboard.
 """
 import uuid
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 
 from app.core.deps import SessionDep
@@ -40,6 +40,10 @@ class Headline(BaseModel):
     cost_average: float | None
     cost_known_count: int
     lost_time_hours: float
+    # ★ UAT 19 (SF-15): lost-time injuries with no hours entered yet, and what
+    # the Estimated Incident Cost still needs, in words.
+    lost_time_hours_missing: int = 0
+    cost_note: str | None = None
     # The divisor actually used, so a reader can see the rate is real rather
     # than wondering whether the tile is stale.
     hours_worked: float | None = None
@@ -260,6 +264,34 @@ async def supervisor_activity(
         today = plant_today()
         y, m = today.year, today.month
     return await svc.supervisor_activity(db, year=y, month=m)
+
+
+class SupervisorRecord(BaseModel):
+    id: str
+    ref: str | None
+    title: str | None
+    at: str | None
+    path: str
+
+
+@router.get("/supervisor-activity/records", response_model=list[SupervisorRecord])
+async def supervisor_activity_records(
+    db: SessionDep, user: CanManageSettings,  # noqa: ARG001
+    month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    part: str = Query(pattern="^(near_miss|hazard_assessment|toolbox_talk)$"),
+    supervisor: str = Query(description="A supervisor's id, or 'none' for No supervisor set"),
+):
+    """★ UAT 19: "every bar on the bar graphs on the dashboard should be
+    clickable to allow for us to click on the data and see the records." The
+    records one part of one column counted, from the query that counted them.
+    HSE only, as the chart is."""
+    y, m = (int(x) for x in month.split("-"))
+    try:
+        sup = None if supervisor == "none" else uuid.UUID(supervisor)
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "supervisor is a person's id, or 'none'") from None
+    return await svc.supervisor_records(db, year=y, month=m, supervisor_id=sup, part=part)
 
 
 # ── What HSE sets for everybody ─────────────────────────────────────────────

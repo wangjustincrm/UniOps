@@ -14,7 +14,7 @@
 import RiskAssessmentSection from '@/components/RiskAssessmentSection'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTabTitle } from '@uniops/shell'
 import { ehsRoutes } from '@/app/routes'
 import { api, ApiError } from '@/lib/api'
@@ -26,7 +26,7 @@ import { ChangeHistory } from '@/components/ChangeHistory'
 import { RecordPhotos } from '@/components/RecordPhotos'
 import { RatingBadge } from '@/components/RiskScoring'
 import { HseReviewCheck } from '@/components/HseReviewCheck'
-import { Card, LoadFailedNote, LoadProblem, SectionTitle } from '@/components/ui'
+import { Card, ErrorNote, inputClass, LoadFailedNote, LoadProblem, SectionTitle } from '@/components/ui'
 import { CONTROL_LEVELS, HazardForm, hazardKinds, type Hazard } from '@/pages/HazardsPage'
 
 interface Cause { id: string; cause_type: string; label: string; note: string | null }
@@ -41,10 +41,61 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   )
 }
 
+/**
+ * ★ Round 19 answer, hazards: "mark this item closed." HSE's review closes a
+ * hazard whose corrective actions are all done, and it is read-only from then
+ * on. Reopen is HSE's and asks why; the reason goes on its History of changes,
+ * and the hazard is open again so more corrective actions can be added.
+ */
+function ReopenHazard({ hazardId, onDone }: { hazardId: string; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const [reason, setReason] = useState('')
+  const reopen = useMutation({
+    mutationFn: () => api.post(`/api/v1/hazards/${hazardId}/reopen`, { reason: reason.trim() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hazard', hazardId] })
+      queryClient.invalidateQueries({ queryKey: ['hazards'] })
+      queryClient.invalidateQueries({ queryKey: ['change-log'] })
+      setAsking(false); setReason(''); onDone()
+    },
+  })
+  if (!asking) {
+    return (
+      <button type="button" onClick={() => setAsking(true)}
+              className="inline-flex min-h-[40px] items-center rounded-lg border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-700">
+        Reopen
+      </button>
+    )
+  }
+  return (
+    <div className="w-full rounded-lg border border-neutral-200 bg-white p-3">
+      <label htmlFor="reopen-reason" className="mb-1 block text-xs font-medium text-neutral-700">
+        Why is it being reopened?
+      </label>
+      <textarea id="reopen-reason" rows={2} className={inputClass} value={reason}
+                onChange={(e) => setReason(e.target.value)} maxLength={500} />
+      <div className="mt-2 flex gap-2">
+        <button type="button" disabled={reason.trim().length < 3 || reopen.isPending}
+                onClick={() => { if (!reopen.isPending) reopen.mutate() }}
+                className="inline-flex min-h-[40px] items-center rounded-lg bg-primary-600 px-3 text-sm font-medium text-white disabled:opacity-50">
+          Reopen the hazard
+        </button>
+        <button type="button" onClick={() => { setAsking(false); setReason('') }}
+                className="inline-flex min-h-[40px] items-center rounded-lg border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-700">
+          Cancel
+        </button>
+      </div>
+      <ErrorNote error={reopen.error} />
+    </div>
+  )
+}
+
 export default function HazardDetailPage() {
   const { id = '' } = useParams()
-  const { can } = usePermissions()
-  const mayWrite = can('ehs.action.write')
+  const { can, roles } = usePermissions()
+  const queryClient = useQueryClient()
+  const isHse = roles.includes('ehs_manager')
   const [editing, setEditing] = useState(false)
   const hazard = useQuery({
     queryKey: ['hazard', id],
@@ -62,7 +113,7 @@ export default function HazardDetailPage() {
   if (hazard.isLoading) return <p className="p-4 text-sm text-neutral-500">Loading…</p>
   // ★ Q11: someone who cannot write hazards is answered 404 until it has been
   // assessed. "No longer exists" would be untrue; say why it is not shown.
-  if (hazard.isError && !mayWrite && hazard.error instanceof ApiError && hazard.error.status === 404) {
+  if (hazard.isError && !can('ehs.action.write') && hazard.error instanceof ApiError && hazard.error.status === 404) {
     return (
       <div className="p-4 text-sm text-neutral-600">
         This hazard is shown once it has been assessed.{' '}
@@ -72,6 +123,9 @@ export default function HazardDetailPage() {
   }
   if (hazard.isError || !hazard.data) return <LoadProblem error={hazard.error ?? null} noun="hazard" />
   const h = hazard.data
+  const closed = h.status === 'closed'
+  // ★ Round 19: a closed hazard is read-only until HSE reopens it.
+  const mayWrite = can('ehs.action.write') && !closed
   const kinds = hazardKinds(h)
   const level = CONTROL_LEVELS.find((c) => c.key === h.control_level)?.label ?? h.control_level
 
@@ -97,6 +151,18 @@ export default function HazardDetailPage() {
           </span>
         </div>
       </div>
+      {closed && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2">
+          <p className="flex-1 text-xs text-neutral-600">
+            Closed: HSE reviewed it with every corrective action done. It cannot be changed
+            {isHse ? ' until it is reopened.' : ' unless HSE reopens it.'}
+          </p>
+          {isHse && (
+            <ReopenHazard hazardId={h.id}
+                          onDone={() => queryClient.invalidateQueries({ queryKey: ['hse-review'] })} />
+          )}
+        </div>
+      )}
       {mayWrite && (
         <div className="mb-3 flex gap-2">
           {/* ★ Edited here. It went back to the register with ?edit=, which

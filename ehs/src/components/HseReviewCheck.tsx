@@ -12,6 +12,12 @@
  * Actions: the task closes with who and when, and the record's History of
  * changes says so. Only HSE sees the box; everybody who can open the record
  * sees the last review recorded.
+ *
+ * ★ UAT 19, TC-09: "while not a checkbox, the reviewed button on the my
+ * actions does the same thing." The box was only shown while a review was
+ * asked for. HSE sees it on every hazard and safety equipment item now,
+ * unticked when nothing is asked, and ticking it records a review the same way
+ * (on a hazard whose corrective actions are all done, that closes it).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
@@ -44,30 +50,37 @@ export function HseReviewCheck({ docType, docId, className = '' }: {
       queryClient.setQueryData(key, next)
       queryClient.invalidateQueries({ queryKey: ['actions', 'mine', 'tasks'] })
       queryClient.invalidateQueries({ queryKey: ['change-log'] })
+      // ★ Round 19: the review may have closed the hazard.
+      if (docType === 'ehs_haz') {
+        queryClient.invalidateQueries({ queryKey: ['hazard', docId] })
+        queryClient.invalidateQueries({ queryKey: ['hazards'] })
+      }
     },
   })
   const s = state.data
-  if (!s || (!s.asked && !s.reviewed_at)) return null
+  if (!s || (!s.may_mark && !s.asked && !s.reviewed_at)) return null
 
   return (
     <div className={`rounded-lg border border-neutral-200 bg-white px-3 py-2 ${className}`}>
-      {s.asked && s.may_mark && (
+      {s.may_mark && (
         <label className="flex min-h-[40px] items-center gap-2 text-sm font-medium text-neutral-800">
           <input type="checkbox" className="h-4 w-4" checked={false} disabled={mark.isPending}
                  onChange={(e) => { if (e.target.checked && !mark.isPending) mark.mutate() }} />
           HSE review completed
           <span className="text-xs font-normal text-neutral-500">
-            — every corrective action on this is closed; ticking it takes the review off My Actions.
+            {s.asked
+              ? '— every corrective action on this is closed; ticking it takes the review off My Actions.'
+              : '— no review is asked for; ticking it records one now.'}
           </span>
         </label>
       )}
       {s.asked && !s.may_mark && (
         <p className="text-xs text-neutral-600">Waiting for HSE's review — every corrective action on this is closed.</p>
       )}
-      {!s.asked && s.reviewed_at && (
+      {s.reviewed_at && (!s.asked || s.may_mark) && (
         <p className="flex items-center gap-1.5 text-xs text-success-700">
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-          HSE review completed{s.reviewed_by_name && ` by ${s.reviewed_by_name}`} on {formatDateTime(s.reviewed_at)}
+          {s.may_mark ? 'Last HSE review' : 'HSE review completed'}{s.reviewed_by_name && ` by ${s.reviewed_by_name}`} on {formatDateTime(s.reviewed_at)}
         </p>
       )}
       <ErrorNote error={mark.error} />

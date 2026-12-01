@@ -56,6 +56,9 @@ export interface Recommendation {
   /** Round 10, TC-11: where the work stands, from HSE's list. */
   status_item_id?: string | null
   status_label?: string | null
+  /** Round 12: HSE's verification, the last step. */
+  hse_verified_at?: string | null
+  completed_before_verification?: boolean
 }
 
 const TABS = [
@@ -556,7 +559,9 @@ const REC_FILTERS: [RecFilter, string][] = [
   ['all', 'Recommendations'],
   ['on_time', 'Closed on time'],
   ['late', 'Closed late'],
-  ['open', 'Open'],
+  // ★ UAT 19: "rename the 'open' graphic to be 'Recommendations not
+  // actioned'." Counted until HSE has verified it (recState).
+  ['open', 'Recommendations not actioned'],
   // ★ Round 10, TC-10: "on jhsc add it to the recommendations tab on the top
   // inline with the metrics" — the corrective actions raised in answer.
   ['capa', 'Corrective actions raised'],
@@ -568,15 +573,26 @@ const ACTION_OPEN = ['open', 'in_progress', 'pending_verification']
 function matches(r: Recommendation, f: RecFilter): boolean {
   switch (f) {
     case 'capa': return Boolean(r.action_status) && r.action_status !== 'cancelled'
-    case 'capa_done': return r.action_status === 'closed'
+    // ★ UAT 19: a corrective action done is still outstanding here until HSE
+    // has verified the recommendation it answers.
+    case 'capa_done': return r.action_status === 'closed' && hseDone(r)
     case 'capa_open': return ACTION_OPEN.includes(r.action_status ?? '')
+      || (r.action_status === 'closed' && !hseDone(r))
     case 'all': return true
     default: return recState(r) === f
   }
 }
 
+function hseDone(r: Recommendation): boolean {
+  return Boolean(r.hse_verified_at || r.completed_before_verification)
+}
+
 function recState(r: Recommendation): 'on_time' | 'late' | 'open' {
-  if (!r.responded_at) return 'open'
+  // ★ UAT 19: "any CAPA's or recommendations that are not verified and
+  // completed by the HSE role should still show up as open on the dashboard."
+  // Answered is not closed: closed is HSE's verification (or completed before
+  // that step existed). On time or late is still the written reply's 21 days.
+  if (!r.responded_at || !hseDone(r)) return 'open'
   if (r.reply_due_at && new Date(r.responded_at) > new Date(r.reply_due_at)) return 'late'
   return 'on_time'
 }

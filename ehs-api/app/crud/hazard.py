@@ -168,11 +168,21 @@ def _hazard_sortable():
     }
 
 
+# ★ UAT 19: the hazards the register lists unless "Include hazards that have
+# been eliminated" is ticked — and so the hazards the figures above it count.
+# One list, so a figure and the rows it opens cannot disagree.
+LIVE_STATUSES = ("open", "controlled")
+
+# What the figures call a hazard with no rating, and what the register is asked
+# for to open them.
+NOT_ASSESSED = "none"
+
+
 async def hazard_register(
     db: AsyncSession, *, search: str | None = None, status_in: list[str] | None = None,
     recorded_from: date | None = None, recorded_to: date | None = None,
     sort: str | None = None, dir: str = "asc", offset: int = 0, limit: int = 50,
-    assessed_only: bool = False,
+    assessed_only: bool = False, rating: str | None = None,
 ) -> tuple[list[Hazard], int]:
     """★ The register as a paged list (the list standard, 11-10). It was the
     latest 300 searched and paged in the browser: past 300 a hazard could not
@@ -185,6 +195,11 @@ async def hazard_register(
         conds.append(Hazard.status.in_(status_in))
     if assessed_only:
         conds.append(Hazard.risk_assessment_id.is_not(None))
+    if rating == NOT_ASSESSED:
+        # ★ UAT 19: the figure "Not assessed" opens the hazards it counted.
+        conds.append(Hazard.current_rating.is_(None))
+    elif rating:
+        conds.append(Hazard.current_rating == rating)
     start, end = day_bounds(recorded_from, recorded_to)
     if start is not None:
         conds.append(Hazard.created_at >= start)
@@ -212,6 +227,38 @@ async def get_hazard(db: AsyncSession, hazard_id: uuid.UUID) -> Hazard:
     hazard = await db.get(Hazard, hazard_id)
     if hazard is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Hazard not found")
+    return hazard
+
+
+# ★ Round 19 answer, hazards: "mark this item closed." Closed by HSE's review
+# once its corrective actions are done (services.capa_review), and read-only
+# from then on: nothing is edited, assessed or added to it until HSE reopens
+# it, with a reason.
+CLOSED = "closed"
+
+
+def ensure_open(hazard: Hazard) -> None:
+    if hazard.status == CLOSED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{hazard.hazard_no} is closed. HSE reopens it, with a reason, before it is "
+            "changed or more corrective actions are added.")
+
+
+async def reopen(db: AsyncSession, hazard: Hazard, *, reason: str,
+                 user_id: uuid.UUID) -> Hazard:
+    """Back to open, so more corrective actions can be added. The reason goes
+    on the hazard's History of changes beside the status change itself."""
+    from app.models.change_log import ChangeLogEntry
+    if hazard.status != CLOSED:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{hazard.hazard_no} is not closed")
+    hazard.status = "open"
+    db.add(ChangeLogEntry(
+        id=uuid.uuid4(), table_name="ehs_hazards", row_id=str(hazard.id),
+        row_ref=hazard.hazard_no, action="update", field="Reopened because",
+        old_value=None, new_value=reason, changed_by=user_id,
+        changed_by_name=await _name(db, user_id), changed_at=datetime.now(timezone.utc)))
+    await db.flush()
     return hazard
 
 
@@ -333,14 +380,23 @@ async def attach_assessment(
     return hazard
 
 
-async def hazard_summary(db: AsyncSession) -> list[dict]:
-    """How many hazards sit at each rating, worst first."""
-    rows = (await db.execute(
-        select(Hazard.current_rating, func.count())
-        .where(Hazard.status != "eliminated")
-        .group_by(Hazard.current_rating)
-    )).all()
-    out = [{"rating": r or "Not assessed", "count": n} for r, n in rows]
+async def hazard_summary(db: AsyncSession, *, assessed_only: bool = False) -> list[dict]:
+    """How many hazards sit at each rating, worst first.
+
+    ★ UAT 19: "on the hazard register, allow for the numbers in the dashboard
+    to be clickable and take the user to the source of the numbers." Each
+    figure opens the register narrowed to its rating, so it counts exactly what
+    the register then lists: the hazards it lists by default (LIVE_STATUSES —
+    it counted everything not eliminated, the same today, but a status added
+    later would have been counted and not listed), and for somebody who sees
+    only assessed hazards, only those (the register's Q11 rule).
+    """
+    stmt = (select(Hazard.current_rating, func.count())
+            .where(Hazard.status.in_(LIVE_STATUSES)))
+    if assessed_only:
+        stmt = stmt.where(Hazard.risk_assessment_id.is_not(None))
+    rows = (await db.execute(stmt.group_by(Hazard.current_rating))).all()
+    out = [{"rating": r or "Not assessed", "value": r or NOT_ASSESSED, "count": n} for r, n in rows]
     out.sort(key=lambda r: rating_rank(r["rating"]))
     return out
 

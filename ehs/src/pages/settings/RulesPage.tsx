@@ -20,12 +20,21 @@ interface Config {
   certificate_heading: string | null
   certificate_body: string | null
   certificate_signatory: string | null
-  lost_time_rules: { guidance?: string } | null
+  lost_time_rules: { guidance?: string; cost?: Record<string, number | string | null> } | null
   communication_retention_days: number
   supervisors_see_section_b: boolean
 }
 
 interface Template { id: string; code: string; name: string; category: string }
+
+/** The server's keys (services/incident_cost.RATES), in HSE's words. */
+const COST_RATES: [string, string][] = [
+  ['employee_wage', "Employee's wage, $ an hour"],
+  ['investigator_wage', "Investigator's wage, $ an hour"],
+  ['investigation_hours', 'Hours an investigation takes'],
+  ['office_rate', 'Office rate, $ an hour'],
+  ['office_hours', 'Office hours every incident takes'],
+]
 
 export default function RulesPage() {
   const queryClient = useQueryClient()
@@ -196,6 +205,34 @@ export default function RulesPage() {
             ...form,
             lost_time_rules: { ...(form.lost_time_rules ?? {}), guidance: e.target.value },
           })} />
+      </section>
+
+      {/* ★ UAT 19 (SF-15): "the lost-time hours and incident cost was
+          answered on the last round." HSE's numbers for the Estimated Incident
+          Cost on the dashboard: hours lost × the employee's wage, plus the
+          investigation's hours × the investigator's wage, plus the office time
+          every incident takes × the office rate. */}
+      <section className="mb-4 rounded-xl border border-neutral-200 bg-white p-4">
+        <SectionTitle className="mb-1">Estimated Incident Cost</SectionTitle>
+        <p className="mb-3 max-w-[68ch] text-xs text-neutral-500">
+          Every incident costs the investigation and the office time; a lost-time
+          injury also costs the hours lost (entered on the injury by HSE) at the
+          employee&rsquo;s wage. Until all five are set the dashboard does not estimate.
+        </p>
+        {COST_RATES.map(([key, label]) => (
+          <Row key={key} label={label}>
+            <input type="number" min={0} step="0.01" className={num}
+                   value={form.lost_time_rules?.cost?.[key] ?? ''}
+                   onChange={(e) => setForm({
+                     ...form,
+                     lost_time_rules: {
+                       ...(form.lost_time_rules ?? {}),
+                       cost: { ...(form.lost_time_rules?.cost ?? {}),
+                               [key]: e.target.value === '' ? null : Number(e.target.value) },
+                     },
+                   })} />
+          </Row>
+        ))}
       </section>
 
       {save.isError && (

@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.deps import SessionDep
 from app.core.permissions import (
+    CanManageSettings,
     CanClassifyIncident,
     CanCloseIncident,
     CanInvestigate,
@@ -159,6 +161,12 @@ async def _to_out(db, incident, user: dict) -> IncidentOut:
         e for e in await crud.load_events(db, incident.id)
     ]
     out = IncidentOut.model_validate(out.model_dump())
+    # ★ UAT 19 (SF-15): the hours lost and what they cost are HSE's — "seen
+    # only by HSE" (round 10). Off the record for everybody else, not hidden.
+    if not await has_permission(db, _user_id(user), user.get("role", ""), "ehs.settings.manage"):
+        out.extra = {k: v for k, v in (out.extra or {}).items() if k != "lost_time"}
+        out.lost_time_hours = None
+        out.cost = None
     out.needs_five_whys = await inv_crud.needs_five_whys(db, incident)
     # ★ Its own question since UAT 17 made the whys optional on a near miss.
     out.food_safety_near_miss = (incident.form_kind == "near_miss"
@@ -238,6 +246,8 @@ async def list_incidents(
         default=False, description="UAT 14: only food-safety near misses"),
     investigation_signed: bool | None = Query(
         default=None, description="UAT 15: only those whose investigation is (or is not) signed"),
+    sent_only: bool = Query(
+        default=False, description="UAT 19: drafts left out, as every dashboard figure counts"),
 ):
     # Without ehs.incident.read the register is not browsable, but a person's
     # own reports are: the list narrows rather than refusing outright.
@@ -255,7 +265,7 @@ async def list_incidents(
         actions_state=actions_state,
         investigation_outstanding_only=investigation_outstanding,
         food_safety_only=food_safety,
-        investigation_signed=investigation_signed,
+        investigation_signed=investigation_signed, sent_only=sent_only,
     )
     return [IncidentListItem.model_validate(r) for r in rows]
 
@@ -868,3 +878,61 @@ async def wsib_form7_filed(
         when=payload.filed_at or datetime.now(timezone.utc),
     )
     return await build_package(db, incident)
+
+
+# ── Lost-time hours and the Estimated Incident Cost (UAT 19, SF-15) ─────────
+
+class LostTimeIn(BaseModel):
+    """A, B and C of HSE's formula, entered on a lost-time injury."""
+
+    hours_per_shift: Decimal | None = Field(default=None, ge=0, le=24)
+    first_day_hours_missed: Decimal | None = Field(default=None, ge=0, le=24)
+    shifts_missed: Decimal | None = Field(default=None, ge=0, le=1000)
+
+
+class LostTimeOut(LostTimeIn):
+    hours_lost: Decimal | None = None
+    estimated_cost: Decimal | None = None
+    # What the cost still needs under Rules, by key; empty once it is complete.
+    rates_missing: list[str] = Field(default_factory=list)
+
+
+async def _lost_time_out(db, incident) -> LostTimeOut:
+    from app.models.config import EhsConfig
+    from app.services import incident_cost
+    entry = (incident.extra or {}).get("lost_time") or {}
+    config = await db.get(EhsConfig, 1)
+    rules = config.lost_time_rules if config else {}
+    hours = incident_cost.hours_lost(entry)
+    estimate = incident.cost if incident.cost is not None else incident_cost.estimate(
+        incident_cost.rates(rules), hours)
+    return LostTimeOut(
+        **{k: entry.get(k) for k in incident_cost.INPUTS},
+        hours_lost=hours, estimated_cost=estimate,
+        rates_missing=incident_cost.missing_rates(rules))
+
+
+@router.get("/{incident_id}/lost-time", response_model=LostTimeOut)
+async def get_lost_time(incident_id: uuid.UUID, db: SessionDep, user: CanManageSettings):  # noqa: ARG001
+    """★ UAT 19: HSE's three figures on a lost-time injury, the hours lost and
+    the Estimated Incident Cost they make (services/incident_cost.py)."""
+    return await _lost_time_out(db, await crud.get(db, incident_id))
+
+
+@router.put("/{incident_id}/lost-time", response_model=LostTimeOut)
+async def put_lost_time(
+    incident_id: uuid.UUID, payload: LostTimeIn, db: SessionDep, user: CanManageSettings,  # noqa: ARG001
+):
+    """Hours a shift (A), hours missed on the first day (B), full shifts missed
+    (C). Hours lost, B + A × C, is kept on the incident with them, so the
+    dashboard's Lost time hours adds up the same figures this shows."""
+    from app.services import incident_cost
+    incident = await crud.get(db, incident_id)
+    if incident.injury_class != "lost_time":
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Hours lost are recorded on a lost-time injury")
+    entry = {k: (str(v) if v is not None else None) for k, v in payload.model_dump().items()}
+    incident.extra = {**(incident.extra or {}), "lost_time": entry}
+    incident.lost_time_hours = incident_cost.hours_lost(entry)
+    await db.flush()
+    return await _lost_time_out(db, incident)

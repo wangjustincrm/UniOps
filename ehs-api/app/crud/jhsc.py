@@ -360,8 +360,44 @@ async def action_closed(db: AsyncSession, action_id: uuid.UUID) -> None:
     rec = (await db.execute(select(JhscRecommendation).where(
         JhscRecommendation.action_id == action_id))).scalars().first()
     if rec is not None:
-        await _move(db, rec, HSE_VERIFICATION,
-                    only_from=(BEING_REVIEWED, UNDER_REVIEW, IN_PROGRESS))
+        if await _move(db, rec, HSE_VERIFICATION,
+                       only_from=(BEING_REVIEWED, UNDER_REVIEW, IN_PROGRESS)):
+            await ask_hse_to_verify(db, rec)
+
+
+async def ask_hse_to_verify(db: AsyncSession, rec: JhscRecommendation) -> None:
+    """★ UAT 19, JHSC: "when the work is completed and validated by the worker
+    and the JHSC recommendations is waiting HSE verification, place the
+    verification step in the HSE my actions register as it currently sits and
+    waits without notification."
+
+    A task on HSE Manager's My Actions — the review task every record gets
+    when its last action closes (capa_review), which for a recommendation is
+    closed by verifying it (`hse_verify`) — raised the moment the
+    recommendation reaches Awaiting HSE verification, by its action or by
+    hand, and HSE is emailed. Safety's task types are not emailed by the Task
+    Inbox unless an admin turns them on, which is why it sat silent."""
+    from app.models.mirrors import Task
+    from app.services import capa_review
+    if await is_completed(db, rec):
+        return
+    already = (await db.execute(select(Task.id).where(
+        Task.type == task_service.TASK_REVIEW_CAPAS, Task.document_type == DOC_JHSC,
+        Task.document_id == rec.id, Task.is_completed.is_(False)).limit(1))).first()
+    if already:
+        return
+    meeting = await db.get(JhscMeeting, rec.meeting_id)
+    number = f"{meeting.meeting_no}-{rec.seq}" if meeting else f"Recommendation {rec.seq}"
+    await task_service.open_task(
+        db, task_type=task_service.TASK_REVIEW_CAPAS, doc_type=DOC_JHSC, doc_id=rec.id,
+        doc_number=number,
+        title=f"Verify JHSC recommendation {number}: the work is done",
+        assigned_role=capa_review.REVIEWER_ROLE,
+        description="The work on this JHSC recommendation is done and its corrective action "
+                    "verified. Open it and verify it in the JHSC register to complete it.")
+    await db.flush()
+    if meeting is not None:
+        await notify.jhsc_awaiting_hse_verification(db, meeting, rec)
 
 
 async def is_completed(db: AsyncSession, rec: JhscRecommendation) -> bool:  # noqa: ARG001
@@ -422,6 +458,15 @@ async def set_status(db: AsyncSession, rec: JhscRecommendation, item_id: uuid.UU
         return await hse_verify(db, rec, user_id=user_id)
     rec.status_item_id, rec.status_label = item.id, item.label
     await db.flush()
+    # ★ UAT 19: set to Awaiting HSE verification by hand, HSE is asked as when
+    # its action closes; moved back off it, the request is withdrawn.
+    if item.code == HSE_VERIFICATION:
+        await ask_hse_to_verify(db, rec)
+    else:
+        await task_service.close_tasks_for(
+            db, doc_type=DOC_JHSC, doc_id=rec.id, task_type=task_service.TASK_REVIEW_CAPAS,
+            note=f"Withdrawn: the recommendation was moved to {item.label}.")
+        await db.flush()
     return rec
 
 

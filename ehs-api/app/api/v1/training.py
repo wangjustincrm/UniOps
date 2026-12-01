@@ -112,6 +112,18 @@ async def create_course(payload: CourseIn, db: SessionDep, user: CanWriteTrainin
     return CourseOut.model_validate(await crud.create_course(db, payload))
 
 
+@router.get("/courses/{course_id}/by-position")
+async def course_by_position(
+    course_id: uuid.UUID, db: SessionDep, user: CanWriteTraining,  # noqa: ARG001
+):
+    """★ UAT 19: scheduling a session, HSE picks a position and its people who
+    still need this course are offered — before the session exists, so asked of
+    the course. See crud.needs_by_position."""
+    from app.api.v1.courses import PositionNeedOut
+    await crud.get_course(db, course_id)
+    return [PositionNeedOut.model_validate(r) for r in await crud.needs_by_position(db, course_id)]
+
+
 @router.patch("/courses/{course_id}", response_model=CourseOut)
 async def update_course(
     course_id: uuid.UUID, payload: CoursePatch, db: SessionDep, user: CanWriteTraining,  # noqa: ARG001

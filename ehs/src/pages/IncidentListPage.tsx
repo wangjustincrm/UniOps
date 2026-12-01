@@ -33,6 +33,8 @@ const DRILL_KEYS = [
   'investigation_outstanding',
   // UAT 14: the Food Safety dashboard; UAT 15, its investigation states.
   'food_safety', 'investigation_signed',
+  // UAT 19: every dashboard figure leaves drafts out.
+  'sent_only',
 ] as const
 
 export default function IncidentListPage() {

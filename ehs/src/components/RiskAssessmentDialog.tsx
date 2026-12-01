@@ -20,6 +20,9 @@ import { VocabularyMultiSelect, VocabularySelect } from '@/components/Vocabulary
 interface Likelihood {
   code: string; label: string; qualitative: string | null
   frequency: string | null; ratings: Record<string, string>
+  /** ★ UAT 19: shown in place of the letter — 0 Virtually impossible, 1 Only
+   *  slightly possible … The letter is still what is saved. */
+  number?: number
 }
 interface Severity {
   level: number; people: string | null; downtime: string | null
@@ -242,7 +245,7 @@ function Scoring({ title, judged, matrix, likelihood, severity, onLikelihood, on
                     likelihood === l.code
                       ? 'border-primary-300 bg-primary-50 text-primary-800'
                       : 'border-neutral-200 bg-white text-neutral-700'}`}>
-            <span className="w-5 font-mono text-xs">{l.code}</span>
+            <span className="w-5 font-mono text-xs">{l.number ?? l.code}</span>
             <span className="min-w-0 flex-1">{l.label}</span>
             <span className="text-xs text-neutral-500">{l.qualitative}</span>
           </button>

@@ -37,6 +37,8 @@ EVERY_EMAIL = {
     "feedback_left", "feedback_answered", "work_reassigned",
     # ★ UAT 18: Report usage on a fire extinguisher or eye wash station.
     "safety_equipment_used",
+    # ★ UAT 19: a JHSC recommendation waiting for HSE's verification.
+    "jhsc_hse_verification",
 }
 
 
@@ -65,7 +67,11 @@ async def test_a_new_incident_email_in_hse_words(test_engine, db_session, hse_ma
     assert len(got) == 1, got
     m = got[0]
     no = (await hse.get(f"/api/v1/incidents/{iid}")).json()["incident_no"]
-    assert m.subject == f"New First Aid Injury: {no}"
+    # ★ UAT 19: the incident category in the subject, and the category in the
+    # body, added where HSE's wording leaves them out ({kind} it already has).
+    assert m.subject == f"New First Aid Injury: {no} — First Aid Injury"
+    assert m.body_text.startswith("Incident category: First Aid Injury\n\nA First Aid Injury was reported")
+    assert "What kind of incident was this" not in m.body_text
     assert "Title: Slipped by the dryer" in m.body_text
     assert "Ministry:" not in m.body_text          # empty → the line is left out
     assert "Please review it today." in m.body_text  # a line with no placeholder stays
@@ -75,8 +81,12 @@ async def test_a_new_incident_email_in_hse_words(test_engine, db_session, hse_ma
 async def test_the_default_new_incident_email_is_unchanged(test_engine, db_session, hse_manager):
     _, iid = await _report(test_engine, db_session, anonymous=False)
     m = (await _mails(db_session, "incident_reported", iid))[0]
-    no = m.subject.removeprefix("Safety incident ")
+    # ★ UAT 19: the category in the subject, the kind and the category in the body.
+    no = m.subject.removeprefix("Safety incident ").removesuffix(" — First Aid Injury")
+    assert m.subject == f"Safety incident {no} — First Aid Injury"
     assert m.body_text.startswith(f"{no} was reported at ")
+    assert ("What kind of incident was this: First Aid Injury\n"
+            "Incident category: First Aid Injury") in m.body_text
     assert "Wet floor, no sign." in m.body_text
     assert "Recorded as: first aid." in m.body_text
 

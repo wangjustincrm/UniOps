@@ -330,8 +330,12 @@ async def submit(
     await db.flush()
 
     # A failed check with nobody assigned to it is how a known hazard stays a
-    # known hazard. Owner is whoever submitted, because they are on the spot and
-    # HSE reassigns from the action itself.
+    # known hazard. ★ UAT 19, TC-06: "a failed inspection ... does not put a
+    # corrective action on the HSE my actions dashboard." The owner was whoever
+    # submitted — usually the worker doing the round, who cannot verify it and
+    # whose list HSE does not see. HSE owns it (`asset.hse_action_owner`) and
+    # reassigns from the action itself; the submitter only when nobody holds an
+    # HSE role.
     # ★ A form filled in for a piece of equipment records that item's check,
     # and the form's own fail conditions decide whether it passed. Round 4:
     # "there should be a pass of fail criteria set to ensure the item is
@@ -355,6 +359,10 @@ async def submit(
 
     if raise_actions:
         due = plant_today() + timedelta(days=FAILURE_DUE_DAYS)
+        owner_id = user_id
+        if any(not a.action_id for a in failures):
+            from app.crud.asset import failed_check_owner
+            owner_id = await failed_check_owner(db, fallback=user_id)
         for a in failures:
             if a.action_id:
                 continue
@@ -367,7 +375,7 @@ async def submit(
                     + (f" at {submission.location_path}" if submission.location_path else "")
                 ),
                 priority="high",
-                owner_id=user_id,
+                owner_id=owner_id,
                 due_date=due,
                 location_id=submission.location_id,
                 department_id=submission.department_id,

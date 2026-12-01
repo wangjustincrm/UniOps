@@ -18,6 +18,7 @@ import { ehsRoutes } from '@/app/routes'
 import { Check, Plus, QrCode, Trash2, X } from 'lucide-react'
 import { api, errorCode } from '@/lib/api'
 import QrPanel from '@/components/QrPanel'
+import AddByPosition from '@/components/AddByPosition'
 import MaterialsList from '@/components/MaterialsList'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -389,10 +390,14 @@ function RosterPanel({
   // draft only holds what this pass has touched.
   useEffect(() => { setMarks({}) }, [session.id])
 
+  const queryClient = useQueryClient()
   const add = useMutation({
-    mutationFn: (userId: string) =>
-      api.post(`/api/v1/course-sessions/${session.id}/roster`, { user_ids: [userId] }),
-    onSuccess: () => { setPerson(EMPTY_PERSON); onChanged() },
+    mutationFn: (userIds: string[]) =>
+      api.post(`/api/v1/course-sessions/${session.id}/roster`, { user_ids: userIds }),
+    onSuccess: () => {
+      setPerson(EMPTY_PERSON); onChanged()
+      void queryClient.invalidateQueries({ queryKey: ['by-position'] })
+    },
   })
   const remove = useMutation({
     mutationFn: (enrolmentId: string) =>
@@ -439,12 +444,19 @@ function RosterPanel({
               </div>
               <button type="button" className={primaryButton}
                       disabled={!person.userId || add.isPending}
-                      onClick={() => { if (person.userId && !add.isPending) add.mutate(person.userId) }}>
+                      onClick={() => { if (person.userId && !add.isPending) add.mutate([person.userId]) }}>
                 <Plus className="h-4 w-4" aria-hidden />
                 Add
               </button>
             </div>
           </Field>
+          <div className="mt-3 border-t border-neutral-100 pt-3">
+            <AddByPosition url={`/api/v1/course-sessions/${session.id}/by-position`}
+                           already={roster.map((e) => e.user_id).filter((x): x is string => Boolean(x))}
+                           busy={add.isPending}
+                           addLabel={(n) => add.isPending ? 'Adding…' : `Add ${n} to the roster`}
+                           onAdd={(people) => add.mutate(people.map((p) => p.user_id))} />
+          </div>
           <ErrorNote error={add.error} />
         </Card>
       )}

@@ -95,7 +95,17 @@ ENTITIES: tuple[Entity, ...] = (
            where=("status <> 'draft'",),
            ref="t.incident_no", title="t.title", path="/incidents/{id}"),
     Entity("action", "Corrective actions", "ehs_actions", "created_at",
-           ("status", "priority", "owner", "month"),
+           ("status", "priority", "owner", "source", "month"),
+           ref="t.action_no", title="t.title", path="/actions/{id}",
+           records_permission="ehs.action.read"),
+    # ★ UAT 19: "every bar on the bar graphs on the dashboard should be
+    # clickable to allow for us to click on the data and see the records." The
+    # dashboard's Closed bars count corrective actions by the month they were
+    # closed, closed meaning closed (services/dashboard.capa_by_month) — dated
+    # by closed_at, not by when they were raised, so a slice of its own.
+    Entity("action_closed", "Corrective actions closed", "ehs_actions", "closed_at",
+           ("priority", "owner", "source", "month"),
+           where=("status = 'closed'",),
            ref="t.action_no", title="t.title", path="/actions/{id}",
            records_permission="ehs.action.read"),
     # ★ Round 5: the register was rewritten into incidents and its screen
@@ -258,6 +268,12 @@ DIMENSIONS: dict[str, Dimension] = {
         "in_service", "In service", "is_active::text",
         labels={"true": "In service", "false": "Retired"}),
     "priority": Dimension("priority", "Priority", "priority"),
+    # ★ UAT 19: what a corrective action was raised on — the hazard assessments
+    # chart counts the ones raised on a hazard.
+    "source": Dimension("source", "Raised on", "source_type",
+                        labels={"incident": "Incident", "hazard": "Hazard", "inspection": "Inspection",
+                                "jhsc": "JHSC", "drill": "Drill", "feedback": "Feedback",
+                                "asset": "Safety equipment"}),
     "rating": Dimension("rating", "Risk rating", "rating"),
     "owner": Dimension("owner", "Owner", "owner_name"),
     "course": Dimension("course", "Course", "course_label"),

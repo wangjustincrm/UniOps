@@ -106,8 +106,31 @@ async def retire_position(db: AsyncSession, position: JobPosition) -> JobPositio
     People hold it historically and the gap report reads those assignments;
     deleting would take that history with it and silently change what past
     compliance looked like.
+
+    ★ UAT 19: "when there are no staff in a position, allow that position to be
+    retired and remove it from the list of positions." Only then: somebody still
+    in it (or put in it from a later date) would keep needing its training while
+    the position itself had gone from every list, and nobody could see why.
     """
+    today = plant_today()
+    rows = list((await db.execute(
+        select(WorkerPosition).where(WorkerPosition.position_id == position.id))).scalars())
+    still = [r for r in rows if r.effective_to is None or r.effective_to > today]
+    if still:
+        n = len(still)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{n} {'person holds' if n == 1 else 'people hold'} {position.name}. "
+            "Take them off it first; a position can be retired once nobody is in it.")
     position.is_active = False
+    await db.flush()
+    return position
+
+
+async def restore_position(db: AsyncSession, position: JobPosition) -> JobPosition:
+    """★ UAT 19: a retired position put back on the list, as it was — its
+    requirements were kept with it."""
+    position.is_active = True
     await db.flush()
     return position
 
@@ -206,7 +229,14 @@ async def assign(
     db: AsyncSession, *, position_id: uuid.UUID, user_id: uuid.UUID,
     effective_from: date | None = None,
 ) -> WorkerPosition:
-    await get_position(db, position_id)
+    position = await get_position(db, position_id)
+    if not position.is_active:
+        # ★ UAT 19: a retired position is off every list; putting somebody in
+        # it would make its training required of them from a position nobody
+        # can see. It is restored first.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{position.name} has been retired. Restore it before putting anybody in it.")
     if await db.get(User, user_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such person")
 

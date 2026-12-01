@@ -311,6 +311,10 @@ class RecommendationOut(BaseModel):
     reviewed_by_name: str | None = None
     hse_verified_at: datetime | None = None
     hse_verified_by_name: str | None = None
+    # Completed before HSE's verification step existed (0097) — done, as a
+    # verified one is (crud.is_completed). ★ UAT 19: the recommendations tab
+    # counts one open until it is one or the other.
+    completed_before_verification: bool = False
     # Round 9: when the reply is due, so the list can say which were answered
     # on time and which late.
     reply_due_at: datetime | None = None

@@ -63,7 +63,7 @@ export interface Hazard {
   /** Kirk, round 12: "last revised on". An edit, not an assessment. */
   revised_at?: string | null; revised_by_name?: string | null
 }
-interface RatingCount { rating: string; count: number }
+interface RatingCount { rating: string; value: string; count: number }
 
 /** The kinds a hazard is, old single-kind hazards included. */
 export function hazardKinds(h: Hazard): string[] {
@@ -103,7 +103,8 @@ export default function HazardsPage() {
   // can take, and it is not something the next assessor can disagree with.
   const [scoringFor, setScoringFor] = useState<string | null>(null)
   const [assessing, setAssessing] = useState<Hazard | null>(null)
-  const [showEliminated, setShowEliminated] = useState(false)
+  const [params] = useSearchParams()
+  const [showEliminated, setShowEliminated] = useState(params.get('eliminated') === 'include')
 
   // ★ The list standard (10-29, extended to Safety 11-10): the register was
   // the latest 300, searched and paged in the browser, so past 300 a hazard
@@ -118,15 +119,31 @@ export default function HazardsPage() {
     if (key === 'risk' && sort?.key !== 'risk') { setSort({ key, dir: 'desc' }); setPage(1) }
     else sortBy(key)
   }
-  const [params] = useSearchParams()
   // `?q=` still lands an old link on its row; links now go to /hazards/:id.
   const [query, setQuery] = useState(params.get('q') ?? '')
   const search = useDebounced(query.trim())
-  const dateFilter = useDateFilter(() => setPage(1))
+  // ★ UAT 19: a figure opens this register narrowed to what it counted — a
+  // rating from the figures above it, or the hazards recorded in a month from
+  // the dashboard's chart. Read from the link, and followed when the link
+  // changes: this tab stays mounted, so a second figure opened later arrives
+  // as a new address, not a new page.
+  const dateFilter = useDateFilter(() => setPage(1), {
+    from: params.get('recorded_from'), to: params.get('recorded_to'),
+  })
   const { from, to } = dateFilter.range
+  const [rating, setRating] = useState<string | null>(params.get('rating'))
+  const cameFrom = params.get('via')
+  const linked = `${params.get('rating') ?? ''}|${params.get('eliminated') ?? ''}`
+  const [lastLinked, setLastLinked] = useState(linked)
+  if (linked !== lastLinked) {
+    setLastLinked(linked)
+    setRating(params.get('rating'))
+    setShowEliminated(params.get('eliminated') === 'include')
+    setPage(1)
+  }
 
   const hazards = useQuery({
-    queryKey: ['hazards', 'register', showEliminated, search, from, to, sort, page, pageSize],
+    queryKey: ['hazards', 'register', showEliminated, search, from, to, rating, sort, page, pageSize],
     queryFn: () => {
       const qs = new URLSearchParams({
         limit: String(pageSize), offset: String((page - 1) * pageSize), ...sortParams(sort) })
@@ -134,6 +151,7 @@ export default function HazardsPage() {
       if (search) qs.set('search', search)
       if (from) qs.set('recorded_from', from)
       if (to) qs.set('recorded_to', to)
+      if (rating) qs.set('rating', rating)
       return api.get<{ items: Hazard[]; total: number }>(`/api/v1/hazards/register?${qs}`)
     },
     placeholderData: (prev) => prev,
@@ -144,7 +162,8 @@ export default function HazardsPage() {
   })
   const rows = hazards.data?.items ?? []
   const total = hazards.data?.total ?? 0
-  const narrowed = Boolean(search || from || to)
+  const narrowed = Boolean(search || from || to || rating)
+  const ratingLabel = summary.data?.find((r) => r.value === rating)?.rating ?? rating
 
   return (
     <div className="p-4">
@@ -158,18 +177,48 @@ export default function HazardsPage() {
         )}
       </PageHeader>
 
+      {/* ★ UAT 19: "allow for the numbers in the dashboard to be clickable
+          and take the user to the source of the numbers." Each figure narrows
+          the register below to the hazards it counted (the ones listed
+          without eliminated ones); opened again, it lets go. */}
       {(summary.data?.length ?? 0) > 0 && (
         <ul className="mb-4 flex flex-wrap gap-2">
-          {summary.data?.map((r) => (
-            <li key={r.rating}
-                className="rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5">
-              <p className="text-xs capitalize text-neutral-500">{r.rating}</p>
-              <p className="font-mono text-lg font-bold tabular-nums text-neutral-900">
-                {r.count}
-              </p>
-            </li>
-          ))}
+          {summary.data?.map((r) => {
+            const on = rating === r.value
+            return (
+              <li key={r.rating}>
+                <button type="button" aria-pressed={on}
+                        title={on ? 'Show every rating again' : `Show the ${r.count} ${r.rating.toLowerCase()} hazards`}
+                        onClick={() => {
+                          setRating(on ? null : r.value)
+                          if (!on) setShowEliminated(false)
+                          setPage(1)
+                        }}
+                        className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 ${
+                          on ? 'border-primary-400 bg-primary-50' : 'border-neutral-200 bg-white hover:bg-neutral-50'}`}>
+                  <p className="text-xs capitalize text-neutral-500">{r.rating}</p>
+                  <p className="font-mono text-lg font-bold tabular-nums text-neutral-900 underline decoration-transparent underline-offset-2 hover:decoration-current">
+                    {r.count}
+                  </p>
+                </button>
+              </li>
+            )
+          })}
         </ul>
+      )}
+
+      {(rating || cameFrom) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-primary-50 px-3 py-2">
+          <p className="min-w-0 flex-1 text-xs text-primary-900">
+            Showing {cameFrom ?? 'hazards'}
+            {rating && <> rated <span className="capitalize">{ratingLabel}</span></>}
+            {hazards.data && <> — {total} {total === 1 ? 'hazard' : 'hazards'}</>}.
+          </p>
+          <Link to="/hazards" onClick={() => setRating(null)}
+                className="shrink-0 text-xs font-semibold text-primary-700 underline">
+            Show the whole register
+          </Link>
+        </div>
       )}
 
       {creating && <HazardForm onClose={() => setCreating(false)} />}
@@ -185,7 +234,9 @@ export default function HazardsPage() {
       <label className="mb-3 flex items-center gap-2 text-xs text-neutral-600">
         <input type="checkbox" checked={showEliminated}
                onChange={(e) => { setShowEliminated(e.target.checked); setPage(1) }} />
-        Include hazards that have been eliminated
+        {/* ★ Round 19: closed (HSE reviewed, every action done) is left out
+            with eliminated, as both are dealt with. */}
+        Include hazards that have been eliminated or closed
       </label>
 
       <SearchBox value={query} onChange={(v) => { setQuery(v); setPage(1) }}
@@ -322,14 +373,20 @@ function HazardRow({ h, mayWrite, scoring, onScoring, onEdit, onAssess }: {
                       className="text-xs font-semibold text-neutral-500 hover:text-neutral-900 hover:underline">
                 Scoring
               </button>
-              <button type="button" onClick={onEdit}
-                      className="text-xs font-semibold text-neutral-500 hover:text-neutral-900 hover:underline">
-                Edit
-              </button>
-              <button type="button" onClick={onAssess}
-                      className="whitespace-nowrap text-xs font-semibold text-primary-700 hover:underline">
-                {h.current_rating ? 'Reassess' : 'Assess the risk'}
-              </button>
+              {/* ★ Round 19: a closed hazard is read-only until HSE reopens it
+                  on its own page. */}
+              {h.status !== 'closed' && (
+                <>
+                  <button type="button" onClick={onEdit}
+                          className="text-xs font-semibold text-neutral-500 hover:text-neutral-900 hover:underline">
+                    Edit
+                  </button>
+                  <button type="button" onClick={onAssess}
+                          className="whitespace-nowrap text-xs font-semibold text-primary-700 hover:underline">
+                    {h.current_rating ? 'Reassess' : 'Assess the risk'}
+                  </button>
+                </>
+              )}
             </span>
           </td>
         )}

@@ -320,7 +320,14 @@ async def statutory_escalated(db: AsyncSession, deadline, *, overdue: bool) -> N
     if not people:
         return
 
+    kind = category = ""
+    if deadline.source_type == "incident":
+        from app.models.incident import Incident
+        incident = await db.get(Incident, deadline.source_id)
+        if incident is not None:
+            kind, category = _incident_kind_and_category(incident)
     subject, body = await email_templates.compose(db, "statutory_escalation", {
+        "kind": kind, "category": category,
         "state": "OVERDUE" if overdue else "Due soon",
         "what": deadline.kind.replace("_", " "),
         "record": deadline.source_ref or "a Safety record",
@@ -343,6 +350,17 @@ async def statutory_escalated(db: AsyncSession, deadline, *, overdue: bool) -> N
 
 # ── Corrective actions ───────────────────────────────────────────────────────
 
+async def _incident_of(db: AsyncSession, action, *, cause=None):
+    """The incident an action was raised on, if it was. Found by its id,
+    directly or through the cause — not by the source_type sent (round 7): an
+    id that is not an incident's finds nothing."""
+    from app.models.incident import Cause, Incident
+    if cause is None and action.cause_id:
+        cause = await db.get(Cause, action.cause_id)
+    incident_id = cause.incident_id if cause and cause.incident_id else action.source_id
+    return await db.get(Incident, incident_id) if incident_id else None
+
+
 async def action_assigned(
     db: AsyncSession, action, *, previous_owner_id: uuid.UUID | None = None,
     reason: str | None = None, by_name: str | None = None,
@@ -362,7 +380,7 @@ async def action_assigned(
     putting them on the mail, or naming them in it, undoes the anonymity they
     asked for. On anything else it is whoever raised the action (D13).
     """
-    from app.models.incident import Cause, Incident
+    from app.models.incident import Cause
 
     cfg = await _config(db)
     rule = (cfg.action_assigned_notify if cfg else None) or {}
@@ -371,10 +389,7 @@ async def action_assigned(
         return
 
     cause = await db.get(Cause, action.cause_id) if action.cause_id else None
-    # Found by its id, directly or through the cause — not by the source_type
-    # sent (round 7): an id that is not an incident's finds nothing.
-    incident_id = cause.incident_id if cause and cause.incident_id else action.source_id
-    incident = await db.get(Incident, incident_id) if incident_id else None
+    incident = await _incident_of(db, action, cause=cause)
 
     ids: list[uuid.UUID] = [owner.id]
     ids += [uuid.UUID(str(i)) for i in rule.get("people") or []]
@@ -427,6 +442,7 @@ _SOURCE_PATHS = {
 def _action_values(action, *, owner_name: str | None, incident=None, cause=None) -> tuple[dict, dict]:
     """What an action email can say, and which of it links where."""
     source_no = incident.incident_no if incident is not None else (action.source_ref or "")
+    kind, category = _incident_kind_and_category(incident) if incident is not None else ("", "")
     values = {
         "owner_name": owner_name or "the owner",
         "action_no": action.action_no,
@@ -437,6 +453,9 @@ def _action_values(action, *, owner_name: str | None, incident=None, cause=None)
         "due_date": action.due_date.strftime("%-d %B %Y") if action.due_date else "—",
         "location": (incident.location_path or "").replace("/", " › ") if incident is not None else "",
         "cause": cause.label if cause is not None else "—",
+        # ★ UAT 19: on an action raised from an incident (empty otherwise).
+        "kind": kind,
+        "category": category,
     }
     links = {action.action_no: mail.module_link(f"/actions/{action.id}")}
     if incident is not None:
@@ -446,15 +465,39 @@ def _action_values(action, *, owner_name: str | None, incident=None, cause=None)
     return values, links
 
 
-def _incident_values(incident) -> tuple[dict, dict]:
-    """What an incident email can say, and its number as a link (UAT 14)."""
-    from app.services import incident_type, statutory
+# The three report forms, as the report names them (IncidentReportPage).
+_FORM_LABELS = {"medical": "Someone was hurt", "equipment": "Equipment was involved",
+                "near_miss": "Near miss or good catch"}
+
+
+def _incident_kind_and_category(incident) -> tuple[str, str]:
+    """The answer to "What kind of incident was this?", and the incident's
+    category.
+
+    ★ UAT 19: "all email communications should include the incident category
+    in the subject and the 'What kind of incident was this' and the incident
+    category in the body of the email." The category as the reports read it
+    (services.reporting, UAT 13: "Every type of incident has a category"): the
+    category its type carries (Food Safety, Environmental…), else the type
+    itself; the form it was reported on when it has no type at all."""
+    from app.services import incident_type
     code = (incident.extra or {}).get("incident_type")
     t = incident_type.BY_CODE.get(code) if code else None
+    kind = (t.label.split(" — ")[0] if t else (incident.extra or {}).get("incident_type_label")) or ""
+    category = (getattr(incident, "category_label", None) or kind
+                or _FORM_LABELS.get(incident.form_kind or "", ""))
+    return kind, category
+
+
+def _incident_values(incident) -> tuple[dict, dict]:
+    """What an incident email can say, and its number as a link (UAT 14)."""
+    from app.services import statutory
+    kind, category = _incident_kind_and_category(incident)
     at = incident.occurred_at
     values = {
         "incident_no": incident.incident_no,
-        "kind": (t.label.split(" — ")[0] if t else (incident.extra or {}).get("incident_type_label")) or "",
+        "kind": kind,
+        "category": category,
         "title": incident.title or "",
         "where": (incident.location_path or "the plant"),
         "occurred_at": (at.astimezone(statutory.ONTARIO).strftime("%-d %B %Y, %H:%M") if at else ""),
@@ -487,7 +530,8 @@ async def action_escalated(
     if not people:
         return
 
-    values, links = _action_values(action, owner_name=action.owner_name or "unassigned")
+    values, links = _action_values(action, owner_name=action.owner_name or "unassigned",
+                                   incident=await _incident_of(db, action))
     values["days_late"] = str(days_late)
     subject, body = await email_templates.compose(db, "action_escalation", values)
     await mail.queue(
@@ -854,6 +898,30 @@ async def jhsc_recommendation_answered(db: AsyncSession, meeting, recommendation
         doc_id=recommendation.id,
         template_key="jhsc_recommendation_answered",
         link=mail.module_link(f"/jhsc/recommendations/{recommendation.id}"),
+        link_label="Open the recommendation",
+    )
+
+
+async def jhsc_awaiting_hse_verification(db: AsyncSession, meeting, recommendation) -> None:
+    """★ UAT 19: a recommendation waiting for HSE's verification "sits and
+    waits without notification". HSE Manager — whose My Actions now carries
+    the verification (crud.jhsc.ask_hse_to_verify) — is emailed with it."""
+    from app.services.capa_review import REVIEWER_ROLE
+    people = await mail.recipients(db, [u.id for u in await by_roles(db, (REVIEWER_ROLE,))])
+    if not people:
+        return
+    values = _recommendation_values(meeting, recommendation)
+    values["answered_by"] = getattr(recommendation, "responded_by_name", None) or ""
+    subject, body = await email_templates.compose(db, "jhsc_hse_verification", values)
+    await mail.queue(
+        db,
+        to=[u.email for u in people],
+        subject=subject,
+        body=body,
+        doc_type=task_service.DOC_JHSC,
+        doc_id=recommendation.id,
+        template_key="jhsc_hse_verification",
+        link=mail.module_link(f"/jhsc?rec={recommendation.id}"),
         link_label="Open the recommendation",
     )
 

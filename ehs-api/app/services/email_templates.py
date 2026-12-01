@@ -47,7 +47,21 @@ class Template:
     group: str = "Corrective actions"
     # The placeholders whose value becomes a link to the record in the email.
     linked: tuple[str, ...] = ()
+    # ★ UAT 19: an email about an incident, or about an action raised on one —
+    # it carries the incident's category in the subject and the kind and the
+    # category in the body, whatever wording it is sent in (`with_incident`).
+    incident_fields: bool = False
 
+
+# ★ UAT 19: "all email communications should include the incident category in
+# the subject and the 'What kind of incident was this' and the incident
+# category in the body of the email."
+_INCIDENT_FIELDS = {
+    "kind": "What kind of incident was this — as the reporter picked it",
+    "category": "The incident category (its type's category, else its type)",
+}
+KIND_LINE = "What kind of incident was this: {kind}"
+CATEGORY_LINE = "Incident category: {category}"
 
 _ACTION = {
     "owner_name": "Who owns it now",
@@ -59,6 +73,7 @@ _ACTION = {
     "due_date": "The due date",
     "location": "Where the incident happened",
     "cause": "The cause it addresses",
+    **{k: v + " — when raised on an incident" for k, v in _INCIDENT_FIELDS.items()},
 }
 _ACTION_SAMPLE = {
     "owner_name": "Dario Okafor", "action_no": "ACT-2026-0142", "source_no": "INC-2026-0134",
@@ -66,11 +81,13 @@ _ACTION_SAMPLE = {
     "detail": "Order the guard from the OEM and fit it before the line restarts.",
     "due_date": "20 November 2026", "location": "Production › 104 – Packaging › Line 1",
     "cause": "Guard removed for cleaning and not refitted",
+    "kind": "First Aid Injury", "category": "First Aid Injury",
 }
 _ACTION_LINKED = ("action_no", "source_no")
 
 _INCIDENT_SAMPLE = {
-    "incident_no": "INC-2026-0134", "kind": "First Aid Injury", "title": "Cut on the left hand at the capping head",
+    "incident_no": "INC-2026-0134", "kind": "First Aid Injury", "category": "First Aid Injury",
+    "title": "Cut on the left hand at the capping head",
     "where": "Production › 104 – Packaging › Line 1", "occurred_at": "16 November 2026, 09:40",
 }
 
@@ -82,15 +99,16 @@ _MORE: tuple[Template, ...] = (
         "HSE and the people under Settings → Who is told for that kind of incident, the area's owner, "
         "and the reporter and their supervisor where ticked",
         "When an incident is submitted",
-        "Safety incident {incident_no}",
+        "Safety incident {incident_no} — {category}",
         "{incident_no} was reported at {where}.\n\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "{description}\n\n"
         "{area_owner_note}\n\n"
         "{copied_note}\n\n"
         "{ministry_note}\n\n"
         "Recorded as: {injury_class}.",
         {"incident_no": "The incident's number (a link in the email)",
-         "kind": "What kind of incident it is", "title": "Its title",
+         **_INCIDENT_FIELDS, "title": "Its title",
          "where": "Where it happened (“the plant” when no place was given)",
          "occurred_at": "When it happened",
          "reported_by": "Who reported it (“Anonymous” when they asked not to be named)",
@@ -104,13 +122,14 @@ _MORE: tuple[Template, ...] = (
          "area_owner_note": "Ken Boucher is copied as the area owner for Production/104 – Packaging.",
          "copied_note": "Copied to the reporter and their supervisor.",
          "ministry_note": "", "injury_class": "first aid"},
-        group="Incidents", linked=("incident_no",)),
+        group="Incidents", linked=("incident_no",), incident_fields=True),
     Template(
         "incident_status", "An incident's status changes",
         "The people under Settings → Who is told for that change, and the reporter and their supervisor where ticked",
         "When an investigation starts, HSE reviews it, it is closed or reopened, or its kind is changed",
-        "Safety incident {incident_no}: {change}",
+        "Safety incident {incident_no} — {category}: {change}",
         "{incident_no} — {change}{by}.\n\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "{detail}\n\n"
         "{title}\n"
         "Where: {where}\n\n"
@@ -121,24 +140,27 @@ _MORE: tuple[Template, ...] = (
          "by": "“ by ” and who made the change, when known",
          "detail": "What changed, where there is more to say (the old and new kind, say)",
          "title": "The incident's title", "where": "Where it happened",
-         "kind": "What kind of incident it is", "occurred_at": "When it happened",
+         **_INCIDENT_FIELDS, "occurred_at": "When it happened",
          "copied_note": "“Copied to the reporter and their supervisor, as Settings → Who is told asks.” — when they are"},
         {**_INCIDENT_SAMPLE, "change": "closed", "by": " by Marie Tremblay", "detail": "",
          "copied_note": "Copied to the reporter, as Settings → Who is told asks."},
-        group="Incidents", linked=("incident_no",)),
+        group="Incidents", linked=("incident_no",), incident_fields=True),
     Template(
         "statutory_escalation", "A legal deadline is close or has passed",
         "HSE",
         "As a Ministry, WSIB or JHSC deadline comes close, and again when it passes",
         "{state}: {what} — {record}",
         "The {what} deadline for {record} {when}.\n\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "{regulation}. Due {due}.",
         {"state": "“Due soon” or “OVERDUE”", "what": "Which deadline (MOL report, WSIB Form 7…)",
          "record": "The record it is for", "when": "“is approaching” or “has passed”",
-         "regulation": "The regulation that sets it", "due": "When it is due"},
+         "regulation": "The regulation that sets it", "due": "When it is due",
+         **{k: v + " — when the deadline is an incident's" for k, v in _INCIDENT_FIELDS.items()}},
         {"state": "Due soon", "what": "mol report", "record": "INC-2026-0134",
-         "when": "is approaching", "regulation": "OHSA s.51(1)", "due": "2026-11-18T09:40"},
-        group="Incidents", linked=("record",)),
+         "when": "is approaching", "regulation": "OHSA s.51(1)", "due": "2026-11-18T09:40",
+         "kind": "Unconscious", "category": "Unconscious"},
+        group="Incidents", linked=("record",), incident_fields=True),
     Template(
         "feedback_left", "Somebody leaves feedback",
         "HSE",
@@ -222,6 +244,26 @@ _MORE: tuple[Template, ...] = (
          "action_due": "2026-11-30", "action_priority": "high", "action_no": "ACT-2026-0142",
          "response": ""},
         group="JHSC", linked=("action_no",)),
+    # ★ UAT 19: "the JHSC recommendations is waiting HSE verification ... it
+    # currently sits and waits without notification."
+    Template(
+        "jhsc_hse_verification", "A JHSC recommendation awaits HSE verification",
+        "HSE Manager",
+        "When the work on a recommendation is done and its corrective action verified, "
+        "or it is set to Awaiting HSE verification by hand",
+        "JHSC recommendation {meeting_no} #{seq} — awaiting HSE verification",
+        "Where: {where}\n\n"
+        "{recommendation}\n\n"
+        "Answered by {answered_by}.\n\n"
+        "The work is done and its corrective action has been verified. Verify the "
+        "recommendation in the JHSC register to complete it; it is on your My Actions.",
+        {"meeting_no": "The meeting's number", "seq": "The recommendation's number in the meeting",
+         "where": "Where it is about, when given", "recommendation": "What the committee recommended",
+         "answered_by": "Who answered it"},
+        {"meeting_no": "JHSC-2026-0011", "seq": "2", "where": "Production › 104 – Packaging",
+         "recommendation": "Fit an interlocked guard to the capping head on Line 1.",
+         "answered_by": "Marie Tremblay"},
+        group="JHSC"),
     Template(
         "jhsc_minutes", "JHSC minutes are published",
         "The committee's members and HSE",
@@ -292,13 +334,14 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         "A corrective action has been assigned to you.\n\n"
         "Corrective action: {action_no}\n"
         "Raised on: {source_no}\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n"
         "Priority: {priority}\n"
         "Due: {due_date}\n\n"
         "What will be done:\n{title}\n\n"
         "Detail:\n{detail}\n\n"
         "The cause it addresses: {cause}\n\n"
         "Please complete it by the due date and record your progress in Safety.",
-        _ACTION, _ACTION_SAMPLE, linked=_ACTION_LINKED),
+        _ACTION, _ACTION_SAMPLE, linked=_ACTION_LINKED, incident_fields=True),
     Template(
         "action_reassigned", "A corrective action is reassigned",
         "The new owner, the previous owner, and whoever Who is told adds",
@@ -309,6 +352,7 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         "by {reassigned_by}.\n"
         "Reason: {reason}\n\n"
         "Raised on: {source_no}\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n"
         "Priority: {priority}\n"
         "Due: {due_date}\n\n"
         "What will be done:\n{title}\n\n"
@@ -316,19 +360,21 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         {**_ACTION, "previous_owner": "Who had it before", "reassigned_by": "Who reassigned it",
          "reason": "Why it was moved"},
         {**_ACTION_SAMPLE, "previous_owner": "Priya Raman", "reassigned_by": "Marie Tremblay",
-         "reason": "Priya is on leave until December"}, linked=_ACTION_LINKED),
+         "reason": "Priya is on leave until December"}, linked=_ACTION_LINKED,
+        incident_fields=True),
     Template(
         "action_escalation", "A corrective action is overdue",
         "Its owner and their supervisor; the HSE Manager at the last step",
         "When a corrective action passes the overdue steps under Settings → Rules",
         "Overdue {days_late} days: corrective action {action_no}",
         "Corrective action {action_no} was due on {due_date} and is still open.\n\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "Owner: {owner_name}\n"
         "Priority: {priority}\n\n"
         "What will be done:\n{title}\n\n"
         "Detail:\n{detail}",
         {**_ACTION, "days_late": "How many days overdue it is"},
-        {**_ACTION_SAMPLE, "days_late": "7"}, linked=_ACTION_LINKED),
+        {**_ACTION_SAMPLE, "days_late": "7"}, linked=_ACTION_LINKED, incident_fields=True),
     Template(
         "toolbox_chase", "A toolbox talk is still to deliver",
         "The person the talk was handed to",
@@ -488,8 +534,32 @@ async def wording(db: AsyncSession, key: str) -> tuple[str, str]:
     return subject, body
 
 
+def with_incident(subject: str, body: str) -> tuple[str, str]:
+    """★ UAT 19: the incident's category in the subject, and the kind and the
+    category in the body, in whatever wording the email is sent in. HSE's own
+    wording saved before this (Settings → Email wording) does not name them —
+    five of these emails were reworded on the dev system — so what it leaves
+    out is added: the category after the subject, and the two lines at the top
+    of the message. Wording that names them already is left as it is. Empty
+    values drop out as any line does, so an action not raised on an incident
+    reads as before."""
+    names_s, names_b = set(placeholders_in(subject)), set(placeholders_in(body))
+    if "category" not in names_s:
+        subject = subject + " — {category}"
+    top = [line for name, line in (("kind", KIND_LINE), ("category", CATEGORY_LINE))
+           if name not in names_b]
+    if top:
+        body = "\n".join(top) + "\n\n" + body
+    return subject, body
+
+
 async def compose(db: AsyncSession, key: str, values: dict) -> tuple[str, str]:
     subject, body = await wording(db, key)
+    if TEMPLATES[key].incident_fields:
+        subject, body = with_incident(subject, body)
+        if not str(values.get("category") or "").strip():
+            # Nothing to add: the subject's " — {category}" goes with it.
+            subject = subject.replace(" — {category}", "")
     return one_line(fill(subject, values, drop_empty_lines=False)), fill(body, values).strip()
 
 

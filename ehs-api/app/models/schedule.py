@@ -38,6 +38,10 @@ class FormSchedule(UUIDPrimaryKey, TimestampMixin, Base):
     last_generated_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False,
                                              default=True, server_default="true")
+    # ★ UAT 20 (round 19 TC-10): "can not retire a scheduled task on a form."
+    # Retired is not paused: it is off for good and leaves the list, while its
+    # past rounds and the forms filled in on them stay on the record.
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class FormScheduleRun(UUIDPrimaryKey, TimestampMixin, Base):

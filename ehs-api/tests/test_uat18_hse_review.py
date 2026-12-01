@@ -76,8 +76,11 @@ async def test_hse_ticks_the_review_on_the_safety_equipment_item(
     assert any(c["field"] == "HSE review" and c["new_value"] == "Completed"
                and c["changed_by_name"] == who.full_name for c in trail), trail
 
+    # ★ UAT 19, TC-09: the box is there for HSE with nothing asked for too, and
+    # ticking it records another review (it was refused, 409, until UAT 19).
     again = await hse.post(url)
-    assert again.status_code == 409, "nothing is asked for now"
+    assert again.status_code == 200, again.text
+    assert again.json()["asked"] is False
 
 
 async def test_hse_ticks_the_review_on_the_hazard(hse_manager, worker, db_session):
@@ -98,6 +101,12 @@ async def test_hse_ticks_the_review_on_the_hazard(hse_manager, worker, db_sessio
     trail = (await hse.get("/api/v1/change-log",
                            params={"table": "ehs_hazards", "row_id": hazard["id"]})).json()
     assert [c["field"] for c in trail].count("HSE review") == 1
+
+    # ★ Round 19: the review with every action done closed the hazard; HSE
+    # reopens it, with a reason, before more actions are added.
+    assert (await hse.get(f"/api/v1/hazards/{hazard['id']}")).json()["status"] == "closed"
+    assert (await hse.post(f"/api/v1/hazards/{hazard['id']}/reopen",
+                           json={"reason": "The drain backs up"})).status_code == 200
 
     # A further action raised and closed asks for it again (round 12, Q5).
     more = await hse.post("/api/v1/actions", json={

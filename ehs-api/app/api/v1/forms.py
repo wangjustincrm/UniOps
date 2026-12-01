@@ -6,7 +6,7 @@ whole access model here — the inspection nobody can fill in is worse than the
 template anyone can edit.
 """
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from datetime import date
@@ -27,6 +27,7 @@ from app.services.attachments import (
     MAX_FILE_SIZE, proxy_download, upload_to_file_server,
 )
 from app.services import form_engine
+from app.services import tasks as task_service
 
 router = APIRouter(prefix="/forms")
 
@@ -244,6 +245,32 @@ async def get_template(template_id: uuid.UUID, db: SessionDep, user: CanReportIn
     deciding for itself.
     """
     return (await _with_criteria(db, [await crud.get_template(db, template_id)]))[0]
+
+
+class TemplateRename(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+
+
+@router.patch("/templates/{template_id}", response_model=TemplateOut)
+async def rename_template(
+    template_id: uuid.UUID, payload: TemplateRename, db: SessionDep,
+    user: CanManageSettings,  # noqa: ARG001
+):
+    """★ UAT 19, TC-10: "can not change a spelling mistake on the form name."
+    The name and the description; never the code, which schedules, settings
+    and equipment links do not use but the form's history does name it by.
+    Forms already filled in show the name as it is now."""
+    template = await crud.get_template(db, template_id)
+    fields = payload.model_dump(exclude_unset=True)
+    if "name" in fields:
+        if not (fields["name"] or "").strip():
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The form needs a name")
+        template.name = fields["name"].strip()
+    if "description" in fields:
+        template.description = (fields["description"] or "").strip() or None
+    await db.flush()
+    return (await _with_criteria(db, [template]))[0]
 
 
 @router.get("/templates/{template_id}/versions", response_model=list[VersionOut])
@@ -487,10 +514,14 @@ class ScheduleOut(BaseModel):
     location_ids: list
     rotation_index: int
     assigned_role: str | None
+    # ★ UAT 19, TC-10: Edit sends the schedule back whole (PATCH takes all of
+    # it), so it must be able to read who it names, or a save would clear it.
+    assigned_user_id: uuid.UUID | None = None
     lead_days: int
     next_due_on: date
     last_generated_on: date | None
     is_active: bool
+    retired_at: datetime | None = None
 
 
 class RunOut(BaseModel):
@@ -507,9 +538,22 @@ class RunOut(BaseModel):
 
 
 @router.get("/schedules", response_model=list[ScheduleOut])
-async def list_schedules(db: SessionDep, user: CanReportIncident):  # noqa: ARG001
-    return list((await db.execute(
-        select(FormSchedule).order_by(FormSchedule.next_due_on))).scalars().all())
+async def list_schedules(
+    db: SessionDep, user: CanReportIncident,  # noqa: ARG001
+    include_retired: bool = False,
+):
+    # ★ UAT 20: a retired schedule leaves the list; it is shown again only on
+    # request, beside the archived forms, so its history can still be found.
+    stmt = select(FormSchedule)
+    if not include_retired:
+        stmt = stmt.where(FormSchedule.retired_at.is_(None))
+    return list((await db.execute(stmt.order_by(FormSchedule.next_due_on))).scalars().all())
+
+
+def _not_retired(sched: FormSchedule) -> None:
+    if sched.retired_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"The schedule “{sched.name}” is retired; set up a new one instead.")
 
 
 @router.post("/schedules", response_model=ScheduleOut, status_code=201)
@@ -536,6 +580,7 @@ async def update_schedule(
     sched = await db.get(FormSchedule, schedule_id)
     if sched is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Schedule not found")
+    _not_retired(sched)
     sched.name = payload.name
     sched.frequency = payload.frequency
     sched.rotation = payload.rotation
@@ -548,6 +593,81 @@ async def update_schedule(
     sched.is_active = payload.is_active
     await db.flush()
     return sched
+
+
+class ScheduleActive(BaseModel):
+    is_active: bool
+
+
+@router.post("/schedules/{schedule_id}/active", response_model=ScheduleOut)
+async def pause_or_resume_schedule(
+    schedule_id: uuid.UUID, payload: ScheduleActive, db: SessionDep,
+    user: CanManageSettings,  # noqa: ARG001
+):
+    """★ UAT 19, TC-10: Pause and Resume on the schedule's own row. Paused, it
+    raises no new rounds; the rounds already raised stay owed. Resumed, it
+    starts again from its next due date — set that first with Edit when the
+    pause was long, or the sweep catches up the rounds it skipped."""
+    sched = await db.get(FormSchedule, schedule_id)
+    if sched is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Schedule not found")
+    _not_retired(sched)
+    sched.is_active = payload.is_active
+    await db.flush()
+    return sched
+
+
+class RetireOut(BaseModel):
+    deleted: bool
+    cancelled_rounds: int
+    kept_rounds: int
+
+
+@router.delete("/schedules/{schedule_id}", response_model=RetireOut)
+async def retire_schedule(
+    schedule_id: uuid.UUID, db: SessionDep, user: CanManageSettings,  # noqa: ARG001
+):
+    """★ UAT 19, TC-10: "can not retire a scheduled task on a form. i can
+    archive the entire form but not a schedule related to it."
+
+    The rounds it raised and not yet started are called off — cancelled, as
+    archiving a form does, with their inbox tasks — so nobody is asked to fill
+    in a retired schedule. A round already started, done or missed is on the
+    record, and so is the form filled in on it.
+
+    ★ A round belongs to its schedule at the database (ON DELETE CASCADE), so
+    deleting a schedule with rounds on the record would delete those too. Such
+    a schedule is marked retired (UAT 20): switched off for good and out of the
+    list, its past rounds kept with it. One with nothing on the record is
+    deleted.
+    """
+    sched = await db.get(FormSchedule, schedule_id)
+    if sched is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Schedule not found")
+    runs = list((await db.execute(select(FormScheduleRun).where(
+        FormScheduleRun.schedule_id == sched.id))).scalars())
+    not_started = [r for r in runs
+                   if r.status in ("pending", "missed") and r.submission_id is None]
+    # A missed round is on the record too: it was owed and not done.
+    on_record = [r for r in runs if not (r.status == "pending" and r.submission_id is None)]
+    for run in not_started:
+        run.status = "cancelled"
+        await task_service.close_tasks_for(
+            db, doc_type=task_service.DOC_RUN, doc_id=run.id,
+            task_type=task_service.TASK_DO_FORM,
+            note=f"Closed without being done: the schedule “{sched.name}” was retired.")
+    if on_record:
+        sched.is_active = False
+        sched.retired_at = datetime.now(timezone.utc)
+        await db.flush()
+        return RetireOut(deleted=False, cancelled_rounds=len(not_started),
+                         kept_rounds=len(on_record))
+    for run in not_started:
+        await db.delete(run)
+    await db.flush()
+    await db.delete(sched)
+    await db.flush()
+    return RetireOut(deleted=True, cancelled_rounds=len(not_started), kept_rounds=0)
 
 
 @router.get("/runs", response_model=list[RunOut])

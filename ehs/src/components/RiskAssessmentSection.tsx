@@ -14,6 +14,7 @@ import { assessButton } from '@/components/FoodSafetyRisk'
 
 export default function RiskAssessmentSection({
   sourceType, sourceId, mayAssess, hazard, showHazard = false, emptyNote, onAssessed, className = '',
+  historyElsewhere = false,
 }: {
   sourceType: 'incident' | 'hazard'
   sourceId: string
@@ -24,6 +25,9 @@ export default function RiskAssessmentSection({
   emptyNote: string
   onAssessed?: () => void
   className?: string
+  /** The page shows the assessments itself, full width (see IncidentDetailPage):
+   *  the UAT 19 card is a table of six figures and does not fit half a page. */
+  historyElsewhere?: boolean
 }) {
   const [assessing, setAssessing] = useState(false)
   const queryClient = useQueryClient()
@@ -39,8 +43,10 @@ export default function RiskAssessmentSection({
           {latest ? 'Assess the risk again' : 'Assess the risk'}
         </button>
       )}
-      <RiskScoringHistory sourceType={sourceType} sourceId={sourceId} showHazard={showHazard}
-                          emptyNote={emptyNote} />
+      {!historyElsewhere && (
+        <RiskScoringHistory sourceType={sourceType} sourceId={sourceId} showHazard={showHazard}
+                            emptyNote={emptyNote} />
+      )}
       {assessing && (
         <RiskAssessmentDialog sourceType={sourceType} sourceId={sourceId} hazard={hazard}
                               onClose={() => {

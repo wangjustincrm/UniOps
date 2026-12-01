@@ -116,6 +116,8 @@ class HazardOut(BaseModel):
 
 class RatingCount(BaseModel):
     rating: str
+    # ★ UAT 19: what the register is asked for to open this figure's hazards.
+    value: str
     count: int
 
 
@@ -202,6 +204,7 @@ async def replace_hazard_causes(
     which id belongs to which of the rows just typed.
     """
     hazard = await crud.get_hazard(db, hazard_id)
+    crud.ensure_open(hazard)
     await cause_crud.replace(
         db,
         causes=payload.causes,
@@ -228,6 +231,9 @@ async def hazard_register(
     dir: str = Query(default="asc", pattern="^(asc|desc)$"),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
+    rating: str | None = Query(
+        default=None, max_length=20,
+        description="UAT 19: one rating, or 'none' for not assessed — a figure above the register"),
 ):
     """The register, a page at a time, with the total. Newest first unless a
     column is chosen (HAZ-07). Someone who cannot write hazards sees the
@@ -235,13 +241,13 @@ async def hazard_register(
     rows, total = await crud.hazard_register(
         db, search=search, status_in=status_in, recorded_from=recorded_from,
         recorded_to=recorded_to, sort=sort, dir=dir, offset=offset, limit=limit,
-        assessed_only=not await _writes_hazards(db, user))
+        assessed_only=not await _writes_hazards(db, user), rating=rating)
     return HazardPage(items=[HazardOut.model_validate(r) for r in rows], total=total)
 
 
 @router.get("/hazards/summary", response_model=list[RatingCount])
-async def hazard_summary(db: SessionDep, user: CanReadAction):  # noqa: ARG001
-    return await crud.hazard_summary(db)
+async def hazard_summary(db: SessionDep, user: CanReadAction):
+    return await crud.hazard_summary(db, assessed_only=not await _writes_hazards(db, user))
 
 
 @router.post("/hazards", response_model=HazardOut, status_code=status.HTTP_201_CREATED)
@@ -259,8 +265,27 @@ async def update_hazard(
     hazard_id: uuid.UUID, payload: HazardPatch, db: SessionDep, user: CanWriteAction,
 ):
     hazard = await crud.get_hazard(db, hazard_id)
+    crud.ensure_open(hazard)
     return await crud.update_hazard(db, hazard, payload.model_dump(exclude_unset=True),
                                     editor_id=_user_id(user))
+
+
+class ReopenIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/hazards/{hazard_id}/reopen", response_model=HazardOut)
+async def reopen_hazard(hazard_id: uuid.UUID, payload: ReopenIn, db: SessionDep,
+                        user: CanWriteAction):
+    """★ Round 19 answer, hazards: a closed hazard "shows Reopen for HSE that
+    requires a reason", so more corrective actions can be added. HSE — the
+    role whose review closed it (capa_review.REVIEWER_ROLE)."""
+    from app.services import capa_review, notify
+    roles = await notify.roles_held_by(db, _user_id(user), user.get("role", ""))
+    if capa_review.REVIEWER_ROLE not in roles:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "HSE reopens a closed hazard")
+    hazard = await crud.get_hazard(db, hazard_id)
+    return await crud.reopen(db, hazard, reason=payload.reason.strip(), user_id=_user_id(user))
 
 
 class AssessIn(BaseModel):
@@ -296,6 +321,7 @@ async def assess_hazard(
     from app.api.v1.risk import AssessmentIn, create_assessment
 
     hazard = await crud.get_hazard(db, hazard_id)
+    crud.ensure_open(hazard)
     fields = payload.model_dump(exclude={"eliminated"})
     assessment = await create_assessment(
         AssessmentIn(

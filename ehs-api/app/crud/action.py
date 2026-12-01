@@ -87,6 +87,14 @@ async def create(
     is meant to remove.
     """
     now = now or datetime.now(timezone.utc)
+    if payload.source_type == "hazard" and payload.source_id is not None:
+        # ★ Round 19: a closed hazard takes no more corrective actions until
+        # HSE reopens it (crud.hazard.reopen).
+        from app.crud.hazard import ensure_open
+        from app.models.hazard import Hazard
+        hazard = await db.get(Hazard, payload.source_id)
+        if hazard is not None:
+            ensure_open(hazard)
     source_ref = source_ref or await resolve_source_ref(
         db, payload.source_type, payload.source_id)
     # ★ B5 review B2: whoever is making the request, where the caller did not

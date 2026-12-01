@@ -790,8 +790,10 @@ export default function IncidentReportPage() {
           {/* ★ UAT 18: "on incident forms, rename the submit button to Save
               progress and proceed to next step". What it does is unchanged:
               it files the report (create + submit), which tells HSE and the
-              people on "Who is told", then opens the filed report. */}
-          {submit.isPending ? 'Saving…' : 'Save progress and proceed to next step'}
+              people on "Who is told", then opens the filed report.
+              ★ UAT 19 (round 19 answer): renamed "Save and send to HSE" —
+              which is what it does. */}
+          {submit.isPending ? 'Saving…' : 'Save and send to HSE'}
         </button>
       </div>
     </form>

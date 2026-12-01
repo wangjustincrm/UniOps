@@ -33,6 +33,12 @@ class LikelihoodOut(BaseModel):
     qualitative: str | None
     frequency: str | None
     ratings: dict
+    # ★ UAT 19: "change the risk assessment for incidents, 'how likely' from a
+    # letter, A,B,C,D and E to a number system where 0 is Virtually impossible,
+    # 1 is only slightly possible, etc." The matrix's own order, counted from
+    # 0 — A is 0, E is 4. Shown, not stored: an assessment still records the
+    # code, so every assessment already made reads the same number.
+    number: int = 0
 
 
 class SeverityOut(BaseModel):
@@ -100,6 +106,9 @@ class AssessmentOut(BaseModel):
     residual_likelihood_code: str | None
     residual_severity_level: int | None
     residual_rating: str | None
+    # ★ UAT 19: how likely as the number shown for it (LikelihoodOut.number).
+    likelihood_number: int | None = None
+    residual_likelihood_number: int | None = None
     hazard_item_id: uuid.UUID | None = None
     hierarchy_controls: list = Field(default_factory=list)
     hazard_controls: list = Field(default_factory=list)
@@ -166,11 +175,29 @@ async def _snapshot(db, vocabulary: str, ids: list[uuid.UUID],
              else await label_for(db, vocabulary, i)} for i in dict.fromkeys(ids)]
 
 
+async def _likelihoods(db) -> list[RiskLikelihood]:
+    return list((await db.execute(
+        select(RiskLikelihood).order_by(RiskLikelihood.sort_order, RiskLikelihood.code))).scalars().all())
+
+
+async def likelihood_numbers(db) -> dict[str, int]:
+    """★ UAT 19: each likelihood code's number — its place in the matrix's
+    order, from 0. The one place it is worked out."""
+    return {row.code: n for n, row in enumerate(await _likelihoods(db))}
+
+
+def with_numbers(out: AssessmentOut, numbers: dict[str, int]) -> AssessmentOut:
+    out.likelihood_number = numbers.get(out.likelihood_code)
+    if out.residual_likelihood_code:
+        out.residual_likelihood_number = numbers.get(out.residual_likelihood_code)
+    return out
+
+
 @router.get("/matrix", response_model=MatrixOut)
 async def get_matrix(db: SessionDep, user: CanReportIncident):  # noqa: ARG001
     """The whole grid, so a client can render it and show what a choice means."""
-    likelihood = list((await db.execute(
-        select(RiskLikelihood).order_by(RiskLikelihood.sort_order))).scalars().all())
+    likelihood = [LikelihoodOut.model_validate(row).model_copy(update={"number": n})
+                  for n, row in enumerate(await _likelihoods(db))]
     severity = list((await db.execute(
         select(RiskSeverity).order_by(RiskSeverity.level))).scalars().all())
     consequences = await _consequences(db)
@@ -194,7 +221,6 @@ async def _rate(db: SessionDep, likelihood_code: str, severity_level: int) -> tu
     return rating, row.label
 
 
-@router.post("/assessments", response_model=AssessmentOut, status_code=201)
 async def create_assessment(
     payload: AssessmentIn, db: SessionDep, user: CanReportIncident,
 ):
@@ -202,6 +228,15 @@ async def create_assessment(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "You can only assess incidents you reported or were involved in")
+    # ★ Round 19: "mark this item closed." A closed hazard is read-only until
+    # HSE reopens it with a reason; the hazard register's own Assess refuses
+    # it, and this is the other door to the same assessment.
+    if payload.source_type == "hazard" and payload.source_id is not None:
+        from app.crud import hazard as hazard_crud
+        from app.models.hazard import Hazard
+        hazard = await db.get(Hazard, payload.source_id)
+        if hazard is not None:
+            hazard_crud.ensure_open(hazard)
     consequences = {c.code: c for c in await _consequences(db)}
     judged = consequences.get(payload.consequence_type)
     if judged is None:
@@ -249,6 +284,14 @@ async def create_assessment(
     await db.flush()
     await db.refresh(row)
     return row
+
+
+@router.post("/assessments", response_model=AssessmentOut, status_code=201)
+async def post_assessment(payload: AssessmentIn, db: SessionDep, user: CanReportIncident):
+    """The assessment as recorded, with its likelihoods' numbers (UAT 19).
+    `create_assessment` stays the plain function the hazard register calls."""
+    row = await create_assessment(payload, db, user)
+    return with_numbers(AssessmentOut.model_validate(row), await likelihood_numbers(db))
 
 
 async def _may_see(db, user: dict, source_id: uuid.UUID | None) -> bool:
@@ -322,7 +365,8 @@ async def list_assessments(
     # ★ Round-6 review: a worker may make the first assessment of the report
     # they filed, and on an anonymous report that signed it with their name.
     hidden = await hidden_reporters(db, user, [r.source_id for r in rows])
-    out = [AssessmentOut.model_validate(r) for r in rows]
+    numbers = await likelihood_numbers(db)
+    out = [with_numbers(AssessmentOut.model_validate(r), numbers) for r in rows]
     for o, r in zip(out, rows):
         if r.source_id in hidden and r.assessed_by == hidden[r.source_id]:
             o.assessed_by_name = None
