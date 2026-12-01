@@ -38,7 +38,7 @@ function show(allowed: boolean) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><PermissionProvider can={() => true}>
     <RecordNavContext.Provider value={nav}>
-      <MemoryRouter initialEntries={['/lots/L1']}><Routes><Route path="/lots/:lot" element={<LotRecordPage />} /></Routes></MemoryRouter>
+      <MemoryRouter initialEntries={['/lots/L1']}><Routes><Route path="/lots/:lot" element={<LotRecordPage recordKey="L1" list={{ path: '/lots', title: 'Lots' }} />} /></Routes></MemoryRouter>
     </RecordNavContext.Provider>
   </PermissionProvider></QueryClientProvider>)
 }

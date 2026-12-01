@@ -1,8 +1,9 @@
 import type { ColumnRefs, RecordKey } from '@/platform-ui'
+import { RECORD_PAGES, addressOf } from './recordPages'
 
-// The record types with a page of their own in Sales (user 2026-11-27): the server declares each type (its model's
-// class line, sales-api app/platform/records.py; its list's service says it shows it); here, where its page is and the list "← Back to …" falls back
-// to when nothing opened it (a typed address, a link from elsewhere).
+// The record types with a page of their own in Sales: derived from their one declaration each (./recordPages) —
+// where each page is, and the list "← Back to …" falls back to when nothing opened it (a typed address, a link from
+// elsewhere).
 
 export interface RecordTypePage {
   /** What one is called ("← Back to Order SMP-1030"). */
@@ -13,16 +14,12 @@ export interface RecordTypePage {
   list: { path: string; title: string }
 }
 
-const enc = (k: string | number) => encodeURIComponent(String(k))
-
-export const RECORD_TYPES = {
-  'sales.order': { noun: 'Order', href: (id) => `/orders/${enc(id)}`, list: { path: '/orders', title: 'Orders' } },
-  'sales.item': { noun: 'Item', href: (code) => `/items/${enc(code)}`, list: { path: '/config/items', title: 'Items' } },
-  'sales.lot': { noun: 'Lot', href: (lot) => `/lots/${enc(lot)}`, list: { path: '/lots', title: 'Lots' } },
-} satisfies Record<string, RecordTypePage>
-
 /** A record type with a page here: its key is the server's (sales-api app/platform/records.py), never a short name. */
-export type RecordTypeKey = keyof typeof RECORD_TYPES
+export type RecordTypeKey = (typeof RECORD_PAGES)[number]['type']
+
+export const RECORD_TYPES = Object.fromEntries(RECORD_PAGES.map((d) => [d.type, {
+  noun: d.noun, href: (key: string | number) => addressOf(d, key), list: d.list,
+}])) as Record<RecordTypeKey, RecordTypePage>
 
 const PAGES: Record<string, RecordTypePage | undefined> = RECORD_TYPES
 

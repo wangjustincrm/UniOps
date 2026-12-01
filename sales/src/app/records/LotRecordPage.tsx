@@ -1,4 +1,3 @@
-import { useParams } from 'react-router-dom'
 import {
   ListPage, RecordSheet, RefLink, actionIcon, formatDate, formatNumber, useListCount, useListMeta, useRecordList, type BarItem, type ListScope,
   type QuerySpec, type RecordFact,
@@ -9,14 +8,14 @@ import { recallColumns } from '@/features/lots/shippedColumns'
 import { moveColumns } from '@/features/inventory/inventoryColumns'
 import { stockLotsClient, stockMovesClient, type StockMoveRead } from '@/features/inventory/inventoryApi'
 import { RecordRoute } from './RecordRoute'
+import type { RecordView } from './recordPages'
 
 const FIT = 560
 
 /** /lots/:lot — a lot's recall page (stage 3 of the records work, user 2026-11-27): which customers and orders got it,
  *  how much, when, delivered or not (from the applied 945s), with the recall's CSV (its own key); every 945 row of it
  *  (a kept-only one too); and its stock card. Each tab the list itself, scoped to the lot (the server's lock). */
-export default function LotRecordPage() {
-  const lot = useParams().lot ?? ''
+const LotRecordPage: RecordView = function LotRecordPage({ recordKey: lot, list }) {
   const scope: ListScope = { kind: 'lot', label: `Lot = ${lot}`, filters: [{ field: 'lot', op: 'eq', value: lot }] }
   const spec = (group?: string): QuerySpec => ({ page: 1, pageSize: 1, scope: scope.filters, ...(group ? { group: [{ field: group }] } : {}) })
   // Counted on the server over every shipped row of the lot: by order, and by customer.
@@ -42,7 +41,7 @@ export default function LotRecordPage() {
       hint: 'Every customer and order this lot went to: customer, order, ship date, EA, delivery', onSelect: () => downloadRecall([lot]) },
   ]
   return (
-    <RecordRoute type="sales.lot" title={`Lot ${lot}`}>
+    <RecordRoute list={list} title={`Lot ${lot}`}>
       {() => (
         <RecordSheet title={lot} subtitle="Lot" record={{ type: 'sales.lot', key: lot }} loading={byOrder.isLoading} error={byOrder.error}
           facts={facts} bar={bar}
@@ -59,3 +58,5 @@ export default function LotRecordPage() {
     </RecordRoute>
   )
 }
+
+export default LotRecordPage

@@ -35,19 +35,20 @@ def test_a_type_s_list_shows_that_type_s_model_and_reads_by_its_permission():
         assert (svc.repo_cls.model, svc.read_permission) == (t.model, t.read), name
 
 
-FRONT_TYPES = Path(__file__).resolve().parents[2] / "sales" / "src" / "app" / "records" / "recordTypes.ts"
+# The client declares each record page once (app/records/recordPages.tsx: `declare({ type: '<record type>', … })`).
+FRONT_TYPES = Path(__file__).resolve().parents[2] / "sales" / "src" / "app" / "records" / "recordPages.tsx"
 
 
 def front_record_types(source: str) -> set[str]:
-    """The keys of the client's RECORD_TYPES (each a record type with a page there)."""
-    body = source.split("export const RECORD_TYPES = {", 1)[1].split("} satisfies", 1)[0]
-    return set(re.findall(r"^\s*'([^']+)':\s*\{", body, re.M))
+    """The record types the client declares a page for (each `declare({ type: … })` in RECORD_PAGES)."""
+    body = source.split("export const RECORD_PAGES = [", 1)[1].split("] as const", 1)[0]
+    return set(re.findall(r"declare\(\{\s*type: '([^']+)'", body))
 
 
 def test_the_client_pages_are_the_record_types_with_a_list():
     """The client keys its pages by the server's record type keys: a short or a misspelt key fails here."""
     assert front_record_types(FRONT_TYPES.read_text()) == set(record_types())
-    assert front_record_types("export const RECORD_TYPES = {\n  'item': { href: x },\n} satisfies X") == {"item"} != set(record_types())
+    assert front_record_types("export const RECORD_PAGES = [\n  declare({ type: 'item', noun: 'Item' }),\n] as const") == {"item"} != set(record_types())
 
 
 FRONT = Path(__file__).resolve().parents[2] / "sales" / "src"

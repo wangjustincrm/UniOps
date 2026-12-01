@@ -28,7 +28,7 @@ function OrdersWithSheet() {
 }
 function Item() {
   const code = useParams().code ?? ''
-  return <RecordRoute type="sales.item" title={code}>{() => <RecordSheet title={code} record={{ type: 'sales.item', key: code }} tabs={[]} />}</RecordRoute>
+  return <RecordRoute list={{ path: '/config/items', title: 'Items' }} title={code}>{() => <RecordSheet title={code} record={{ type: 'sales.item', key: code }} tabs={[]} />}</RecordRoute>
 }
 const routes: RouteDef[] = [
   { path: '/sheet', element: <OrdersWithSheet />, tab: { title: 'Orders', keyStrategy: 'static' } },
