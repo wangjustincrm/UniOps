@@ -36,8 +36,8 @@ from app.platform.errors import InvalidInput
 T = TypeVar("T")
 
 FilterOp = Literal["eq", "ne", "contains", "not_contains", "starts_with", "ends_with", "in", "not_in",
-                   "gt", "gte", "lt", "lte", "between", "range", "is_null", "not_null"]
-FieldKind = Literal["text", "number", "date", "datetime", "enum", "bool"]
+                   "gt", "gte", "lt", "lte", "between", "range", "is_null", "not_null", "under"]
+FieldKind = Literal["text", "number", "date", "datetime", "enum", "bool", "tree"]
 
 # The operators a field allows, by its kind (the client builds its menus from
 # /meta, which lists them per field). `range` is the old name of `between`.
@@ -45,9 +45,11 @@ TEXT_OPS = ("contains", "not_contains", "starts_with", "ends_with", "eq", "ne", 
 ORDERED_OPS = ("eq", "ne", "gt", "gte", "lt", "lte", "between", "in", "not_in", "is_null", "not_null")
 CHOICE_OPS = ("eq", "ne", "in", "not_in", "is_null", "not_null")
 BOOL_OPS = ("eq", "ne", "is_null", "not_null")
+# A record filed under a tree (tree.py Classified): `under` = at one of those nodes or anywhere below them (ids, ORed).
+TREE_OPS = ("under", "is_null", "not_null")
 OPS_BY_KIND: dict[str, tuple[str, ...]] = {
     "text": TEXT_OPS, "number": ORDERED_OPS, "date": ORDERED_OPS, "datetime": ORDERED_OPS,
-    "enum": CHOICE_OPS, "bool": BOOL_OPS,
+    "enum": CHOICE_OPS, "bool": BOOL_OPS, "tree": TREE_OPS,
 }
 ALL_OPS = frozenset(FilterOp.__args__)  # type: ignore[attr-defined]
 NO_VALUE_OPS = frozenset({"is_null", "not_null"})
@@ -134,6 +136,8 @@ class FilterRule:
     # The condition on `column` (a related row's) becomes the row's own through this, e.g. an order "has a line with
     # item X": lambda cond: exists().where(OrderLine.order_id == Order.id, cond).
     through: Callable[[Any], Any] | None = None
+    # A tree's model (tree.py Hierarchical): `column` holds one of its node ids; the field's kind is "tree" (`under`).
+    tree: type | None = None
 
     def convert(self, value: Any) -> Any:
         return (self.cast or cast_for(self.column))(value)

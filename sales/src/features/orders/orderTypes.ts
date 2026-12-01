@@ -17,6 +17,12 @@ export interface OrderRead {
   source_reference: string | null
   /** The partner's name (lists show it; the code in its tooltip). */
   partner_name: string | null
+  /** Where it is filed (paths of names), and by whom (auto | person; null: not yet). */
+  customer_group?: string | null
+  place?: string | null
+  customer_node_id?: number | null
+  place_id?: number | null
+  classified_by?: 'auto' | 'person' | null
   order_date: string | null
   requested_delivery_date: string | null
   /** The PO's last dates (retailers). */

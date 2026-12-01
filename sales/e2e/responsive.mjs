@@ -47,6 +47,16 @@ function answer(url) {
   if (p === 'config/public/branding') return { name: 'UniOps' }
   if (p === 'views' || p === 'config/notification-events' || p === 'config/notification-users') return []
   if (p === 'help/texts') return META['help/texts']
+  // The two trees (synthetic): a channel with one account under it.
+  const tree = p.match(/^trees\/(customer-groups|places)\/(rules|children|search|paths)$/)
+  if (tree) {
+    const node = (id, parent_id, name, kind, child_count) => ({ id, parent_id, depth: parent_id ? 2 : 1, version: 1, name, kind, code: null,
+      auto_created: false, active: true, child_count })
+    if (tree[2] === 'rules') return { kinds: { channel: [''], account: ['channel'], country: [''], province: ['country'] }, kind_order: [] }
+    if (tree[2] === 'children') return u.searchParams.get('parent') ? [node(2, 1, 'Example Account', 'account', 0)] : [node(1, null, 'Example Channel', 'channel', 1)]
+    if (tree[2] === 'search') return []
+    return { 1: [{ id: 1, name: 'Example Channel' }], 2: [{ id: 1, name: 'Example Channel' }, { id: 2, name: 'Example Account' }] }
+  }
   if (p.endsWith('/meta')) return META[p.slice(0, -5)] ?? { version: 1, fields: [], views: [] }
   if (p === 'orders') return { items: F.orders, total: F.orders.length }
   const order = p.match(/^orders\/(\d+)$/)
@@ -71,7 +81,7 @@ function answer(url) {
 // Every route in src/app/routes.tsx.
 const ROUTES = ['/home', '/orders', '/transfers', '/deliveries', '/invoices', '/payments', '/documents', '/runs', '/inventory', '/lots',
   '/health', '/notifications', '/config/partners', '/config/partner-codes', '/config/items', '/config/dc-routing', '/config/warehouses',
-  '/config/carriers', '/config/connections', '/config/notifications']
+  '/config/carriers', '/config/connections', '/config/notifications', '/config/customer-groups', '/config/places']
 
 const failures = []
 const notes = []
@@ -329,6 +339,21 @@ async function run(name, viewport) {
     await page.waitForTimeout(300)
     check(await page.getByRole('button', { name: 'What "On hand" means' }).count() > 0, `${name} inventory: the On hand column says what it holds`)
     await listChecks('inventory-lots')
+  })
+  // A tree as a page (user 2026-12-01): the tree, a node chosen — beside it on a desktop, in a sheet on a phone.
+  await step('tree page', async () => {
+    await open('/config/customer-groups')
+    const node = page.getByRole('treeitem', { name: /Example Channel/ })
+    await node.waitFor({ timeout: 10000 })
+    await node.click()
+    const detail = page.getByRole('region', { name: /Example Channel/ }).or(page.locator('section[aria-label*="Example Channel"]'))
+    await detail.first().waitFor({ timeout: 10000 })
+    const inSheet = await page.getByRole('dialog').filter({ has: detail.first() }).count()
+    check(phone ? inSheet > 0 : inSheet === 0, `${name} tree page: the chosen node ${phone ? 'opens in a sheet' : 'shows beside the tree'}`)
+    const m = await measure(page)
+    check(m.page <= 0, `${name} tree page: page sideways overflow ${m.page}px`)
+    await shot('tree-page')
+    if (phone) await page.keyboard.press('Escape')
   })
   // Every page of the module (data or not): nothing scrolls the page sideways.
   for (const route of ROUTES) {

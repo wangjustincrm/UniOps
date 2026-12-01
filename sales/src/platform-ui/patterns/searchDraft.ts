@@ -11,6 +11,8 @@ export interface Draft {
   draft: string
   low: string
   high: string
+  /** A tree's nodes (`under`): the name of each value (a node id), in order, where known. */
+  names?: string[]
 }
 
 /** "within" a period (relative dates) is eq with a period's token on the wire. */
@@ -20,7 +22,7 @@ export type DraftOp = FilterOp | 'within'
 // through new Date), a date-time ISO with its zone (DateTimeInput converts).
 export const tagType = (f: FieldMeta) => (f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text')
 
-export const EMPTY: Omit<Draft, 'op'> = { on: false, values: [], draft: '', low: '', high: '' }
+export const EMPTY: Omit<Draft, 'op'> = { on: false, values: [], draft: '', low: '', high: '', names: [] }
 
 export function draftFrom(field: FieldMeta, filters: Filter[]): Draft {
   const ops = panelOps(field)
@@ -44,6 +46,11 @@ export function filterFrom(field: FieldMeta, d: Draft): Filter | null {
   if (d.op === 'within') return d.values[0] ? { field: field.name, op: 'eq', value: d.values[0] } : null
   if (d.op === 'between') {
     return d.low || d.high ? { field: field.name, op: 'between', value: [d.low || null, d.high || null] } : null
+  }
+  if (d.op === 'under') {
+    if (d.values.length === 0) return null
+    const named = d.names && d.names.length === d.values.length && d.names.every(Boolean)
+    return { field: field.name, op: 'under', value: d.values, ...(named ? { label: `${field.label} under ${d.names!.join(' or ')}` } : {}) }
   }
   const values = [...d.values, ...(d.draft.trim() && !d.values.includes(d.draft.trim()) ? [d.draft.trim()] : [])]
   if (values.length === 0) return null

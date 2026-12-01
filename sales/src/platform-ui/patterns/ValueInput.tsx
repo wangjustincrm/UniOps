@@ -5,6 +5,7 @@ import { TagInput } from '../primitives/TagInput'
 import type { FieldMeta } from '../resource/listMeta'
 import { RELATIVE_DATES } from '../resource/relativeDates'
 import { tagType, type Draft } from './searchDraft'
+import { TreeValues } from './TreeValues'
 
 /** A field's values as its type takes them (the panel and a column's popover): several as tags (Enter adds one), a
  *  number or a date, a range, a period (relative dates), a choice. */
@@ -18,6 +19,7 @@ export function ValueInput({ field, draft, set, autoFocus, suggest }: {
     return <Select aria-label={`${field.label}: period`} value={draft.values[0] ?? null} onChange={(v) => set({ values: v ? [v] : [] })}
       options={RELATIVE_DATES.map((r) => ({ value: r.value, label: r.label }))} />
   }
+  if (field.type === 'tree') return <TreeValues field={field} draft={draft} set={set} />
   if (field.type === 'enum') {
     return <MultiSelect label={label} options={field.enum_values.map((v) => ({ value: v, label: v }))}
       values={draft.values} onChange={(values) => set({ values })} />

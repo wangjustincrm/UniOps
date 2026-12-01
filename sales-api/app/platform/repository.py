@@ -35,6 +35,8 @@ from app.platform.relative_dates import is_relative, period
 from app.platform.entities import SoftDeletable
 from app.platform.errors import InvalidInput, NotFound
 from app.platform.views import Preset
+from app.platform.records import record_type_of
+from app.platform.tree import child_of
 from app.platform.query import (  # noqa: F401 — FilterRule, parse_bool re-exported
     MAX_GROUPS, NO_VALUE_OPS, OPS_BY_KIND, RANGE_OPS, Filter, FilterRule, Group, Page, QuerySpec, Total, kind_for,
     parse_bool, parse_sort,
@@ -43,6 +45,12 @@ from app.platform.query import (  # noqa: F401 — FilterRule, parse_bool re-exp
 T = TypeVar("T")
 MAX_SUGGESTIONS = 20
 OTHER = "Other"
+
+
+def _tree_key(model: type) -> str:
+    """The record type key of a tree a field is filed under (a client asks that tree's endpoints)."""
+    rt = record_type_of(model)
+    return rt.key if rt is not None else model.__tablename__
 
 
 def _like_escape(s: str) -> str:
@@ -318,6 +326,8 @@ class Repository(Generic[T]):
         if name in cls.enums:
             return "enum"
         rule = cls.filterable.get(name)
+        if rule is not None and rule.tree is not None:
+            return "tree"
         if rule is not None and rule.kind:
             return rule.kind
         column = rule.column if rule is not None else cls.sortable.get(name, getattr(cls.model, name, None))
@@ -365,6 +375,7 @@ class Repository(Generic[T]):
                 **({"money": True, "currency_field": currency} if n in cls.money_fields else {}),
                 "group": cls.group_of(n),
                 **({"ref": r.as_dict(n)} if (r := cls.refs.get(n)) is not None else {}),
+                **({"tree": _tree_key(t)} if (t := getattr(cls.filterable.get(n), "tree", None)) is not None else {}),
             })
         return out
 
@@ -399,6 +410,12 @@ class Repository(Generic[T]):
         col = rule.column
         if op in NO_VALUE_OPS:
             return col.is_(None) if op == "is_null" else col.is_not(None)
+        if op == "under":  # at one of these nodes or below (tree.py), several ORed
+            try:
+                ids = [int(v) for v in (f.value if isinstance(f.value, list) else [f.value])]
+            except (TypeError, ValueError) as e:
+                raise InvalidInput("query.bad_value", f"bad value for {f.field!r}: node ids", {"field": f.field}) from e
+            return child_of(col, rule.tree, ids)
         if op == "eq" and is_relative(f.value) and self.field_kind(f.field) in ("date", "datetime"):
             first, last = period(f.value, clock().today())  # the business day, Toronto
             if self.field_kind(f.field) == "date":

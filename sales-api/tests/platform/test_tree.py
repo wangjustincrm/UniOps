@@ -27,7 +27,7 @@ from app.platform.records import Record, finalize_record_types
 from app.platform.registry import Registry
 from app.platform.uow import UnitOfWorkFactory
 from app.platform.tree import (
-    Classified, Hierarchical, add, check_can_archive, child_of, move, path_problems, rebuild_paths, rollup, tree_column,
+    Classified, Hierarchical, add, check_can_archive, child_of, move, path_problems, path_text, rebuild_paths, rollup, tree_column,
     under,
 )
 
@@ -478,3 +478,20 @@ async def test_a_tree_whose_id_has_no_sequence_is_told_so(units):
         with pytest.raises(TypeError, match="has no sequence"):
             await add(u.session, NoSequence())
         assert (await add(u.session, Unit(name="with a sequence"))).depth == 1  # admitted where there is one
+
+
+async def test_path_text_names_a_node_from_the_root_down_and_none_for_no_node(tree):
+    async with tree() as s:
+        assert (await s.execute(select(path_text(Place, sa.literal(3))))).scalar() == "Canada › Ontario › Toronto"
+        assert (await s.execute(select(path_text(Place, sa.literal(1), sep="/")))).scalar() == "Canada"
+        assert (await s.execute(select(path_text(Place, sa.null())))).scalar() is None
+
+
+async def test_path_text_follows_depth_not_ids_and_shows_an_archived_ancestor(tree):
+    """A node moved under one made after it: its ancestors' ids do not grow downward; the path still reads root first.
+    An archived ancestor is still named (the path is where the node is, not what is active)."""
+    async with tree() as s:
+        newer = await add(s, Place(name="Prairies"), 1)  # an id larger than Ontario's and Toronto's
+        await move(s, Place, 2, newer.id)  # Ontario (id 2, with Toronto id 3) under it
+        await s.execute(sa.update(Place.__table__).where(Place.__table__.c.id == newer.id).values(active=False))
+        assert (await s.execute(select(path_text(Place, sa.literal(3))))).scalar() == "Canada › Prairies › Ontario › Toronto"

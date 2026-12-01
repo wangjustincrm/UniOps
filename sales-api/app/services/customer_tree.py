@@ -115,7 +115,8 @@ async def _account(session, partner_code: str):
     root = await _find(session, CustomerNode, None, "channel", channel[0])
     if root is None:  # channels are seeded (sales37): never made here
         return None
-    return await get_or_create(session, CustomerNode, root.id, "account", partner.name, match_key=key_of(partner.code),
+    name = partner.name[:CustomerNode.__table__.c.name.type.length].rstrip()  # a partner's name may be longer than a node's
+    return await get_or_create(session, CustomerNode, root.id, "account", name, match_key=key_of(partner.code),
                                partner_code=partner.code)
 
 

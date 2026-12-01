@@ -7,6 +7,7 @@ import {
 import type { BadgeVariant } from './StatusBadge'
 import type { RecordRef } from './cells'
 import { onCard } from './columnMeta'
+import { PathCell } from './PathCell'
 
 type Key<T> = Extract<keyof T, string>
 type Value = string | number | null | undefined
@@ -52,6 +53,8 @@ export function columnsOf<T>() {
         onView={opts.onView && (() => opts.onView!(r))} />),
     bool: (key: Key<T>, header: string) => cell(key, header, (r) => <BooleanCell value={read(r, key) as boolean | null} />),
     tags: (key: Key<T>, header: string) => cell(key, header, (r) => <TagsCell values={read(r, key) as string[] | null} />),
+    /** Where the row is filed in a tree, as a path of names ("Retail EDI › Loblaws › … › Pickering"), shortened in the middle. */
+    path: (key: Key<T>, header: string) => cell(key, header, (r) => <PathCell value={read(r, key) as string | null} />),
     /** Where an address is (city, province; `withName`: the place's name above, e.g. a DC). Not sortable. */
     place: (id: string, header: string, address: (row: T) => Record<string, unknown> | null | undefined, opts?: { withName?: (row: T) => boolean }):
       ColumnDef<T, unknown> => ({ id, header, enableSorting: false,

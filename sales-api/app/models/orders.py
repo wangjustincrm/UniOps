@@ -32,7 +32,7 @@ from app.platform.clock import business_time_sql
 from app.platform.entities import Audited, Versioned
 from app.platform.parts import PartOf
 from app.platform.records import Record
-from app.platform.tree import Classified
+from app.platform.tree import Classified, path_text
 
 ORDER_NUMBER_SEQ = Sequence("sales_order_number_seq", start=1)  # P9 sets it above Zoho's highest
 
@@ -162,6 +162,16 @@ class Order(Record, Classified, Audited, Versioned, Base, record_type="sales.ord
         return self.__dict__.get("partner_name_sql")
 
     @property
+    def customer_group(self) -> str | None:
+        """The customer group the order is filed under, as a path ("Retail EDI › Loblaws › Ontario › …")."""
+        return self.__dict__.get("customer_group_sql")
+
+    @property
+    def place(self) -> str | None:
+        """The place the order is filed under, as a path ("Canada › Ontario › Toronto")."""
+        return self.__dict__.get("place_sql")
+
+    @property
     def connection_name(self) -> str | None:
         """The connection's name as loaded with the row (`connection_name_sql`); never a lazy load."""
         return self.__dict__.get("connection_name_sql")
@@ -259,6 +269,12 @@ WITH_FACTS = undefer_group("facts")
 # The partner's name on the order's row (lists sort, filter, group and search by it).
 Order.partner_name_sql = order_fact(
     select(Partner.name).where(Partner.code == Order.partner_code).correlate_except(Partner).scalar_subquery())
+
+# Where the order is filed (sales37), as a path of names: its list cells, sort and export (user 2026-12-01).
+from app.models.customers import CustomerNode, Place  # noqa: E402 — the trees name sales_partners (config)
+
+Order.customer_group_sql = order_fact(path_text(CustomerNode, Order.customer_node_id))
+Order.place_sql = order_fact(path_text(Place, Order.place_id))
 
 # The connection the order came by, by name (a list column, user 2026-11-18).
 Order.connection_name_sql = order_fact(

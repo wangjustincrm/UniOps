@@ -20,6 +20,7 @@ import { useDraftItems } from './draftItems'
 import { useSend940Items } from './Send940'
 import { useFulfilInShopifyItems } from './FulfilInShopify'
 import { ActivityTab } from './tabs/ActivityTab'
+import { FilingTab } from './tabs/FilingTab'
 import { DocumentsTab } from './tabs/DocumentsTab'
 import { InvoiceTab } from './tabs/InvoiceTab'
 import { LinesTab } from './tabs/LinesTab'
@@ -111,6 +112,7 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
       tone: ['Blocked', 'Failed'].includes(d.invoice_status) ? 'warning' : undefined, render: () => <InvoiceTab o={d} /> },
     { id: 'payments', label: 'Payments', hidden: d.source_type !== 'SHOPIFY', count: (d.payments?.length ?? 0) || undefined,
       tone: Number(d.total_refunded ?? 0) > 0 ? 'warning' : undefined, render: () => <PaymentsAndRefunds o={d} /> },
+    { id: 'filing', label: 'Filing', render: () => <FilingTab o={d} /> },
     { id: 'activity', label: 'Activity', count: d.timeline.length, empty: d.timeline.length === 0 && 'Nothing recorded yet',
       render: () => <ActivityTab o={d} /> },
   ]

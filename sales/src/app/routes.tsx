@@ -14,6 +14,8 @@ import PaymentsPage from '@/features/payments/PaymentsPage'
 import SettlementsPage from '@/features/settlements/SettlementsPage'
 import TransfersPage from '@/features/transfers/TransfersPage'
 import WarehousesPage from '@/features/configuration/warehouses/WarehousesPage'
+import CustomerGroupsPage from '@/features/trees/CustomerGroupsPage'
+import PlacesPage from '@/features/trees/PlacesPage'
 import CarriersPage from '@/features/configuration/carriers/CarriersPage'
 import OrdersPage from '@/features/orders/OrdersPage'
 import ItemsPage from '@/features/configuration/items/ItemsPage'
@@ -69,6 +71,8 @@ export const moduleRoutes: RouteDef[] = [
   { path: '/settlements', element: <SettlementsPage />, tab: { title: 'Settlements', icon: 'Landmark', keyStrategy: 'static' } },
   { path: '/transfers', element: <TransfersPage />, tab: { title: 'Transfers', icon: 'ArrowLeftRight', keyStrategy: 'static' } },
   { path: '/config/warehouses', element: <WarehousesPage />, tab: { title: 'Warehouses', icon: 'Warehouse', keyStrategy: 'static' } },
+  { path: '/config/customer-groups', element: <CustomerGroupsPage />, tab: { title: 'Customer groups', icon: 'Network', keyStrategy: 'static' } },
+  { path: '/config/places', element: <PlacesPage />, tab: { title: 'Places', icon: 'MapPin', keyStrategy: 'static' } },
   { path: '/config/carriers', element: <CarriersPage />, tab: { title: 'Carriers', icon: 'Truck', keyStrategy: 'static' } },
   { path: '/health', element: <HealthPage />, tab: { title: 'Health', icon: 'HeartPulse', keyStrategy: 'static' } },
   { path: '/orders/:id', element: <OrderRecordPage />, tab: { title: (p) => `Order #${p.id}`, icon: 'ShoppingCart', keyStrategy: 'param', paramName: 'id' } },

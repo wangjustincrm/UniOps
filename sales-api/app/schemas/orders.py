@@ -26,6 +26,12 @@ class OrderRead(BaseModel):
     order_number: int
     partner_code: str
     partner_name: str | None = None  # the partner's name (lists show it; the code in its tooltip)
+    # sales37: where it is filed (paths of names, for its cells) and by whom (auto | person; None: not yet).
+    customer_group: str | None = None
+    place: str | None = None
+    customer_node_id: int | None = None
+    place_id: int | None = None
+    classified_by: str | None = None
     source_type: str
     shipping_method: str | None = None  # Shopify's shipping line; a manual order's carrier (Purolator / LTL)
     source_order_id: str

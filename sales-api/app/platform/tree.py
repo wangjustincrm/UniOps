@@ -31,7 +31,8 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from sqlalchemy import ForeignKey, Index, Integer, String, and_, func, literal, select, text, update
+from sqlalchemy import ARRAY, ForeignKey, Index, Integer, String, and_, any_, cast, func, literal, select, text, update
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Mapped, aliased, declared_attr, mapped_column
 
 from app.platform.errors import BusinessError, NotFound
@@ -243,6 +244,19 @@ def _subtree_ids(model: type, node_ids: Iterable[int]):
 def child_of(column, model: type, node_ids: Iterable[int]):
     """A condition on records filed under tree `model` by `column`: filed at `node_ids` or anywhere below them."""
     return column.in_(_subtree_ids(model, node_ids))
+
+
+def path_text(model: type, node_id_column, sep: str = " › ", label: str = "name"):
+    """A correlated subquery: the names from the root down to the node `node_id_column` names ("Retail EDI › Loblaws ›
+    Ontario"), for a list's cell, its sort and its export; NULL where it names none. The ancestors are read by id (the
+    ids are in the node's path), by the primary key: measured on 9.7k orders, a page of 50 with two such columns costs
+    ~5 ms, a sort by one ~0.2 s (a join by path prefix scanned every node per row: 3.7 s)."""
+    node = aliased(model)
+    anc = aliased(model)
+    ancestors = cast(func.string_to_array(func.btrim(node.path, SEP), SEP), ARRAY(Integer))
+    return (select(func.string_agg(getattr(anc, label), aggregate_order_by(literal(sep), anc.depth)))
+            .select_from(node).join(anc, anc.id == any_(ancestors))
+            .where(node.id == node_id_column).correlate_except(node, anc).scalar_subquery())
 
 
 def rollup(model: type, facts, *, node: str = "node_id", record: str = "record_id"):

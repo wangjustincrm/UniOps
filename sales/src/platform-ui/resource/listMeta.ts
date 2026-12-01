@@ -6,7 +6,7 @@ import type { ViewState } from './viewState'
 // on the server from the same declaration the list query uses, so a new
 // resource gets its column menus and search panel without UI code.
 
-export type FieldKind = 'text' | 'number' | 'date' | 'datetime' | 'enum' | 'bool'
+export type FieldKind = 'text' | 'number' | 'date' | 'datetime' | 'enum' | 'bool' | 'tree'
 
 export interface FieldMeta {
   name: string
@@ -30,6 +30,8 @@ export interface FieldMeta {
   group?: string
   /** It names a record with a page of its own: the record's type and the row's field holding its key. */
   ref?: { type: string; key: string }
+  /** Filed under a tree (type "tree"): the tree's record type key; its client is registered (treeClient.ts). */
+  tree?: string
 }
 
 /** A system view: declared with the list on the server, not editable. */

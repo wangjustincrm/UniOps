@@ -14,6 +14,7 @@ export const PANEL_OPS: Record<FieldKind, FilterOp[]> = {
   datetime: ['gte', 'lte', 'gt', 'lt', 'between', 'is_null'],
   enum: ['in', 'not_in'],
   bool: ['eq', 'ne'],
+  tree: ['under', 'is_null', 'not_null'],
 }
 
 const ORDERED: Partial<Record<FilterOp, string>> = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤' }
@@ -27,6 +28,7 @@ export function opLabel(op: DraftOp, type: FieldKind): string {
   if (op === 'is_null') return 'is empty'
   if (op === 'not_null') return 'is not empty'
   if (op === 'between' || op === 'range') return 'between'
+  if (op === 'under') return 'under'
   if (type === 'enum' || type === 'bool') return op === 'in' || op === 'eq' ? 'is' : 'is not'
   if (type === 'number' || type === 'date' || type === 'datetime') return ORDERED[op] ?? TEXT[op] ?? op
   return TEXT[op] ?? ORDERED[op] ?? op
@@ -54,6 +56,8 @@ export function filterText(f: Filter, field: FieldMeta | undefined): string {
     return low ? `${label} ≥ ${low}` : `${label} ≤ ${high ?? ''}`
   }
   const values = Array.isArray(f.value) ? (f.value as string[]) : [String(f.value ?? '')]
+  // Under nodes of a tree: their names are in the filter's label (set where they were chosen); without it, their ids.
+  if (f.op === 'under') return `${label} under ${values.map((v) => `#${v}`).join(' or ')}`
   const negative = f.op === 'ne' || f.op === 'not_contains' || f.op === 'not_in'
   return `${label} ${op} ${values.map(quote).join(negative ? ' nor ' : ' or ')}`
 }

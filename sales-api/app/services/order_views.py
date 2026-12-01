@@ -50,6 +50,7 @@ from app.domain.status import Fulfillment as F
 from app.domain.status import Invoice as Inv
 from app.domain.status_help import next_step
 from app.models.config import Connection, DcRouting, Item, ItemUnit, Partner
+from app.models.customers import CustomerNode, Place
 from app.models.documents import Document, DocumentLink
 from app.models.invoices import Invoice, InvoiceLine
 from app.models.orders import WITH_FACTS, Order, OrderLine
@@ -164,7 +165,7 @@ class OrderRepository(Repository[Order]):
               "parent_reference": "Reorder of", "received_month": "Month", "ordered_ea": "EA",
               "payment_status": "Payment", "settled_on": "Settled on", "settled_reference": "Settlement ref",
               "settled_amount": "Settled amount", "settled_note": "Settlement note", "settled_at": "Marked settled",
-              "settled_by_name": "Settled by"}
+              "settled_by_name": "Settled by", "customer_group": "Customer group", "place": "Place"}
     enums = {"source_type": SOURCE_TYPES, "fulfillment_status": tuple(s.value for s in F),
              "invoice_status": tuple(s.value for s in Inv), "hold_reason": HOLD_REASONS,
              "order_state": ORDER_STATES, "order_status": ORDER_STATUSES, "on_hold_reason": ON_HOLD_REASONS,
@@ -174,14 +175,19 @@ class OrderRepository(Repository[Order]):
     meta_hidden = ("connection_id", "order_status_label", "short_shipped", "status_detail", "status_detail_at", "next_step", "next_step_who", "delay_starts_at", "delay_minutes", "settlement_mode", "shadow", "to_confirm",
                    "fulfillment_status", "invoice_status", "order_state", "hold_reason",
                    # what the 945 left unshipped: no column any more (user 2026-11-12), only the Short shipped mark
-                   "backordered_ea")
+                   "backordered_ea",
+                   # the filing's own keys (sales37): the list shows its paths (customer_group, place) instead
+                   "customer_node_id", "place_id", "classified_by")
     sortable = {"order_state": ORDER_STATE_SQL, "order_status": ORDER_STATUS_SQL, "on_hold_reason": ON_HOLD_REASON_SQL, "partner_name": Order.partner_name_sql,
                 "connection_name": Order.connection_name_sql, "total_amount": Order.total_amount_sql, "backordered_ea": BACKORDERED_SQL, "returned_ea": Order.returned_ea_sql,
                 "applied_945s": Order.applied_945s_sql, "over_shipped_ea": Order.over_shipped_ea_sql,
                 "delivery_due_date": Order.delivery_due_sql, "received_month": Order.received_month_sql,
                 "ordered_ea": Order.ordered_ea_sql, "parent_reference": Order.parent_reference_sql,
-                "payment_status": Order.payment_status_sql}
-    filterable = {"order_state": FilterRule(ORDER_STATE_SQL, kind="text"),
+                "payment_status": Order.payment_status_sql,
+                "customer_group": Order.customer_group_sql, "place": Order.place_sql}
+    filterable = {"customer_group": FilterRule(Order.customer_node_id, tree=CustomerNode),  # under a node (sales37)
+                  "place": FilterRule(Order.place_id, tree=Place),
+                  "order_state": FilterRule(ORDER_STATE_SQL, kind="text"),
                   # "Has a line with item X" (user 2026-11-27: an item's Orders): an order with a line of it, not removed.
                   "item_code": FilterRule(OrderLine.item_code, kind="text", ops=frozenset({"eq", "in"}),
                                           through=lambda c: exists().where(OrderLine.order_id == Order.id, OrderLine.removed.is_(False), c)),
@@ -207,6 +213,7 @@ class OrderRepository(Repository[Order]):
                    "connection_name", "order_type", "department", "tags", "manual_reason", "parent_reference", "parent_order_id",
                    "item_code")),
         ("Partner", ("partner_name", "partner_code")),
+        ("Customer group", ("customer_group", "place")),  # sales37: where it is filed
         ("Dates", ("order_date", "first_received_at", "paid_at", "requested_delivery_date", "cancel_date", "do_not_deliver_after",
                    "received_month", "archived_in_shopify_at", "source_cancelled_at")),
         ("Shipments", ("applied_945s", "over_shipped_ea", "ordered_ea", "returned_ea")),
@@ -352,7 +359,7 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
                         files=(RecordFile("po.pdf", "po_pdf"), RecordFile("packet.zip", "packet", media_type="application/zip", inline=False)), computed=ORDER_COLUMNS,
                         export_headers="labels", export_fields=(*OrderRepository.list_fields, "partner_name", "payment_status", "ship_to_place", "order_status",
                                        "status_detail", "shopify", "total_amount", "returned_ea", "ordered_ea", "parent_reference",
-                                       "delivery_due_date", "received_month"))
+                                       "delivery_due_date", "received_month", "customer_group", "place"))
 
     # Whether automatic runs happen: what "by itself" and "the next run" in an order's next step depend on.
     # Read once per request, before the rows; never read (a path that forgot): no step, never a false promise.

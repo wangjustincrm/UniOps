@@ -10,7 +10,7 @@
 
 export type FilterOp =
   | 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in' | 'not_in'
-  | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'range' | 'is_null' | 'not_null'
+  | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'range' | 'is_null' | 'not_null' | 'under'
 
 export const NO_VALUE_OPS: readonly FilterOp[] = ['is_null', 'not_null']
 export const RANGE_OPS: readonly FilterOp[] = ['between', 'range']

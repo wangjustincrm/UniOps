@@ -13,7 +13,7 @@ const TAB_ROUTES = withTabActivity(moduleRoutes)
 // reach. Sales keeps its own cap on record tabs only, said with Reopen (SalesTabBar, user 2026-11-27).
 const SHELL_TAB_CAP = 500
 import {
-  Home, Building2, Plug, FileText, Activity, ScrollText, ShoppingCart, Package, Tags, Route as RouteIcon, Truck, Receipt, CreditCard, Landmark, ArrowLeftRight, Warehouse, HeartPulse, Mail, Bell, Boxes, PackageCheck,
+  Home, Building2, Plug, FileText, Activity, ScrollText, ShoppingCart, Package, Tags, Route as RouteIcon, Truck, Receipt, CreditCard, Landmark, ArrowLeftRight, Warehouse, HeartPulse, Network, MapPin, Mail, Bell, Boxes, PackageCheck,
   ArrowLeft, Menu, ChevronLeft, ChevronRight, LogOut, User, ChevronDown,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -77,6 +77,8 @@ const NAV: NavItem[] = [
   { label: 'Partner codes', href: '/config/partner-codes', icon: Tags, perm: 'sales.read', section: 'Configuration' },
   { label: 'DC routing', href: '/config/dc-routing', icon: RouteIcon, perm: 'sales.read', section: 'Configuration' },
   { label: 'Warehouses', href: '/config/warehouses', icon: Warehouse, perm: 'sales.read', section: 'Configuration' },
+  { label: 'Customer groups', href: '/config/customer-groups', icon: Network, perm: 'sales.read', section: 'Configuration' },
+  { label: 'Places', href: '/config/places', icon: MapPin, perm: 'sales.read', section: 'Configuration' },
   { label: 'Carriers', href: '/config/carriers', icon: Truck, perm: 'sales.read', section: 'Configuration' },
   { label: 'Notifications', href: '/config/notifications', icon: Bell, perm: 'sales.read', section: 'Configuration' },
 ]
