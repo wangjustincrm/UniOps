@@ -50,6 +50,7 @@ from app.core.display_dates import text_date, text_datetime
 from app.core.ontology import REGISTRY
 from app.core.plant_time import plant_today
 from app.services import assistant_constants, assistant_port, assistant_words, period_words, reply_language
+from app.services import calc
 
 log = logging.getLogger(__name__)
 
@@ -545,7 +546,8 @@ def _year_on_year(port, message, query, result) -> None:
         zh.append(f"{label_zh}：本期（{span(now)}）{cur} {fmt(c['current'])}，去年同期（{span(before)}）"
                   f"{cur} {fmt(c['previous_year'])}，变化 {sign}{cur} {fmt(change)}{pct_zh}。".replace("  ", " "))
     _say(result, "year_on_year", " ".join(en), "".join(zh))
-    drop = [*_CANNOT_COMPARE, *_another_year(now, before)]
+    drop = [*_CANNOT_COMPARE, *_another_year(now, before),
+            *_other_percents(c.get("change_pct") for c in comparison)]
     if reply_language.detect(message) == "Chinese (Simplified)":
         # The English of it, copied or reworded, at the end of a Chinese answer (ISS-0021).
         drop += [rf"^[\s*•\-–—]*{re.escape(_metric_words(entity, c['metric'])[0])}\b" for c in comparison]
@@ -567,6 +569,133 @@ _CANNOT_COMPARE = (
 def _metric_words(entity, name: str) -> tuple[str, str]:
     metric = entity.metrics.get(name) if entity else None
     return (metric.words("en"), metric.words("zh")) if metric is not None else (name, name)
+
+
+def _other_percents(allowed) -> list[str]:
+    """A sentence with a percentage the code did not work out (AST-055): the model's
+    own arithmetic, "852.9%" beside the code's 852.8%. "50%" passes for 50.0."""
+    forms = set()
+    for value in allowed:
+        if value is None:
+            continue
+        d = calc.number(value).copy_abs()
+        forms.update({f"{d:f}", f"{d.normalize():f}"})
+    alts = "|".join(sorted((re.escape(f) for f in forms), key=len, reverse=True)) or "(?!)"
+    return [rf"(?<![\d.,])(?!(?:{alts})\s*[%％])\d[\d,]*(?:\.\d+)?\s*[%％]"]
+
+
+# ── Two periods compared (AST-055) ───────────────────────────────────────────
+
+def _two_periods(port, message, query, result) -> None:
+    """"10 月比 9 月增长了多少": both figures, the change and the formula, by code
+    (assistant_chat._compare_two_periods ran both periods)."""
+    comparison = result.get("period_comparison")
+    if not comparison:
+        return
+    entity = REGISTRY.get(result.get("entity") or "")
+    split = result.get("currency_split")
+    later = result.get("resolved_period") or {}
+    earlier = (result.get("compared_with") or {}).get("resolved_period") or {}
+
+    def span(p):
+        f, t = p.get("from"), p.get("to")
+        return f"{text_date(f)} – {text_date(t)}" if f and t else ""
+    en, zh = [], []
+    for c in comparison:
+        label, label_zh = _metric_words(entity, c["metric"])
+        cur = (c.get(split) or "") if split else ""
+        is_count = bool(entity and c["metric"] in entity.metrics
+                        and entity.metrics[c["metric"]].fn in ("count", "count_distinct"))
+        fmt = calc.quantity if is_count else calc.money
+        formula = calc.change_formula(c["current"], c["earlier"], fmt, cur)
+        none_en = "" if c["change_pct"] is not None else " (nothing in the earlier period, so no percent)"
+        none_zh = "" if c["change_pct"] is not None else "（前一期为 0，无法算百分比）"
+        en.append(f"{label}: {span(earlier)} {cur} {fmt(c['earlier'])}, {span(later)} {cur} "
+                  f"{fmt(c['current'])}; change {formula}{none_en}.".replace("  ", " "))
+        zh.append(f"{label_zh}：{span(earlier)} {cur} {fmt(c['earlier'])}，{span(later)} {cur} "
+                  f"{fmt(c['current'])}；变化 {formula}{none_zh}。".replace("  ", " "))
+    _say(result, "two_periods", " ".join(en), "".join(zh))
+    _from_code(result, "two_periods", comparison)
+    drop = [*_CANNOT_COMPARE, *_another_year(later, earlier),
+            *_other_percents(c["change_pct"] for c in comparison)]
+    if reply_language.detect(message) == "Chinese (Simplified)":
+        drop += [rf"^[\s*•\-–—]*{re.escape(_metric_words(entity, c['metric'])[0])}\b" for c in comparison]
+    _overrule(result, "two_periods", drop)
+    _dates_said(result)
+
+
+def with_two_periods(message: str, query: dict) -> dict:
+    """A comparison of two periods the planner ran as one total (or grouped by month,
+    to subtract itself) gets both periods run and the change worked out by code."""
+    period = query.get("period") or {}
+    if (period.get("compare_with") or period.get("compare_previous_year") or asks("yoy", message)
+            or not period_words.is_comparison(message) or not query.get("metrics")):
+        return query
+    pair = period_words.two_periods(message, plant_today())
+    if pair is None:
+        return query
+    entity = REGISTRY.get(query.get("entity") or "")
+    currencies = {m.currency for m in (entity.metrics.values() if entity else []) if m.currency}
+    # Grouped by month or week to put the two side by side: not needed any more.
+    group_by = [g for g in query.get("group_by") or [] if ":" not in str(g)]
+    if [g for g in group_by if g not in currencies]:
+        return query        # "which vendor grew most": not a total, left as planned
+    keep = {k: v for k, v in period.items() if k == "field"}
+    out = {**{k: v for k, v in query.items() if k not in ("group_by", "order_by", "limit")},
+           "period": {**keep, **pair[0], "compare_with": pair[1]}}
+    if group_by:
+        out["group_by"] = group_by
+    return out
+
+
+# ── Shares of a total (AST-055) ──────────────────────────────────────────────
+
+_SHARE = re.compile(r"占比|比例|比重|百分比|百分之几|占.{0,8}(?:多少|几成|百分)|\bshare\b|percentage|"
+                    r"what percent|which percent|\bproportion|% of (?:the )?total", re.I)
+_SHARES_SAID = 10
+
+
+def _shares(port, message, query, result) -> None:
+    """"各供应商占采购总额的比例": each group's share of the query's own total, by code."""
+    if not _SHARE.search(message or "") or not query.get("group_by") or result.get("comparison") \
+            or result.get("period_comparison"):
+        return
+    entity = REGISTRY.get(result.get("entity") or "")
+    totals, rows = result.get("totals"), result.get("rows") or []
+    metrics = [k for k in query.get("metrics") or []
+               if entity and k in entity.metrics and entity.metrics[k].fn in ("sum", "count")]
+    if not entity or not metrics or not rows or totals is None:
+        return
+    metric = metrics[0]
+    split = result.get("currency_split")
+    labels = [g for g in query["group_by"] if g != split]
+    if not labels:
+        return
+    by_cur = ({t.get(split): t for t in totals} if isinstance(totals, list)
+              else {None: totals})
+    is_count = entity.metrics[metric].fn == "count"
+    fmt = calc.quantity if is_count else calc.money
+    en, zh, facts = [], [], []
+    for row in rows[:_SHARES_SAID]:
+        cur = row.get(split) if split else None
+        total = (by_cur.get(cur) or {}).get(metric)
+        pct = calc.percent(row.get(metric), total)
+        if pct is None:
+            continue
+        name = " / ".join(str(row.get(g) if row.get(g) not in (None, "") else "—") for g in labels)
+        unit = f"{cur} " if cur and not is_count else ""
+        en.append(f"{name} {pct}% ({unit}{fmt(row.get(metric))} ÷ {unit}{fmt(total)})")
+        zh.append(f"{name} {pct}%（{unit}{fmt(row.get(metric))} ÷ {unit}{fmt(total)}）")
+        facts.append({"group": name, **({split: cur} if split else {}), "share_pct": str(pct)})
+    if not facts:
+        return
+    label, label_zh = _metric_words(entity, metric)
+    more_en = f" (first {_SHARES_SAID} shown)" if len(rows) > _SHARES_SAID else ""
+    more_zh = f"（只列前 {_SHARES_SAID} 项）" if len(rows) > _SHARES_SAID else ""
+    _say(result, "shares", f"Share of the total {label}{more_en}: " + "; ".join(en) + ".",
+         f"占{label_zh}总额的比例{more_zh}：" + "；".join(zh) + "。")
+    _from_code(result, "shares", facts)
+    _overrule(result, "shares", _other_percents(f["share_pct"] for f in facts), first=False)
 
 
 def _another_year(*periods: dict) -> list[str]:
@@ -1576,7 +1705,7 @@ def invoice_requester_sentences(rows: list[dict]) -> tuple[list[str], list[str]]
 
 _SUPPLEMENTS = (_receipt_lines, _po_match, _agreement_ceiling, _prepayment_cap,
                 _paid_pa_invoices, _how_it_was_placed, _pa_payment, _invoice_requester)
-_PLAIN = (_year_on_year, _same_period_total, _did_you_mean, _catalog_prices)
+_PLAIN = (_year_on_year, _two_periods, _shares, _same_period_total, _did_you_mean, _catalog_prices)
 
 
 async def supplement(port, message: str, query: dict, result: dict) -> dict | None:
@@ -1597,7 +1726,8 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
     return None
 
 
-__all__ = ["supplement", "with_year_on_year", "with_spend_from_orders", "with_due_period_only",
+__all__ = ["supplement", "with_year_on_year", "with_two_periods",
+           "with_spend_from_orders", "with_due_period_only",
            "payment_facts", "payment_sentences",
            "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
            "without_restated", "without_opinions", "asks", "doc_numbers",

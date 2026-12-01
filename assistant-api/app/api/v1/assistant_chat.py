@@ -41,6 +41,7 @@ from app.services import code_answers, question_routes
 from app.services import oa_guide
 from app.services import answer_facts
 from app.services import fact_replies
+from app.services import calc
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +116,8 @@ async def _execute_in_schema(port, query: dict, schema: list[dict]):
     if query.get("entity") not in names:
         raise assistant_port.QueryRejected(
             f"Unknown entity '{query.get('entity')}'. Available: {', '.join(sorted(names))}")
+    if (query.get("period") or {}).get("compare_with"):
+        return await _compare_two_periods(port, query)
     if (query.get("period") or {}).get("compare_previous_year"):
         return await _compare_with_previous_year(port, query)
     return await port.query(query)
@@ -158,17 +161,71 @@ async def _compare_with_previous_year(port, query: dict) -> dict:
     comparison = []
     for key in sorted(set(now) | set(before), key=lambda k: str(k)):
         for metric in additive:
-            a = Decimal(str((now.get(key) or {}).get(metric) or 0))
-            b = Decimal(str((before.get(key) or {}).get(metric) or 0))
-            change = a - b
+            # Worked out in calc (AST-055): the percent rounded half up, none over a zero base.
+            c = calc.change((now.get(key) or {}).get(metric), (before.get(key) or {}).get(metric))
             comparison.append({
                 **({split: key} if split else {}), "metric": metric,
-                "current": str(a), "previous_year": str(b), "change": str(change),
-                "change_pct": (str((change / b * 100).quantize(Decimal("0.1")))
-                               if b else None)})
+                "current": c["current"], "previous_year": c["earlier"], "change": c["change"],
+                "change_pct": c["change_pct"]})
     return {**current, "comparison": comparison,
             "previous_year": {"rows": previous.get("rows"),
                               "resolved_period": previous.get("resolved_period")}}
+
+
+def _other_period(period: dict) -> dict:
+    """The period to compare with, as the planner (or answer_facts.with_two_periods)
+    wrote it: a calendar name or from/to dates, on the same date field."""
+    other = period.get("compare_with")
+    if not isinstance(other, dict):
+        raise assistant_port.QueryRejected("compare_with must be an object with calendar or from/to.")
+    out = {k: other[k] for k in ("calendar", "shift_years", "from", "to") if other.get(k) not in (None, "")}
+    if not (out.get("calendar") or (out.get("from") and out.get("to"))):
+        raise assistant_port.QueryRejected("compare_with needs calendar or from/to dates.")
+    if period.get("field"):
+        out["field"] = period["field"]
+    return out
+
+
+async def _compare_two_periods(port, query: dict) -> dict:
+    """The same totals over two periods — "10 月比 9 月", "this month against last
+    month" — and the change from the earlier one to the later one, by code.
+
+    On production the model worked such a change out itself: USD October against
+    September was 852.8 %, answered 852.9 % and 852.7 % (2026-11-13). Both periods run
+    through the same query and scope; calc does the subtraction and the percent.
+    Totals only, like the year-on-year comparison."""
+    period = {k: v for k, v in query["period"].items()
+              if k not in ("compare_with", "compare_previous_year")}
+    other = _other_period(query["period"])
+    entity = REGISTRY[query["entity"]]
+    currencies = {m.currency for m in entity.metrics.values() if m.currency}
+    if [g for g in query.get("group_by") or [] if g not in currencies]:
+        raise assistant_port.QueryRejected(
+            "compare_with works on totals: drop group_by and ask for metrics.")
+    first = await port.query({**query, "period": period})
+    second = await port.query({**query, "period": other})
+
+    # Later minus earlier, whichever the question named first: the sentence names both.
+    def start(r):
+        return str((r.get("resolved_period") or {}).get("from") or "")
+    later, earlier = (first, second) if start(first) >= start(second) else (second, first)
+
+    split = later.get("currency_split") or earlier.get("currency_split")
+    additive = [k for k in query.get("metrics") or []
+                if k in entity.metrics and entity.metrics[k].fn in ("sum", "count")]
+
+    def by_key(result):
+        return {(r.get(split) if split else None): r for r in result.get("rows") or []}
+
+    now, before = by_key(later), by_key(earlier)
+    comparison = []
+    for key in sorted(set(now) | set(before), key=lambda k: str(k)):
+        for metric in additive:
+            c = calc.change((now.get(key) or {}).get(metric), (before.get(key) or {}).get(metric))
+            comparison.append({**({split: key} if split else {}), "metric": metric, **c})
+    return {**later, "period_comparison": comparison,
+            "compared_with": {"rows": earlier.get("rows"),
+                              "resolved_period": earlier.get("resolved_period")}}
 
 
 async def _timed_out(port, query: dict) -> dict:
@@ -842,6 +899,7 @@ def _query_to_run(planned: dict, message: str, exchanges: list[ChatTurn]) -> tup
     query = answer_facts.with_due_period_only(message, query)
     query = _period_from_the_words(query, message, exchanges)
     query = answer_facts.with_year_on_year(message, query)
+    query = answer_facts.with_two_periods(message, query)
     return answer_facts.with_receivable_orders_only(query)
 
 

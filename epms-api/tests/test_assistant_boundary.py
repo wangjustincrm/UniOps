@@ -16,6 +16,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 BRAIN = (
     "api/v1/assistant_chat.py",
     "services/answer_facts.py",
+    "services/calc.py",
     "services/assistant_constants.py",
     "services/assistant_llm.py",
     "services/assistant_words.py",

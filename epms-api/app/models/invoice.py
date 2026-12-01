@@ -188,6 +188,26 @@ class Invoice(UUIDPrimaryKey, TimestampMixin, Base):
         from app.core.plant_time import plant_today as local_today
         return and_(cls.due_date < local_today(), cls.status != "paid")
 
+    # Days past the due date, for an overdue invoice only (the `overdue` rule above);
+    # empty otherwise. Counted by the database, never by the Assistant's model
+    # (PRD draft AST-055). Query-side; plant-local today, bound when the query is built.
+    @hybrid_property
+    def days_overdue(self) -> int | None:
+        from app.core.plant_time import plant_today as local_today
+        today = local_today()
+        if self.due_date and self.due_date < today and self.status != "paid":
+            return (today - self.due_date).days
+        return None
+
+    @days_overdue.inplace.expression
+    @classmethod
+    def _days_overdue_expression(cls):
+        from sqlalchemy import and_, literal
+        from app.core.plant_time import plant_today as local_today
+        today = local_today()
+        return case((and_(cls.due_date < today, cls.status != "paid"),
+                     cast(literal(today), Date) - cls.due_date), else_=None)
+
     # ── For the Assistant's ontology (ISS-0013) ───────────────────────────────
     # "Which invoices are matched but not received?" was answered with every
     # invoice lacking a GR number — agreement invoices included, which never

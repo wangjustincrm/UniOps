@@ -275,7 +275,9 @@ async def test_the_narrator_is_given_every_key_its_rules_name(monkeypatch):
     monkeypatch.setattr(assistant_llm, "_client", _Client)
     result = {"rows": [], "comparison": [1], "previous_year": {}, "near_misses": {"n": ["x"]},
               "numbers_read_as": [1], "resolved_period": {}, "totals_shown": {},
-              "currency_split": "currency", "from_code": {"k": 1}}
+              "currency_split": "currency", "from_code": {"k": 1},
+              # Two periods compared (AST-055, 2026-12-01).
+              "period_comparison": [1], "compared_with": {"rows": []}}
     await assistant_llm.narrate("q", {}, result)
     payload = json.loads(sent[0]["messages"][0]["content"])
     for key in assistant_llm._NARRATED_KEYS:

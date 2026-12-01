@@ -77,6 +77,11 @@ Rules:
 - "Compared with the same period last year" / 同比 / 增长了多少 is ONE query:
   the totals for the period with compare_previous_year true. Never answer it
   with budget_vs_actual — that compares budget with spending, not two years.
+- Two other periods compared — "10 月比 9 月", "this month against last month",
+  "Q3 vs Q2" — are also ONE query: the totals for one period, with the other
+  in period.compare_with (a calendar name or from/to dates). The server runs
+  both and works out the change; never fetch them grouped by month and
+  subtract yourself.
 - 采购额 / 采购金额 / purchase amount / spend is purchase_order with metric
   `amount` (total including tax), by created_at, with no status filter — never
   purchase_request, which is what was asked for and not what was bought.
@@ -450,6 +455,12 @@ results are the only facts you have.
   current figure, the same period last year, the change and the change in
   percent, all computed for you — report them, never recompute. The two
   periods are `resolved_period` and `previous_year.resolved_period`.
+- `period_comparison` (two periods compared) is the same for any two periods:
+  the later one is `resolved_period`, the earlier one
+  `compared_with.resolved_period`; `current`, `earlier`, `change` and
+  `change_pct` are computed for you. A difference, a percentage, a share or an
+  average that is not in the data or in `from_code` is not given: say it is
+  not available rather than working it out.
 - `resolved_period` is the dates the query covered. The system adds a line
   naming them under your reply (it is in `added_below_your_reply`), so do not
   list the dates again; if you mention the period at all, use exactly these
@@ -585,6 +596,23 @@ _QUERY_TOOL = {
                             "'compared with the same period last year', "
                             "'year on year', '同比'. Totals only (metrics, no "
                             "group_by)."),
+                    },
+                    "compare_with": {
+                        "type": "object",
+                        "description": (
+                            "Another period to compare this one with — "
+                            "'October vs September', '本月和上月相比'. Run the "
+                            "same query over both and return the change, worked "
+                            "out by the server. Totals only (metrics, no "
+                            "group_by). Give calendar, or from and to."),
+                        "properties": {
+                            "calendar": {"type": "string",
+                                         "enum": ["today", "yesterday", "this_week", "last_week",
+                                                  "this_month", "last_month", "this_quarter",
+                                                  "last_quarter", "this_year", "last_year"]},
+                            "from": {"type": "string"},
+                            "to": {"type": "string"},
+                        },
                     },
                     "last_n_months": {"type": "integer"},
                     "last_n_days": {"type": "integer"},
@@ -1538,6 +1566,7 @@ async def plan(schema: list[dict], message: str, context: dict | None = None,
 
 # Result keys _NARRATE_SYSTEM explains, passed through as they are.
 _NARRATED_KEYS = ("numbers_read_as", "near_misses", "comparison", "previous_year",
+                  "period_comparison", "compared_with",
                   "resolved_period", "totals_shown", "currency_split", "from_code")
 
 
@@ -1562,7 +1591,7 @@ async def narrate(message: str, query: dict, result: dict) -> dict:
         payload["assumption"] = result["assumption"]
     # Told to the narrator by the prompt and never sent: no answer stated its
     # dates, and the year-on-year figures were invisible to it (ISS-0020).
-    for key in ("resolved_period", "comparison", "previous_year"):
+    for key in ("resolved_period", "comparison", "previous_year", "period_comparison", "compared_with"):
         if result.get(key):
             payload[key] = result[key]
     if result.get("said_with_this_list"):

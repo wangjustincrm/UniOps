@@ -578,6 +578,14 @@ entities:
         label: "Overdue and unpaid — exactly the Invoices page's Overdue filter:
           due date before today (plant time) and status not paid. \"Overdue\",
           \"逾期\", \"逾期未付\", \"past due\" invoices are overdue = true"
+      # Added 2026-12-01 (PRD draft AST-055): counted by the database, not by the model.
+      days_overdue:
+        short: "Days overdue"
+        zh: "逾期天数"
+        kind: int
+        label: "Days past the due date (plant time) of an overdue invoice — empty
+          when it is not overdue (paid, or not yet due). \"逾期多少天\", \"how many
+          days overdue\", \"overdue by more than 30 days\" use this field"
       po_number: {kind: text, doc_number: PO, label: "PO number this invoice bills against", short: "PO"}
       gr_number:
         short: "GR Number"

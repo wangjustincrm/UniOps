@@ -421,7 +421,11 @@ def enforce(query: dict, message: str, entity: Entity, today: date,
         base = moved(base, -1)
     wanted = {**base, **({"field": field} if field else {}),
               **({"shift_years": -1} if alone and base.get("calendar") else {}),
-              **({"compare_previous_year": True} if compare else {})}
+              **({"compare_previous_year": True} if compare else {}),
+              # The other period of a two-period comparison is the planner's (or
+              # answer_facts.with_two_periods'): this period word does not settle it.
+              **({"compare_with": period["compare_with"]}
+                 if period.get("compare_with") and not compare else {})}
     if period != wanted:
         changed.append(f"period {period or None} -> {wanted}")
     out = {**query, "period": wanted}
@@ -618,3 +622,57 @@ def _period_of(period: dict, entity: Entity | None, today: date):
     except (ValueError, TypeError, cq.QueryRejected):
         return None
     return frm, to, field
+
+
+# ── Two periods compared (PRD draft AST-055) ─────────────────────────────────
+#
+# "10 月比 9 月增长了多少", "本月和上月相比", "Q3 vs Q2": the change was worked out by
+# the model (852.9 % and 852.7 % for 852.8 %, production 2026-11-13). Read here, so
+# the chat layer runs both periods and calc works out the change.
+
+_MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august",
+                "september", "october", "november", "december")
+_ZH_MONTH = re.compile(r"(?:(20\d\d)\s*年\s*)?(?<![\d个])(1[0-2]|0?[1-9])\s*月(?!份?\s*(?:内|以来|之内|天))")
+_EN_MONTH = re.compile(_A + r"(" + "|".join(m[:3] for m in _MONTH_NAMES) + r")[a-z]*\.?(?:\s+(20\d\d))?" + _Z, re.I)
+_QUARTER = re.compile(r"(?:(20\d\d)\s*年?\s*)?(?:" + _A + r"q([1-4])" + _Z + r"|第?([一二三四1-4])\s*季度)", re.I)
+_ZH_DIGIT = {"一": 1, "二": 2, "三": 3, "四": 4}
+
+
+def _month_span(year: int, month: int) -> dict:
+    last = (date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)).day
+    return {"from": date(year, month, 1).isoformat(), "to": date(year, month, last).isoformat()}
+
+
+def _year_of(written: str | None, month: int, today: date) -> int:
+    """A month without a year is the latest one by today: in January, "12 月" is last December."""
+    if written:
+        return int(written)
+    return today.year if month <= today.month else today.year - 1
+
+
+def two_periods(message: str, today: date) -> list[dict] | None:
+    """The two periods a comparison names — calendar words, months or quarters — or
+    None unless there are exactly two. Each is {"calendar": …} or {"from", "to"}."""
+    text = message or ""
+    found: list[dict] = [{"calendar": w} for w in calendar_words(text)]
+    for m in _ZH_MONTH.finditer(text):
+        month = int(m.group(2))
+        found.append(_month_span(_year_of(m.group(1), month, today), month))
+    for m in _EN_MONTH.finditer(text):
+        name = m.group(1).lower()
+        if name == "may" and not re.search(r"\bmay\s+(?:20\d\d|vs|and|against|compared)\b|\b(?:vs\.?|and|than|with|to)\s+may\b",
+                                           text, re.I):
+            continue        # "may" the verb
+        month = [n[:3] for n in _MONTH_NAMES].index(name) + 1
+        found.append(_month_span(_year_of(m.group(2), month, today), month))
+    for m in _QUARTER.finditer(text):
+        q = int(m.group(2)) if m.group(2) else _ZH_DIGIT.get(m.group(3)) or int(m.group(3))
+        first = 3 * (q - 1) + 1
+        year = int(m.group(1)) if m.group(1) else (today.year if first <= today.month else today.year - 1)
+        found.append({"from": date(year, first, 1).isoformat(),
+                      "to": _month_span(year, first + 2)["to"]})
+    unique: list[dict] = []
+    for p in found:
+        if p not in unique:
+            unique.append(p)
+    return unique if len(unique) == 2 else None
