@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Depends
 
 from app.core.config import settings
-from app.core.deps import CurrentUser
+from app.core.deps import SERVICE_UPLOADER_ID, ServiceCaller, Uploader
 from app.db.base import get_db
 from app.models.file_meta import FileMetadata
 from app.schemas.file import FileMetaResponse
@@ -39,7 +39,7 @@ async def upload_file(
     doc_id: uuid.UUID = Query(...),
     service: str = Query(default="epms"),
     db: AsyncSession = Depends(get_db),
-    user: CurrentUser = ...,
+    user: Uploader = ...,
 ):
     data = await file.read()
     if len(data) > settings.MAX_FILE_SIZE:
@@ -69,8 +69,10 @@ async def upload_file(
         content_type=file.content_type or "application/octet-stream",
         file_size=len(data),
         storage_path=str(rel_path).replace("\\", "/"),
-        uploaded_by=uuid.UUID(user["sub"]),
-        service=service,
+        uploaded_by=uuid.UUID(SERVICE_UPLOADER_ID if user.get("type") == "service" else user["sub"]),
+        # A service token stores the file under its own service, so it cannot
+        # tag a file for another module (ISS-0312); user uploads keep the param.
+        service=user["service"] if user.get("type") == "service" else service,
         doc_type=doc_type,
         doc_id=doc_id,
     )
@@ -96,7 +98,7 @@ async def get_file_meta(
     request: Request,
     file_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: CurrentUser = ...,
+    _: ServiceCaller = ...,
 ):
     result = await db.execute(select(FileMetadata).where(FileMetadata.id == file_id, FileMetadata.is_deleted.is_(False)))
     meta = result.scalar_one_or_none()
@@ -119,7 +121,7 @@ async def get_file_meta(
 async def download_file(
     file_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: CurrentUser = ...,
+    _: ServiceCaller = ...,
 ):
     result = await db.execute(select(FileMetadata).where(FileMetadata.id == file_id, FileMetadata.is_deleted.is_(False)))
     meta = result.scalar_one_or_none()
@@ -141,12 +143,15 @@ async def download_file(
 async def delete_file(
     file_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: CurrentUser = ...,
+    caller: ServiceCaller = ...,
 ):
     result = await db.execute(select(FileMetadata).where(FileMetadata.id == file_id))
     meta = result.scalar_one_or_none()
     if meta is None:
         raise HTTPException(status_code=404, detail="File not found")
+    # Only the service that stored the file may delete it (ISS-0312).
+    if meta.service != caller["service"]:
+        raise HTTPException(status_code=403, detail="File belongs to another service")
     meta.is_deleted = True
     # Optionally remove from disk
     abs_path = settings.STORAGE_ROOT / meta.storage_path
