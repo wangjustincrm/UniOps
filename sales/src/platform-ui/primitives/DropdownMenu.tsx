@@ -35,10 +35,11 @@ export interface DropdownMenuProps {
 /** A menu of actions on a trigger (Radix): keyboard, focus and outside click handled. */
 export function DropdownMenu({ trigger, items, label, align = 'start', open, onOpenChange }: DropdownMenuProps) {
   const handOff = useRef(false)
+  const opener = useRef<HTMLButtonElement>(null)
   return (
     // Not modal: a column menu needs no focus trap or scroll lock.
     <RM.Root modal={false} open={open} onOpenChange={onOpenChange}>
-      <RM.Trigger asChild>{trigger}</RM.Trigger>
+      <RM.Trigger asChild ref={opener}>{trigger}</RM.Trigger>
       <RM.Portal>
         <RM.Content
           aria-label={label}
@@ -57,6 +58,9 @@ export function DropdownMenu({ trigger, items, label, align = 'start', open, onO
                 disabled={it.disabled}
                 onSelect={() => {
                   handOff.current = !!it.opensDialog
+                  // The dialog takes the focus from what had it as it opens, and gives it back there as it closes: the
+                  // menu's trigger ("⋯"), not this item, which is gone with its menu.
+                  if (it.opensDialog) opener.current?.focus()
                   it.onSelect()
                 }}
                 className={cn('flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none',

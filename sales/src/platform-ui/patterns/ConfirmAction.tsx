@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { Button, FormField } from '../primitives/shell'
 import { Textarea } from '../primitives/FieldInputs'
-import { AlertDialog } from '../primitives/AlertDialog'
+import { AlertDialog, AlertDialogCancel } from '../primitives/AlertDialog'
 import { Dialog } from '../primitives/Dialog'
 import { Hint } from '../primitives/Text'
 import { errorText, isStale } from '../resource/businessError'
@@ -87,7 +87,11 @@ export function ConfirmAction({
   const change = (o: boolean) => { if (!pending) { setError(null); setSeen(null); onOpenChange(o) } }
   const footer = (
         <>
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => change(false)}>Cancel</Button>
+          {destructive
+            // The alert dialog puts the focus on its Cancel as it opens (Radix finds it as AlertDialogCancel): a plain
+            // button there left the focus on nothing, out of reach of the keyboard and a screen reader.
+            ? <AlertDialogCancel asChild><Button type="button" variant="secondary" disabled={pending}>Cancel</Button></AlertDialogCancel>
+            : <Button type="button" variant="secondary" disabled={pending} onClick={() => change(false)}>Cancel</Button>}
           {missing && !pending ? (
             <DisabledReason reason={`Fill in "${reason!.label}" first (at least ${reason!.minLength ?? 3} characters).`}>
               <Button type="button" variant={destructive ? 'destructive' : 'primary'} className="cursor-not-allowed opacity-50">{confirmLabel}</Button>
