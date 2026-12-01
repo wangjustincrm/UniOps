@@ -472,7 +472,7 @@ function PoPaEditPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-4xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
         <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${id}`)}>

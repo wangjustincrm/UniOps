@@ -317,7 +317,7 @@ export default function PoImportedEditPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
+    <div className="max-w-5xl space-y-6">
       <div>
         <BackLink to={`/po/${po.id}`} className="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
           <ArrowLeft className="h-3.5 w-3.5" />

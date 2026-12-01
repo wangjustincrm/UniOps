@@ -73,7 +73,7 @@ export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-3xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-3xl">
       <div className="flex items-center gap-3">
         <IconButton label="Back to the PA" icon={<ArrowLeft className="h-5 w-5" />} size="icon" type="button"
           onClick={() => replaceTab(`/pa/${pa.id}`)} />

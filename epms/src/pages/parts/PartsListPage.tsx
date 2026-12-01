@@ -274,10 +274,10 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
               Unit Price (CAD) <span className="text-danger-fg">*</span>
             </label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">CA$</span>
               <Input
                 type="number" min="0" step="0.01"
-                error={!!errors.unitPrice} className="pl-6"
+                error={!!errors.unitPrice} className="pl-10"
                 value={form.unitPrice}
                 onChange={(e) => set('unitPrice', e.target.value)}
                 placeholder="0.00"

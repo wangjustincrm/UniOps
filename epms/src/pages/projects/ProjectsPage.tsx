@@ -10,7 +10,7 @@ import { useProjects, useCreateProject, useUpdateProject } from '@/hooks/useProj
 import type { ApiProject, CreateProjectBody, UpdateProjectBody, ProjectStatus } from '@/services/projects'
 import { useAuthStore } from '@/stores/auth.store'
 import type { UserRole } from '@/types'
-import { Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, type BadgeTone } from '@uniops/shell'
+import { Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, type BadgeTone, currencyPrefix } from '@uniops/shell'
 
 const PROJECT_TH = 'px-4 py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
@@ -224,12 +224,12 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
             Budget <span className="text-danger-fg">*</span>
           </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{currencyPrefix(form.currency).trim()}</span>
             <Input
               type="number"
               min="0"
               step="0.01"
-              error={!!errors.budget} className="pl-6"
+              error={!!errors.budget} className={currencyPrefix(form.currency).trim().length > 1 ? 'pl-10' : 'pl-6'}
               value={form.budget}
               onChange={(e) => set('budget', e.target.value)}
               placeholder="0.00"

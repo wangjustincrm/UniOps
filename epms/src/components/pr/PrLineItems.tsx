@@ -11,7 +11,7 @@ import { PartThumbnail } from '@/pages/parts/PartsListPage'
 import { useQuery } from '@tanstack/react-query'
 import { mdmApi } from '@/lib/api'
 
-import { Input, MenuItem, PickerTrigger, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card } from '@uniops/shell'
+import { Input, MenuItem, PickerTrigger, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
 function newLine(): PrLineItem {
   return {
     id: crypto.randomUUID(),
@@ -327,6 +327,9 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function PrLineItems({ procurementType, items, onChange, errors = {}, currency = 'CAD' }: PrLineItemsProps) {
+  // The unit-price box shows the document's currency, not a bare "$" (ISS-0307: CA$, US$, €, or the code).
+  const pricePrefix = currencyPrefix(currency).trim()
+  const pricePad = pricePrefix.length > 1 ? 'pl-9' : 'pl-5'
   const hasMaterial = showMaterialId(procurementType)
   const isType3 = isSparePartsType(procurementType)
   const isType1 = procurementType === 1
@@ -431,7 +434,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
               {/* Wide enough to read the chosen unit: at w-16 the select showed
                   only its first letter beside the arrow (ISS-0225). */}
               <Th className="w-28">Unit</Th>
-              <Th align="right" className="w-28 ">
+              <Th align="right" className="w-32 ">
                 Unit Price <span className="text-danger-fg">*</span>
               </Th>
               <Th align="right" className="w-24 ">
@@ -562,13 +565,13 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
                   {/* Unit Price */}
                   <Td>
                     <div className="relative">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{pricePrefix}</span>
                       <UnitPriceInput
                         value={item.unitPrice}
                         onChange={(unitPrice) => update(i, { unitPrice })}
                         inputSize="sm"
                         error={!!rowErrors.unitPrice}
-                        className="pl-5 pr-2 text-right font-mono"
+                        className={cn(pricePad, 'pr-2 text-right font-mono')}
                         aria-invalid={!!rowErrors.unitPrice}
                       />
                     </div>
@@ -728,11 +731,11 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
                 <div className="flex flex-col gap-1">
                   <label className="text-xs text-fg-muted">Unit Price *</label>
                   <div className="relative">
-                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{pricePrefix}</span>
                     <UnitPriceInput
                       value={item.unitPrice}
                       onChange={(unitPrice) => update(i, { unitPrice })}
-                      className="pl-5 pr-2 text-right font-mono"
+                      className={cn(pricePad, 'pr-2 text-right font-mono')}
                     />
                   </div>
                 </div>

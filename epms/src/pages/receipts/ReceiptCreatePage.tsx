@@ -217,6 +217,7 @@ export default function ReceiptCreatePage() {
               agreementId={selectedAgreement.id}
               receiptType={receiptType}
               taxRate={selectedAgreement.tax_rate != null ? Number(selectedAgreement.tax_rate) : null}
+              currency={selectedAgreement.currency}
               onSuccess={() => replaceTab(cancelHref)}
             />
           </Card>

@@ -77,7 +77,7 @@ export function VendorCreditsPage() {
       : null
 
   return (
-    <div className="p-6">
+    <div>
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-fg">Vendor Credits</h1>

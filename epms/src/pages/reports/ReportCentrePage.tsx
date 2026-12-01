@@ -417,7 +417,7 @@ function VendorReport() {
 
 export default function ReportCentrePage() {
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-5xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-5xl">
       <div>
         <h1 className="text-xl font-semibold text-fg">Report Centre</h1>
         <p className="text-sm text-fg-muted mt-1">Export data as CSV for each module. Apply filters to narrow the export scope.</p>
