@@ -220,6 +220,18 @@ describe('column headers', () => {
     expect(least('code')).toHaveStyle({ width: '60px' })                          // a column of data: 60 px at least
   })
 
+  it("the checkbox column's header is its select-all box only: no name button, no tools, nothing interactive inside another", () => {
+    const cols: ColumnDef<Row, unknown>[] = [{ id: '__select', header: () => <input type="checkbox" aria-label="Select all" /> }, ...columns]
+    const { container } = render(<DataTable<Row> ariaLabel="Sel" columns={cols} rows={rows} rowKey={(r) => r.id} sortable={['code']}
+      sort={null} onSortChange={() => {}} onWidthsChange={() => {}} widths={{}} headerAddon={(id) => <button type="button">{id} menu</button>}
+      columnGroup={() => ({ level: 0, refusal: null, icon: <span>G</span>, onToggle: () => {} })} />)
+    const th = container.querySelector('thead th[data-col="__select"]')!
+    expect(th.querySelector('[data-column-name], [data-column-strip], [data-column-resize]')).toBeNull()
+    const interactive = 'button, a[href], input, select, textarea, [role="checkbox"], [role="button"], [tabindex]:not([tabindex="-1"])'
+    for (const el of th.querySelectorAll<HTMLElement>(interactive)) expect(el.parentElement?.closest(interactive)).toBeNull()
+    expect(container.querySelector('thead th[data-col="code"] [data-column-group]')).not.toBeNull()  // a column of data keeps them
+  })
+
   it('a table that keeps no widths has a plain divider, no resize edge', () => {
     render(<DataTable<Row> ariaLabel="Plain" columns={columns} rows={rows} rowKey={(r) => r.id} />)
     expect(screen.queryByRole('separator')).toBeNull()

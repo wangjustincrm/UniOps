@@ -152,6 +152,8 @@ export type RowAttrs = { className?: string } & { [data: `data-${string}`]: stri
 /** The frozen first column's right edge: a line, so the rows passing under it read apart. */
 /** The leading cell (the chooser, a row's ▸): exactly 2rem wide, where the frozen first column starts. */
 const LEAD = 'w-8 min-w-8 max-w-8 px-1.5'
+/** A table's own column (a row's checkbox, its ⋯ menu), not a field's: its id starts with "__". */
+const isOwnColumn = (id: string) => id.startsWith('__')
 /** Under this box width, a header name with no set width may take two lines instead of widening its column. */
 const NARROW_TABLE = 1024
 const FROZEN_EDGE = 'shadow-[inset_-1px_0_0_0_var(--color-neutral-200,#e5e7eb)]'
@@ -471,7 +473,10 @@ export function DataTable<T>({
                 <tr key={hg.id} ref={headRow}>
                   {leadCell && <th className={cn(LEAD, 'py-2', freezeLead && 'sticky left-0 z-[2] bg-neutral-50')}>{leadingHeader}</th>}
                   {hg.headers.map((h, hi) => {
-                    const canSort = sortableSet.has(h.column.id) && !!onSortChange
+                    // The table's own columns (a row's checkbox, its ⋯; ids "__…"): no sort, grouping, tools, help or
+                    // resizing — their header holds a control of its own (the select-all box), never inside a name button.
+                    const own = isOwnColumn(h.column.id)
+                    const canSort = !own && sortableSet.has(h.column.id) && !!onSortChange
                     const dir = h.column.getIsSorted()
                     const priority = sorting.length > 1 ? sorting.findIndex((s) => s.id === h.column.id) + 1 : 0
                     return (
@@ -500,14 +505,14 @@ export function DataTable<T>({
                         name={h.isPlaceholder ? null : <Render def={h.column.columnDef.header} ctx={h.getContext()} />}
                         label={titleOf(h.column)}
                         marks={headerMarks?.(h.column.id)}
-                        group={columnGroup?.(h.column.id)}
+                        group={own ? undefined : columnGroup?.(h.column.id)}
                         sort={canSort ? { dir, priority, onCycle: () => cycleSort(h.column.id, dir) } : undefined}
-                        tools={headerAddon?.(h.column.id)}
-                        help={headerAddon ? undefined : h.column.columnDef.meta?.help}
+                        tools={own ? undefined : headerAddon?.(h.column.id)}
+                        help={own || headerAddon ? undefined : h.column.columnDef.meta?.help}
                         width={widthOf(h.column.id)}
                         narrow={width !== null && width > 0 && width < NARROW_TABLE}
-                        least={h.column.id.startsWith('__') ? 0 : undefined}  // the checkbox and ⋯ columns: as narrow as they are
-                        resize={onWidthsChange && !h.column.id.startsWith('__') ? {  // not the selection or actions column
+                        least={own ? 0 : undefined}  // the checkbox and ⋯ columns: as narrow as they are
+                        resize={onWidthsChange && !own ? {  // not the selection or actions column
                           draft: (px) => setDraft(px === null ? null : { id: h.column.id, px }),
                           commit: (px) => onWidthsChange(withWidth(widths, h.column.id, px)),
                         } : undefined}
