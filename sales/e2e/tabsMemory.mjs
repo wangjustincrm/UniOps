@@ -84,8 +84,11 @@ for (const r of ROUTES) {
 }
 // Stage 4 (user 2026-11-27): 20 record tabs on top — the shell's own cap is out of reach now (no list tab is ever evicted);
 // Sales keeps 12 record tabs, the oldest unchanged one closed with a notice and Reopen.
-const tabTitles = () => page.locator('[data-shell-tabbar] [role="tab"]').allInnerTexts()
-const listsBefore = (await tabTitles()).length
+const tabTitles = async () => (await page.locator('[data-shell-tabbar] [role="tab"]').allInnerTexts()).map((t) => t.trim())
+// A record tab is named after its order; every other tab is a list's. Counted by name, not by subtracting a count taken
+// before the last list tab had rendered (that read 17 of 18 lists and so "13" record tabs, 2026-12-01).
+const isRecord = (t) => /^SMP-\d+$|#\d+/.test(t)
+const listsBefore = (await tabTitles()).filter((t) => !isRecord(t))
 const failures = []
 for (let i = 1; i <= 20; i++) {
   await page.evaluate((to) => { window.history.pushState({}, '', to); window.dispatchEvent(new PopStateEvent('popstate')) }, `/orders/${i}`)
@@ -96,12 +99,13 @@ for (let i = 1; i <= 20; i++) {
   if (i % 5 === 0) steps.push(await measure(`+ ${i} record tabs`))
 }
 await page.waitForLoadState('networkidle')
-const titles = (await tabTitles()).map((t) => t.trim())
-const records = titles.length - listsBefore
+const titles = await tabTitles()
+const records = titles.filter(isRecord).length
 const notice = await page.locator('[data-shell-tabbar] [role="status"]').innerText().catch(() => '')
-console.log(JSON.stringify({ listTabs: listsBefore, recordTabs: records, notice, titles }))
+console.log(JSON.stringify({ listTabs: listsBefore.length, recordTabs: records, notice, titles }))
 if (records !== 12) failures.push(`12 record tabs kept, not ${records}`)
-if (titles.length - records !== listsBefore) failures.push('a list tab was closed')
+const lost = listsBefore.filter((t) => !titles.includes(t))
+if (lost.length) failures.push(`a list tab was closed (${lost.join(', ')})`)
 if (!/closed to keep 12 open/.test(notice)) failures.push(`the cap's notice (${notice})`)
 
 // The ticks of kept-alive tabs: requests in 70 s while one tab (the last) is shown.

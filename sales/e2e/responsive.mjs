@@ -25,6 +25,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as F from './fixtures/data.mjs'
 import { axeReady, axeViolations, focusInDialog } from './a11y.mjs'
+import { openColumnMenu, rowOpener } from './rows.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const require = createRequire(process.env.PW ? path.join(process.env.PW, 'x.js') : import.meta.url)
@@ -125,7 +126,7 @@ async function run(name, viewport) {
   await step('orders', async () => {
     await open('/orders')
     await listChecks('orders')
-    await page.getByText('SMP-1030').first().click()
+    await rowOpener(page, phone).click()
     await page.getByRole('dialog').waitFor({ timeout: 10000 })
     await page.waitForTimeout(400)
     const m = await measure(page)
@@ -191,7 +192,7 @@ async function run(name, viewport) {
     // Locked columns (user 2026-11-18): "Lock column" joins the locked group at the left; no lock icon in the headers;
     // on a narrow window only those that fit freeze, and the column chooser says so.
     for (const col of ['Order ref', 'Customer']) {
-      await page.getByRole('button', { name: `${col} column menu` }).first().click()
+      await openColumnMenu(page, col)
       await page.getByRole('menuitem', { name: /^Lock column/ }).click()
       await page.waitForTimeout(250)
     }
@@ -208,7 +209,7 @@ async function run(name, viewport) {
     await page.keyboard.press('Escape')
     await page.setViewportSize(viewport)
     for (const col of ['Customer', 'Order ref']) {
-      await page.getByRole('button', { name: `${col} column menu` }).first().click()
+      await openColumnMenu(page, col)
       await page.getByRole('menuitem', { name: /^Unlock column/ }).click()
       await page.waitForTimeout(250)
     }
@@ -372,14 +373,16 @@ async function run(name, viewport) {
   })
   await step('dialog order sheet', async () => {
     await open('/orders')
-    await dialogChecks('order sheet', page.getByText('SMP-1030').first())
+    await dialogChecks('order sheet', rowOpener(page, phone))
   })
   await step('dialog confirmation', async () => {
     await open('/orders')
-    await page.getByText('SMP-1030').first().click()
+    await rowOpener(page, phone).click()
     await page.getByRole('dialog').waitFor({ timeout: 10000 })
     await page.waitForTimeout(400)
-    await dialogChecks('confirmation', page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).first())
+    // Cancel order is destructive: in the record's "⋯" (More actions), never a button (records stage 1, 2026-11-27).
+    await page.getByRole('dialog').getByRole('button', { name: 'More actions' }).first().click()
+    await dialogChecks('confirmation', page.getByRole('menuitem', { name: /^Cancel order/ }).first())
   })
   if (phone) {
     await step('new order form', async () => {

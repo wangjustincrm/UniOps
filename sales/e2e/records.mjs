@@ -14,6 +14,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as F from './fixtures/data.mjs'
 import { axeReady, axeViolations } from './a11y.mjs'
+import { rowOpener } from './rows.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const require = createRequire(process.env.PW ? path.join(process.env.PW, 'x.js') : import.meta.url)
@@ -99,8 +100,7 @@ async function run(name, viewport) {
 
   await step('a drawer belongs to its tab: order → item → Back, the sheet hidden with its tab and back as it was', async () => {
     await page.goto(`${BASE}/orders`, { waitUntil: 'networkidle' })
-    if (phone) await page.locator('[data-row-card]').first().click()
-    else await page.locator('table tbody tr', { hasText: 'SMP-1030' }).first().getByText('1030', { exact: true }).click()
+    await rowOpener(page, phone).click()
     const sheet = page.getByRole('dialog').first()
     await sheet.waitFor({ timeout: 10000 })
     if (!phone) {
@@ -160,7 +160,7 @@ async function run(name, viewport) {
 
   await step('a row\'s sheet: Open in its tab is its first button and moves it to a tab of its own', async () => {
     // A row's other cell opens its sheet (its Order ref is a link to the order's own tab).
-    await page.locator('table tbody tr', { hasText: 'SMP-1030' }).first().getByText('1030', { exact: true }).click()
+    await rowOpener(page, false).click()
     const sheet = page.getByRole('dialog', { name: 'SMP-1030' })
     const bar = sheet.getByRole('toolbar', { name: 'Record actions' })
     await bar.waitFor({ timeout: 10000 })

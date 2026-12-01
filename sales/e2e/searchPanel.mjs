@@ -16,6 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as F from './fixtures/data.mjs'
 import { axeReady, axeViolations } from './a11y.mjs'
+import { rowOpener } from './rows.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const require = createRequire(process.env.PW ? path.join(process.env.PW, 'x.js') : import.meta.url)
@@ -191,7 +192,7 @@ async function run(name, viewport) {
       await panel.getByLabel('Find a field').fill('partner')
       await page.keyboard.press('Enter')
       await panel.getByLabel('Partner: value').fill('Kept')
-      await page.getByText('SMP-1030').first().click()               // an order beside the panel
+      await rowOpener(page, phone).click()                           // an order beside the panel
       await page.getByRole('dialog', { name: /SMP-1030/ }).waitFor({ timeout: 10000 })
       check(await panel.count() === 0, `${name}: opening an order closes the panel`)
       await page.keyboard.press('Escape')
