@@ -83,6 +83,9 @@ class Invoice(Record, Audited, Versioned, Base, record_type="sales.invoice", lab
 # The order's ref and partner name on the invoice's row (the list searches and sorts by them).
 Invoice.order_ref_sql = column_property(
     select(Order.source_reference).where(Order.id == Invoice.order_id).correlate_except(Order).scalar_subquery())
+# Its order's Customer PO / reference (the list's PO: sorted, searched and filtered by it, like the order's ref).
+Invoice.po_sql = column_property(
+    select(Order.source_order_number).where(Order.id == Invoice.order_id).correlate_except(Order).scalar_subquery())
 Invoice.order_number_sql = column_property(
     select(Order.order_number).where(Order.id == Invoice.order_id).correlate_except(Order).scalar_subquery())
 # Its order's invoice status (the list's Status; filtered by the Ready to send view).

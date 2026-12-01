@@ -32,16 +32,18 @@ OPERATE = "sales.order.operate"  # delivery and returns are order work (FR-OB-61
 class InvoiceRepository(Repository[Invoice]):
     model = Invoice
     refs = {"order_id": Ref("sales.order"), "order_ref": Ref("sales.order", "order_id"), "order_number": Ref("sales.order", "order_id")}
-    search_fields = ("invoice_number", "order_ref_sql", "partner_name_sql", "delivery_number")
-    suggestable = ("invoice_number", "order_ref", "partner_name")
+    search_fields = ("invoice_number", "order_ref_sql", "partner_name_sql", "delivery_number", "po_sql")
+    suggestable = ("invoice_number", "order_ref", "partner_name", "po")
     search_numbers = ("order_number_sql",)  # the Internal no., matched exactly
     list_fields = ("id", "invoice_number", "order_id", "delivery_number", "method",
                    "invoice_date", "currency", "total", "sent_at", "send_count", "error", "created_at")
-    sortable = {"status": Invoice.status_sql, "order_ref": Invoice.order_ref_sql, "order_number": Invoice.order_number_sql, "partner_name": Invoice.partner_name_sql}
+    sortable = {"status": Invoice.status_sql, "order_ref": Invoice.order_ref_sql, "order_number": Invoice.order_number_sql, "partner_name": Invoice.partner_name_sql,
+                "po": Invoice.po_sql}
     filterable = {"status": FilterRule(Invoice.status_sql, kind="text"),
                   "order_ref": FilterRule(Invoice.order_ref_sql, kind="text"),
                   "order_number": FilterRule(Invoice.order_number_sql, kind="number", cast=int),
                   "partner_name": FilterRule(Invoice.partner_name_sql, kind="text"),
+                  "po": FilterRule(Invoice.po_sql, kind="text"),
                   # "Has a line with item X" (an item's Invoices).
                   "item_code": FilterRule(InvoiceLine.item_code, kind="text", ops=frozenset({"eq", "in"}),
                                           through=lambda c: exists().where(InvoiceLine.invoice_id == Invoice.id, c))}
