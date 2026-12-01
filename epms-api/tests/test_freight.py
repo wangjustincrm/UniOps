@@ -358,6 +358,17 @@ async def test_freight_pa_snapshot_and_visibility(admin_client, world):
     assert held["pa_status"] == pa["status"]
 
 
+async def test_freight_pa_line_shows_the_invoice_date_as_the_pages_do(admin_client, world):
+    """ISS-0307: the PA line text written when the PA is created carries the
+    invoice date in the display format (UI-DATE-002, 2026-OCT-10), not ISO."""
+    inv = await _matched_invoice(admin_client, world)
+    pa_id = (await admin_client.post("/api/v1/freight/pa", json={"invoice_ids": [inv["id"]]})).json()["id"]
+    descs = [li["description"] for li in (await admin_client.get(f"/api/v1/pa/{pa_id}")).json()["line_items"]]
+    assert len(descs) == 1, descs
+    assert "invoice 00004E4F77416 (2026-OCT-10) · " in descs[0], descs
+    assert "2026-10-10" not in descs[0]
+
+
 async def test_freight_pa_amounts_are_not_editable(admin_client, world):
     inv = await _matched_invoice(admin_client, world)
     pa_id = (await admin_client.post("/api/v1/freight/pa", json={"invoice_ids": [inv["id"]]})).json()["id"]

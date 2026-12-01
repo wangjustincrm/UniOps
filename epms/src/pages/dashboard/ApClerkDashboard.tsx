@@ -5,18 +5,23 @@ import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
-const INV_STATUS_TONE: Record<string, BadgeTone> = {
-  unmatched: 'warning',
-  matched:   'success',
-  exception: 'danger',
-  approved:  'success',
-  paid:      'dark',
+// Same status words and colours as the Invoices list (InvoiceListPage
+// STATUS_CFG). ISS-0307: this table printed the raw value ("unmatched").
+const INV_STATUS: Record<string, { label: string; variant: BadgeTone }> = {
+  unmatched:    { label: 'Unmatched',      variant: 'warning' },
+  matched:      { label: 'Matched',        variant: 'success' },
+  exception:    { label: 'Exception',      variant: 'danger'  },
+  match_review: { label: 'Pending Review', variant: 'info'    },
+  approved:     { label: 'Approved',       variant: 'success' },
+  paid:         { label: 'Paid',           variant: 'dark'    },
 }
+
+const invStatusLabel = (status: string) => INV_STATUS[status]?.label ?? status
 
 function InvoiceStatusBadge({ status }: { status: string }) {
   return (
-    <Badge variant={INV_STATUS_TONE[status] ?? 'neutral'}>
-      {status}
+    <Badge variant={INV_STATUS[status]?.variant ?? 'neutral'} dot>
+      {invStatusLabel(status)}
     </Badge>
   )
 }
@@ -31,7 +36,7 @@ export default function ApClerkDashboard() {
     vendor_name: (i) => i.vendor_name,
     po_number: (i) => i.po_number,
     total_amount: (i) => Number(i.total_amount),
-    status: (i) => i.status,
+    status: (i) => invStatusLabel(i.status),
     created_at: (i) => i.created_at,
   })
 

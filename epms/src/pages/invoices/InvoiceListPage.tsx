@@ -52,17 +52,20 @@ const MATCHABLE_PO_STATUSES = ['issued', 'approved', 'partially_received', 'full
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-const STATUS_CFG: Record<InvoiceStatus, { label: string; variant: BadgeTone }> = {
+// partially_paid comes from NC payment sync (EPMS.md INV-009); any other unknown
+// status shows its own words instead of breaking the list (ISS-0313).
+const STATUS_CFG: Record<string, { label: string; variant: BadgeTone }> = {
   unmatched:    { label: 'Unmatched',       variant: 'warning'  },
   matched:      { label: 'Matched',         variant: 'success'  },
   exception:    { label: 'Exception',       variant: 'danger'   },
   match_review: { label: 'Pending Review',  variant: 'info'  },
   approved:     { label: 'Approved',        variant: 'success'  },
+  partially_paid: { label: 'Partially Paid', variant: 'warning' },
   paid:         { label: 'Paid',            variant: 'dark'  },
 }
 
-function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  const c = STATUS_CFG[status]
+function InvoiceStatusBadge({ status }: { status: InvoiceStatus | string }) {
+  const c = STATUS_CFG[status] ?? { label: String(status).replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()), variant: 'neutral' as BadgeTone }
   return (
     <Badge variant={c.variant} dot>
       {c.label}
@@ -1915,10 +1918,12 @@ function OaInvoicesTab() {
     },
   })
 
-  const OA_STATUS_TONE: Record<string, BadgeTone> = {
-    uploaded: 'neutral',
-    reviewed: 'info',
-    used:     'success',
+  // The words the OA module shows for its invoice statuses (oa/src/components/
+  // ui/badge.tsx), not the raw value (ISS-0307).
+  const OA_STATUS: Record<string, { label: string; variant: BadgeTone }> = {
+    uploaded: { label: 'Uploaded', variant: 'neutral' },
+    reviewed: { label: 'Reviewed', variant: 'info' },
+    used:     { label: 'Used',     variant: 'success' },
   }
 
   return (
@@ -1955,8 +1960,8 @@ function OaInvoicesTab() {
                   <Td className="text-fg max-w-[180px] truncate">{inv.vendor_name ?? '—'}</Td>
                   <Td className="font-mono">{formatAmount(inv.total_amount, inv.currency)}</Td>
                   <Td>
-                    <Badge size="sm" variant={OA_STATUS_TONE[inv.status] ?? 'neutral'}>
-                      {inv.status}
+                    <Badge size="sm" variant={OA_STATUS[inv.status]?.variant ?? 'neutral'}>
+                      {OA_STATUS[inv.status]?.label ?? inv.status}
                     </Badge>
                   </Td>
                   <Td className="font-mono text-xs text-fg-muted whitespace-nowrap">{inv.pa_number ?? '—'}</Td>

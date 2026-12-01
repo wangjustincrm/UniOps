@@ -13,7 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.plant_time import plant_now
+from app.core.plant_time import fmt_date, plant_now
 from app.crud._list_order import lower_text, sort_clauses
 from app.crud._numbering import next_number
 from app.crud import invoice_dedup
@@ -687,9 +687,10 @@ async def previously_billed(db: AsyncSession, lines: list[FreightInvoiceLine],
     return {sid: _billed_text(invs, by_cur) for sid, (invs, _total, by_cur) in billed.items()}
 
 
-# Currency prefixes as the EPMS pages show amounts (epms/src/lib/utils.ts
-# formatAmount: Intl en-US currency style; RMB as "¥ ").
-_CUR_PREFIX = {"CAD": "CA$", "USD": "$", "EUR": "€", "GBP": "£", "CNY": "CN¥", "RMB": "¥ "}
+# Currency prefixes as the UniOps pages show amounts (@uniops/shell
+# formatMoney, ISS-0307): a symbol before the number that cannot be read as
+# another dollar; any other code as "JPY 1,234.00".
+_CUR_PREFIX = {"CAD": "CA$", "USD": "US$", "EUR": "€", "GBP": "£", "CNY": "CN¥", "RMB": "CN¥"}
 
 
 def _money(cur: str, amount: Decimal) -> str:
@@ -1104,10 +1105,12 @@ async def create_pa(db: AsyncSession, payload, user_id: uuid.UUID) -> PaymentApp
 
     for n, inv in enumerate(invs):
         lines = await _lines(db, inv.id)
+        # The date as every EPMS page and PDF shows it, "2026-NOV-19"
+        # (UI-DATE-002; ISS-0307). Text already stored on older PAs is kept.
         db.add(PaLineItem(
             pa_id=pa.id, sort_order=n, qty=Decimal("1"), unit="invoice",
             description=f"{carrier.name} invoice {inv.vendor_invoice_number} "
-                        f"({inv.invoice_date.isoformat()}) · {len(lines)} charge(s)",
+                        f"({fmt_date(inv.invoice_date)}) · {len(lines)} charge(s)",
             unit_price=inv.amount, line_total=inv.amount))
         split: dict[uuid.UUID, list[Decimal]] = {}
         for ln in lines:

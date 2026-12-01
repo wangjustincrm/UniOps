@@ -124,13 +124,14 @@ function receiptStatusToDoc(s: ReceiptStatus): DocumentStatus {
 // fallback ApiReceipt has no currency of its own, so the meta text this feeds
 // is formatted with the AGREEMENT's currency at the call site, never a
 // hardcoded one.
-function receiptRowLabel(r: ApiReceipt): string {
+function receiptRowLabel(r: ApiReceipt, currency: string): string {
   // Falls back to date alone when the receipt carries no amount (ag09):
   // "2026-08-04 · 0.00" would read as a zero-value receipt.
   if (r.receipt_ref) return r.receipt_ref
+  // The amount with the agreement's currency, like the meta text (ISS-0307).
   return r.total_amount === null
     ? formatDate(r.receipt_date)
-    : `${formatDate(r.receipt_date)} · ${Number(r.total_amount).toFixed(2)}`
+    : `${formatDate(r.receipt_date)} · ${formatAmount(Number(r.total_amount), currency)}`
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -763,7 +764,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
                 // "Delivery note · REF · $x" instead of
                 // "Pickup Receipt · REF · Delivery note · $x".
                 label={RECEIPT_TYPE_LABELS[r.receipt_type] ?? 'Receipt'}
-                number={receiptRowLabel(r)}
+                number={receiptRowLabel(r, agreement?.currency ?? '')}
                 // Currency is the AGREEMENT's — ApiReceipt carries no currency
                 // field of its own (see services/agreementReceipts.ts), and
                 // this branch already only renders once `agreement` (and thus

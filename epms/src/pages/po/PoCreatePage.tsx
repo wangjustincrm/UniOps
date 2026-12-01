@@ -320,9 +320,9 @@ export default function PoCreatePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div data-po-create className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Main form */}
-        <div data-po-create className="lg:col-span-9 flex flex-col gap-6">
+        <div className="lg:col-span-9 flex flex-col gap-6">
 
           {/* Basic Details */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
@@ -484,17 +484,22 @@ export default function PoCreatePage() {
               />
             </FormField>
           </div>
+        </div>
 
-          {/* Line Items */}
-          <div className="rounded-xl bg-surface shadow-sm p-6">
-            <PrLineItems
-              procurementType={procurementType}
-              items={lineItems}
-              onChange={setLineItems}
-              errors={lineErrors}
-            />
-          </div>
+        {/* Line Items — across the full page width (under the sidebar too) so
+            its columns are not squeezed and the placeholders are not cut, as
+            on New PR (ISS-0306). */}
+        <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
+          <PrLineItems
+            procurementType={procurementType}
+            items={lineItems}
+            onChange={setLineItems}
+            errors={lineErrors}
+            currency={currency}
+          />
+        </div>
 
+        <div className="lg:col-span-9 flex flex-col gap-6">
           {/* Currency, Tax & Total */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-4">
             <div className="flex items-center gap-2">
@@ -650,8 +655,9 @@ export default function PoCreatePage() {
           </div>
         </div>
 
-        {/* Sidebar — Tips */}
-        <div className="lg:col-span-3 flex flex-col gap-4">
+        {/* Sidebar — Tips; placed in the first row beside the main column, so
+            the full-width Line Items card can run under it. */}
+        <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
             <h3 className="text-sm font-semibold text-fg-secondary mb-3">Tips</h3>
             <ul className="flex flex-col gap-2.5 text-xs text-fg-muted leading-relaxed">

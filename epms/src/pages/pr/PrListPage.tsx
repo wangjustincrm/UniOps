@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
 import { CurrentStepHint } from '@/components/ui/CurrentStepHint'
 import { Pagination } from '@/components/ui/Pagination'
-import { formatCAD, formatDate } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { usePrs } from '@/hooks/usePrs'
 import { useQuery } from '@tanstack/react-query'
@@ -269,7 +269,7 @@ export default function PrListPage() {
                     <Td className="text-fg-secondary max-w-40 truncate" title={pr.created_by_name ?? undefined}>{pr.created_by_name ?? '—'}</Td>
                   )}
                   <Td className="text-fg-secondary max-w-40 truncate">{pr.vendor_name}</Td>
-                  <Td className="amount text-fg">{formatCAD(pr.amount)}</Td>
+                  <Td className="amount text-fg">{formatAmount(pr.amount, pr.currency)}</Td>
                   <Td className="text-fg-muted whitespace-nowrap">{TYPE_LABELS[pr.type] ?? `Type ${pr.type}`}</Td>
                   <Td>
                     {pr.is_prepaid && (

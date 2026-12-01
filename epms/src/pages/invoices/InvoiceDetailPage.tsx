@@ -1089,7 +1089,7 @@ export default function InvoiceDetailPage() {
                 <div className="mt-3 flex items-center justify-between rounded-lg bg-surface-subtle border border-line px-4 py-2.5">
                   <span className="text-xs text-fg-muted">Total Amount</span>
                   <span className="font-mono text-sm font-semibold text-fg">
-                    {editCurrency} {((parseFloat(editAmount) || 0) + (parseFloat(editTaxAmount) || 0)).toLocaleString('en-CA', { minimumFractionDigits: 2 })}
+                    {formatAmount((parseFloat(editAmount) || 0) + (parseFloat(editTaxAmount) || 0), editCurrency)}
                   </span>
                 </div>
               </Card>
@@ -1171,7 +1171,7 @@ export default function InvoiceDetailPage() {
                               />
                             </Td>
                             <Td align="right" className="font-mono text-xs text-fg-secondary">
-                              {(Number(item.quantity) * Number(item.unit_price)).toLocaleString('en-CA', { minimumFractionDigits: 2 })}
+                              {formatAmount(Number(item.quantity) * Number(item.unit_price), editCurrency)}
                             </Td>
                             <Td className="pl-1">
                               <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"

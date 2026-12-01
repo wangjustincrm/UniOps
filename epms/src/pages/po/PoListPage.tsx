@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
 import { CurrentStepHint } from '@/components/ui/CurrentStepHint'
 import { Pagination } from '@/components/ui/Pagination'
-import { formatCAD, formatDate, cn } from '@/lib/utils'
+import { formatAmount, formatDate, cn } from '@/lib/utils'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { usePos } from '@/hooks/usePos'
 import { useDepartments } from '@/hooks/useDepartments'
@@ -262,7 +262,7 @@ export default function PoListPage() {
                     <span className="text-xs text-fg-muted">{TYPE_LABELS[po.type]}</span>
                   </Td>
                   <Td align="right">
-                    <span className="amount font-medium text-fg">{formatCAD(po.total)}</span>
+                    <span className="amount font-medium text-fg">{formatAmount(po.total, po.currency)}</span>
                   </Td>
                   <Td>
                     <StatusBadge status={po.status as DocumentStatus} />

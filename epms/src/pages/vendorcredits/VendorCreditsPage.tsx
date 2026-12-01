@@ -5,7 +5,7 @@ import { useRolePermissions } from '@/hooks/useConfig'
 import { useReviewVendorCredit, useVendorCredit, useVendorCredits } from '@/hooks/useVendorCredits'
 import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
-import { formatDate } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge } from '@uniops/shell'
 
 type CreditSortKey =
@@ -22,8 +22,8 @@ const TABS = [
   { key: 'void',           label: 'Void' },
 ] as const
 
-const fmt = (v: string, ccy: string) =>
-  `${ccy} ${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+// Screen money format, "CA$1,234.00" (was "CAD 1,234.00"; ISS-0307).
+const fmt = (v: string, ccy: string) => formatAmount(Number(v), ccy)
 
 const errorMessage = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback

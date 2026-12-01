@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils'
+import { cn, kpiValueText } from '@/lib/utils'
 import { cardClass } from '@uniops/shell'
 
 interface StatCardProps {
@@ -26,7 +26,8 @@ export function StatCard({ title, value, subtitle, alert, className }: StatCardP
           alert ? 'text-danger-fg' : 'text-fg'
         )}
       >
-        {value}
+        {/* Amounts from the server come as "CAD 553.70"; shown "CA$553.70" (ISS-0307). */}
+        {kpiValueText(value)}
       </p>
       {subtitle && (
         <p className="mt-0.5 text-xs text-fg-muted">{subtitle}</p>

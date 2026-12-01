@@ -21,6 +21,7 @@ function mapApprovals(
     requester: item.requester_name || undefined,
     department: item.dept_name || undefined,
     amount: Number(item.amount),
+    currency: item.currency,
     status: item.status as DocumentStatus,
     submittedDaysAgo: item.submitted_days_ago,
     href: item.href,

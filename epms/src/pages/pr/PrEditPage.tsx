@@ -765,20 +765,25 @@ export default function PrEditPage() {
               </label>
             </div>
           </div>
+        </div>
 
-          {/* Line Items */}
-          <div className="rounded-xl bg-surface shadow-sm p-6">
-            <PrLineItems
-              procurementType={procurementType ?? 2}
-              items={lineItems}
-              onChange={(items) => { setLineItems(items); setLineErrors({}) }}
-              errors={lineErrors}
-            />
-            {Object.keys(lineErrors).length > 0 && (
-              <p className="mt-2 text-xs text-danger-fg">Please fix the errors in the line items above.</p>
-            )}
-          </div>
+        {/* Line Items — across the full page width (under the sidebar too) so
+            its columns are not squeezed and the placeholders are not cut, as
+            on New PR (ISS-0306). */}
+        <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
+          <PrLineItems
+            procurementType={procurementType ?? 2}
+            items={lineItems}
+            onChange={(items) => { setLineItems(items); setLineErrors({}) }}
+            errors={lineErrors}
+            currency={currency}
+          />
+          {Object.keys(lineErrors).length > 0 && (
+            <p className="mt-2 text-xs text-danger-fg">Please fix the errors in the line items above.</p>
+          )}
+        </div>
 
+        <div className="lg:col-span-9 flex flex-col gap-6">
           {/* Attachments */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-3">
             <div>
@@ -815,7 +820,9 @@ export default function PrEditPage() {
           </Card>
         </div>
 
-        <div className="lg:col-span-3 flex flex-col gap-4">
+        {/* Budget panel — in the first row beside the main column, so the
+            full-width Line Items card can run under it. */}
+        <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
           {selectedL2 && selectedBudgetAccount && (
             <BudgetBalanceWidget
               data={{

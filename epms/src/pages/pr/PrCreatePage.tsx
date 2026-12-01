@@ -997,6 +997,7 @@ export default function PrCreatePage() {
                     items={lineItems}
                     onChange={(items) => { setLineItems(items); setLineErrors({}) }}
                     errors={lineErrors}
+                    currency={currency}
                   />
                   {Object.keys(lineErrors).length > 0 && (
                     <p className="mt-2 text-xs text-danger-fg">Please fix the errors in the line items above.</p>

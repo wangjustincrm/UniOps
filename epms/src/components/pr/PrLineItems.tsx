@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, X, GripVertical, Search, Package } from 'lucide-react'
-import { cn, formatCAD } from '@/lib/utils'
+import { cn, formatAmount, formatCAD } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { PrLineItem, ProcurementType } from '@/types'
 import { useUomCodes } from '@/hooks/useUoms'
@@ -71,6 +71,9 @@ interface PrLineItemsProps {
   items: PrLineItem[]
   onChange: (items: PrLineItem[]) => void
   errors?: Record<string, LineErrors>   // keyed by index string e.g. "0", "1"
+  /** The document's currency, so a USD PR / PO shows "US$…" and not "CA$…"
+   *  (ISS-0307). Default CAD. */
+  currency?: string
 }
 
 // Exported so procurementTypes.test.ts can pin them: these two rules are the
@@ -323,7 +326,7 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function PrLineItems({ procurementType, items, onChange, errors = {} }: PrLineItemsProps) {
+export function PrLineItems({ procurementType, items, onChange, errors = {}, currency = 'CAD' }: PrLineItemsProps) {
   const hasMaterial = showMaterialId(procurementType)
   const isType3 = isSparePartsType(procurementType)
   const isType1 = procurementType === 1
@@ -574,7 +577,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
                   {/* Line Total */}
                   <Td align="right">
                     <span className={cn('amount text-sm', item.lineTotal > 0 ? 'text-fg' : 'text-fg-faint')}>
-                      {formatCAD(item.lineTotal)}
+                      {formatAmount(item.lineTotal, currency)}
                     </span>
                   </Td>
 
@@ -616,9 +619,9 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
             Add Line
           </Button>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-fg-muted">Total (CAD)</span>
+            <span className="text-xs font-medium text-fg-muted">Total ({currency})</span>
             <span className={cn('amount text-base font-semibold', total > 0 ? 'text-fg' : 'text-fg-faint')}>
-              {formatCAD(total)}
+              {formatAmount(total, currency)}
             </span>
           </div>
         </div>
@@ -750,7 +753,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
 
               <div className="flex items-center justify-between rounded bg-surface-subtle px-2 py-1.5">
                 <span className="text-xs text-fg-muted">Line Total</span>
-                <span className="amount text-sm font-semibold text-fg">{formatCAD(item.lineTotal)}</span>
+                <span className="amount text-sm font-semibold text-fg">{formatAmount(item.lineTotal, currency)}</span>
               </div>
             </div>
           )
@@ -762,9 +765,9 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
         </Button>
 
         <Card inset className="flex items-center justify-between px-4 py-3">
-          <span className="text-sm font-semibold text-fg-secondary">Total (CAD)</span>
+          <span className="text-sm font-semibold text-fg-secondary">Total ({currency})</span>
           <span className={cn('amount text-lg font-semibold', total > 0 ? 'text-fg' : 'text-fg-faint')}>
-            {formatCAD(total)}
+            {formatAmount(total, currency)}
           </span>
         </Card>
       </div>

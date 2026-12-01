@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangle, Check, ChevronRight, ChevronDown, Package, Warehouse, FileText, CreditCard } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { formatCAD } from '@/lib/utils'
+import { formatAmount, formatCAD } from '@/lib/utils'
 import { StatusBadge } from '@/components/ui/badge'
 import type { DocumentStatus } from '@/types'
 
@@ -45,6 +45,8 @@ export interface PrPipelineItem {
   title: string
   status: DocumentStatus
   amount: number
+  /** The PR's currency (ISS-0307: its amount showed as CAD whatever it was). */
+  currency?: string
   pos: PoInfo[]
 }
 
@@ -81,7 +83,7 @@ function PrRow({ pr }: PrRowProps) {
           </div>
           <p className="text-xs text-fg-muted truncate mt-0.5">{pr.title}</p>
         </div>
-        <span className="amount text-sm text-fg-secondary shrink-0">{formatCAD(pr.amount)}</span>
+        <span className="amount text-sm text-fg-secondary shrink-0">{formatAmount(pr.amount, pr.currency ?? 'CAD')}</span>
       </div>
 
       {/* Linked documents */}

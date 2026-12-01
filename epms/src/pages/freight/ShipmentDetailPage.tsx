@@ -49,7 +49,7 @@ export default function ShipmentDetailPage() {
   const invoices = shipmentInvoices(s)
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <BackLink to="/freight" className="mb-2 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg-secondary">

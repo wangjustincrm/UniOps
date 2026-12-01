@@ -13,21 +13,9 @@ import { authService, type ApiUser } from '@/services/auth'
 import { api } from '@/lib/api'
 import { SignaturePad, type SignaturePadHandle } from '@/components/shared/SignaturePad'
 
-import { ChoiceCard, FileInput, Input, Segmented, Switch, Card } from '@uniops/shell'
-const ROLE_LABELS: Record<string, string> = {
-  system_admin: 'System Admin',
-  dept_manager: 'Department Manager',
-  gm: 'General Manager',
-  opm: 'Operations Manager',
-  procurement_officer: 'Procurement Officer',
-  procurement_manager: 'Procurement Manager',
-  ap_clerk: 'AP Clerk',
-  finance_bp: 'Finance Business Partner',
-  finance_manager: 'Finance Manager',
-  warehouse_staff: 'Warehouse Staff',
-  requester: 'Requester',
-  vendor_manager: 'Vendor Manager',
-}
+// Role names from the one shared table (PORTAL.md §4.2), as in the header —
+// the local list here lacked CFO, Auditor, HR and others (ISS-0307).
+import { ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel } from '@uniops/shell'
 
 // ─── Section card wrapper ───────────────────────────────────────────────────
 
@@ -110,7 +98,7 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
           <label className="text-xs font-medium text-fg-secondary">Role</label>
           <div className="h-10 flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 text-sm text-fg-muted">
             <Building2 className="h-3.5 w-3.5 text-fg-muted shrink-0" />
-            {ROLE_LABELS[profile.role] ?? profile.role}
+            {roleLabel(profile.role)}
           </div>
         </div>
 
@@ -546,7 +534,7 @@ export default function ProfilePage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-fg">{profile.full_name}</h1>
-            <p className="text-sm text-fg-muted">{ROLE_LABELS[profile.role] ?? profile.role} · {profile.email}</p>
+            <p className="text-sm text-fg-muted">{roleLabel(profile.role)} · {profile.email}</p>
           </div>
         </div>
       </Card>

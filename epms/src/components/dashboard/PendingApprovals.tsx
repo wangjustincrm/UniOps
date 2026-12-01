@@ -1,4 +1,4 @@
-import { formatCAD } from '@/lib/utils'
+import { formatAmount } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { Link } from 'react-router-dom'
@@ -14,6 +14,8 @@ export interface ApprovalItem {
   requester?: string
   department?: string
   amount: number
+  /** The document's currency (ISS-0307: amounts showed as CAD whatever they were). */
+  currency?: string
   status: DocumentStatus
   submittedDaysAgo: number
   extraBadge?: string
@@ -84,7 +86,7 @@ export function PendingApprovals({
               </div>
               <div className="shrink-0 text-right">
                 <p className="amount text-sm font-semibold text-fg">
-                  {formatCAD(item.amount)}
+                  {formatAmount(item.amount, item.currency ?? 'CAD')}
                 </p>
                 <p className="text-xs text-fg-muted">
                   {item.submittedDaysAgo === 0

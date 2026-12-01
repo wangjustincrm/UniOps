@@ -19,6 +19,7 @@ function mapPipeline(items: ApiPrPipelineItem[] | undefined): PrPipelineItem[] {
     title: pr.title,
     status: pr.status as DocumentStatus,
     amount: Number(pr.amount),
+    currency: pr.currency,
     pos: pr.pos.map((po) => ({
       id: po.id,
       number: po.number,

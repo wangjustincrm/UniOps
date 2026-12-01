@@ -292,7 +292,7 @@ async def test_billed_before_hint_skips_an_unfinalised_invoice(admin_client, wor
 # The refusal for linking a shipment line by hand to an already billed
 # shipment uses the same rule and text as the "Billed before" hint: every
 # earlier finalised invoice and the total there, in the invoices' currency
-# (as the pages show amounts: CA$ for CAD, $ for USD).
+# (as the pages show amounts: CA$ for CAD, US$ for USD — ISS-0307).
 async def test_billed_shipment_refusal_names_every_invoice_and_total(admin_client, world):
     c, w = admin_client, world
     await _register(c, w, A, "qa_lab")
@@ -315,7 +315,7 @@ async def test_billed_before_hint_shows_the_invoice_currency(admin_client, world
     assert (await c.post(f"/api/v1/freight/invoices/{x['id']}/finalize")).status_code == 200
     y = await _create(c, w, "ONE-14Y", [_ship(A, "5.00")], "5.00",
                       dates=("2026-11-10", "2026-11-26"), currency="USD")
-    assert await _hint(c, y) == "ONE-14X ($10.00)"
+    assert await _hint(c, y) == "ONE-14X (US$10.00)"
 
 
 # Decided 27/11: a pickup (or fee) line is not a charge for the parcel itself
