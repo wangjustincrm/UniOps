@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  ActionButton, ConfirmAction, DetailList, ListPage, LocalTable, RecordSheet, RefsCell, Section, StatusCell, formatDateTime, queryKeys, useOpenRecord, type ColumnDef, type RecordRef, Muted, ViewFileButton, actionDone, businessErrorOf, columnsOf, Text, useActionSends, type ActionDone, type ActionResultRow,
+  ActionButton, ConfirmAction, DetailList, ListPage, LocalTable, RecordSheet, RefLink, RefsCell, Section, StatusCell, formatDateTime, queryKeys, type ColumnDef, type RecordRef, Muted, ViewFileButton, actionDone, businessErrorOf, columnsOf, Text, useActionSends, type ActionDone, type ActionResultRow,
 } from '@/platform-ui'
 import { documentFile, documentsClient, downloadOriginal, ignoreDocument, readAgain, sendAgain, type DocumentRead } from './operationsApi'
 import { EMPTY_TEXT } from '@/features/help/pageHelp'
@@ -10,20 +10,14 @@ const colDocumentRead = columnsOf<DocumentRead>()
 
 const status = (d: DocumentRead) => d.processing_status ?? d.file_status
 
-/** Opening an order or a transfer from a document: its list, its sheet (the document's closes). */
-function useOpenRef() {
-  const openRecord = useOpenRecord()
-  return useMemo(() => ({
-    order: (r: RecordRef) => { openRecord('/orders', r.id) },
-    transfer: (r: RecordRef) => { openRecord('/transfers', r.id) },
-  }), [openRecord])
-}
+/** A document's order or transfer: a link to its own tab (the app's reference link — right-click, a new tab, Back). */
+const orderLink = (r: RecordRef) => <RefLink record={{ type: 'sales.order', key: r.id }}>{r.label}</RefLink>
+const transferLink = (r: RecordRef) => <RefLink record={{ type: 'sales.transfer', key: r.id }}>{r.label}</RefLink>
 
 /** Orders first, then a transfer; none: why. */
 const belongsTo = (d: DocumentRead) => (d.orders_total || !d.transfers.length ? d.orders : d.transfers)
 
 function useColumns(): ColumnDef<DocumentRead, unknown>[] {
-  const open = useOpenRef()
   return useMemo(() => [
     colDocumentRead.datetime('created_at', 'Received'),
     colDocumentRead.text('remote_name', 'File'),
@@ -31,22 +25,21 @@ function useColumns(): ColumnDef<DocumentRead, unknown>[] {
     { id: 'status', header: 'Status', meta: { card: 'badge' }, cell: ({ row }) => <StatusCell value={status(row.original)} /> },
     colDocumentRead.refs('orders', 'Orders', {
       refs: belongsTo, total: (d) => (d.orders_total || d.transfers.length), noun: (d) => (d.orders_total || !d.transfers.length ? 'order' : 'transfer'),
-      onOpen: (r, d) => (d.orders_total ? open.order(r) : open.transfer(r)), empty: (d) => d.no_order_reason }),
+      render: (r, d) => (d.orders_total ? orderLink(r) : transferLink(r)), empty: (d) => d.no_order_reason }),
     colDocumentRead.text('size', 'Bytes'),
     { accessorKey: 'error', header: 'Note', cell: ({ row }) => <Muted className="line-clamp-1">{row.original.error ?? ''}</Muted> },
-  ], [open])
+  ], [])
 }
 
 /** The record sheet's tab: every order (and transfer) of the document, each opening its record. */
 function BelongsTo({ d }: { d: DocumentRead }) {
-  const open = useOpenRef()
   const cols: ColumnDef<RecordRef, unknown>[] = useMemo(() => [
-    { id: 'ref', header: 'Order', cell: ({ row }) => <RefsCell refs={[row.original]} onOpen={open.order} noun="order" /> },
-  ], [open])
+    { id: 'ref', header: 'Order', cell: ({ row }) => <RefsCell refs={[row.original]} render={orderLink} noun="order" /> },
+  ], [])
   return (
     <>
       {d.transfers.length > 0 && (
-        <Section title="Transfer"><RefsCell refs={d.transfers} onOpen={open.transfer} noun="transfer" max={10} /></Section>
+        <Section title="Transfer"><RefsCell refs={d.transfers} render={transferLink} noun="transfer" max={10} /></Section>
       )}
       <Section title={`Orders (${d.orders_total})`}>
         <LocalTable<RecordRef> ariaLabel="Orders of this document" columns={cols} rows={d.orders} rowKey={(r) => r.id} />
@@ -71,7 +64,7 @@ const ERRORS = {
 /** What a send came to: queued (its note), or a file that failed its checks (an error, never a success). */
 const saidOf = (r: unknown): ActionDone => (r ? actionDone(r as ActionResultRow, 'Queued') : null)
 
-function Detail({ d }: { d: DocumentRead }) {
+export function DocumentSheet({ d }: { d: DocumentRead }) {
   const st = status(d)
   const qc = useQueryClient()
   const [ignoring, setIgnoring] = useState(false)
@@ -154,7 +147,7 @@ export default function DocumentsPage() {
       columns={columns}
       emptyTitle="No documents yet"
       emptyText={EMPTY_TEXT.documents}
-      renderDetail={(d) => <Detail d={d} />}
+      renderDetail={(d) => <DocumentSheet d={d} />}
     />
   )
 }

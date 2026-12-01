@@ -27,14 +27,15 @@ vi.mock('./operationsApi', async (orig) => {
   return { ...real, documentsClient: { ...real.documentsClient, list: vi.fn(async () => ({ items: [base, dup, page, sent810, failed810, failed940], total: 6 })) }, sendAgain: api.again }
 })
 const { default: DocumentsPage } = await import('./DocumentsPage')
+const { TestRecordNav } = await import('@/app/records/testRecordNav')
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><ToastProvider><PermissionProvider can={() => true}>
-    <MemoryRouter initialEntries={['/documents']}><RouterOpenRecord><Routes>
+    <MemoryRouter initialEntries={['/documents']}><RouterOpenRecord><TestRecordNav><Routes>
       <Route path="/documents" element={<DocumentsPage />} />
-      <Route path="/orders" element={<p>Orders page</p>} />
-    </Routes></RouterOpenRecord></MemoryRouter>
+      <Route path="/orders/:id" element={<p>Order page</p>} />
+    </Routes></TestRecordNav></RouterOpenRecord></MemoryRouter>
   </PermissionProvider></ToastProvider></QueryClientProvider>)
 }
 
@@ -106,9 +107,11 @@ describe('Documents page', () => {
     })
   })
 
-  it('a ref opens its order, not the document', async () => {
+  it('a ref is a link to its order\'s own page, not the document', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'SHP-9567' }))
-    expect(await screen.findByText('Orders page')).toBeInTheDocument()
+    const link = await screen.findByRole('link', { name: 'SHP-9567' })
+    expect(link).toHaveAttribute('href', '/orders/11')
+    fireEvent.click(link)
+    expect(await screen.findByText('Order page')).toBeInTheDocument()
   })
 })

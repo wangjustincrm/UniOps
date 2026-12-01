@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Badge } from './shell'
 import type { BadgeVariant } from './StatusBadge'
 import { Download, Eye } from 'lucide-react'
@@ -116,15 +117,17 @@ const refButton = 'whitespace-nowrap rounded px-1 text-left text-primary-700 und
 
 /** Several records as links (user 2026-11-09): the first `max` in the cell, "+N more" opens all of them.
  *  `total` is how many there are in all when only the first ones came; with none, `empty` says why.
- *  A click opens the record and never the row (DataTable's clickOpensRow). */
-export function RefsCell({ refs, total, onOpen, empty, max = 2, noun = 'record' }: {
-  refs: RecordRef[]; total?: number; onOpen: (ref: RecordRef) => void; empty?: string | null; max?: number; noun?: string
+ *  Each is `render`'s link (the app's reference link: a real address, right-click, Back) or, without it, a button
+ *  that calls `onOpen`. A click opens the record and never the row (DataTable's clickOpensRow). */
+export function RefsCell({ refs, total, onOpen, render, empty, max = 2, noun = 'record' }: {
+  refs: RecordRef[]; total?: number; onOpen?: (ref: RecordRef) => void; render?: (ref: RecordRef) => ReactNode; empty?: string | null
+  max?: number; noun?: string
 }) {
   const all = Math.max(total ?? 0, refs.length)
   if (all === 0) return <span className="text-xs text-neutral-500">{empty ?? '—'}</span>
-  const link = (r: RecordRef) => (
-    <button key={r.id} type="button" className={refButton} onClick={() => onOpen(r)}>{r.label}</button>
-  )
+  const link = (r: RecordRef) => (render
+    ? <span key={r.id} className="whitespace-nowrap px-1">{render(r)}</span>
+    : <button key={r.id} type="button" className={refButton} onClick={() => onOpen?.(r)}>{r.label}</button>)
   const rest = all - Math.min(max, refs.length)
   // e.g. "3 orders"; one: "1 order"
   return (

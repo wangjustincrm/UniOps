@@ -71,6 +71,7 @@ class TransferService(ReadOnlyService[Transfer, TransferRead]):
     repo_cls = TransferRepository
     read_schema = TransferRead
     read_permission = READ
+    record_type = "sales.transfer"  # a page of its own (platform/record_types.py; the client declares it once)
     resource = Resource(path="/transfers", detail=TransferDetail, actions=lambda: _actions(), timeline=TIMELINES["transfer"],
                         files=(RecordFile("print.pdf", "pdf"),), attachments=RECORDS["transfer"], export_headers="labels",
                         export_fields=("id", "transfer_number", "from_warehouse", "from_warehouse_id", "to_warehouse", "to_warehouse_id",

@@ -23,7 +23,8 @@ OWN_KEY = {("OrderService", "order_number"), ("ItemService", "item_code")}
 
 def test_the_record_types_and_the_list_each_belongs_to():
     assert {t: s.__name__ for t, s in record_types().items()} == {
-        "sales.order": "OrderService", "sales.item": "ItemService", "sales.lot": "LotService"}
+        "sales.order": "OrderService", "sales.item": "ItemService", "sales.lot": "LotService",
+        "sales.invoice": "InvoiceService", "sales.transfer": "TransferService", "sales.document": "DocumentService"}
     assert read_permission_of("sales.item") == "sales.read"
 
 
@@ -65,7 +66,8 @@ def test_every_record_the_client_names_is_a_record_type_with_a_page():
     """RefLink / RecordSheet / a list's recordKey take any string: a short or misspelt type here would only show as
     plain text, so it fails here instead."""
     named = client_record_keys(FRONT)
-    assert len(named) >= 7 and {t for _f, t in named} == {"sales.order", "sales.item", "sales.lot"}
+    assert len(named) >= 7 and {t for _f, t in named} == {"sales.order", "sales.item", "sales.lot", "sales.invoice", "sales.transfer",
+                                                          "sales.document"}
     assert [t for _f, t in named if t not in record_types()] == []
     assert RECORD_KEY.findall("<RefLink record={{ type: 'item', key: code }}>") == ["item"]  # the pattern bites
 

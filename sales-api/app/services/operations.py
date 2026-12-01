@@ -115,6 +115,7 @@ class DocumentService(ReadOnlyService[Document, DocumentRead]):
     repo_cls = DocumentRepository
     read_schema = DocumentRead
     read_permission = READ
+    record_type = "sales.document"  # a page of its own (platform/record_types.py; the client declares it once)
     resource = Resource(path="/documents", tags=("documents",), actions=lambda: _document_actions(),
                         files=(RecordFile("raw", "raw", media_type="application/octet-stream", inline=False),), export=False)  # partner files' names and errors: not handed out in bulk until the user decides (2026-11-24)
 

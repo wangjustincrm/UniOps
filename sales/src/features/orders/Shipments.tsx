@@ -1,6 +1,6 @@
 import { orderMoved } from '@/features/common/moved'
 import {
-  ActionButton, AddressView, Badge, Button, DateCell, DateTimeCell, Tooltip, LocalTable, StatusCell, TrackingLink, ViewFileButton, useOpenRecord, type ColumnDef, Hint, columnsOf, Text, Cluster, Stack, Columns,
+  ActionButton, AddressView, Badge, DateCell, DateTimeCell, Tooltip, LocalTable, StatusCell, TrackingLink, ViewFileButton, RefLink, type ColumnDef, Hint, columnsOf, Text, Cluster, Stack, Columns,
 } from '@/platform-ui'
 import { LineNo } from './LineNo'
 import { packingListPdf, retryShopify, type LineRead, type ShipmentRead, type ShipmentRowRead } from './ordersApi'
@@ -111,7 +111,6 @@ export function Shipments({ shipments, orderId, lineNumbers = new Map(), lines =
   /** The order's line numbers as shown (`lineNumbers` in ordersApi); none: the line_no as is. */
   lineNumbers?: Map<number, number>
 }) {
-  const openRecord = useOpenRecord()
   if (shipments.length === 0) return null
   return (
     <Stack aria-label="Shipments" as="section" gap={3}>
@@ -149,10 +148,9 @@ export function Shipments({ shipments, orderId, lineNumbers = new Map(), lines =
             </Pair>
             <Pair label="Received">{s.received_at ? <DateTimeCell value={s.received_at} /> : '—'}</Pair>
             <Pair label="Source file">
-              <Button size="sm" variant="ghost" className="h-auto max-w-full px-0 text-left text-primary-700 underline-offset-2 hover:underline"
-                onClick={() => { openRecord('/documents', s.document_id) }}>
-                <Text wrap="break">{s.document_name ?? `Document #${s.document_id}`}</Text>
-              </Button>
+              <RefLink record={{ type: 'sales.document', key: s.document_id }} className="max-w-full break-all">
+                {s.document_name ?? `Document #${s.document_id}`}
+              </RefLink>
             </Pair>
             {s.ack_sent && <Pair label="997 sent back">{s.ack_sent}</Pair>}
             <Pair label="Shopify">

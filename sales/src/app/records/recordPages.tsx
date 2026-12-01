@@ -9,6 +9,12 @@ import { fetchOrder, ordersClient } from '@/features/orders/ordersApi'
 import { orderName } from '@/features/orders/orderActions'
 import { itemsClient } from '@/features/configuration/items/itemsApi'
 import { ItemRecord } from '@/features/configuration/items/ItemRecord'
+import { invoicesClient } from '@/features/invoices/invoicesApi'
+import { InvoiceSheet } from '@/features/invoices/InvoiceSheet'
+import { transfersClient } from '@/features/transfers/transfersApi'
+import { TransferSheet } from '@/features/transfers/TransferSheet'
+import { documentsClient } from '@/features/operations/operationsApi'
+import { DocumentSheet } from '@/features/operations/DocumentsPage'
 import LotRecordPage from './LotRecordPage'
 import { RecordRoute } from './RecordRoute'
 
@@ -87,6 +93,21 @@ export const RECORD_PAGES = [
     type: 'sales.lot', noun: 'Lot', path: '/lots/:lot', icon: 'Boxes', list: { path: '/lots', title: 'Lots' },
     tabTitle: (lot) => `Lot ${lot}`,
     view: LotRecordPage,  // more than its sheet: the recall page (customers, its 945 rows, its stock card)
+  }),
+  declare({
+    type: 'sales.invoice', noun: 'Invoice', path: '/invoices/:id', icon: 'Receipt', list: { path: '/invoices', title: 'Invoices' },
+    tabTitle: (id) => `Invoice #${id}`,
+    view: sheetOf(byListField(invoicesClient, 'id'), (i) => `Invoice ${i.invoice_number}`, (i) => <InvoiceSheet row={i} />, (id) => `Invoice #${id}`),
+  }),
+  declare({
+    type: 'sales.transfer', noun: 'Transfer', path: '/transfers/:id', icon: 'ArrowLeftRight', list: { path: '/transfers', title: 'Transfers' },
+    tabTitle: (id) => `Transfer #${id}`,
+    view: sheetOf(byListField(transfersClient, 'id'), (t) => `Transfer ${t.transfer_number}`, (t) => <TransferSheet row={t} />, (id) => `Transfer #${id}`),
+  }),
+  declare({
+    type: 'sales.document', noun: 'Document', path: '/documents/:id', icon: 'FileText', list: { path: '/documents', title: 'Documents' },
+    tabTitle: (id) => `Document #${id}`,
+    view: sheetOf(byListField(documentsClient, 'id'), (d) => d.remote_name ?? `Document #${d.id}`, (d) => <DocumentSheet d={d} />, (id) => `Document #${id}`),
   }),
 ] as const
 

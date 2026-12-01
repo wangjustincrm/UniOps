@@ -78,11 +78,12 @@ export function columnsOf<T>() {
         cell: ({ row }) => <PlaceCell address={address(row.original)} withName={opts?.withName?.(row.original)} /> }),
     /** Records the row belongs to, as links: the first few, "+N more" for the rest; with none, why. */
     refs: (id: string, header: string, opts: {
-      refs: (row: T) => RecordRef[]; onOpen: (ref: RecordRef, row: T) => void; total?: (row: T) => number
+      refs: (row: T) => RecordRef[]; onOpen?: (ref: RecordRef, row: T) => void; render?: (ref: RecordRef, row: T) => ReactNode; total?: (row: T) => number
       empty?: (row: T) => string | null | undefined; max?: number; noun?: string | ((row: T) => string)
     }): ColumnDef<T, unknown> => ({
       id, header, enableSorting: false, cell: ({ row }) => (
-        <RefsCell refs={opts.refs(row.original)} total={opts.total?.(row.original)} onOpen={(ref) => opts.onOpen(ref, row.original)}
+        <RefsCell refs={opts.refs(row.original)} total={opts.total?.(row.original)} onOpen={opts.onOpen && ((ref) => opts.onOpen!(ref, row.original))}
+          render={opts.render && ((ref) => opts.render!(ref, row.original))}
           empty={opts.empty?.(row.original)} max={opts.max}
           noun={typeof opts.noun === 'function' ? opts.noun(row.original) : opts.noun} />) }),
   }

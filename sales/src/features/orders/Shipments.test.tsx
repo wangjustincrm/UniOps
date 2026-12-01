@@ -11,6 +11,7 @@ vi.mock('./ordersApi', async (orig) => {
   return { ...real, retryShopify: api.retry }
 })
 const { Shipments } = await import('./Shipments')
+const { TestRecordNav } = await import('@/app/records/testRecordNav')
 
 const base: ShipmentRead = {
   id: 7, document_id: 40, order_key_received: '9301', ship_date: '2026-11-02', ship_date_source: 'DTM', carrier: 'WIFS',
@@ -25,9 +26,9 @@ const base: ShipmentRead = {
 
 function renderAs(keys: string[], shipments: ShipmentRead[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<MemoryRouter><QueryClientProvider client={qc}><ToastProvider>
+  return render(<MemoryRouter><TestRecordNav><QueryClientProvider client={qc}><ToastProvider>
     <PermissionProvider can={(k) => keys.includes(k)}><Shipments shipments={shipments} orderId={3} /></PermissionProvider>
-  </ToastProvider></QueryClientProvider></MemoryRouter>)
+  </ToastProvider></QueryClientProvider></TestRecordNav></MemoryRouter>)
 }
 
 describe('Order shipments (945)', () => {
@@ -59,7 +60,7 @@ describe('Order shipments (945)', () => {
     for (const text of ['Store 12', 'Toronto ON M5V 1A1', 'Purolator', '(PRLA)', 'Parcel', 'BOL-1', '000000781 / 781 / 0001', 'CRM-945_X.edi'])
       expect(group).toHaveTextContent(text)
     expect(group).not.toHaveTextContent('997')  // never one for a 945: no field at all
-    expect(within(group).getByRole('button', { name: 'CRM-945_X.edi' })).toBeInTheDocument()  // opens it on Documents
+    expect(within(group).getByRole('link', { name: 'CRM-945_X.edi' })).toHaveAttribute('href', '/documents/40')  // its own page
   })
 
   it('the line items: a table per pallet with its subtotal, each row with its line, cases and match', () => {

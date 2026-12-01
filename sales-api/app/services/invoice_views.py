@@ -93,6 +93,7 @@ class InvoiceService(ReadOnlyService[Invoice, InvoiceRead]):
     repo_cls = InvoiceRepository
     read_schema = InvoiceRead
     read_permission = READ
+    record_type = "sales.invoice"  # a page of its own (platform/record_types.py; the client declares it once)
     resource = Resource(path="/invoices", detail=InvoiceDetail, timeline=TIMELINES["invoice"], actions=lambda: _actions(),
                         files=(RecordFile("invoice.pdf", "pdf"),), export_headers="labels",
                         export_fields=(*InvoiceRepository.list_fields, "order_ref", "order_number", "partner_name", "po", "status"))
