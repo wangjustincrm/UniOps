@@ -19,7 +19,7 @@ import { type ReactNode, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Download, Loader2 } from 'lucide-react'
 import { financeApi, financeDownload } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { UnallocatedLinesModal } from './UnallocatedLinesModal'
 import { JvDetailModal } from './JvDetailModal'
 
@@ -57,10 +57,11 @@ interface Rollup {
   }
 }
 
+// Book currency, whole dollars: "CA$1,234" (ISS-0307).
 function money(v: string | null) {
   if (v === null) return '—'
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'
+  return n ? formatAmount(n, 'CAD', { decimals: 0 }) : '—'
 }
 function pct(v: string | null) {
   // null means the denominator was zero. "0%" would read as "on budget" for a

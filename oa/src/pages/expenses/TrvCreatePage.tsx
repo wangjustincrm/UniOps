@@ -135,7 +135,7 @@ function OverLimitBadge({ amount, limit }: { amount: number; limit: number }) {
   return (
     <Badge variant="warning" size="sm">
       <AlertTriangle className="h-2.5 w-2.5" />
-      Over limit (${limit.toFixed(2)})
+      Over limit ({formatAmount(limit)})
     </Badge>
   )
 }
@@ -187,7 +187,7 @@ function CategorySection({
         </span>
         {limit && (
           <span className="text-xs font-normal text-fg-muted">
-            Limit ${limit.toFixed(2)} {category === 'Incidental' ? 'per line' : 'per meal'}
+            Limit {formatAmount(limit)} {category === 'Incidental' ? 'per line' : 'per meal'}
           </span>
         )}
       </DisclosureButton>
@@ -357,7 +357,7 @@ function CategorySection({
                     </div>
                     <div>
                       <label className="text-2xs font-medium text-fg-muted">
-                        Daily rate (net) {limit && <span className="normal-case text-fg-muted">(max {limit.toFixed(2)})</span>}
+                        Daily rate (net) {limit && <span className="normal-case text-fg-muted">(max {formatAmount(limit)})</span>}
                       </label>
                       <Input type="number" min="0" max={limit ?? undefined} step="0.01" value={li.daily_rate}
                         onChange={e => setRange({ daily_rate: e.target.value })}
@@ -716,7 +716,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
       if (!(rate > 0)) { setError(`${name}: enter the daily rate`); return }
       const limit = cat?.mealKey && policy ? Number(policy[cat.mealKey as keyof Policy]) : null
       if (limit != null && rate > limit) {
-        setError(`${name}: the daily rate may not exceed the policy limit of ${limit.toFixed(2)}`); return
+        setError(`${name}: the daily rate may not exceed the policy limit of ${formatAmount(limit)}`); return
       }
       if (l._file && !l.invoice_amount) { setError(`${name}: enter the amount on the attached invoice`); return }
       if (l.invoice_amount && (parseFloat(l.total_amount) || 0) > parseFloat(l.invoice_amount)) {

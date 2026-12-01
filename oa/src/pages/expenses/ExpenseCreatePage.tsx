@@ -3,7 +3,7 @@ import { useReplaceTab, Button, Input, Select, TBody, TFoot, THead, Table, Td, T
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle, Paperclip, X } from 'lucide-react'
-import { cn, todayLocal } from '@/lib/utils'
+import { cn, formatAmount, todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableFormProps } from '@/lib/editableClaim'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { api, mdmApi } from '@/lib/api'
@@ -383,7 +383,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
       ),
       total: (
         <div className="rounded bg-surface-subtle px-2 py-1.5 text-xs text-right font-mono text-fg-secondary">
-          {line.total_amount ? parseFloat(line.total_amount).toFixed(2) : '—'}
+          {line.total_amount ? formatAmount(line.total_amount, currency) : '—'}
         </div>
       ),
       remove: lines.length > 1 ? (
@@ -530,10 +530,10 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
             <TFoot>
               <Tr className="border-t-2 bg-surface-subtle">
                 <Td colSpan={4} className="text-xs font-semibold text-fg-secondary">Sub-total</Td>
-                <Td align="right" className="text-xs font-mono font-semibold text-primary-700">{grandNet.toFixed(2)}</Td>
-                <Td align="right" className="text-xs font-mono text-fg-muted">{grandTax.toFixed(2)}</Td>
+                <Td align="right" className="text-xs font-mono font-semibold text-primary-700">{formatAmount(grandNet, currency)}</Td>
+                <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(grandTax, currency)}</Td>
                 <Td />
-                <Td align="right" className="text-xs font-mono font-semibold">{grandTotal.toFixed(2)}</Td>
+                <Td align="right" className="text-xs font-mono font-semibold">{formatAmount(grandTotal, currency)}</Td>
                 <Td />
               </Tr>
             </TFoot>
@@ -573,15 +573,15 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
           <div className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs">
             <div className="flex justify-between text-fg-muted">
               <span>Sub-total net (C)</span>
-              <span className="font-mono font-semibold text-primary-700">{grandNet.toFixed(2)}</span>
+              <span className="font-mono font-semibold text-primary-700">{formatAmount(grandNet, currency)}</span>
             </div>
             <div className="flex justify-between text-fg-muted">
               <span>Tax (B)</span>
-              <span className="font-mono">{grandTax.toFixed(2)}</span>
+              <span className="font-mono">{formatAmount(grandTax, currency)}</span>
             </div>
             <div className="flex justify-between font-semibold text-fg-secondary">
               <span>Total (A)</span>
-              <span className="font-mono">{grandTotal.toFixed(2)}</span>
+              <span className="font-mono">{formatAmount(grandTotal, currency)}</span>
             </div>
           </div>
         </div>

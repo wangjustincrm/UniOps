@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Segmented, Select, Badge, type BadgeTone } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
-  Inbox, Receipt, RotateCcw, Banknote, RefreshCw,
+  Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
 } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
@@ -214,6 +214,14 @@ function EmptyState({ tab }: { tab: Tab }) {
 export default function TaskListPage() {
   const [tab, setTab] = useState<Tab>('all')
   const [docTypeFilter, setDocTypeFilter] = useState('all')
+  // Group headers collapse, as in the EPMS Task Inbox (EPMS.md: "group headers
+  // collapse"). Keys of the collapsed groups; all open by default.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) => setCollapsed((s) => {
+    const next = new Set(s)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
 
   const { data, isLoading } = useQuery<OaTaskListResponse>({
     queryKey: ['oa-tasks'],
@@ -364,21 +372,35 @@ export default function TaskListPage() {
         <EmptyState tab={tab} />
       ) : (
         <div className="flex flex-col gap-6">
-          {groups.map(group => (
+          {groups.map(group => {
+            const isCollapsed = collapsed.has(group.key)
+            return (
             <section key={group.key}>
-              <div className="mb-2 flex items-center gap-2">
+              <Button
+                variant="subtle"
+                size="sm"
+                onClick={() => toggleGroup(group.key)}
+                aria-expanded={!isCollapsed}
+                className="-ml-2 mb-2 gap-2 px-2"
+              >
+                {isCollapsed
+                  ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                  : <ChevronDown className="h-4 w-4 text-fg-muted" />}
                 <h3 className="text-sm font-semibold text-fg-secondary">{group.label}</h3>
                 <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
                   {group.items.length}
                 </span>
-              </div>
-              <div className="flex flex-col gap-3">
-                {group.items.map(task => (
-                  <TaskCard key={task.id} task={task} />
-                ))}
-              </div>
+              </Button>
+              {!isCollapsed && (
+                <div className="flex flex-col gap-3">
+                  {group.items.map(task => (
+                    <TaskCard key={task.id} task={task} />
+                  ))}
+                </div>
+              )}
             </section>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

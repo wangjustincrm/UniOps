@@ -20,7 +20,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Eye, Loader2, RefreshCw } from 'lucide-react'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import {
   fetchPreview, renderRemittance, scopeKey, sendRemittance,
   type PayeeGroup, type RemittanceScope, type RenderedEmail, type SendResult,
@@ -93,8 +93,9 @@ function todayLocal(): string {
   return todayISO()
 }
 
+// "CA$1,234.00": currency before the number (ISS-0307).
 function fmtMoney(v: string, ccy: string): string {
-  return `${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${ccy}`
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 function readinessOf(g: PayeeGroup): RemittanceStatus {

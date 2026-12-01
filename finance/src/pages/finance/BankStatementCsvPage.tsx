@@ -26,7 +26,7 @@ import { Ban, Check, Landmark, Link2, Loader2, Plus, RefreshCw, Undo2, Upload } 
 import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, Card } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 interface Account {
@@ -64,10 +64,10 @@ const DATE_FORMATS: { value: string; label: string }[] = [
   { value: '%d/%m/%Y', label: 'DD/MM/YYYY (06/05/2026)' },
 ]
 
-function fmtMoney(v: string, ccy?: string): string {
-  const n = Number(v)
-  const s = n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -298,7 +298,7 @@ export default function BankStatementCsvPage() {
                         <Td>{t.description}</Td>
                         <Td className="text-xs text-fg-muted">{t.reference || '—'}</Td>
                         <Td className={cn('px-3 py-2 text-right font-mono', amt < 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                          {fmtMoney(t.amount)}
+                          {fmtMoney(t.amount, t.currency)}
                         </Td>
                         <Td><StatusPill status={t.status} /></Td>
                         <Td>
@@ -612,7 +612,7 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
     <Modal title="Match statement line to a payment" onClose={onClose} wide>
       <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
         <span className="font-mono text-xs text-fg-muted">{formatDate(txn.txn_date)}</span> · {txn.description} ·
-        <span className="ml-1 font-mono text-danger-fg">{fmtMoney(txn.amount)} {txn.currency}</span>
+        <span className="ml-1 font-mono text-danger-fg">{fmtMoney(txn.amount, txn.currency)}</span>
       </div>
       {sorted.length === 0 ? (
         <p className="py-6 text-center text-sm text-fg-muted">

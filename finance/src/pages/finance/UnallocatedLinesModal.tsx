@@ -18,7 +18,7 @@ import { Loader2 } from 'lucide-react'
 import { Button, Modal, SortTh, TBody, TFoot, THead, Table, Td, Tr, sortParams, useSort, Badge } from '@uniops/shell'
 import { ListPager } from '@/components/ListPager'
 import { financeApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, formatAmount } from '@/lib/utils'
 
 interface Line {
   jv_id: string; jv_number: string; voucher_date: string | null
@@ -132,7 +132,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
                   </Td>
                   <Td className="text-xs text-fg-secondary">{whyLabel(r)}</Td>
                   <Td align="right" className="font-mono tabular-nums">
-                    {Number(r.debit).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {formatAmount(Number(r.debit), 'CAD')}
                   </Td>
                   <Td className="max-w-md truncate text-xs text-fg-secondary"
                       title={r.summary ?? undefined}>{r.summary}</Td>
@@ -146,7 +146,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
                     Total of all {lineCount} lines
                   </Td>
                   <Td align="right" className="font-mono tabular-nums">
-                    {total.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {formatAmount(total, 'CAD')}
                   </Td>
                   <Td />
                 </Tr>

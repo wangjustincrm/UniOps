@@ -22,7 +22,7 @@ import { Download, Loader2 } from 'lucide-react'
 import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, todayISO } from '@/lib/utils'
+import { cn, formatAmount, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { JvDetailModal } from './JvDetailModal'
 
@@ -71,9 +71,10 @@ const RULE_HELP: Record<string, string> = {
     'Re-syncing today would place this line in a DIFFERENT cost center than the one stored on it — the mapping table changed after the line was imported. Use this to preview a mapping change before running a full re-sync.',
 }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisYear() { return Number(todayISO().slice(0, 4)) }   // the plant's year
 
@@ -181,7 +182,7 @@ export default function JvValidationPage() {
 
         {droppedLines > 0 && (
           <div className="mb-4 rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-fg">
-            <strong>{droppedLines.toLocaleString()} posted lines ({money(String(droppedDebit))} CAD debit)</strong>{' '}
+            <strong>{droppedLines.toLocaleString()} posted lines ({money(String(droppedDebit))} debit)</strong>{' '}
             are missing from the Budget Dashboard for this range. Cost centers will not add
             up to the company total until these are placed.
           </div>

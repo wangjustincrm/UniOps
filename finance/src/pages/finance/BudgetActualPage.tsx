@@ -13,7 +13,7 @@ import { Loader2 } from 'lucide-react'
 import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { BudgetActualRollup, type Scope } from './BudgetActualRollup'
@@ -46,9 +46,10 @@ interface Unmapped {
 }
 interface GridResp { period: string; categories: Category[]; unmapped: Unmapped[] }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string | number) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 

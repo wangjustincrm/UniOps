@@ -9,8 +9,9 @@ import {
 } from 'lucide-react'
 import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
+import { canOpenBudgetConfig } from '@/lib/budgetConfigAccess'
 import { epmsApi, mdmApi, budgetApi, budgetUpload, EPMS_URL, encodeSession } from '@/lib/api'
-import { cn, todayISO } from '@/lib/utils'
+import { cn, formatAmount, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -427,7 +428,7 @@ function DecompositionSettingsSection() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-const CC_MANAGE_ROLES = new Set(['system_admin', 'finance_manager', 'ap_clerk'])
+// Who opens the page: lib/budgetConfigAccess (shared with the Finance menu).
 
 // ── 期初 (opening balance) import section ─────────────────────────────────────
 
@@ -613,7 +614,7 @@ function OpeningBalanceSection() {
           <div className="rounded-lg border border-line overflow-hidden">
             <div className="flex items-center justify-between bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
               <span>{openingItems.length} opening row{openingItems.length !== 1 ? 's' : ''} for this scope</span>
-              <span className="font-mono font-medium">Total: {openingTotal.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' })}</span>
+              <span className="font-mono font-medium">Total: {formatAmount(openingTotal, 'CAD')}</span>
             </div>
             <div className="max-h-56 overflow-y-auto">
               <Table density="compact">
@@ -633,7 +634,7 @@ function OpeningBalanceSection() {
                       </Td>
                       <Td className="text-fg-secondary">{OPENING_MONTHS[r.month - 1] ?? r.month}</Td>
                       <Td align="right" className="font-mono text-fg-secondary">
-                        {Number(r.amount).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' })}
+                        {formatAmount(Number(r.amount), 'CAD')}
                       </Td>
                     </Tr>
                   ))}
@@ -653,7 +654,15 @@ export default function BudgetConfigPage() {
   if (!user) return <Navigate to="/login" replace />
   // Page now hosts Cost Centers management (open to finance roles) plus the
   // existing admin-only sections (gated below at section level).
-  if (!CC_MANAGE_ROLES.has(user.role)) return <Navigate to="/" replace />
+  // Without one of those roles the page says so instead of silently sending the
+  // user elsewhere (ISS-0306); the menu already hides it from them.
+  if (!canOpenBudgetConfig(user.role)) {
+    return (
+      <PortalChromeLayout activeKey="portal:/budget/config" title="Budget Config">
+        <p className="text-sm text-fg-muted">You don't have access to Budget Config.</p>
+      </PortalChromeLayout>
+    )
+  }
   const isAdmin = user.role === 'system_admin'
 
   // Deep-link to Catalog page (Catalog CRUD lives in EPMS frontend).

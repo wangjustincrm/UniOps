@@ -37,7 +37,7 @@ import { AlertTriangle, CheckCircle2, Download, HelpCircle, Loader2, Search } fr
 import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
@@ -118,11 +118,12 @@ interface MissingResp {
 
 const UNDATED = 'undated'
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -285,19 +286,19 @@ export default function ApCashFlowPage() {
                       that answers "how much cash do we need". */}
                   <div className="flex justify-between gap-2">
                     <dt className="text-fg-muted">Coming due</dt>
-                    <dd className="font-mono tabular-nums font-semibold text-primary-700">{money(c.forward)}</dd>
+                    <dd className="font-mono tabular-nums font-semibold text-primary-700">{money(c.forward, c.currency)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-fg-muted">Already overdue</dt>
-                    <dd className="font-mono tabular-nums text-warning-fg">{money(c.overdue)}</dd>
+                    <dd className="font-mono tabular-nums text-warning-fg">{money(c.overdue, c.currency)}</dd>
                   </div>
                   <div className="flex justify-between gap-2 border-t border-line pt-1">
                     <dt className="text-fg-muted">No payment term</dt>
-                    <dd className="font-mono tabular-nums text-fg-muted">{money(c.undated)}</dd>
+                    <dd className="font-mono tabular-nums text-fg-muted">{money(c.undated, c.currency)}</dd>
                   </div>
                 </dl>
                 <p className="mt-1.5 text-2xs text-fg-muted">
-                  {money(c.total)} open in total
+                  {money(c.total, c.currency)} open in total
                 </p>
               </ChoiceCard>
             ))}
@@ -363,9 +364,9 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td className={cell}>{b.bills}</Td>
-                      <Td className={cell}>{money(b.amount)}</Td>
+                      <Td className={cell}>{money(b.amount, currency)}</Td>
                       <Td className={cn(cell, 'font-semibold text-primary-700')}>
-                        {money(String(b.cumulative))}
+                        {money(String(b.cumulative), currency)}
                       </Td>
                     </Tr>
                   ))}
@@ -410,7 +411,7 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td className={cell}>{b.bills}</Td>
-                      <Td className={cn(cell, 'font-semibold text-warning-fg')}>{money(b.amount)}</Td>
+                      <Td className={cn(cell, 'font-semibold text-warning-fg')}>{money(b.amount, currency)}</Td>
                     </Tr>
                   ))}
                 </TBody>
@@ -436,7 +437,7 @@ export default function ApCashFlowPage() {
                   matching &ldquo;{debouncedQ}&rdquo;</span>
               )}
               <span className="ml-2 font-normal text-fg-muted">
-                {items?.total ?? 0} bills · {money(items?.amount)} {currency}
+                {items?.total ?? 0} bills · {money(items?.amount, currency)}
               </span>
               <span className="ml-2 text-xs font-normal text-fg-muted">
                 every document behind that figure
@@ -482,7 +483,7 @@ export default function ApCashFlowPage() {
                         <div className="text-fg">{r.supplier_name ?? '—'}</div>
                         <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                       </Td>
-                      <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} /></Td>
+                      <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
                       <Td className="font-mono text-xs text-fg-muted">{billPurchaseOrders(r.invoices).join(', ') || '—'}</Td>
                       <Td className="font-mono text-xs text-fg-muted">{r.pa_numbers.join(', ') || '—'}</Td>
                       <Td className="whitespace-nowrap text-xs text-fg-secondary">
@@ -514,7 +515,7 @@ export default function ApCashFlowPage() {
                           </span>
                         )}
                       </Td>
-                      <Td className={cn(cell, 'font-semibold')}>{money(r.open_bal)}</Td>
+                      <Td className={cn(cell, 'font-semibold')}>{money(r.open_bal, r.currency)}</Td>
                     </Tr>
                   ))}
                 </TBody>
@@ -531,7 +532,7 @@ export default function ApCashFlowPage() {
           <div className="mt-6">
             <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-fg">
               <HelpCircle className="h-4 w-4 text-fg-muted" />
-              No payment term on file — {money(undated.amount)} {currency} the forecast cannot place
+              No payment term on file — {money(undated.amount, currency)} the forecast cannot place
             </h3>
             <p className="mb-2 max-w-3xl text-2xs leading-relaxed text-fg-muted">
               NC bills these suppliers, but we hold no payment term for them, so there is no
@@ -546,7 +547,7 @@ export default function ApCashFlowPage() {
                 <>
                   <strong>{missing.largest_single_date.bills} of these bills are all dated{' '}
                   {day(missing.largest_single_date.bill_date)}</strong> and carry{' '}
-                  {money(missing.largest_single_date.amount)} — that is an opening-balance load,
+                  {money(missing.largest_single_date.amount, currency)} — that is an opening-balance load,
                   not suppliers waiting to be set up. Judge those on{' '}
                   <a href="/finance/ap-ledger-health" className="text-primary-700 hover:underline">
                     AP Subledger Health</a> instead. For the rest,{' '}
@@ -605,7 +606,7 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td className={cell}>{r.bills}</Td>
-                      <Td className={cn(cell, 'font-semibold')}>{money(r.amount)}</Td>
+                      <Td className={cn(cell, 'font-semibold')}>{money(r.amount, r.currency)}</Td>
                       <Td className="whitespace-nowrap text-xs text-fg-muted">
                         {day(r.oldest_bill)} – {day(r.newest_bill)}
                       </Td>

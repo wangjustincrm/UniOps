@@ -12,14 +12,15 @@ import { useQuery } from '@tanstack/react-query'
 import { BookOpen, Loader2 } from 'lucide-react'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge } from '@uniops/shell'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 
 /** The amount a Debit / Credit cell shows; 0 renders blank, so it sorts as empty. */
 function shown(v: string | null | undefined) { return Number(v ?? 0) || null }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string | null | undefined) {
   const n = Number(v ?? 0)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, 'CAD') : ''
 }
 
 interface VoucherRow {

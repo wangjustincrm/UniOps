@@ -8,14 +8,16 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Check, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { sourceDocTypeLabel } from '@/lib/sourceDocType'
+import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
 import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone } from '@uniops/shell'
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
+function money(v: string | null | undefined, ccy?: string | null) {
   const n = Number(v ?? 0)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, ccy || 'CAD') : ''
 }
 
 export interface JvHeader {
@@ -146,7 +148,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                   v.nc_num != null ? `No. ${v.nc_num}` : null,
                   v.nc_voucher_kind_label,
                   v.nc_voucher_state && v.nc_voucher_state !== 'normal'
-                    ? v.nc_voucher_state.toUpperCase() : null,
+                    ? ncVoucherStateLabel(v.nc_voucher_state) : null,
                   v.nc_attachment_count ? `${v.nc_attachment_count} attachment(s)` : null,
                 ].filter(Boolean).join(' · ')}
               </div>
@@ -201,8 +203,8 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                           </span>
                         ))}
                     </Td>
-                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_debit)}</Td>}
-                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_credit)}</Td>}
+                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_debit, l.currency)}</Td>}
+                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_credit, l.currency)}</Td>}
                     <Td align="right" className="font-mono">{money(l.local_debit)}</Td>
                     <Td align="right" className="font-mono">{money(l.local_credit)}</Td>
                   </Tr>

@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Loader2, Scale } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { JvDetailModal } from './JvDetailModal'
@@ -34,9 +34,10 @@ interface ExpandResp {
   rows: { keys: ExpandKey[]; opening: string; period_debit: string; period_credit: string; closing: string }[]
 }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 

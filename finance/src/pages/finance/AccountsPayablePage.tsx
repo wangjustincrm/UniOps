@@ -22,7 +22,7 @@ import { Loader2, Upload, AlertTriangle } from 'lucide-react'
 import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 const PAGE_SIZE = 50
@@ -84,9 +84,10 @@ const { StatusBadge: StatusPill, statusLabel } = createStatusBadge({
 })
 const SOURCES = ['epms', 'oa'] as const
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 const NC_STATE: Record<NcDoc['state'], { label: string; tone: BadgeTone; tip: string }> = {
   saved: { label: 'Saved', tone: 'warning', tip: 'In NC, not yet approved' },
@@ -375,7 +376,7 @@ export default function AccountsPayablePage() {
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
-                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding)) : '—'}</Td>
+                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
                         <Td className="font-mono text-xs text-fg-secondary">{inv.gl_code ?? ''}</Td>
                         <Td><StatusPill status={inv.status} /></Td>
                         <Td onClick={(e) => e.stopPropagation()}>
@@ -423,11 +424,11 @@ export default function AccountsPayablePage() {
                   <Tr key={`${r.vendor_id ?? 'none'}-${r.currency}-${i}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
                     <Td>{r.vendor_name || '—'}</Td>
                     <Td className="text-xs text-fg-muted">{r.currency}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.current)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90)}</Td>
-                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90, r.currency)}</Td>
+                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus, r.currency)}</Td>
                     <Td align="right" className="font-mono font-semibold">{fmtMoney(r.total, r.currency)}</Td>
                   </Tr>
                 ))}

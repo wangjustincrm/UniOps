@@ -21,7 +21,7 @@ import {
   type VendorOption,
 } from '@/services/qboCreditImport'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { cn, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDateTime } from '@/lib/utils'
 
 const STORAGE_KEY = 'qbo-credit-import-decisions'
 
@@ -59,9 +59,10 @@ function saveDecisions(d: Decisions) {
   }
 }
 
-function money(v: string): string {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string, ccy?: string | null): string {
   const n = Number(v)
-  return Number.isNaN(n) ? v : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return Number.isNaN(n) ? v : formatAmount(n, ccy || 'CAD')
 }
 
 export default function QboCreditImportPage() {
@@ -238,7 +239,7 @@ export default function QboCreditImportPage() {
                   <Tr key={c.qbo_vendor_id} className={cn('border-t border-line-subtle', skipped && 'opacity-50')}>
                     <Td>{c.qbo_display_name ?? '—'}</Td>
                     <Td align="right" className="tabular-nums">{c.credit_count}</Td>
-                    <Td align="right" className="tabular-nums">{money(c.credit_total)}</Td>
+                    <Td align="right" className="tabular-nums">{money(c.credit_total, c.currencies.length === 1 ? c.currencies[0] : null)}</Td>
                     <Td className="text-xs text-fg-secondary">{c.currencies.join(', ')}</Td>
                     <Td>
                       <VendorPicker
@@ -358,7 +359,7 @@ function RunSummary({ run }: { run: ImportRunResponse }) {
                 <Tr key={r.qbo_id}>
                   <Td className="font-mono text-xs">{r.vendor_credit_number}</Td>
                   <Td>{r.vendor_name}</Td>
-                  <Td align="right" className="tabular-nums">{money(r.amount)}</Td>
+                  <Td align="right" className="tabular-nums">{money(r.amount, r.currency)}</Td>
                   <Td className="text-xs text-fg-secondary">{r.currency}</Td>
                 </Tr>
               ))}

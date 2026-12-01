@@ -24,7 +24,7 @@ import { CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
 import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { ListPager } from '@/components/ListPager'
 import { RemittancePanel } from '@/components/remittance/RemittancePanel'
@@ -127,9 +127,10 @@ interface BatchLine {
   invoice_ids?: string[] | null   // set when the line pays part of a PA
 }
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 /** The label the Type column shows — sorting by it must follow what is on screen. */
@@ -469,7 +470,7 @@ export default function PaymentBatchPage() {
                     {fmtMoney(d.amount, d.currency)}
                     {owed && (
                       <div className="font-sans text-2xs text-fg-muted">
-                        left of {fmtMoney(d.payment_amount)}
+                        left of {fmtMoney(d.payment_amount, d.currency)}
                       </div>
                     )}
                   </Td>
@@ -491,7 +492,7 @@ export default function PaymentBatchPage() {
                     <Td className={cn('whitespace-nowrap px-3 py-1.5', !inv.paid && inv.due_date && inv.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
                       {inv.due_date ? formatDate(inv.due_date) : <span className="text-fg-faint">—</span>}
                     </Td>
-                    <Td><NcInvoiceBadge nc={inv.nc} /></Td>
+                    <Td><NcInvoiceBadge nc={inv.nc} ccy={d.currency} /></Td>
                     <Td className="text-fg-muted">{inv.paid ? <StatusPill status="paid" /> : 'Invoice'}</Td>
                     <Td align="right" className="font-mono text-fg-secondary">{fmtMoney(inv.amount, d.currency)}</Td>
                   </Tr>
@@ -789,7 +790,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                       {ln.doc_kind === 'expense_claim' ? 'Claim' : ln.doc_kind === 'pa_dir' ? 'Direct PA' : 'PA'}
                     </Td>
                     <Td><StatusPill status={ln.status} /></Td>
-                    <Td align="right" className="font-mono">{fmtMoney(ln.amount)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(ln.amount, batch?.currency)}</Td>
                   </Tr>
                 ))}
               </TBody>
@@ -818,9 +819,9 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
                           <span className="font-mono text-fg-secondary">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
                           <span className="text-fg-secondary">
-                            Gross <span className="font-mono">{fmtMoney(s.gross)}</span>
-                            {'  ·  '}Credits <span className="font-mono">{fmtMoney(String(applied))}</span>
-                            {'  ·  '}Net <span className="font-mono font-semibold text-fg">{fmtMoney(String(net))}</span>
+                            Gross <span className="font-mono">{fmtMoney(s.gross, batch?.currency)}</span>
+                            {'  ·  '}Credits <span className="font-mono">{fmtMoney(String(applied), batch?.currency)}</span>
+                            {'  ·  '}Net <span className="font-mono font-semibold text-fg">{fmtMoney(String(net), batch?.currency)}</span>
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
@@ -845,8 +846,8 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                                     Excluded (or unreached) credits show
                                     their remaining balance struck through. */}
                                 {take === undefined
-                                  ? <span className="font-mono text-fg-faint line-through">{fmtMoney(c.remaining)}</span>
-                                  : <span className="font-mono">{fmtMoney(String(take))}</span>}
+                                  ? <span className="font-mono text-fg-faint line-through">{fmtMoney(c.remaining, batch?.currency)}</span>
+                                  : <span className="font-mono">{fmtMoney(String(take), batch?.currency)}</span>}
                               </label>
                             )
                           })}
@@ -946,12 +947,12 @@ const NC_LABEL: Record<NcStatus, string> = {
 const NC_TONE: Partial<Record<NcStatus, BadgeTone>> = {
   paid: 'dark', closed: 'accent', partial: 'warning',
 }
-const ncTitle = (nc: NcInvoice): string => {
+const ncTitle = (nc: NcInvoice, ccy?: string): string => {
   if (nc.status === 'not_in_nc') return 'No approved NC AP bill carries this invoice number for this vendor'
   const parts = [`NC bill ${nc.bill_no}`]
   if (nc.payment_no) parts.push(`NC payment ${nc.payment_no}${nc.paid_on ? ` on ${formatDate(nc.paid_on)}` : ''}`)
   if (nc.status === 'closed') parts.push('balance cleared without an NC payment (offset or write-off)')
-  if (nc.status === 'partial' || nc.status === 'open') parts.push(`open balance ${fmtMoney(nc.open_balance ?? "0")}`)
+  if (nc.status === 'partial' || nc.status === 'open') parts.push(`open balance ${fmtMoney(nc.open_balance ?? "0", ccy)}`)
   if (nc.status === 'paid' || nc.status === 'closed') parts.push('do not pay again — close the PA')
   return parts.join(' · ')
 }
@@ -964,11 +965,11 @@ function NcPill({ status, label, title }: { status: NcStatus; label?: string; ti
     : <span title={title} className="text-fg-muted">{text}</span>
 }
 
-function NcInvoiceBadge({ nc }: { nc?: NcInvoice }) {
+function NcInvoiceBadge({ nc, ccy }: { nc?: NcInvoice; ccy?: string }) {
   if (!nc) return <span className="text-fg-faint">—</span>
   return (
     <div>
-      <NcPill status={nc.status} title={ncTitle(nc)} />
+      <NcPill status={nc.status} title={ncTitle(nc, ccy)} />
       {nc.payment_no && (nc.status === 'paid' || nc.status === 'partial') && (
         <div className="mt-0.5 font-mono text-2xs text-fg-muted">
           {nc.payment_no}{nc.paid_on && ` · ${formatDate(nc.paid_on)}`}
@@ -982,8 +983,8 @@ function NcPaidCell({ d }: { d: Due }) {
   const invs = (d.invoices ?? []).filter((i) => i.nc)
   if (!d.nc_paid || invs.length === 0) return <span className="text-fg-faint">—</span>
   // A splittable PA shows each invoice's NC state on its own row below.
-  if (invs.length === 1 && !d.splittable) return <NcInvoiceBadge nc={invs[0].nc} />
-  const title = invs.map((i) => `${i.number || 'Invoice'}: ${NC_LABEL[i.nc!.status]} — ${ncTitle(i.nc!)}`).join('\n')
+  if (invs.length === 1 && !d.splittable) return <NcInvoiceBadge nc={invs[0].nc} ccy={d.currency} />
+  const title = invs.map((i) => `${i.number || 'Invoice'}: ${NC_LABEL[i.nc!.status]} — ${ncTitle(i.nc!, d.currency)}`).join('\n')
   const label = d.nc_paid === 'partial' ? `${d.nc_paid_count} of ${invs.length} paid`
     : `${NC_LABEL[d.nc_paid]}${d.nc_paid === 'paid' || d.nc_paid === 'closed' ? ` (${invs.length})` : ''}`
   const pays = [...new Set(invs.map((i) => i.nc!.payment_no).filter(Boolean))]

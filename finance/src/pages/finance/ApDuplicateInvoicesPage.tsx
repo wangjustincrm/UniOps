@@ -26,7 +26,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Loade
 import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { ListPager } from '@/components/ListPager'
 
@@ -82,11 +82,12 @@ const STATUS: Record<Status, { label: string; tone: BadgeTone; hint: string }> =
             hint: 'Same vendor and invoice number, different amounts — check it; mark a deliberate split as reviewed' },
 }
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -174,10 +175,10 @@ function BillsTable({ bills }: { bills: Bill[] }) {
               <span className="font-mono text-fg-muted">{b.supplier_code}</span> {b.supplier_name}
             </Td>
             <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(b.amount) < 0 && 'text-success-fg')}>{money(b.amount)}</Td>
+                              Number(b.amount) < 0 && 'text-success-fg')}>{money(b.amount, b.currency)}</Td>
             <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(b.open) !== 0 && 'font-semibold text-danger-fg')}>{money(b.open)}</Td>
-            <Td align="right" className="font-mono tabular-nums">{money(b.paid_on_bill)}</Td>
+                              Number(b.open) !== 0 && 'font-semibold text-danger-fg')}>{money(b.open, b.currency)}</Td>
+            <Td align="right" className="font-mono tabular-nums">{money(b.paid_on_bill, b.currency)}</Td>
             <Td className="font-mono text-2xs text-fg-muted">
               {b.payment_nos ?? '—'}{b.last_paid && <span className="text-fg-muted"> · {day(b.last_paid)}</span>}
             </Td>
@@ -329,9 +330,9 @@ export default function ApDuplicateInvoicesPage() {
                 </p>
                 {k === 'exact' && byCcy.map(([ccy, t]) => (
                   <p key={ccy} className="mt-0.5 text-2xs text-fg-muted">
-                    <span className="font-mono">{ccy}</span> billed twice {money(t.extra_amount)}
+                    <span className="font-mono">{ccy}</span> billed twice {money(t.extra_amount, ccy)}
                     {Number(t.open_exposure) > 0 && (
-                      <span className="font-medium text-danger-fg"> · {money(t.open_exposure)} still payable</span>
+                      <span className="font-medium text-danger-fg"> · {money(t.open_exposure, ccy)} still payable</span>
                     )}
                   </p>
                 ))}
@@ -416,15 +417,15 @@ export default function ApDuplicateInvoicesPage() {
                           {suppliers}
                         </Td>
                         <Td className="font-mono text-xs">{f.currency}</Td>
-                        <Td align="right" className="font-mono tabular-nums">{money(f.amount)}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(f.amount, f.currency)}</Td>
                         <Td align="right" className="font-mono tabular-nums">{f.bill_nos.length}</Td>
                         {showMoney && (
-                          <Td align="right" className="font-mono tabular-nums">{money(f.extra_amount)}</Td>
+                          <Td align="right" className="font-mono tabular-nums">{money(f.extra_amount, f.currency)}</Td>
                         )}
                         {showMoney && (
                           <Td className={cn('px-2.5 py-2 text-right font-mono tabular-nums',
                                             Number(f.open_exposure) > 0 && 'font-semibold text-danger-fg')}>
-                            {money(f.open_exposure)}
+                            {money(f.open_exposure, f.currency)}
                           </Td>
                         )}
                         <Td onClick={(e) => e.stopPropagation()}>

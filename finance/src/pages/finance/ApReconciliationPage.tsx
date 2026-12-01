@@ -26,7 +26,7 @@ import { AlertTriangle, CalendarX2, CheckCircle2, Download, Loader2, Scale } fro
 import { Badge, Button, Checkbox, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 const PAGE = 200
@@ -160,11 +160,12 @@ const CATEGORIES: { key: string; label: string; help: string; tone: 'bad' | 'war
   },
 ]
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
-  if (!Number.isFinite(n) || n === 0) return n === 0 ? '0.00' : '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  if (!Number.isFinite(n)) return '—'
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)

@@ -849,7 +849,7 @@ export default function ExpenseDetailPage() {
                   </Td>
                   <Td className="text-xs text-fg-secondary">{ti.purpose}</Td>
                   <Td align="right" className="text-xs font-mono">{Number(ti.distance_km).toFixed(1)}{ti.is_round_trip ? ' ×2' : ''}</Td>
-                  <Td align="right" className="text-xs font-mono text-fg-muted">${Number(ti.rate_per_km).toFixed(4)}</Td>
+                  <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(Number(ti.rate_per_km), claim.currency, { decimals: 4 })}</Td>
                   <Td align="right" className="text-xs font-mono font-medium text-primary-700">{formatAmount(ti.amount, claim.currency)}</Td>
                 </Tr>
               ))}

@@ -15,7 +15,7 @@ import { Download, Loader2, Search, X } from 'lucide-react'
 import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload } from '@/lib/api'
-import { cn, currentMonthISO, formatDate } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { ListPager } from '@/components/ListPager'
 import { JvDetailModal } from './JvDetailModal'
@@ -42,9 +42,10 @@ interface JvLinesResp {
   items: JvLineRow[]
 }
 
-function money(v: string) {
+// "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
+function money(v: string, ccy?: string | null) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, ccy || 'CAD') : ''
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 

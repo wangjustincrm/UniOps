@@ -34,7 +34,7 @@ import { useAuthStore } from '@/store/auth'
 import {
   financeApi, financeDownload, financeUpload, financeUploadMany,
 } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 import { Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card } from '@uniops/shell'
@@ -199,9 +199,10 @@ const KIND_LABEL_UI: Record<string, string> = {
   unknown: '—',
 }
 
-function money(v: string | number | null | undefined): string {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | number | null | undefined, ccy?: string | null): string {
   if (v === null || v === undefined || v === '') return '—'
-  return Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 /** Dates arrive as plain YYYY-MM-DD. Never through `new Date()` — that reads
@@ -309,7 +310,7 @@ export default function BankReconciliationPage() {
       // because a group hangs off it — so the person has to hear about it.
       const stale = r.stale_matched ?? []
       if (stale.length) {
-        flash('err', `${head} ${stale.length} matched line(s) from the previous read are not on this statement any more — unmatch and review: ${stale.map((t) => `${formatDate(t.date)} ${money(t.amount)} ${t.description}`).join('; ')}`)
+        flash('err', `${head} ${stale.length} matched line(s) from the previous read are not on this statement any more — unmatch and review: ${stale.map((t) => `${formatDate(t.date)} ${money(t.amount, period?.currency)} ${t.description}`).join('; ')}`)
       } else if (!r.verified) {
         flash('err', `${head} It does NOT tie to its own printed totals, so it cannot be reconciled yet — ${r.verify_errors.join(' ')}`)
       } else {
@@ -571,7 +572,7 @@ export default function BankReconciliationPage() {
                       <Td align="right" className="w-36 font-mono text-sm tabular-nums">
                         {/* The number that decides whether it could be signed off */}
                         <span className={Number(h.difference) === 0 ? 'text-fg-muted' : 'text-danger-fg'}>
-                          {money(h.difference)}
+                          {money(h.difference, h.currency)}
                         </span>
                       </Td>
                       <Td className="text-sm text-fg-muted">
@@ -615,22 +616,22 @@ export default function BankReconciliationPage() {
           <>
             {/* ── the numbers ───────────────────────────────────────────── */}
             <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-6">
-              <Stat label="Statement opening" value={money(s?.statement_opening)} />
-              <Stat label="Statement closing" value={money(s?.statement_closing)}
+              <Stat label="Statement opening" value={money(s?.statement_opening, periodCcy)} />
+              <Stat label="Statement closing" value={money(s?.statement_closing, periodCcy)}
                     hint={s?.statement_verified ? 'verified' : 'not verified'}
                     tone={s?.statement_verified ? undefined : 'warn'} />
-              <Stat label="Ledger opening" value={money(s?.book_opening)}
+              <Stat label="Ledger opening" value={money(s?.book_opening, periodCcy)}
                     hint={foreignCcy ? `${foreignCcy} · NC original currency` : undefined} />
-              <Stat label="Ledger closing" value={money(s?.book_closing)}
+              <Stat label="Ledger closing" value={money(s?.book_closing, periodCcy)}
                     hint={foreignCcy ? `${foreignCcy} · NC original currency` : undefined} />
               <Stat label="Cleared"
                     value={`${(s?.cleared_debit_count ?? 0) + (s?.cleared_credit_count ?? 0)} lines`}
-                    hint={`${money(s?.cleared_debit_total)} out · ${money(s?.cleared_credit_total)} in`} />
+                    hint={`${money(s?.cleared_debit_total, periodCcy)} out · ${money(s?.cleared_credit_total, periodCcy)} in`} />
               {/* 0.00 against a statement that does not tie to its own totals is
                   not "reconciled" — ICBC July read the USD opening and the CAD
                   closing and still landed on 0.00 here. Sign off refuses it; the
                   card must not say the opposite. */}
-              <Stat label="Difference" value={money(s?.difference)}
+              <Stat label="Difference" value={money(s?.difference, periodCcy)}
                     tone={!s?.statement_verified ? 'warn' : Number(s?.difference ?? 0) === 0 ? 'pos' : 'neg'}
                     hint={s?.statement_closing == null ? 'no statement imported yet'
                       : !s?.statement_verified ? 'statement not verified — re-import it'
@@ -650,14 +651,14 @@ export default function BankReconciliationPage() {
                   <span className="text-fg-muted">Carried in (before this period)</span>
                   <span className={cn('font-mono tabular-nums',
                     Number(s?.opening_difference ?? 0) === 0 ? 'text-fg-muted' : 'text-danger-fg')}>
-                    {money(s?.opening_difference)}
+                    {money(s?.opening_difference, periodCcy)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="text-fg-muted">This period&rsquo;s movements</span>
                   <span className={cn('font-mono tabular-nums',
                     Number(s?.movement_difference ?? 0) === 0 ? 'text-fg-muted' : 'text-danger-fg')}>
-                    {money(s?.movement_difference)}
+                    {money(s?.movement_difference, periodCcy)}
                   </span>
                 </span>
                 <span className="text-fg-muted">
@@ -803,12 +804,12 @@ export default function BankReconciliationPage() {
                   {pickedBank.size} statement · {pickedBook.size} ledger
                 </span>
                 <span className="font-mono tabular-nums text-fg-secondary">
-                  {money(pickedBankTotal)} vs {money(pickedBookTotal)}
+                  {money(pickedBankTotal, periodCcy)} vs {money(pickedBookTotal, periodCcy)}
                 </span>
                 <span className={cn('font-mono text-xs tabular-nums',
                   picksBalance ? 'text-success-fg' : 'text-danger-fg')}>
                   {picksBalance ? 'balances'
-                    : `off by ${money(pickedBankTotal - pickedBookTotal)}`}
+                    : `off by ${money(pickedBankTotal - pickedBookTotal, periodCcy)}`}
                 </span>
                 <div className="ml-auto flex gap-2">
                   <Button variant="secondary" size="md" onClick={clearPicks}>Clear</Button>
@@ -866,7 +867,7 @@ export default function BankReconciliationPage() {
                             </Td>
                             <Td className={cn('w-28 px-2 py-1.5 text-right font-mono tabular-nums',
                               Number(c.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                              {money(c.amount)}
+                              {money(c.amount, periodCcy)}
                             </Td>
                             <Td>
                               <div className="truncate" title={c.summary ?? ''}>{c.summary || '—'}</div>
@@ -1030,11 +1031,11 @@ export default function BankReconciliationPage() {
                           <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{shortDate(b.txn_date)}</Td>
                           <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
                             Number(b.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                            {money(b.amount)}
+                            {money(b.amount, periodCcy)}
                           </Td>
                           <Td>{b.description}</Td>
                           <Td align="right" className="font-mono text-xs tabular-nums text-fg-muted">
-                            {b.running_balance ? money(b.running_balance) : ''}
+                            {b.running_balance ? money(b.running_balance, periodCcy) : ''}
                           </Td>
                         </Tr>
                       )
@@ -1088,9 +1089,9 @@ export default function BankReconciliationPage() {
                           <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{shortDate(b.voucher_date)}</Td>
                           <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
                             Number(b.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                            {money(b.amount)}
+                            {money(b.amount, periodCcy)}
                             {foreignCcy && b.local_amount != null && (
-                              <div className="text-2xs text-fg-muted">CAD {money(b.local_amount)}</div>
+                              <div className="text-2xs text-fg-muted">{money(b.local_amount, 'CAD')}</div>
                             )}
                           </Td>
                           <Td>
@@ -1118,8 +1119,8 @@ export default function BankReconciliationPage() {
                         <Td colSpan={5} className="text-2xs text-fg-muted">
                           Not on the statement · {baseOnly.length} line{baseOnly.length > 1 ? 's' : ''} with
                           no {foreignCcy ?? period.currency} amount (FX revaluation / CAD-only),
-                          CAD {money(s?.base_only_local_total ??
-                            String(baseOnly.reduce((t, b) => t + Number(b.local_amount), 0)))} — excluded
+                          {money(s?.base_only_local_total ??
+                            String(baseOnly.reduce((t, b) => t + Number(b.local_amount), 0)), 'CAD')} — excluded
                           from the ledger balance
                         </Td>
                       </Tr>
@@ -1130,7 +1131,7 @@ export default function BankReconciliationPage() {
                         <Td className="whitespace-nowrap font-mono text-xs">{shortDate(b.voucher_date)}</Td>
                         <Td align="right" className="font-mono text-xs tabular-nums">
                           <div>—</div>
-                          <div className="text-2xs">CAD {money(b.local_amount)}</div>
+                          <div className="text-2xs">{money(b.local_amount, 'CAD')}</div>
                         </Td>
                         <Td>
                           <div className="truncate" title={b.summary ?? ''}>{b.summary || '—'}</div>
@@ -1154,7 +1155,7 @@ export default function BankReconciliationPage() {
                   <span className="text-xs text-fg-muted">
                     {TRUST_WORD[METHOD_TRUST[focused.method] ?? 'manual']}
                   </span>
-                  <span className="font-mono text-sm tabular-nums">{money(focused.amount)}</span>
+                  <span className="font-mono text-sm tabular-nums">{money(focused.amount, periodCcy)}</span>
                   <span className="text-xs text-fg-muted">
                     {focused.bank_ids.length} statement line(s) ↔ {focused.book_lines.length} ledger line(s)
                   </span>
@@ -1195,7 +1196,7 @@ export default function BankReconciliationPage() {
                             {l.payee_name}
                             {l.payee_code && <span className="ml-2 rounded bg-surface-sunken px-1 font-mono text-2xs text-fg-muted">{l.payee_code}</span>}
                           </Td>
-                          <Td align="right" className="font-mono tabular-nums">{money(l.amount)}</Td>
+                          <Td align="right" className="font-mono tabular-nums">{money(l.amount, periodCcy)}</Td>
                           <Td>
                             {l.matched_jv_line_id
                               ? <Pill tone="success">matched</Pill>
@@ -1233,7 +1234,7 @@ export default function BankReconciliationPage() {
                       {/* Stacked and left-aligned: in a fixed column the three parts
                           on one line push each other around and nothing lines up
                           between rows. */}
-                      <span className="block font-mono tabular-nums">{money(g.amount)}</span>
+                      <span className="block font-mono tabular-nums">{money(g.amount, periodCcy)}</span>
                       <span className="block truncate">{METHOD_LABEL[g.method] ?? g.method}</span>
                       <span className="block text-2xs text-fg-muted">
                         {g.bank_ids.length} ↔ {g.book_lines.length} lines

@@ -23,7 +23,7 @@ import { Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table,
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
 import { financeApi, financeDownload, mdmApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { RemittanceStatusBadge, type RemittanceStatus } from '@/components/remittance/RemittancePanel'
 import { RemittanceDialog } from '@/components/remittance/RemittanceDialog'
@@ -134,8 +134,9 @@ function toQuery(f: object): string {
   return p.toString()
 }
 
+// "CA$1,234.00": currency before the number (ISS-0307).
 function fmtMoney(v: string, ccy: string): string {
-  return `${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${ccy}`
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 const PAYMENT_STATUS_TONE: Record<string, BadgeTone> = {
@@ -431,7 +432,7 @@ export default function PaymentsPage() {
             <Card inset className="px-5 py-4" key={s.currency}>
               <p className="text-xs text-fg-muted">Total Paid ({s.currency})</p>
               <p className="mt-1 font-mono text-2xl font-semibold text-fg">
-                {Number(s.total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {fmtMoney(s.total, s.currency)}
               </p>
               <p className="text-xs text-fg-muted">{s.count} payment{s.count === 1 ? '' : 's'}</p>
             </Card>
@@ -751,7 +752,7 @@ function AwaitingClaimsBanner() {
               <span className="font-semibold">{count} expense claim{count === 1 ? '' : 's'}</span> approved and awaiting payment
               {' · '}
               <span className="font-mono">
-                {total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {ccy}
+                {formatAmount(total, ccy)}
               </span>
             </span>
             <Link to={href} onClick={() => retarget(href)}

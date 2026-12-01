@@ -13,6 +13,7 @@ import { useAuthStore } from '@/store/auth'
 import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, deriveTabMeta, Button, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
+import { BUDGET_CONFIG_ROLES } from '@/lib/budgetConfigAccess'
 
 // List, detail and report tabs re-read their data when the user comes back to
 // them and get a Refresh button beside the tab bar, as in every module
@@ -41,7 +42,9 @@ const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'h
 // subledgers, the GL reporting spine (General), the voucher workbench, budgeting,
 // banking, and setup. Order matters — the first item a user can see is also the
 // module landing page (see `firstVisible` below), so AP stays first.
-interface NavItem { label: string; href: string; icon: LucideIcon; permission?: string }
+// `roles` (optional) narrows an item further to users whose PRIMARY role is one
+// of these, for pages that gate on the role themselves rather than on a key.
+interface NavItem { label: string; href: string; icon: LucideIcon; permission?: string; roles?: readonly string[] }
 interface NavSection { title: string; items: NavItem[] }
 
 const NAV: NavSection[] = [
@@ -88,7 +91,9 @@ const NAV: NavSection[] = [
       { label: 'Budget Actual', href: '/finance/budget-actual', icon: Target, permission: 'view_finance' },
       { label: 'Account Catalog', href: '/budget/catalog', icon: FolderTree, permission: 'view_finance' },
       { label: 'Factor Library', href: '/budget/factors', icon: FlaskConical, permission: 'view_finance' },
-      { label: 'Budget Config', href: '/budget/config', icon: SlidersHorizontal, permission: 'view_finance' },
+      // The page opens only for these primary roles (BUDGET.md §4.6, BudgetConfigPage
+      // BUDGET_CONFIG_ROLES), so the menu shows it to them only (ISS-0306).
+      { label: 'Budget Config', href: '/budget/config', icon: SlidersHorizontal, permission: 'view_finance', roles: BUDGET_CONFIG_ROLES },
     ],
   },
   {
@@ -125,8 +130,10 @@ const NAV: NavSection[] = [
   },
 ]
 
-/** Visible when the role is system_admin or holds the item's permission. */
+/** Visible when the role is system_admin or holds the item's permission; an
+ *  item with `roles` additionally needs one of those primary roles. */
 function isNavItemVisible(item: NavItem, userRole: string | null, perms: Record<string, boolean> | undefined): boolean {
+  if (item.roles && !(userRole && item.roles.includes(userRole))) return false
   if (userRole === 'system_admin') return true
   if (item.permission) return !!perms?.[item.permission]
   return true

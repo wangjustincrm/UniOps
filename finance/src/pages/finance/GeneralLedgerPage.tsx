@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, CalendarClock, Check, Loader2, Lock, Plus, Scale, Trash2 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO, formatDate, todayISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 import { Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge } from '@uniops/shell'
@@ -44,8 +44,9 @@ interface Account { code: string; name: string; is_postable: boolean }
 type Tab = 'tb' | 'bs' | 'is' | 'journal'
 
 function num(v: string) { return Number(v) }
-function money(v: string) {
-  return num(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
+function money(v: string, ccy?: string | null) {
+  return formatAmount(num(v), ccy || 'CAD')
 }
 /** debit-positive signed value → debit column (or blank) */
 function drCol(signed: string) { return num(signed) > 0 ? money(signed) : '' }

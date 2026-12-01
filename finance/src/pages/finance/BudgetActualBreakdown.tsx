@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Loader2, Maximize2, Minimize2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, formatAmount } from '@/lib/utils'
 import type { Scope } from './BudgetActualRollup'
 
 import { TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
@@ -31,9 +31,10 @@ interface AcctRow extends Metrics {
 }
 interface Resp { accounts: AcctRow[]; totals: Metrics }
 
+// Book currency, whole dollars: "CA$1,234" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'
+  return n ? formatAmount(n, 'CAD', { decimals: 0 }) : '—'
 }
 const pct = (v: string | null) => (v === null ? '—' : `${v}%`)
 

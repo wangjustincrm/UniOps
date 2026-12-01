@@ -247,7 +247,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
     ),
     amount: (
       <div className="rounded bg-surface-subtle px-2 py-1.5 text-xs text-right font-mono text-fg-secondary">
-        {parseFloat(trip.amount) > 0 ? `$${parseFloat(trip.amount).toFixed(2)}` : '—'}
+        {parseFloat(trip.amount) > 0 ? formatAmount(parseFloat(trip.amount)) : '—'}
       </div>
     ),
     remove: trips.length > 1 ? (
@@ -277,7 +277,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
           <h1 className="text-2xl font-semibold text-fg">
             {editing ? `Edit ${editing.claim_number}` : 'New Mileage Claim'}
           </h1>
-          <p className="mt-0.5 text-sm text-fg-muted">Personal vehicle reimbursement at ${currentRate}/km</p>
+          <p className="mt-0.5 text-sm text-fg-muted">Personal vehicle reimbursement at {formatAmount(currentRate, 'CAD', { decimals: 4 })}/km</p>
         </div>
         <div className="flex shrink-0 gap-2">
           <Button type="button" variant="secondary" size="sm" className="whitespace-nowrap"
@@ -354,7 +354,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line-subtle px-5 py-3">
           <h2 className="text-sm font-semibold text-fg-secondary">Trip Log</h2>
-          <span className="text-xs text-fg-muted">Rate: ${parseFloat(currentRate).toFixed(4)}/km</span>
+          <span className="text-xs text-fg-muted">Rate: {formatAmount(currentRate, 'CAD', { decimals: 4 })}/km</span>
         </div>
 
         {/* A table from lg up; below that each trip is a card with its fields

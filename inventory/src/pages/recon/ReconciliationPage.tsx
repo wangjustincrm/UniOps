@@ -293,7 +293,7 @@ export default function ReconciliationPage() {
       {data && (
         <div className="flex flex-col gap-1.5">
           <p className="text-xs text-fg-muted">
-            As of {formatDate(data.date)} · NC clock {data.nc_time_zone} · tolerance qty {data.tolerance.qty} / amount {data.tolerance.amount}
+            As of {formatDate(data.date)} · NC clock {data.nc_time_zone} · tolerance qty {data.tolerance.qty} / amount {formatMoney(data.tolerance.amount)}
             {!data.include_unposted && ' · posted GL vouchers only'}
           </p>
           <WmsHistoryNote info={data.wms_history} warn={!data.wms_live} />

@@ -11,8 +11,9 @@ import { Check, ChevronLeft, ChevronRight, DatabaseZap, Loader2, Search, Send, S
 import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO, formatDate } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
 import { sourceDocTypeLabel } from '@/lib/sourceDocType'
+import { NC_VOUCHER_STATES, ncVoucherStateLabel } from '@/lib/ncVoucherState'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { JvDetailModal, JvStatusBadge, type JvHeader } from './JvDetailModal'
 import { NcSyncModal, type NcSyncStatus } from './NcSyncModal'
@@ -22,11 +23,7 @@ const STATUSES = ['', 'draft', 'reviewed', 'posted', 'reversed'] as const
 // NC's 凭证状态: 正常 / 错误 / 作废 / 暂存. Only `normal` ever reaches posted —
 // the other three are visible here precisely because they used to be invisible
 // (a discarded voucher was dropped at sync time and could not be reported at all).
-const VOUCHER_STATES = [
-  ['', 'All voucher states'], ['normal', 'Normal'], ['error', 'Error'],
-  ['discarded', 'Discarded'], ['tempsave', 'Temp-saved'],
-  ['deleted', 'Deleted in NC'],
-] as const
+const VOUCHER_STATES = [['', 'All voucher states'], ...NC_VOUCHER_STATES] as const
 const SUBSYSTEMS = [
   ['GL', 'General Ledger'], ['AP', 'Accounts Payable'], ['AR', 'Accounts Receivable'],
   ['FA', 'Fixed Assets'], ['CM', 'Cash Management'], ['IA', 'Inventory Accounting'],
@@ -39,9 +36,9 @@ type JvSortKey = 'voucher_date' | 'jv_number' | 'summary' | 'source_doc_number'
 
 interface JvList { total: number; items: JvHeader[] }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
-  const n = Number(v)
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(Number(v), 'CAD')
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
@@ -457,9 +454,7 @@ export default function JournalVouchersPage() {
                             impossible to miss, since it used to be invisible. */}
                         {v.nc_voucher_state && v.nc_voucher_state !== 'normal' && (
                           <Badge variant="warning" size="sm" className="mt-1 block w-fit">
-                            {v.nc_voucher_state === 'discarded' ? 'Discarded'
-                              : v.nc_voucher_state === 'tempsave' ? 'Temp-saved'
-                              : v.nc_voucher_state === 'deleted' ? 'Deleted in NC' : 'Error'}
+                            {ncVoucherStateLabel(v.nc_voucher_state)}
                           </Badge>
                         )}
                       </Td>

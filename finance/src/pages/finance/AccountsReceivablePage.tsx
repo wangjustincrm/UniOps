@@ -18,7 +18,7 @@ import {
 import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { ListPager } from '@/components/ListPager'
 
@@ -42,9 +42,10 @@ interface AgingRow {
 
 const STATUSES = ['draft', 'posted', 'partially_paid', 'paid', 'void'] as const
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 function StatusPill({ status }: { status: string }) {
   // void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill
@@ -188,7 +189,7 @@ export default function AccountsReceivablePage() {
                         <Td className="text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
                         <Td className="text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
-                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding)) : '—'}</Td>
+                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
                         <Td><StatusPill status={inv.status} /></Td>
                         <Td>
                           {canManage && (
@@ -242,11 +243,11 @@ export default function AccountsReceivablePage() {
                   <Tr key={`${r.customer_id}-${r.currency}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
                     <Td>{r.customer_name}</Td>
                     <Td className="text-xs text-fg-muted">{r.currency}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.current)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90)}</Td>
-                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90, r.currency)}</Td>
+                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus, r.currency)}</Td>
                     <Td align="right" className="font-mono font-semibold">{fmtMoney(r.total, r.currency)}</Td>
                   </Tr>
                 ))}
@@ -408,7 +409,7 @@ function InvoiceModal({ onClose, onSaved, onError }: {
       </div>
 
       <div className="mt-4 flex items-center justify-end gap-6 border-t border-line-subtle pt-3 text-sm">
-        <span className="text-fg-muted">Tax: <span className="font-mono">{fmtMoney(String(taxTotal))}</span></span>
+        <span className="text-fg-muted">Tax: <span className="font-mono">{fmtMoney(String(taxTotal), currency)}</span></span>
         <span className="font-semibold">Total: <span className="font-mono">{fmtMoney(String(total), currency)}</span></span>
       </div>
       <div className="mt-4 flex justify-end gap-2">
