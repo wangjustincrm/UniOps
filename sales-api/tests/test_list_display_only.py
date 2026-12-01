@@ -1,19 +1,11 @@
 """Every field a list's rows carry (a column a page can show) can be sorted or filtered by — or says why not (the user,
 2026-12-01: the Invoices PO had no header tools, unnoticed). A field without either shows a bare header: it is a
-system field (an id, a version, who changed it), declared `display_only` on its repository with a reason, or still
-waiting for the user's decision (PENDING below). A new field of the rows fails here until one of those is true."""
+system field (an id, a version, who changed it) or declared `display_only` on its repository with a reason. A new
+field of the rows fails here until one of those is true. (The four the user decided on, 2026-12-01 — Transfers From
+and To, Notification history Delivery, Items' Units — sort and filter now; Units filters only, "has unit X".)"""
 import pytest
 
 from tests.test_list_resources import LISTS
-
-# Waiting for the user (2026-12-01): shown on their page by default with no sort or search. Not display_only: whether
-# they should sort and filter is the user's call. (Items' Units is a list of units, not a field /meta offers.)
-PENDING = {
-    ("TransferService", "from_warehouse"): "Transfers: From",
-    ("TransferService", "to_warehouse"): "Transfers: To",
-    ("NotificationService", "delivery"): "Notification history: Delivery",
-}
-
 
 def system(name: str) -> bool:
     """An id, a version, a key to another record, who changed it: never sorted or filtered by in a list."""
@@ -27,7 +19,7 @@ def bare(svc) -> list[str]:
 @pytest.mark.parametrize("svc", LISTS, ids=[c.__name__ for c in LISTS])
 def test_every_shown_field_sorts_or_filters_or_says_why_not(svc):
     repo = svc.repo_cls
-    unexplained = [n for n in bare(svc) if not system(n) and n not in repo.display_only and (svc.__name__, n) not in PENDING]
+    unexplained = [n for n in bare(svc) if not system(n) and n not in repo.display_only]
     assert not unexplained, f"{svc.__name__}: {unexplained} sort and filter by nothing: make them sortable / filterable, or declare " \
                             f"{repo.__name__}.display_only = {{field: reason}}"
 
@@ -39,13 +31,6 @@ def test_display_only_is_true_and_has_a_reason(svc):
     stale = sorted(set(repo.display_only) - set(bare(svc)))
     assert not stale, f"{repo.__name__}.display_only names {stale}: not a bare field of its rows (gone, or now sortable / filterable)"
     assert all(len(r.strip()) >= 8 for r in repo.display_only.values()), f"{repo.__name__}: every display_only field says why"
-
-
-def test_pending_are_still_pending():
-    by_name = {c.__name__: c for c in LISTS}
-    for (svc, field), what in PENDING.items():
-        assert field in bare(by_name[svc]), f"{what} ({svc}.{field}) is no longer bare: take it out of PENDING"
-        assert field not in by_name[svc].repo_cls.display_only, f"{what}: pending the user, not display_only"
 
 
 def test_the_guard_catches_a_bare_field(monkeypatch):

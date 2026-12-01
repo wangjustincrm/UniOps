@@ -105,8 +105,15 @@ from sqlalchemy import func, literal, select  # noqa: E402
 from sqlalchemy.dialects.postgresql import aggregate_order_by  # noqa: E402
 from sqlalchemy.orm import column_property  # noqa: E402
 
+from app.models.config import Warehouse  # noqa: E402
 from app.models.documents import Document, DocumentLink  # noqa: E402
 
+# From and To: the warehouses' codes (the list sorts, searches and filters by them; the row's from_warehouse /
+# to_warehouse are the same codes).
+Transfer.from_warehouse_sql = column_property(
+    select(Warehouse.code).where(Warehouse.id == Transfer.from_warehouse_id).correlate_except(Warehouse).scalar_subquery())
+Transfer.to_warehouse_sql = column_property(
+    select(Warehouse.code).where(Warehouse.id == Transfer.to_warehouse_id).correlate_except(Warehouse).scalar_subquery())
 Transfer.sent_ea = column_property(select(func.coalesce(func.sum(TransferLine.qty_ea), 0)).where(
     TransferLine.transfer_id == Transfer.id).correlate_except(TransferLine).scalar_subquery())
 Transfer.received_ea = column_property(select(func.coalesce(func.sum(TransferLine.received_ea), 0)).where(

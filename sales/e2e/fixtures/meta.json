@@ -4972,6 +4972,21 @@
     "operators": [],
     "in_row": true,
     "group": "Other"
+   },
+   {
+    "name": "units",
+    "label": "Units",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": false,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "in"
+    ],
+    "in_row": true,
+    "group": "Other"
    }
   ],
   "searchable": true,
@@ -6543,11 +6558,23 @@
     "label": "From",
     "type": "text",
     "enum_values": [],
-    "filterable": false,
-    "sortable": false,
+    "filterable": true,
+    "sortable": true,
     "groupable": false,
-    "operators": [],
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
     "in_row": true,
+    "suggestable": true,
     "group": "Other"
    },
    {
@@ -6555,11 +6582,23 @@
     "label": "To",
     "type": "text",
     "enum_values": [],
-    "filterable": false,
-    "sortable": false,
+    "filterable": true,
+    "sortable": true,
     "groupable": false,
-    "operators": [],
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
     "in_row": true,
+    "suggestable": true,
     "group": "Other"
    },
    {
@@ -7440,6 +7479,275 @@
     "readable": true
    }
   }
+ },
+ "notifications": {
+  "version": 1,
+  "fields": [
+   {
+    "name": "id",
+    "label": "ID",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "at",
+    "label": "When",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "event_type",
+    "label": "Event",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "event_label",
+    "label": "Event label",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "problem_key",
+    "label": "Problem",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "channel",
+    "label": "Channel",
+    "type": "enum",
+    "enum_values": [
+     "TASK",
+     "EMAIL"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "subject",
+    "label": "Subject",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "outbox_id",
+    "label": "Outbox ID",
+    "type": "number",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "test",
+    "label": "Test",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "delivery",
+    "label": "Delivery",
+    "type": "enum",
+    "enum_values": [
+     "PENDING",
+     "IN_FLIGHT",
+     "DONE",
+     "FAILED",
+     "CANCELLED",
+     "SUPPRESSED",
+     "Task written"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "delivery_error",
+    "label": "Delivery error",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   }
+  ],
+  "searchable": true,
+  "default_sort": [
+   "-at"
+  ],
+  "client_columns": [],
+  "views": [
+   {
+    "key": "all",
+    "name": "All",
+    "state": {
+     "version": 1
+    }
+   }
+  ],
+  "groups": [
+   "Other"
+  ],
+  "relative_dates": [
+   {
+    "value": "today",
+    "label": "Today",
+    "help": "The business day (Toronto)."
+   },
+   {
+    "value": "last_7_days",
+    "label": "Last 7 days",
+    "help": "Today and the 6 days before."
+   },
+   {
+    "value": "last_30_days",
+    "label": "Last 30 days",
+    "help": "Today and the 29 days before."
+   },
+   {
+    "value": "this_month",
+    "label": "This month",
+    "help": "From the 1st of this month up to today."
+   },
+   {
+    "value": "last_month",
+    "label": "Last month",
+    "help": "The whole month before this one."
+   }
+  ],
+  "refs": {}
  },
  "help/texts": {
   "statuses": {

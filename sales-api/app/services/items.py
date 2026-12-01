@@ -5,11 +5,12 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 
 from app.domain.items import check_units, factor, normalise_unit, titles_column, titles_list, units_text
 from app.models.config import DcRouting, Item, ItemPartnerCode, ItemUnit, Partner
 from app.platform.errors import InvalidInput
+from app.platform.query import FilterRule
 from app.platform.record_types import Ref
 from app.platform.repository import Repository
 from app.platform.resource import Resource
@@ -49,7 +50,11 @@ class ItemRepository(Repository[Item]):
     list_fields = ("item_code", "description", "sku", "upc", "gtin", "gross_weight_lb_per_ea", "warehouse_held",
                    "active", "created_at", "updated_at")
     labels = {"sku": "SKU", "upc": "UPC", "gtin": "GTIN", "gross_weight_lb_per_ea": "Gross weight per EA (lb)",
-              "warehouse_held": "Held in the warehouse"}
+              "warehouse_held": "Held in the warehouse", "units": "Units"}
+    # Units (the user, 2026-12-01): "has unit X" — an active unit of the item (the row's units are its active ones). Filter
+    # only: an item's units are a set, with no order to sort by.
+    filterable = {"units": FilterRule(ItemUnit.unit, kind="text", ops=frozenset({"eq", "in"}),
+                                      through=lambda c: exists().where(ItemUnit.item_code == Item.item_code, ItemUnit.active.is_(True), c))}
     default_sort = ("item_code",)
     groupable = ("warehouse_held", "active")
     presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),

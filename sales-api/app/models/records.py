@@ -88,3 +88,14 @@ class NotificationRecord(Base):
     task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     outbox_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no FK: the outbox is pruned on its own
     test: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+
+
+# A notification's Delivery (the history sorts and filters by it): an email's outbox row's status; a task, "Task
+# written"; nothing once the outbox row is pruned — as NotificationService.enrich shows it.
+from sqlalchemy import case, select  # noqa: E402
+from sqlalchemy.orm import column_property  # noqa: E402
+
+TASK_WRITTEN = "Task written"
+NotificationRecord.delivery_sql = column_property(func.coalesce(
+    select(OutboxRecord.status).where(OutboxRecord.id == NotificationRecord.outbox_id).correlate_except(OutboxRecord).scalar_subquery(),
+    case((NotificationRecord.channel == "TASK", TASK_WRITTEN))))

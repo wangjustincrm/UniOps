@@ -31,19 +31,23 @@ class TransferRepository(Repository[Transfer]):
     # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
     display_only = {"resolution": "the resolution's text", "resolution_reason": "free text",
                     "resolved_at": "read in the transfer"}
-    search_fields = ("transfer_number", "notes")
+    search_fields = ("transfer_number", "notes", "from_warehouse_sql", "to_warehouse_sql")
     list_fields = ("id", "transfer_number", "from_warehouse_id", "to_warehouse_id", "status", "items", "sent_ea", "received_ea",
                    "receipt_date", "attachments", "notes", "error", "created_at", "updated_at")
     labels = {"item_code": "Has a line with item", "transfer_number": "Transfer", "from_warehouse": "From", "to_warehouse": "To", "from_warehouse_id": "From (ID)", "to_warehouse_id": "To (ID)", "sent_ea": "Sent EA",
               "received_ea": "Received EA", "receipt_date": "Received on", "items": "Items", "attachments": "Attachments"}
     enums = {"status": tuple(s.value for s in T)}
     # "Has a line with item X" (an item's Transfers).
-    filterable = {"item_code": FilterRule(TransferLine.item_code, kind="text", ops=frozenset({"eq", "in"}),
+    # From and To by their codes (the user, 2026-12-01).
+    sortable = {"from_warehouse": Transfer.from_warehouse_sql, "to_warehouse": Transfer.to_warehouse_sql}
+    filterable = {"from_warehouse": FilterRule(Transfer.from_warehouse_sql, kind="text"),
+                  "to_warehouse": FilterRule(Transfer.to_warehouse_sql, kind="text"),
+                  "item_code": FilterRule(TransferLine.item_code, kind="text", ops=frozenset({"eq", "in"}),
                                           through=lambda c: exists().where(TransferLine.transfer_id == Transfer.id, c))}
     default_sort = ("-created_at", "-transfer_number")
     groupable = ("status", "from_warehouse_id", "to_warehouse_id", "receipt_date")
     summable = ("sent_ea", "received_ea")
-    suggestable = ("transfer_number",)
+    suggestable = ("transfer_number", "from_warehouse", "to_warehouse")
     presets = (
         Preset("all", "All"),
         Preset("open", "Open", {"filters": [{"field": "status", "op": "in", "value": [

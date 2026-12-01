@@ -348,7 +348,9 @@ class Repository(Generic[T]):
         for name, info in (read_schema.model_fields.items() if read_schema else ()):
             if _scalar(info.annotation):
                 names.append(name)
-        in_row = set(names)  # each row carries these: a client may show them as columns
+        # Each row carries these: a client may show them as columns — a list too (an item's Units), when it is a key
+        # the list filters by (only a scalar field is offered on its own).
+        in_row = set(read_schema.model_fields) if read_schema else set()
         currency = cls.money_currency or cls.sum_currency
         names = [n for n in dict.fromkeys([*names, *cls.filterable, *cls.sortable]) if n not in cls.meta_hidden]  # each once, schema order first
         out = []

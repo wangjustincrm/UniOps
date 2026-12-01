@@ -196,7 +196,8 @@ async def test_the_list_meta_describes_the_fields_and_needs_read(http):
     assert m["version"] == 1 and m["searchable"] and m["default_sort"] == ["item_code"]
     assert (f["upc"]["label"], f["upc"]["type"], f["upc"]["filterable"]) == ("UPC", "text", True)
     assert (f["warehouse_held"]["type"], f["gross_weight_lb_per_ea"]["type"]) == ("bool", "number")
-    assert "units" not in f  # a list: nothing to filter, sort or show in a cell
+    # A list: never sorted; filtered by "has unit X" (the user, 2026-12-01), carried in the row as its Units column.
+    assert f["units"]["filterable"] and not f["units"]["sortable"] and f["units"]["in_row"]
     r = await http.get(f"{ITEMS}?filter=upc:is_null:&filter=description:contains:formula|milk", headers=READER)
     assert r.status_code == 200
     r = await http.get(f"{ITEMS}?filter=gross_weight_lb_per_ea:gt:heavy", headers=READER)

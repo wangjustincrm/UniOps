@@ -29,11 +29,12 @@ from app.domain.notifications import ACTION, BY_KEY, EVENT_TYPES, GATE_EVENTS
 from app.integrations.email import ExternalEmail, is_internal
 from app.integrations.epms_users import find_users, search_users
 from app.models.config import NotificationRule
-from app.models.records import NotificationRecord, OutboxRecord
+from app.models.records import TASK_WRITTEN, NotificationRecord, OutboxRecord
 from app.platform.authorization import requires
 from app.platform.clock import clock
 from app.platform.errors import InvalidInput, NotFound
-from app.platform.outbox import Outbox, OutboxKind, retry_while_not_accepted
+from app.platform.outbox import CANCELLED, DONE, FAILED, IN_FLIGHT, PENDING, SUPPRESSED, Outbox, OutboxKind, retry_while_not_accepted
+from app.platform.query import FilterRule
 from app.platform.repository import Repository
 from app.platform.resource import Resource
 from app.platform.services import CrudService, ReadOnlyService
@@ -285,7 +286,10 @@ class NotificationRepository(Repository[NotificationRecord]):
     search_fields = ("subject", "problem_key", "event_type")
     list_fields = ("id", "at", "event_type", "problem_key", "channel", "subject", "test")
     labels = {"at": "When", "event_type": "Event", "problem_key": "Problem"}
-    enums = {"channel": ("TASK", "EMAIL")}
+    # Delivery (the user, 2026-12-01): an email's outbox status, or a task written — the values enrich shows.
+    enums = {"channel": ("TASK", "EMAIL"), "delivery": (PENDING, IN_FLIGHT, DONE, FAILED, CANCELLED, SUPPRESSED, TASK_WRITTEN)}
+    sortable = {"delivery": NotificationRecord.delivery_sql}
+    filterable = {"delivery": FilterRule(NotificationRecord.delivery_sql)}
     default_sort = ("-at",)
     groupable = ("event_type", "channel", "test")
     presets = (Preset("all", "All"),)
