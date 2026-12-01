@@ -32,7 +32,7 @@ def _override_get_db(engine_db_session):
 
 
 def _client():
-    token = jose_jwt.encode({"sub": str(uuid.uuid4()), "role": "requester"},
+    token = jose_jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "requester"},
                             settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
                        headers={"Authorization": f"Bearer {token}"})

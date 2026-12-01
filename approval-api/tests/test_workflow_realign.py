@@ -348,7 +348,7 @@ async def test_old_approvals_on_a_restarted_list_are_not_skipped(engine_db_sessi
 # ── Endpoint ─────────────────────────────────────────────────────────────────
 
 def _client(user: User):
-    token = jose_jwt.encode({"sub": str(user.id), "role": user.role},
+    token = jose_jwt.encode({"type": "access", "sub": str(user.id), "role": user.role},
                             settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
                        headers={"Authorization": f"Bearer {token}"})

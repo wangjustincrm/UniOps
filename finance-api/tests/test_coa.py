@@ -16,7 +16,7 @@ from app.models.coa import AccountMapping, ChartOfAccount
 
 
 def _token(role: str = "finance_manager") -> str:
-    payload = {"sub": str(uuid.uuid4()), "role": role,
+    payload = {"type": "access", "sub": str(uuid.uuid4()), "role": role,
                "exp": datetime.now(timezone.utc) + timedelta(hours=1)}
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
@@ -119,7 +119,7 @@ async def test_coa_permissions_resolve_assignments(client, db_session):
         "INSERT INTO user_roles (user_id, role_code) VALUES (:u, 'finance_bp')"),
         {"u": boss_id})
     await db_session.flush()
-    token = jwt.encode({"sub": boss_id, "role": "requester",
+    token = jwt.encode({"type": "access", "sub": boss_id, "role": "requester",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     headers = {"Authorization": f"Bearer {token}"}

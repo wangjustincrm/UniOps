@@ -38,7 +38,7 @@ JUL = lambda d: date(2026, 7, d)  # noqa: E731
 
 
 def _h(role="finance_manager"):
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": role, "name": "Test Preparer",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role, "name": "Test Preparer",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}
@@ -1244,7 +1244,7 @@ async def test_a_re_read_keeps_its_lines_even_when_the_description_changes(
 # ── who may reconcile: its own Access Control keys ────────────────────────────
 
 def _h_as(user_id, role):
-    tok = jwt.encode({"sub": str(user_id), "role": role, "name": "Perm Test",
+    tok = jwt.encode({"type": "access", "sub": str(user_id), "role": role, "name": "Perm Test",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}
