@@ -142,7 +142,8 @@ export function StaffShell({ permission, children }: { permission: string; child
   const current = [...TABS].reverse().find((t) => pathname.startsWith(t.to))?.to
   return (
     <PortalPageLayout activeKey="portal:/mdm/staff">
-      <div className="p-6">
+      {/* No own padding: PortalPageLayout's <main> already pads, like Departments / Users / Access Control (ISS-0306, 30/11). */}
+      <div>
         {/* Page title and description, like the other MDM / admin pages (ISS-0306 point 8). */}
         <div className="mb-4">
           <h1 className="text-lg font-semibold">Staff</h1>

@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'react'
-import { SortTh, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
+import { SortTh, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, formatMoney } from '@uniops/shell'
 import type { EntitySchema } from '@/services/adminApi'
 import { adminApi } from '@/services/adminApi'
 import { useAdminList } from '@/hooks/useAdmin'
 import { BulkDeleteConfirm } from './BulkDeleteConfirm'
 import { formatDate, formatDateTime } from '@/lib/utils'
-import { humanizeCode } from '@/lib/labels'
+import { codeLabel, humanizeCode } from '@/lib/labels'
 
 // Column headers were the raw field names ("VENDOR_NAME", ISS-0183), then
 // lower-case words ("vendor name"); now "Vendor Name", "PA Number" (ISS-0307).
 const columnLabel = humanizeCode
 
-// A status column holds a stored code ("approved", "in_review"); show it as
-// words ("Approved", "In Review"). Display only — the value is unchanged (ISS-0307).
-const STATUS_CODE = /^[a-z][a-z0-9_]*$/
+// Code columns (status, type, document type, visit purpose, payment method,
+// assigned role, …) hold stored codes ("in_review", "checked_in",
+// "bank_transfer"); they are shown as words ("In Review", "On-Site",
+// "Bank Transfer"), yes/no columns as Yes / No. Display only — the value is
+// unchanged (ISS-0307; lib/labels.ts codeLabel).
+
+// Money columns carry their currency before the number, from the row's own
+// currency field: "CA$80.00", "US$1,200.00" (ISS-0307 money rule).
+const MONEY_COLUMNS = new Set(['amount', 'total', 'total_amount', 'payment_amount'])
 
 // ISO dates / timestamps print as YYYY-MMM-DD [HH:MM] (UI-DATE-002; was
 // DD/MM/YYYY under UI-DATE-001, ISS-0183). Like every other screen, a
@@ -26,12 +32,16 @@ function isDateCell(v: unknown): boolean {
   const s = String(v ?? '')
   return ISO_DATE.test(s) || ISO_TS.test(s)
 }
-function cellText(column: string, v: unknown): string {
+function cellText(column: string, v: unknown, row: Record<string, unknown>, entity: string): string {
+  if (MONEY_COLUMNS.has(column) && v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) {
+    return formatMoney(v as number | string, typeof row.currency === 'string' ? row.currency : null)
+  }
+  const words = codeLabel(column, v, entity)
+  if (words !== null) return words
   const s = String(v ?? '')
   const d = ISO_DATE.exec(s)
   if (d) return formatDate(s)
   if (ISO_TS.test(s)) return formatDateTime(s)
-  if (column === 'status' && STATUS_CODE.test(s)) return humanizeCode(s)
   return s
 }
 
@@ -166,8 +176,8 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
                     </Td>
                   )}
                   {cols.map((c) => (
-                    // Dates stay on one line on every row (ISS-0306 point 7).
-                    <Td key={c} className={isDateCell(row[c]) ? 'whitespace-nowrap text-fg' : 'text-fg'}>{cellText(c, row[c])}</Td>
+                    // Dates (ISS-0306 point 7) and amounts stay on one line on every row.
+                    <Td key={c} className={isDateCell(row[c]) || MONEY_COLUMNS.has(c) ? 'whitespace-nowrap text-fg' : 'text-fg'}>{cellText(c, row[c], row, `${schema.system}:${schema.key}`)}</Td>
                   ))}
                   <Td align="right" className="whitespace-nowrap">
                     {/* gap: the two links used to run together as "EditDelete" (ISS-0306 point 7). */}

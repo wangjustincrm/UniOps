@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/auth'
 import { AssistantMount } from '@/components/AssistantMount'
 import { encodeSession, safeReturnUrl, goToReturnUrl } from '@/lib/api'
+import { loginPathFor, requestedReturnPath } from '@/lib/returnPath'
 import PortalHome from '@/pages/PortalHome'
 import LoginPage from '@/pages/LoginPage'
 import AdminPanel from '@/pages/admin/AdminPanel'
@@ -28,11 +29,17 @@ const queryClient = new QueryClient({
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user } = useAuthStore()
-  const { search } = useLocation()
+  const { pathname, search } = useLocation()
   // Carry the query string across (a sub-app's ?returnUrl=… arrives on "/"):
   // a bare Navigate would drop it and the user would lose the page they asked
-  // for after signing in.
-  if (!isAuthenticated) return <Navigate to={{ pathname: '/login', search }} replace />
+  // for after signing in. Any other Portal page (e.g. /admin?section=security
+  // from an EPMS Admin card) goes along as ?next=, so the sign-in returns to
+  // it instead of Home (ISS-0306, 30/11).
+  if (!isAuthenticated) {
+    return pathname === '/'
+      ? <Navigate to={{ pathname: '/login', search }} replace />
+      : <Navigate to={loginPathFor(pathname + search)} replace />
+  }
   // Password rotation gate — swallows every authenticated route (including the
   // module launcher, so no SSO handoff is minted either) until the account
   // clears must_change_password. /logout stays reachable: it is unguarded.
@@ -43,7 +50,12 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function PublicRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore()
   const { search } = useLocation()
-  if (isAuthenticated) return <Navigate to={{ pathname: '/', search }} replace />
+  if (isAuthenticated) {
+    // Signed in with a requested Portal page (?next=, see lib/returnPath.ts):
+    // go there; otherwise Home, keeping any returnUrl (PORTAL.md LP-004).
+    const next = requestedReturnPath(search)
+    return <Navigate to={next ?? { pathname: '/', search }} replace />
+  }
   return <>{children}</>
 }
 

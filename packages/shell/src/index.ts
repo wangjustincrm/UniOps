@@ -40,3 +40,7 @@ export {
 export { ROLE_LABELS, roleLabel } from './lib/roles'
 
 export { THEMES, getTheme, getThemeChoice, getSystemTheme, setTheme, setSystemTheme, useTheme, DEFAULT_THEME, THEME_COOKIE, THEME_DEFAULT_COOKIE, type ThemeDef, type ThemeState } from './theme/theme'
+
+// Money on screen (ISS-0307): "CA$1,234.00", "US$…", "€…", "£…", "CN¥…",
+// other codes "JPY 1,234.00"; compact "CA$11K" (BUDGET.md BDASH-004a).
+export { formatMoney, currencyPrefix, DEFAULT_CURRENCY } from './lib/money'

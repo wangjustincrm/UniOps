@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, Download, Upload, ChevronLeft, ChevronRight, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme } from '@uniops/shell'
+import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -10,6 +10,7 @@ import { TopHeader } from '@/components/layout/TopHeader'
 import { usePortalBrand } from '@/hooks/useBranding'
 import { encodeSession, epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
 import { cn, formatDateTime, setDisplayTimeZone } from '@/lib/utils'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { UnitsOfMeasure } from './UnitsOfMeasure'
 import { NcSyncSection } from './nc-sync/NcSyncSection'
 import { WmsSyncSection } from './WmsSyncSection'
@@ -110,19 +111,8 @@ const ALL_ROLES = [
 // Payment Officer and ERP PA Officer). ALL_ROLES itself still drives the Role
 // Shared Mailboxes list, unchanged here.
 const USER_ROLES = ['requester', 'dept_admin', ...ALL_ROLES.slice(1)]
-// Role labels as PORTAL.md section 4.2 names them, the same as Access Control (ISS-0175).
-const ROLE_LABELS: Record<string,string> = {
-  requester:'Requester', dept_admin:'Department Admin', dept_manager:'Department Manager', gm:'General Manager', opm:'Operations Manager',
-  procurement_officer:'Procurement Officer', procurement_manager:'Procurement Manager',
-  warehouse_staff:'Warehouse Staff', ap_clerk:'AP Clerk', finance_manager:'Finance Manager',
-  finance_bp:'Finance BP', cfo:'CFO', auditor:'Auditor', vendor_manager:'Vendor Manager',
-  erp_pa_officer:'ERP PA Officer',
-  payment_officer:'Payment Officer',
-  finance_director:'Finance Director',
-  hr:'HR',
-  supervisor:'Supervisor', director:'Director',
-  system_admin:'System Admin',
-}
+// Role labels: PORTAL.md section 4.2, from the one shared table in @uniops/shell
+// (roleLabel), the same names as Access Control and every module header (ISS-0307).
 
 /** The Edit User role picker's options: USER_ROLES, plus the edited user's
  * current primary role when it is not one of them (e.g. Director / Supervisor,
@@ -131,9 +121,9 @@ const ROLE_LABELS: Record<string,string> = {
  * role — the admin cannot see what will be saved. Saving it unchanged is
  * accepted by the API; it is never offered to anyone who does not hold it. */
 function userRoleOptions(currentRole?: string): { value: string; label: string }[] {
-  const options = USER_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] ?? r }))
+  const options = USER_ROLES.map((r) => ({ value: r, label: roleLabel(r) }))
   if (currentRole && !USER_ROLES.includes(currentRole)) {
-    options.unshift({ value: currentRole, label: `${ROLE_LABELS[currentRole] ?? currentRole} (current role)` })
+    options.unshift({ value: currentRole, label: `${roleLabel(currentRole)} (current role)` })
   }
   return options
 }
@@ -728,7 +718,7 @@ export function UserManagement() {
         <Select value={roleFilter} onChange={(e) => handleRole(e.target.value)}
          >
           <option value="">All roles</option>
-          {USER_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+          {USER_ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </Select>
 
         <div className="flex items-center gap-2 ml-auto">
@@ -821,7 +811,7 @@ export function UserManagement() {
                   </Td>
                   <Td>
                     <Badge variant="accent" size="sm">
-                      {ROLE_LABELS[u.role] ?? u.role}
+                      {roleLabel(u.role)}
                     </Badge>
                   </Td>
                   <Td className="text-xs text-fg-muted">{u.department_name ?? '—'}</Td>
@@ -1098,7 +1088,7 @@ function NotificationSettings() {
     const invalid = Object.entries(mailboxesVal)
       .find(([, addr]) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))
     if (invalid) {
-      setMailboxError(`Invalid shared mailbox address for ${ROLE_LABELS[invalid[0]] ?? invalid[0]}: "${invalid[1]}"`)
+      setMailboxError(`Invalid shared mailbox address for ${roleLabel(invalid[0])}: "${invalid[1]}"`)
       return
     }
     setMailboxError(null)
@@ -1220,7 +1210,7 @@ function NotificationSettings() {
         <div className="flex flex-col gap-2">
           {ALL_ROLES.map((code) => (
             <div key={code} className="flex items-center gap-3">
-              <span className="w-44 shrink-0 text-sm text-fg-secondary">{ROLE_LABELS[code]}</span>
+              <span className="w-44 shrink-0 text-sm text-fg-secondary">{roleLabel(code)}</span>
               <Input
                 // 刻意用 text 而非 email:浏览器原生校验会抢在 onSubmit 之前拦下,
                 // 用户只看到气泡提示,看不到我们指名角色的那条内联错误。
@@ -2645,6 +2635,9 @@ export default function AdminPanel() {
   const wanted = params.get('section')
   const section = wanted && SECTIONS.some((s) => s.key === wanted) ? wanted : 'company'
   const [mobileOpen, setMobileOpen] = useState(false)
+  // Desktop collapse (PORTAL.md PL-003), the same state and key as every other
+  // Portal page (PortalPageLayout), so the panel no longer lacks the button (ISS-0306).
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
   // Above the early return (Rules of Hooks).
   const perms = useRolePermissions().data?.permissions
   const brand = usePortalBrand()
@@ -2672,6 +2665,8 @@ export default function AdminPanel() {
         portalUrl="/"
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
+        collapsed={collapsed}
+        onToggleCollapse={toggleCollapsed}
         sections={[
           {
             items: SECTIONS.map(({ key, label, icon: Icon }) => ({

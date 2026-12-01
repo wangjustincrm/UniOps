@@ -3,19 +3,20 @@ import { useQuery } from '@tanstack/react-query'
 import {
   UserCheck,
   ArrowRight, CheckCircle2, AlertCircle,
-  Briefcase, CreditCard, Activity, Cloud,
+  Briefcase, CreditCard, Activity, Cloud, ChevronDown, ChevronRight,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, encodeSession } from '@/lib/api'
-import { cn, formatAmount, timeAgo } from '@/lib/utils'
+import { cn, timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { MODULE, type ModuleKey } from '@/lib/modules'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
-import { Button, useSidebarCollapsed, Badge, Card, cardClass } from '@uniops/shell'
+import { Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const EPMS_API = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -408,7 +409,8 @@ function TaskRow({ task }: { task: UnifiedTask }) {
       {task.amount != null && (
         <div className="shrink-0 text-right">
           <p className="text-sm font-mono font-semibold text-fg">
-            {formatAmount(task.amount, task.currency)}
+            {/* Currency before the number, "CA$226.00" (ISS-0307 money rule). */}
+            {formatMoney(task.amount, task.currency)}
           </p>
         </div>
       )}
@@ -564,7 +566,16 @@ export default function PortalHome() {
   const hasInventoryAccess =
     role === 'system_admin' || !!perms?.['inventory.view']
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsed, toggleCollapsed] = useSidebarCollapsed('portal.sidebar.collapsed')
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
+  // Task Inbox groups the user folded away: a module ("EXPENSE") or one of its
+  // type groups ("EXPENSE:approved"). All open on load, like the EPMS Task
+  // Inbox (EPMS.md: "group headers collapse"; ISS-0223 / ISS-0306, 30/11).
+  const [foldedGroups, setFoldedGroups] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) => setFoldedGroups((s) => {
+    const next = new Set(s)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
 
   const epmsHealth = useHealthCheck(EPMS_API, '/api/v1/health', 'epms')
   const oaHealth   = useHealthCheck(OA_API,   '/health',        'oa')
@@ -874,33 +885,60 @@ export default function PortalHome() {
                           GROUP_ORDER,
                         )
                         const style = MODULE_STYLE[mod]
+                        const modFolded = foldedGroups.has(mod)
                         return (
                           <div key={mod} className="space-y-3">
-                            {/* Module header */}
-                            <div className="flex items-center gap-2 border-b border-line pb-1.5">
-                              <span className={cn('text-xs font-semibold', style.badge)}>
-                                {MODULE_HEADING[mod]}
-                              </span>
-                              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
-                                {modTasks.length}
-                              </span>
+                            {/* Module header: click folds the whole module (chevron, as EPMS). */}
+                            <div className="border-b border-line pb-1">
+                              <Button
+                                variant="subtle"
+                                size="sm"
+                                onClick={() => toggleGroup(mod)}
+                                aria-expanded={!modFolded}
+                                className="-ml-2 gap-2 px-2"
+                              >
+                                {modFolded
+                                  ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                                  : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                                <span className={cn('text-xs font-semibold', style.badge)}>
+                                  {MODULE_HEADING[mod]}
+                                </span>
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
+                                  {modTasks.length}
+                                </span>
+                              </Button>
                             </div>
-                            {/* Type sub-groups */}
-                            {groups.map((group) => (
-                              <section key={group.key}>
-                                <div className="mb-1.5 flex items-center gap-2 pl-0.5">
-                                  <h3 className="text-xs font-semibold text-fg-secondary">{group.label}</h3>
-                                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-sunken px-1 text-2xs font-semibold text-fg-muted">
-                                    {group.items.length}
-                                  </span>
-                                </div>
-                                <div className="space-y-2">
-                                  {group.items.map((task) => (
-                                    <TaskRow key={task.id} task={task} />
-                                  ))}
-                                </div>
-                              </section>
-                            ))}
+                            {/* Type sub-groups, each folds on its own (EPMS TaskInboxPage). */}
+                            {!modFolded && groups.map((group) => {
+                              const groupKey = `${mod}:${group.key}`
+                              const groupFolded = foldedGroups.has(groupKey)
+                              return (
+                                <section key={group.key}>
+                                  <Button
+                                    variant="subtle"
+                                    size="sm"
+                                    onClick={() => toggleGroup(groupKey)}
+                                    aria-expanded={!groupFolded}
+                                    className="-ml-2 mb-1.5 gap-2 px-2"
+                                  >
+                                    {groupFolded
+                                      ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                                      : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                                    <h3 className="text-xs font-semibold text-fg-secondary">{group.label}</h3>
+                                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-sunken px-1 text-2xs font-semibold text-fg-muted">
+                                      {group.items.length}
+                                    </span>
+                                  </Button>
+                                  {!groupFolded && (
+                                    <div className="space-y-2">
+                                      {group.items.map((task) => (
+                                        <TaskRow key={task.id} task={task} />
+                                      ))}
+                                    </div>
+                                  )}
+                                </section>
+                              )
+                            })}
                           </div>
                         )
                       })}

@@ -7,6 +7,7 @@ import { ConfirmDialog, Modal } from './overlay'
 import { Table, TableScroll, TBody, Td, Th, THead, Tr } from './table'
 import { Select, Switch, Textarea } from './controls'
 import { Input } from './input'
+import { Amount } from './data'
 
 describe('Button', () => {
   it('loading disables it so a double click cannot fire twice', () => {
@@ -274,5 +275,17 @@ describe('Card', () => {
     render(<Card ref={(n) => { el = n }} as="aside">z</Card>)
     expect(el).not.toBeNull()
     expect((el as unknown as HTMLElement).tagName).toBe('ASIDE')
+  })
+})
+
+describe('Amount', () => {
+  it('with a currency follows the money rule: symbol before the number (ISS-0307)', () => {
+    const { container } = render(<><Amount value={1234} currency="CAD" /><Amount value={-5} currency="USD" /><Amount value={7} currency="JPY" /></>)
+    const texts = Array.from(container.querySelectorAll('span')).map((s) => s.textContent)
+    expect(texts).toEqual(['CA$1,234.00', '-US$5.00', 'JPY 7.00'])
+  })
+  it('without a currency stays a bare figure; no amount is "—"', () => {
+    const { container } = render(<><Amount value="80" /><Amount value={null} currency="CAD" /></>)
+    expect(Array.from(container.querySelectorAll('span')).map((s) => s.textContent)).toEqual(['80.00', '—'])
   })
 })

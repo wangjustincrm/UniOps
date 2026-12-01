@@ -1,10 +1,11 @@
 /** Figures and identifiers: Amount, DocNumber, Stat, DescriptionList, Tabs. */
 import React from 'react'
 import { cn } from '../lib/cn'
+import { formatMoney } from '../lib/money'
 
 /**
- * A money amount. Mono, tabular, one format everywhere:
- * 2 decimals, thousands separators, currency code after when given.
+ * A plain figure: 2 decimals, thousands separators, no currency.
+ * Amount with a currency uses formatMoney (lib/money.ts).
  */
 export function formatAmount(value: number | string | null | undefined, opts: { decimals?: number } = {}): string {
   if (value === null || value === undefined || value === '') return '—'
@@ -24,10 +25,12 @@ export function Amount({ value, currency, decimals, className, tone }: {
 }) {
   const n = typeof value === 'number' ? value : Number(value)
   const color = tone === 'auto' && Number.isFinite(n) ? (n < 0 ? 'text-danger-fg' : n > 0 ? 'text-success-fg' : undefined) : undefined
+  // With a currency: the money rule (ISS-0307), symbol before the number,
+  // "CA$1,234.00" — no longer "1,234.00 CAD". Without one: the bare figure,
+  // for columns whose header already names the currency.
   return (
     <span className={cn('whitespace-nowrap font-mono tabular-nums', color, className)}>
-      {formatAmount(value, { decimals })}
-      {currency && value !== null && value !== undefined && value !== '' && <span className="ml-1 text-fg-muted">{currency}</span>}
+      {currency ? formatMoney(value, currency, { decimals }) : formatAmount(value, { decimals })}
     </span>
   )
 }

@@ -1,5 +1,5 @@
 // Portal talks to EPMS API for auth + tasks, OA API for expense tasks
-import { globalSignOut } from './signOut'
+import { signOutExpired } from './signOut'
 
 // FastAPI validation errors return detail as an array of {loc, msg, type} objects.
 function extractDetail(detail: unknown, status: number): string {
@@ -51,7 +51,7 @@ async function epmsRequest<T>(method: string, path: string, body?: unknown): Pro
     // If the user had a stored token, the 401 means session expired — sign them out.
     // If there is no stored token this is likely the login endpoint: show the API message.
     if (getToken()) {
-      globalSignOut()
+      signOutExpired()
       throw new Error('Session expired. Please log in again.')
     }
     throw new Error(typeof detail === 'string' ? detail : 'Incorrect email or password')
@@ -92,7 +92,7 @@ async function budgetRequest<T>(method: string, path: string, body?: unknown): P
   })
   if (res.status === 401) {
     if (getToken()) {
-      globalSignOut()
+      signOutExpired()
       throw new Error('Session expired. Please log in again.')
     }
   }
@@ -112,7 +112,7 @@ async function mdmRequest<T>(method: string, path: string, body?: unknown): Prom
   })
   if (res.status === 401) {
     if (getToken()) {
-      globalSignOut()
+      signOutExpired()
       throw new Error('Session expired. Please log in again.')
     }
     throw new Error('Unauthorized')
@@ -136,7 +136,7 @@ export const mdmApi = {
 /** POST multipart form data to mdm-api. */
 export async function mdmUpload<T>(path: string, form: FormData): Promise<T> {
   const res = await fetch(`${MDM_API}/mdm/v1${path}`, { method: 'POST', headers: authHeaders(), body: form })
-  if (res.status === 401) { globalSignOut() }
+  if (res.status === 401) { signOutExpired() }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
     throw new Error(extractDetail(b.detail, res.status))
@@ -147,7 +147,7 @@ export async function mdmUpload<T>(path: string, form: FormData): Promise<T> {
 /** Download a file from mdm-api. The server's filename wins when it sends one. */
 export async function mdmDownload(path: string, fallbackName: string): Promise<void> {
   const res = await fetch(`${MDM_API}/mdm/v1${path}`, { headers: authHeaders() })
-  if (res.status === 401) { globalSignOut(); return }
+  if (res.status === 401) { signOutExpired(); return }
   if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`)
   const named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')
   const url = URL.createObjectURL(await res.blob())
@@ -167,7 +167,7 @@ export const epmsApi = {
 /** Download a file from EPMS API and trigger a browser save dialog. */
 export async function epmsDownload(path: string, filename: string): Promise<void> {
   const res = await fetch(`${EPMS_API}/api/v1${path}`, { headers: authHeaders() })
-  if (res.status === 401) { globalSignOut(); return }
+  if (res.status === 401) { signOutExpired(); return }
   if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
@@ -195,7 +195,7 @@ export async function epmsPostDownload(
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  if (res.status === 401) { globalSignOut(); return }
+  if (res.status === 401) { signOutExpired(); return }
   if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`)
 
   const blob = await res.blob()
@@ -220,7 +220,7 @@ export async function epmsUpload<T>(path: string, file: File, fieldName = 'file'
     headers: authHeaders(),  // no Content-Type — browser sets multipart boundary
     body: form,
   })
-  if (res.status === 401) { globalSignOut() }
+  if (res.status === 401) { signOutExpired() }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
     throw new Error(extractDetail(b.detail, res.status))
@@ -249,7 +249,7 @@ async function financeRequest<T>(method: string, path: string, body?: unknown): 
     body: body ? JSON.stringify(body) : undefined,
   })
   if (res.status === 401 && getToken()) {
-    globalSignOut()
+    signOutExpired()
     throw new Error('Session expired. Please log in again.')
   }
   if (!res.ok) {
@@ -286,7 +286,7 @@ async function mrpRequest<T>(method: string, path: string, body?: unknown): Prom
     body: body ? JSON.stringify(body) : undefined,
   })
   if (res.status === 401 && getToken()) {
-    globalSignOut()
+    signOutExpired()
     throw new Error('Session expired. Please log in again.')
   }
   if (!res.ok) {
@@ -313,7 +313,7 @@ export async function financeUpload<T>(path: string, file: File): Promise<T> {
     body: form,
   })
   if (res.status === 401 && getToken()) {
-    globalSignOut()
+    signOutExpired()
     throw new Error('Session expired. Please log in again.')
   }
   if (!res.ok) {
@@ -336,7 +336,7 @@ export async function financeUploadFields<T>(
     body: form,
   })
   if (res.status === 401 && getToken()) {
-    globalSignOut()
+    signOutExpired()
     throw new Error('Session expired. Please log in again.')
   }
   if (!res.ok) {
@@ -375,7 +375,7 @@ export async function budgetUpload<T>(
     body: form,
   })
   if (res.status === 401 && getToken()) {
-    globalSignOut()
+    signOutExpired()
     throw new Error('Session expired. Please log in again.')
   }
   if (!res.ok) {

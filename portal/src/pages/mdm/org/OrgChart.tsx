@@ -325,7 +325,8 @@ export default function OrgChart() {
   return (
     <PortalPageLayout activeKey="portal:/mdm/org-chart">
       <style>{LINES}</style>
-      <div className="p-6">
+      {/* No own padding: PortalPageLayout's <main> already pads (ISS-0306, 30/11). */}
+      <div>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <h1 className="mr-2 text-lg font-semibold text-fg">Org Chart</h1>
           <Segmented size="md" items={[{ key: 'units' as const, label: 'Departments' }, { key: 'people' as const, label: 'Reporting Lines' }]}

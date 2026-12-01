@@ -16,7 +16,7 @@
  * header), so each page renders its own heading in `children` instead.
  */
 import { useState, type ReactNode } from 'react'
-import { useSidebarCollapsed } from '@uniops/shell'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { useAuthStore } from '@/store/auth'
 import { EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, encodeSession } from '@/lib/api'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
@@ -33,7 +33,7 @@ export function PortalPageLayout({ activeKey, children }: PortalPageLayoutProps)
   const auth = useAuthStore()
   const perms = useRolePermissions().data?.permissions
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsed, toggleCollapsed] = useSidebarCollapsed('portal.sidebar.collapsed')
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
 
   const session = auth.token && auth.user
     ? encodeSession(auth.token, auth.refreshToken ?? '', auth.user)
