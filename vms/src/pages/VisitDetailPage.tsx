@@ -17,6 +17,7 @@ import { HealthDeclView } from '@/components/HealthDeclView'
 import { VisitAttachments } from '@/components/VisitAttachments'
 import { EditVisitModal } from '@/components/EditVisitModal'
 import { formatDateTime } from '@/lib/utils'
+import { vmsRoleLabel } from '@/lib/vmsRoles'
 
 import { Button, Checkbox, Modal, Textarea, Badge, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
@@ -473,7 +474,7 @@ export default function VisitDetailPage() {
         <div className="mt-6 rounded-lg border border-primary-200 bg-primary-50/40 p-4">
           <p className="flex items-center gap-1.5 text-sm font-semibold text-primary-700">
             <ShieldCheck className="h-4 w-4" />
-            This visit needs your approval ({myTaskForThisVisit.assigned_role.replace(/_/g, ' ')})
+            This visit needs your approval ({vmsRoleLabel(myTaskForThisVisit.assigned_role)})
           </p>
           <p className="mt-0.5 text-xs text-fg-secondary">
             Review the visitor + host + access area, then approve, return for
