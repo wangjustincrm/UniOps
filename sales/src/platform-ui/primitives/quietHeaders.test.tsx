@@ -26,6 +26,12 @@ function table(p: { sort?: { id: string; desc: boolean } | null; widths?: Record
   return { onSortChange, onSortClear, onWidthsChange, head, strip, expanded, label }
 }
 
+// A pointer at a place (jsdom's pointer events carry no position; its layout is all zero: x 0, y 0 is the cell).
+function at(e: Event, x: number, y: number) {
+  Object.defineProperties(e, { clientX: { value: x }, clientY: { value: y } })
+  return e
+}
+
 // A left-button press (jsdom's pointer events carry no button or position of their own).
 function press(el: HTMLElement) {
   const e = createEvent.pointerDown(el)
@@ -173,6 +179,37 @@ describe('column headers', () => {
     cleanup()
     fireEvent(window, new Event('pointerup'))
     expect(onWidthsChange).not.toHaveBeenCalled()
+  })
+
+  it('leaving it, then coming back onto the part that covers the next header, does not keep it open (the next is reachable)', async () => {
+    const { head, expanded } = table({ widths: { code: 90 } })
+    fireEvent.pointerEnter(head('Code'))
+    expect(expanded('Code')).not.toBeNull()
+    fireEvent.pointerLeave(head('Code'))
+    fireEvent(head('Code'), at(createEvent.pointerOver(head('Code')), 400, 10))  // past its real edge: over the next header
+    expect(expanded('Code')).toBeNull()                                            // at once, not after its 0.3 s
+    fireEvent.pointerEnter(head('EA'))
+    expect(expanded('EA')).not.toBeNull()
+  })
+
+  it('coming back onto its own cell while it closes keeps it open', () => {
+    const { head, expanded } = table({ widths: { code: 90 } })
+    fireEvent.pointerEnter(head('Code'))
+    fireEvent.pointerLeave(head('Code'))
+    fireEvent(head('Code'), at(createEvent.pointerOver(head('Code')), 0, 0))     // its own cell
+    expect(expanded('Code')).not.toBeNull()
+  })
+
+  it('its menu closing with the pointer outside closes it at once', async () => {
+    const { head, strip, expanded } = table({ widths: { code: 90 } })
+    fireEvent.pointerEnter(head('Code'))
+    const menu = within(strip('Code')).getByRole('button', { name: 'code menu' })
+    menu.setAttribute('aria-expanded', 'true')                                     // its menu open, the pointer in it: a
+    await act(() => new Promise((r) => setTimeout(r, CLOSE_DELAY * 2)))           // portal, so React sees no leave
+    expect(expanded('Code')).not.toBeNull()                                        // stays while its menu is open
+    menu.setAttribute('aria-expanded', 'false')                                    // a choice made: the menu closes
+    await act(() => new Promise((r) => setTimeout(r, CLOSE_DELAY / 3)))
+    expect(expanded('Code')).toBeNull()
   })
 
   it('a table that keeps no widths has a plain divider, no resize edge', () => {

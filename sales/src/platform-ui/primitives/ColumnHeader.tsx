@@ -18,6 +18,8 @@ import { MAX_WIDTH, MIN_WIDTH, clampWidth } from '../lib/columnWidth'
 
 /** How long the expanded header stays after the pointer leaves it (so the pointer can reach its tools). */
 export const CLOSE_DELAY = 300
+/** While its menu or search is open, how often it looks whether it has closed. */
+const BUSY_LOOK = 50
 
 // The last input: a header expands on a keyboard focus, not on the focus a click leaves behind. Intentionally global
 // (one pair of listeners for every header of every table) and in the capture phase (seen before any handler stops it).
@@ -70,6 +72,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   const [dragging, setDragging] = useState<number | null>(null)  // resizing: the table's height (the guide line's)
   const timer = useRef<number | undefined>(undefined)
   const pointerIn = useRef(false)
+  const leaving = useRef(false)  // the pointer left it (cell and tools): it is closing
   const quietFocus = useRef(false)  // the next focus is ours (Esc put it back on the name): it opens nothing
   const touch = useRef(false)
   const [touchOpen, setTouchOpen] = useState(false)  // a tap opened it: a tap elsewhere closes it
@@ -154,15 +157,36 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     let wasBusy = false
     const tick = () => {
       if (pointerIn.current) return
-      // Its menu or search open: wait; once it closes, one more moment for it to hand the focus back here.
-      if (busy()) { wasBusy = true; timer.current = window.setTimeout(tick, CLOSE_DELAY); return }
-      if (wasBusy) { wasBusy = false; timer.current = window.setTimeout(tick, CLOSE_DELAY); return }
+      // Its menu or search open: wait, looking often. Once it closes with the pointer outside, it closes at once (the
+      // header the person goes to next is not covered); from the keyboard, one more moment for the focus to come back.
+      if (busy()) { wasBusy = true; timer.current = window.setTimeout(tick, BUSY_LOOK); return }
+      if (wasBusy && lastInput === 'keyboard') { wasBusy = false; timer.current = window.setTimeout(tick, CLOSE_DELAY); return }
       if (keyInside()) { timer.current = window.setTimeout(tick, CLOSE_DELAY); return }
       setOpen(false)
     }
     timer.current = window.setTimeout(tick, CLOSE_DELAY)
   }
+  // Inside its own cell (not the part that covers its neighbours).
+  const onCell = (e: ReactPointerEvent<HTMLElement>) => {
+    const r = th()?.getBoundingClientRect()
+    return !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+  }
   useEffect(() => () => window.clearTimeout(timer.current), [])
+  // Its menu or search closes (a choice made, or dismissed) with the pointer outside the header: it closes at once, out
+  // of the way of the header the person goes to next. Seen on the DOM — the menu is a React child of the header (a
+  // portal), so moving onto it never "leaves" the header for React. From the keyboard, the focus coming back decides.
+  useEffect(() => {
+    const tools = strip.current
+    if (!open || !tools) return
+    let was = busy()
+    const watch = new MutationObserver(() => {
+      const now = busy()
+      if (was && !now && lastInput === 'pointer' && !th()?.matches(':hover')) { pointerIn.current = false; stop(); setOpen(false) }
+      was = now
+    })
+    watch.observe(tools, { subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-state'] })
+    return () => watch.disconnect()
+  }, [open])
   useEffect(() => {
     if (!touchOpen) return
     const away = (e: PointerEvent) => {
@@ -175,8 +199,17 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
   }, [touchOpen])
   // The table's delegated events, not one listener per header (a list has many, kept in every open tab).
   const live = hasStrip ? {
-    onPointerEnter: (e: ReactPointerEvent<HTMLTableCellElement>) => { if (e.pointerType === 'touch') return; pointerIn.current = true; stop(); show() },
-    onPointerLeave: (e: ReactPointerEvent<HTMLTableCellElement>) => { if (e.pointerType === 'touch') return; pointerIn.current = false; closeSoon() },
+    onPointerEnter: (e: ReactPointerEvent<HTMLTableCellElement>) => {
+      if (e.pointerType === 'touch') return
+      // Closing, and the pointer comes back onto the part that covers the next header: that header is what it points
+      // at — this one closes now, out of its way. Only its own cell keeps it.
+      if (leaving.current && open && !onCell(e)) { leaving.current = false; stop(); setOpen(false); return }
+      leaving.current = false
+      pointerIn.current = true
+      stop()
+      show()
+    },
+    onPointerLeave: (e: ReactPointerEvent<HTMLTableCellElement>) => { if (e.pointerType === 'touch') return; pointerIn.current = false; leaving.current = true; closeSoon() },
     onFocus: () => {
       if (quietFocus.current) { quietFocus.current = false; return }
       if (lastInput === 'keyboard') { stop(); show() }
