@@ -57,6 +57,16 @@ function answer(url) {
     if (tree[2] === 'search') return []
     return { 1: [{ id: 1, name: 'Example Channel' }], 2: [{ id: 1, name: 'Example Channel' }, { id: 2, name: 'Example Account' }] }
   }
+  // Sales by customer group / place (synthetic): one channel with an account under it, and the unfiled.
+  if (p === 'reports/rollup') {
+    const m = (orders, value) => ({ orders, ea: orders * 6, value, values: { CAD: value }, channels: { online: 0, retail: orders } })
+    const parent = u.searchParams.get('parent')
+    return { tree: u.searchParams.get('tree'), from: '2026-01-01', to: '2026-12-01', currencies: ['CAD'],
+      received_between: ['2026-01-01T00:00:00-05:00', '2026-12-01T23:59:59.999999-05:00'], excluded_statuses: ['Draft', 'Cancelled'],
+      parent: parent ? { id: 1, name: 'Example Channel', kind: 'channel' } : null, totals: m(3, '300.00'), here: parent ? m(1, '100.00') : null,
+      unfiled: m(1, '12.50'), rows: parent ? [{ id: 2, name: 'Example Account', kind: 'account', child_count: 0, active: true, ...m(2, '200.00') }]
+        : [{ id: 1, name: 'Example Channel', kind: 'channel', child_count: 1, active: true, ...m(3, '300.00') }] }
+  }
   if (p.endsWith('/meta')) return META[p.slice(0, -5)] ?? { version: 1, fields: [], views: [] }
   if (p === 'orders') return { items: F.orders, total: F.orders.length }
   const order = p.match(/^orders\/(\d+)$/)
@@ -81,7 +91,8 @@ function answer(url) {
 // Every route in src/app/routes.tsx.
 const ROUTES = ['/home', '/orders', '/transfers', '/deliveries', '/invoices', '/payments', '/documents', '/runs', '/inventory', '/lots',
   '/health', '/notifications', '/config/partners', '/config/partner-codes', '/config/items', '/config/dc-routing', '/config/warehouses',
-  '/config/carriers', '/config/connections', '/config/notifications', '/config/customer-groups', '/config/places']
+  '/config/carriers', '/config/connections', '/config/notifications', '/config/customer-groups', '/config/places',
+  '/reports/sales-by-group']
 
 const failures = []
 const notes = []

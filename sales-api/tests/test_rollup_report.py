@@ -1,6 +1,6 @@
 """Sales by customer group / place (app/services/rollup.py, design step 3 P3b): one level of a tree with the orders
-received in a range, their shipped EA and value, the parent's total, what is filed at the parent itself, and the
-unfiled. Synthetic data only. Every refusal is paired with its admission."""
+received in a range (not Draft nor Cancelled), their net shipped EA and goods value, the parent's total, what is filed
+at the parent itself, and the unfiled. Synthetic data only. Every refusal is paired with its admission."""
 from __future__ import annotations
 
 import time
@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from app.models.customers import CustomerNode, Place
 from app.models.invoices import Invoice
 from app.models.orders import Order, OrderLine
+from app.models.payments import OrderRefund
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.clock import clock
 from app.platform.tree import add
@@ -61,22 +62,28 @@ async def shop(api, db_engine, monkeypatch):  # noqa: F811
     return api
 
 
-async def _order(api, key, node, *, src="EDI_850", received="2026-03-10", total=None, lines=(),  # noqa: F811
-                 invoice=None, place=None) -> int:
-    """An order filed at `node` (a key of api.ids, or None: unfiled) with lines (shipped EA, removed) and an invoice."""
+async def _order(api, key, node, *, src="EDI_850", received="2026-03-10", lines=(), subtotal=None,  # noqa: F811
+                 total=None, refunded=None, invoice=None, place=None, status="Pending", currency="CAD") -> int:
+    """An order filed at `node` (a key of api.ids, or None: unfiled). Lines: (shipped EA, removed, unit price, returned
+    EA), 10 ordered each; a refund of its lines; an invoice."""
     async with api.env.factory(SYSTEM_ACTOR) as u:
         s = u.session
         o = Order(partner_code="SHOP" if src == "SHOPIFY" else "WMT", source_type=src, source_order_id=key,
-                  fulfillment_status="Pending", invoice_status="Pending", first_received_at=at(received), version=1,
-                  total=total, customer_node_id=api.ids[node] if node else None, place_id=place, classified_by="person")
+                  fulfillment_status=status, invoice_status="Pending", first_received_at=at(received), version=1,
+                  subtotal=subtotal, total=total, currency=currency, customer_node_id=api.ids[node] if node else None,
+                  place_id=place, classified_by="person")
         s.add(o)
         await s.flush()
-        for i, (shipped, removed) in enumerate(lines, 1):
+        for i, line in enumerate(lines, 1):
+            shipped, removed, price, returned = (*line, *(None, 0)[len(line) - 2:])
             s.add(OrderLine(order_id=o.id, line_no=i, source={}, ordered_qty=Decimal(10), qty_ea=10, shipped_ea=shipped,
-                            removed=removed))
+                            removed=removed, unit_price=None if price is None else Decimal(price), returned_ea=returned))
+        if refunded is not None:
+            s.add(OrderRefund(order_id=o.id, shopify_id=1, lines_amount=Decimal(refunded), shipping_amount=Decimal("5.00"),
+                              adjustments_amount=0, amount=Decimal(refunded), raw={}))
         if invoice is not None:
             s.add(Invoice(invoice_number=f"IN-{key}", order_id=o.id, method="810_JSON", invoice_date=date(2026, 4, 1),
-                          currency="CAD", subtotal=Decimal(invoice), total=Decimal(invoice), version=1, send_count=0))
+                          currency=currency, subtotal=Decimal(invoice), total=Decimal(invoice), version=1, send_count=0))
         await u.commit()
         return o.id
 
@@ -90,56 +97,70 @@ def _row(body, node_id):
     return next(r for r in body["rows"] if r["id"] == node_id)
 
 
+def _m(m):
+    return m["orders"], m["ea"], m["value"]
+
+
+async def _listed(api, filters) -> list[str]:  # noqa: F811
+    rows = (await api.get("/api/v1/orders", params={"filter": filters, "page_size": 200}, headers=who("reader"))).json()["items"]
+    return sorted(r["source_order_id"] for r in rows)
+
+
+def _link(body, field, node_id) -> list[str]:
+    """The Orders list's filters the page sends for a node's orders (rollupColumns.ordersFilters)."""
+    low, high = body["received_between"]
+    node = f"{field}:under:{node_id}" if node_id else f"{field}:is_null:"
+    return [node, f"first_received_at:between:{low}..{high}", "order_status:not_in:" + "|".join(body["excluded_statuses"])]
+
+
 async def test_a_node_counts_every_order_filed_at_it_or_below_once_at_every_ancestor(shop):
     ids = shop.ids
-    await _order(shop, "a", "DC1", lines=[(6, False), (4, False)], invoice="100.00")  # two lines, one order
-    await _order(shop, "b", "OTT", lines=[(5, False), (99, True)])                    # a removed line: no EA; not invoiced
-    await _order(shop, "c", "ON", lines=[(1, False)], invoice="10.50")                 # filed at the province itself
-    await _order(shop, "d", "SHOP", src="SHOPIFY", total=Decimal("40.25"), lines=[(2, False)])
-    await _order(shop, "e", None, lines=[(3, False)])                                  # filed nowhere
+    await _order(shop, "a", "DC1", lines=[(6, False, "10"), (4, False, "2.5")], invoice="999.00")  # two lines, one order
+    await _order(shop, "b", "OTT", lines=[(5, False, "1", 2), (99, True, "1000")])  # 2 returned; a removed line: nothing
+    await _order(shop, "c", "ON", lines=[(1, False, "1.05")])                       # filed at the province itself
+    await _order(shop, "d", "SHOP", src="SHOPIFY", subtotal=Decimal("40.25"), total=Decimal("47.25"), lines=[(2, False, "4")])
+    await _order(shop, "e", None, lines=[(3, False, "1")])                          # filed nowhere
+    await _order(shop, "f", "DC1", lines=[(9, False, "9")], status="Draft")         # Draft and Cancelled: never counted
+    await _order(shop, "g", None, lines=[(9, False, "9")], status="Cancelled")
     top = (await _level(shop)).json()
     retail = _row(top, ids["retail-edi"])
-    assert (retail["orders"], retail["ea"], retail["value"]) == (3, 16, "110.50")
-    assert retail["value_basis"] == {"order_total": 0, "invoiced": 2, "not_invoiced": 1}
+    assert _m(retail) == (3, 14, "145.50")  # a: 100 + 25, b: 10, c: 10.50 (at the PO price, not the invoice)
+    assert retail["values"] == {"CAD": "145.50"} and retail["channels"] == {"online": 0, "retail": 3}
     online = _row(top, ids["online-d2c"])
-    assert (online["orders"], online["ea"], online["value"], online["value_basis"]["order_total"]) == (1, 2, "40.25", 1)
+    assert _m(online) == (1, 2, "40.25") and online["channels"] == {"online": 1, "retail": 0}  # before shipping
     assert _row(top, ids["direct-manual"])["orders"] == 0  # a node with nothing is still listed
-    assert top["totals"]["orders"] == 4 and top["totals"]["value"] == "150.75" and top["here"] is None
-    assert (top["unfiled"]["orders"], top["unfiled"]["ea"]) == (1, 3)
+    assert _m(top["totals"]) == (4, 16, "185.75") and top["here"] is None and top["currencies"] == ["CAD"]
+    assert _m(top["unfiled"]) == (1, 3, "10.00")
     # Ontario: its total is its distinct orders (a, b, c); Toronto has a, Ottawa b; c is at Ontario itself
     on = (await _level(shop, ids["ON"])).json()
     assert on["parent"] == {"id": ids["ON"], "name": "Ontario", "kind": "province"}
-    assert (on["totals"]["orders"], on["totals"]["ea"], on["totals"]["value"]) == (3, 16, "110.50")
-    assert (on["here"]["orders"], on["here"]["value"]) == (1, "10.50")
-    assert [(r["name"], r["orders"], r["ea"], r["value"], r["child_count"]) for r in on["rows"]] == [
-        ("Ottawa", 1, 5, "0.00", 0), ("Toronto", 1, 10, "100.00", 1)]
-    # every ancestor of DC 1 counts order a once
-    for key in ("retail-edi", "WMT", "ON", "TOR"):
-        parent = None if key == "retail-edi" else ids[key]
-        rows = (await _level(shop, parent)).json()["rows"]
-        below = {"retail-edi": "retail-edi", "WMT": "ON", "ON": "TOR", "TOR": "DC1"}[key]
-        assert _row({"rows": rows}, ids[below])["orders"] >= 1
-    tor = (await _level(shop, ids["TOR"])).json()
-    assert [(r["name"], r["orders"], r["ea"]) for r in tor["rows"]] == [("DC 1", 1, 10)] and tor["totals"]["orders"] == 1
+    assert _m(on["totals"]) == (3, 14, "145.50") and _m(on["here"]) == (1, 1, "10.50")
+    assert [(r["name"], *_m(r), r["child_count"]) for r in on["rows"]] == [
+        ("Ottawa", 1, 3, "10.00", 0), ("Toronto", 1, 10, "125.00", 1)]
+    for key, below in (("WMT", "ON"), ("ON", "TOR"), ("TOR", "DC1")):  # every ancestor of DC 1 counts order a once
+        assert _row((await _level(shop, ids[key])).json(), ids[below])["orders"] == (3 if key == "WMT" else 1)
 
 
-async def test_the_parent_s_total_equals_its_distinct_orders(shop):
+async def test_the_children_and_what_is_at_the_node_itself_make_the_node(shop):
     ids = shop.ids
     for i in range(5):
-        await _order(shop, f"t{i}", ("DC1", "OTT", "TOR", "ON", "WMT")[i], lines=[(1, False), (1, False)], invoice="1.00")
+        await _order(shop, f"t{i}", ("DC1", "OTT", "TOR", "ON", "WMT")[i], lines=[(1, False, "1"), (1, False, "1")])
     wmt = (await _level(shop, ids["WMT"])).json()
     async with shop.env.factory.session_factory() as s:
         distinct = (await s.execute(sa.select(sa.func.count(sa.distinct(Order.id))).join(
             CustomerNode, CustomerNode.id == Order.customer_node_id).where(CustomerNode.path.startswith(
                 (await s.get(CustomerNode, ids["WMT"])).path)))).scalar_one()
-    assert distinct == 5 and wmt["totals"]["orders"] == 5 and wmt["totals"]["ea"] == 10 and wmt["totals"]["value"] == "5.00"
-    assert wmt["here"]["orders"] == 1 and sum(r["orders"] for r in wmt["rows"]) + wmt["here"]["orders"] == 5
+    assert distinct == 5 and _m(wmt["totals"]) == (5, 10, "100.00") and _m(wmt["here"]) == (1, 2, "20.00")
+    for k, cast in (("orders", int), ("ea", int), ("value", Decimal)):  # children + here = the node, for every measure
+        assert sum(cast(r[k]) for r in wmt["rows"]) + cast(wmt["here"][k]) == cast(wmt["totals"][k])
+    on = (await _level(shop, ids["ON"])).json()
+    assert _m(on["here"]) == (1, 2, "20.00") and sum(r["orders"] for r in on["rows"]) + 1 == on["totals"]["orders"] == 4
 
 
-async def test_the_range_is_on_the_received_business_day_both_ends_included(shop):
+async def test_the_link_to_orders_lists_exactly_the_orders_counted(shop):
     ids = shop.ids
     await _order(shop, "in-first", "OTT", received="2026-03-01")
-    await _order(shop, "in-last", "OTT", received="2026-03-31")
+    await _order(shop, "in-last", "TOR", received="2026-03-31")
     # 23:30 in Toronto on 03-31 is already April in UTC: still in March's range
     async with shop.env.factory(SYSTEM_ACTOR) as u:
         u.session.add(Order(partner_code="WMT", source_type="EDI_850", source_order_id="late", fulfillment_status="Pending",
@@ -148,36 +169,57 @@ async def test_the_range_is_on_the_received_business_day_both_ends_included(shop
         await u.commit()
     await _order(shop, "before", "OTT", received="2026-02-28")
     await _order(shop, "after", "OTT", received="2026-04-01")
-    await _order(shop, "unfiled-after", None, received="2026-04-01")
-    body = (await _level(shop, ids["ON"], **{"from": "2026-03-01", "to": "2026-03-31"})).json()
-    assert body["totals"]["orders"] == 3 and _row(body, ids["OTT"])["orders"] == 3 and body["unfiled"]["orders"] == 0
-    low, high = body["received_between"]
-    assert datetime.fromisoformat(low) == at("2026-03-01", 0) and datetime.fromisoformat(high) < at("2026-04-01", 0)
-    # the same days through the Orders list's Received filter: the same orders
-    rows = (await shop.get("/api/v1/orders", params={"filter": [f"customer_group:under:{ids['ON']}",
-                                                               f"first_received_at:between:{low}..{high}"], "page_size": 50},
-                           headers=who("reader"))).json()["items"]
-    assert sorted(r["source_order_id"] for r in rows) == ["in-first", "in-last", "late"]
-    whole = (await _level(shop, ids["ON"])).json()
-    assert whole["totals"]["orders"] == 5  # the admission half: the whole year has them all
+    await _order(shop, "draft", "OTT", received="2026-03-05", status="Draft")
+    await _order(shop, "cancelled", "DC1", received="2026-03-05", status="Cancelled")
+    await _order(shop, "unfiled", None, received="2026-03-05")
+    await _order(shop, "unfiled-cancelled", None, received="2026-03-05", status="Cancelled")
+    march = {"from": "2026-03-01", "to": "2026-03-31"}
+    body = (await _level(shop, ids["ON"], **march)).json()
+    assert body["totals"]["orders"] == 3 and _row(body, ids["OTT"])["orders"] == 2 and body["unfiled"]["orders"] == 1
+    low, _high = body["received_between"]
+    assert datetime.fromisoformat(low) == at("2026-03-01", 0) and body["excluded_statuses"] == ["Draft", "Cancelled"]
+    # the page's link for each row, the node and the unfiled: the same orders as the report counts
+    assert await _listed(shop, _link(body, "customer_group", ids["ON"])) == ["in-first", "in-last", "late"]
+    assert len(await _listed(shop, _link(body, "customer_group", ids["OTT"]))) == _row(body, ids["OTT"])["orders"]
+    assert len(await _listed(shop, _link(body, "customer_group", ids["TOR"]))) == _row(body, ids["TOR"])["orders"] == 1
+    assert await _listed(shop, _link(body, "customer_group", None)) == ["unfiled"]
+    # the admission half: without the status chip the Draft and Cancelled ones are listed, and the whole year has more
+    assert len(await _listed(shop, _link(body, "customer_group", ids["ON"])[:2])) == 5
+    assert (await _level(shop, ids["ON"])).json()["totals"]["orders"] == 5
 
 
-async def test_value_is_the_invoice_for_edi_and_the_order_total_online(shop):
+async def test_goods_value_online_net_of_refunded_lines_and_retail_at_the_po_price(shop):
     ids = shop.ids
-    await _order(shop, "edi", "OTT", total=Decimal("999.00"), invoice="120.00")        # an EDI order's own total is not used
-    await _order(shop, "online", "SHOP", src="SHOPIFY", total=Decimal("55.10"), invoice="1.00")  # a store order's invoice is not
-    await _order(shop, "manual", "OTT", src="MANUAL")                                  # not invoiced: 0
+    await _order(shop, "edi", "OTT", total=Decimal("999.00"), invoice="1.00", lines=[(0, False, "12")])  # not invoiced is 120 too
+    await _order(shop, "edi-open", "OTT", lines=[(None, False, "3")])                # nothing shipped yet: value 30, EA 0
+    await _order(shop, "online", "SHOP", src="SHOPIFY", subtotal=Decimal("55.10"), total=Decimal("62.10"), refunded="10.10",
+                 lines=[(1, False, "1")])                                           # shipping (7) out, refunded lines out
+    await _order(shop, "manual", "OTT", src="MANUAL", lines=[(1, False, "0.5")])
     top = (await _level(shop)).json()
-    assert _row(top, ids["retail-edi"])["value"] == "120.00" and _row(top, ids["online-d2c"])["value"] == "55.10"
-    assert _row(top, ids["retail-edi"])["value_basis"] == {"order_total": 0, "invoiced": 1, "not_invoiced": 1}
-    assert _row(top, ids["online-d2c"])["value_basis"] == {"order_total": 1, "invoiced": 0, "not_invoiced": 0}
+    assert _m(_row(top, ids["retail-edi"])) == (3, 1, "155.00") and _m(_row(top, ids["online-d2c"])) == (1, 1, "45.00")
+    assert _row(top, ids["retail-edi"])["channels"] == {"online": 0, "retail": 3}
+
+
+async def test_currencies_are_never_added_together(shop):
+    ids = shop.ids
+    await _order(shop, "cad", "OTT", lines=[(1, False, "10")])
+    await _order(shop, "usd", "TOR", lines=[(1, False, "7")], currency="USD")
+    top = (await _level(shop)).json()
+    assert top["currencies"] == ["CAD", "USD"] and top["totals"]["value"] is None
+    assert top["totals"]["values"] == {"CAD": "100.00", "USD": "70.00"}
+    assert _row(top, ids["online-d2c"])["values"] == {"CAD": "0.00", "USD": "0.00"}
+    one = (await _level(shop, **{"from": "2026-03-10", "to": "2026-03-10"}, tree="places")).json()
+    assert one["currencies"] == ["CAD", "USD"]  # the admission half below: one currency gives one value
+    await _order(shop, "later", "OTT", received="2026-06-01", lines=[(1, False, "1")])
+    june = (await _level(shop, **{"from": "2026-06-01", "to": "2026-06-30"})).json()
+    assert june["currencies"] == ["CAD"] and june["totals"]["value"] == "10.00"
 
 
 async def test_places_roll_up_too(shop):
     async with shop.env.factory.session_factory() as s:
         canada = (await s.execute(sa.select(Place.id).where(Place.kind == "country"))).scalar_one()
         ontario = (await s.execute(sa.select(Place.id).where(Place.kind == "province", Place.code == "ON"))).scalar_one()
-    await _order(shop, "p", None, place=ontario, invoice="7.00")
+    await _order(shop, "p", None, place=ontario, lines=[(1, False, "0.7")])
     body = (await _level(shop, canada, tree="places")).json()
     assert body["totals"]["orders"] == 1 and _row(body, ontario)["value"] == "7.00" and len(body["rows"]) == 13
     assert (await _level(shop)).json()["unfiled"]["orders"] == 1  # filed in places, not in the customer tree
@@ -186,6 +228,12 @@ async def test_places_roll_up_too(shop):
 async def test_a_reader_is_admitted_and_one_without_sales_read_refused(shop):
     assert (await _level(shop, role="nothing")).status_code == 403
     assert (await _level(shop, role="reader")).status_code == 200
+
+
+async def test_without_dates_it_is_this_year_to_today_in_toronto(shop):
+    r = await shop.get(R, params={"tree": "customer-groups"}, headers=who("reader"))
+    today = clock().today()
+    assert r.status_code == 200 and (r.json()["from"], r.json()["to"]) == (f"{today.year}-01-01", today.isoformat())
 
 
 async def test_a_bad_tree_a_bad_range_or_a_missing_parent_is_refused(shop):
@@ -197,6 +245,9 @@ async def test_a_bad_tree_a_bad_range_or_a_missing_parent_is_refused(shop):
     r = await _level(shop, **{"from": "2023-01-01", "to": "2026-12-31"})
     assert r.status_code == 422 and r.json()["error"]["code"] == "rollup.range_too_long"
     assert (await _level(shop, **{"from": "2024-01-01", "to": "2026-12-31"})).status_code == 200  # three years
+    r = await _level(shop, **{"from": "9999-12-01", "to": "9999-12-31"})  # the day after cannot be written
+    assert r.status_code == 422 and r.json()["error"]["code"] == "rollup.range"
+    assert (await _level(shop, **{"from": "9999-12-01", "to": "9999-12-30"})).status_code == 200
     assert (await _level(shop, **{"from": "2026-13-01"})).status_code == 422
     assert (await _level(shop, 999_999)).status_code == 404
     assert (await _level(shop, 2**40)).status_code == 404
@@ -226,14 +277,18 @@ async def test_one_level_is_fast_on_dev2_s_volume(shop, db_engine):
                    CASE WHEN g % 50 = 0 THEN NULL ELSE 20000 + (1 + g % 40) * 100 + 1 + g % 29 END, NULL, 12.34, 'person'
             FROM generate_series(1, 10000) g"""))
         await c.execute(sa.text("""
-            INSERT INTO sales_order_lines (order_id, line_no, source, ordered_qty, qty_ea, shipped_ea, created_by_name)
-            SELECT o.id, l, '{}'::jsonb, 6, 6, 6, 't' FROM sales_orders o, generate_series(1, 3) l"""))
+            INSERT INTO sales_order_lines (order_id, line_no, source, ordered_qty, qty_ea, shipped_ea, unit_price, created_by_name)
+            SELECT o.id, l, '{}'::jsonb, 6, 6, 6, 2.5, 't' FROM sales_orders o, generate_series(1, 3) l"""))
         await c.execute(sa.text("""
             INSERT INTO sales_invoices (invoice_number, order_id, method, invoice_date, currency, subtotal, total, version,
                                         send_count, created_by_name)
             SELECT 'IN-' || o.id, o.id, '810_JSON', date '2026-01-02', 'CAD', 9.99, 9.99, 1, 0, 't'
             FROM sales_orders o WHERE o.id % 2 = 0"""))
-        await c.execute(sa.text("ANALYZE sales_orders, sales_order_lines, sales_invoices, sales_customer_nodes"))
+        await c.execute(sa.text("""
+            INSERT INTO sales_order_refunds (order_id, shopify_id, lines_amount, shipping_amount, adjustments_amount, amount, raw,
+                                             created_by_name)
+            SELECT o.id, o.id, 1.00, 0, 0, 1.00, '{}'::jsonb, 't' FROM sales_orders o WHERE o.source_type = 'SHOPIFY' AND o.id % 3 = 0"""))
+        await c.execute(sa.text("ANALYZE sales_orders, sales_order_lines, sales_invoices, sales_order_refunds, sales_customer_nodes"))
     span = {"from": "2025-01-01", "to": "2026-12-31"}
     await _level(shop, **span)  # warm
     took = []

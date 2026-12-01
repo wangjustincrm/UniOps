@@ -65,7 +65,58 @@ describe('TreeTable', () => {
     expect(await screen.findByText('Loblaws')).toBeInTheDocument()  // the admission half: loaded again for the new key
     expect(load).toHaveBeenCalledTimes(2)
     expect((shown.mock.calls.at(-1)![0] as unknown[]).length).toBe(4)
-    expect(within(screen.getByRole('table')).getAllByRole('row').length).toBeGreaterThan(3)
+    expect(within(screen.getByRole('treegrid')).getAllByRole('row').length).toBe(5)  // the header and 4 rows
+  })
+})
+
+const rowOf = (name: string) => screen.getByText(name).closest('tr')!
+
+describe('TreeTable as a treegrid', () => {
+  it('says each row\'s level, place and state, and moves with ↑ ↓ → ← Home End', async () => {
+    const load = vi.fn(async (n: Row) => UNDER[n.id] ?? [])
+    render(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} />)
+    expect(screen.getByRole('treegrid', { name: 'Groups' })).toBeInTheDocument()
+    const retail = rowOf('Retail')
+    expect([retail.getAttribute('aria-level'), retail.getAttribute('aria-posinset'), retail.getAttribute('aria-setsize')]).toEqual(['1', '1', '2'])
+    expect(retail).toHaveAttribute('aria-expanded', 'false')
+    expect(rowOf('Online')).not.toHaveAttribute('aria-expanded')  // nothing under it
+    expect(retail).toHaveAttribute('tabindex', '0')
+    expect(rowOf('Online')).toHaveAttribute('tabindex', '-1')  // one row in the tab order
+    retail.focus()
+    fireEvent.keyDown(retail, { key: 'ArrowRight' })           // opens
+    expect(await screen.findByText('Loblaws')).toBeInTheDocument()
+    expect(rowOf('Retail')).toHaveAttribute('aria-expanded', 'true')
+    expect(rowOf('Loblaws')).toHaveAttribute('aria-level', '2')
+    fireEvent.keyDown(rowOf('Retail'), { key: 'ArrowRight' })  // open: to its first row
+    expect(document.activeElement).toBe(rowOf('Loblaws'))
+    fireEvent.keyDown(rowOf('Loblaws'), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(rowOf('Sobeys'))
+    fireEvent.keyDown(rowOf('Sobeys'), { key: 'End' })
+    expect(document.activeElement).toBe(rowOf('Online'))
+    fireEvent.keyDown(rowOf('Online'), { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(rowOf('Sobeys'))
+    fireEvent.keyDown(rowOf('Sobeys'), { key: 'ArrowLeft' })   // a leaf: to the row above it
+    expect(document.activeElement).toBe(rowOf('Retail'))
+    fireEvent.keyDown(rowOf('Retail'), { key: 'ArrowLeft' })   // open: closes
+    expect(screen.queryByText('Loblaws')).toBeNull()
+    fireEvent.keyDown(rowOf('Online'), { key: 'Home' })
+    expect(document.activeElement).toBe(rowOf('Retail'))
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('a new version (the roots read again) reads the open rows\' rows again, and they stay open', async () => {
+    const load = vi.fn(async (n: Row) => UNDER[n.id] ?? [])
+    const { rerender } = render(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} version={1} />)
+    fireEvent.click(open('Retail'))
+    expect(await screen.findByText('Loblaws')).toBeInTheDocument()
+    rerender(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} version={1} />)
+    expect(load).toHaveBeenCalledTimes(1)  // the same version: nothing read again
+    load.mockResolvedValueOnce([r(10, 'Loblaws', 0, 7)])
+    rerender(<TreeTable<Row> ariaLabel="Groups" roots={ROOTS} load={load} columns={COLS} version={2} />)
+    await screen.findByText('7')
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Sobeys')).toBeNull()
+    expect(rowOf('Retail')).toHaveAttribute('aria-expanded', 'true')
   })
 })
 
