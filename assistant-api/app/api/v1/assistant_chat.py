@@ -267,6 +267,16 @@ def _answered_exchanges(turns: list[ChatTurn]) -> list[ChatTurn]:
 @router.post("/chat")
 async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
                token: BearerToken) -> dict:
+    """A message with no words of its own ("S0102") is answered in the language of
+    the conversation's latest question that had one (ISS-0316); see `_answer`."""
+    carried = reply_language.carry(t.text for t in body.history or [] if t.role == "user")
+    try:
+        return await _answer(body, db, user, token)
+    finally:
+        reply_language.reset(carried)
+
+
+async def _answer(body: ChatRequest, db, user: dict, token: str) -> dict:
     """Answer, then make sure a reply written by this code — a refusal, a
     "which document do you mean" — reaches the person in their language.
 

@@ -14,6 +14,7 @@ detector, so for those we only state the rule ("this question, not earlier
 turns") and let the model apply it — the failure we saw was CJK drifting, and
 an explicit "reply in Spanish/English" request is matched outright.
 """
+import contextvars
 import re
 from datetime import date
 
@@ -50,7 +51,50 @@ def detect(message: str) -> str | None:
         return "Japanese"
     if _HAN.search(text):
         return "Chinese (Simplified)"
-    return latin_language(text)
+    found = latin_language(text)
+    if found is None and wordless(text):
+        # "S0102" alone in a Chinese conversation was answered in English (ISS-0316):
+        # nothing in it to tell a language by, so the conversation's own goes on.
+        return _CONVERSATION.get()
+    return found
+
+
+# The language of the user's latest question that had one, for a message with no
+# words of its own (ISS-0316). Set per request by the chat endpoint (`carry`).
+_CONVERSATION: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "reply_language_conversation", default=None)
+# A word: letters only (2 or more), or any Chinese, Japanese or Korean character.
+# "S0102", "PO-576-2610-01", "12.5", "#3" are not words.
+_WORD = re.compile(r"(?<![\w-])[^\W\d_]{2,}(?![\w-])|[一-鿿㐀-䶿぀-ヿ가-힯]")
+
+
+def wordless(message: str) -> bool:
+    """Only codes, numbers, document numbers and punctuation: no language in it."""
+    return bool((message or "").strip()) and not _WORD.search(message or "")
+
+
+def carry(earlier_questions) -> contextvars.Token:
+    """For this request: the language of the latest earlier question that has one.
+    Returns the token to reset it with."""
+    language = None
+    for text in reversed(list(earlier_questions or [])):
+        language = detect_alone(text)
+        if language:
+            break
+    return _CONVERSATION.set(language)
+
+
+def reset(token: contextvars.Token) -> None:
+    _CONVERSATION.reset(token)
+
+
+def detect_alone(message: str) -> str | None:
+    """`detect` of the message by itself, without the conversation's language."""
+    token = _CONVERSATION.set(None)
+    try:
+        return detect(message)
+    finally:
+        _CONVERSATION.reset(token)
 
 
 # Latin-script languages, told apart by their small words and their letters. An
