@@ -191,6 +191,9 @@ def test_every_record_type_on_a_table_raises_events_and_a_read_model_none():
 BYPASS_ALLOWED = {
     ("app/scripts/import_zoho_history.py", "update", "Shipment"): "history replay script: marks replayed rows, notifies nothing",
     ("app/scripts/redact_card_documents.py", "update", "Document"): "card-data redaction script (Core on the table)",
+    ("app/services/customer_tree.py", "update", "Order"): "an order's filing under the customer and geography trees: "
+                                                          "derived bookkeeping, no event (a person's re-filing is an "
+                                                          "ORM write and raises one)",
     # F0.1c made these models records; their bulk writes stay as they are (Design 2026-11-30: not changed in F0.1c).
     ("app/services/gateway_base.py", "update", "Connection"): "a gateway's read cursor: scheduler bookkeeping, no new "
                                                               "version or audit row (an open edit form stays valid)",

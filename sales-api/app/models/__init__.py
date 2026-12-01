@@ -1,6 +1,7 @@
 """Import every model module here so alembic autogenerate and the test
 schema see the tables (alembic/env.py imports this package)."""
 from app.models import config  # noqa: F401,E402  — sales01_config
+from app.models import customers  # noqa: F401,E402  — sales37_customer_trees
 from app.models import records  # noqa: F401,E402  — sales02_audit_outbox
 from app.models import documents  # noqa: F401,E402  — sales03_documents_runs
 from app.models import orders  # noqa: F401,E402  — sales05_orders

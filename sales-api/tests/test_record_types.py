@@ -12,6 +12,7 @@ from app.db.base import Base as SalesBase
 from app.models.config import (
     Carrier, Connection, DcRouting, Item, ItemPartnerCode, ItemUnit, NotificationRule, Partner, Setting, Warehouse,
 )
+from app.models.customers import Customer, CustomerNode, Place
 from app.models.documents import Document, DocumentLink, LogEntry, Run
 from app.models.gateways import GatewaySettlement, GatewayTransaction
 from app.models.invoices import DeliveryConfirmation, Invoice, InvoiceLine, OrderReturn
@@ -68,6 +69,10 @@ EXPECTED = {
                                "sales.stock_count", "id", "int"),
     "sales.shipment_row": (ShipmentRow, "Shipment row", "sales.read", None, "sales.shipment", "id", "int"),
     "sales.receipt_row": (ReceiptRow, "Receipt row", "sales.read", None, "sales.receipt", "id", "int"),
+    # sales37 (user 2026-12-01): the two trees (Hierarchical: a tree of one type, no parent=) and the online buyer.
+    "sales.customer_node": (CustomerNode, "Customer group", "sales.read", "sales.config", None, "id", "int"),
+    "sales.place": (Place, "Place", "sales.read", "sales.config", None, "id", "int"),
+    "sales.customer": (Customer, "Customer", "sales.customer.read", None, None, "id", "int"),
 }
 
 # Every Sales model that is not a record type, and why (F0.1c). A new model is a record type or is named here.
@@ -157,11 +162,11 @@ def test_a_permission_sales_does_not_know_is_caught():
 
 
 def test_sales_permissions_are_the_keys_identity_seeds():
-    """The list the guard checks against (identity migrations 0023_sales_perms, 0027_sales_settle).
+    """The list the guard checks against (identity migrations 0023_sales_perms, 0027_sales_settle, 0028_sales_customer_read).
     F0.2 replaces this with the permission provider and its drift test."""
     assert SALES_PERMISSIONS == frozenset({
         "sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage",
-        "sales.inventory.adjust", "sales.config", "sales.file.retry", "sales.settle"})
+        "sales.inventory.adjust", "sales.config", "sales.file.retry", "sales.settle", "sales.customer.read"})
 
 
 # Every state machine sits on a registered record (F4's Stateful will bind through the record type).

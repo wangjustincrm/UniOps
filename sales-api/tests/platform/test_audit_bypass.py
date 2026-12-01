@@ -25,6 +25,8 @@ ALLOWED = {
     ("platform/tree.py", "update", "model"): "a moved subtree's path and depth: derived bookkeeping; the moved node's "
                                              "parent_id goes through the ORM and is audited (tests/platform/test_tree.py)",
     ("platform/tree.py", "update", "t"): "rebuild_paths: path and depth written again from parent_id (derived bookkeeping)",
+    ("services/customer_tree.py", "update", "Order"): "an order's filing (customer group, place, buyer): derived "
+                                                      "bookkeeping, no audit row; a person's re-filing is audited",
 }
 
 

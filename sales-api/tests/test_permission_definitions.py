@@ -16,7 +16,7 @@ from app.platform.seeds import SEED_CONTRIBUTORS, seed_plan
 from app.services.features import DEFINITIONS as FEATURE_DEFINITIONS
 
 IDENTITY = Path(__file__).resolve().parents[2] / "identity-api" / "alembic" / "versions"
-SEED_FILES = ("0023_sales_perms.py", "0027_sales_settle.py")
+SEED_FILES = ("0023_sales_perms.py", "0027_sales_settle.py", "0028_sales_customer_read.py")
 
 
 def seeded_keys(sources: list[str]) -> dict[str, tuple[str, int]]:
@@ -41,7 +41,7 @@ def code_keys() -> dict[str, tuple[str, int]]:
 
 def test_the_code_s_keys_are_identity_s_seeded_keys():
     seeded = seeded_keys([(IDENTITY / f).read_text() for f in SEED_FILES])
-    assert len(seeded) == 8
+    assert len(seeded) == 9
     assert drift(code_keys(), seeded) == []
 
 
@@ -151,7 +151,8 @@ def test_sales_seeds_declare_its_permissions_record_types_and_settings():
     for i in plan:
         by_kind.setdefault(i.kind, []).append(i.key)
     assert by_kind["permission"] == ["sales.read", "sales.order.operate", "sales.file.retry", "sales.transfer.manage",
-                                     "sales.inventory.adjust", "sales.invoice.manage", "sales.config", "sales.settle"]
+                                     "sales.inventory.adjust", "sales.invoice.manage", "sales.config", "sales.settle",
+                                     "sales.customer.read"]
     assert "sales.order" in by_kind["record_type"] and "sales.lot" in by_kind["record_type"]
     assert any(k.startswith("feature.") for k in by_kind["setting"])
 

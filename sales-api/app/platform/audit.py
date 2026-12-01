@@ -10,6 +10,7 @@
   (`session.info["audit_reason"]`);
 - for a model without those columns that says so (`__audited_rows__`: which of create / update / delete, of any field), the same
   rows — a part such as a transfer's line; without "create", only what changes after the transaction that made it;
+- a model's `__audit_redacted__` fields (personal data) are recorded by name only: "[redacted]" in place of a value;
 - for any other model, writes an update row when one of its
   `__audited_fields__` changes — the fields a state machine registered with
   `bind` — so every status transition is audited, documents and ACKs too
@@ -92,8 +93,19 @@ def _columns(obj: Any) -> list[str]:
     return [a.key for a in inspect(obj).mapper.column_attrs]
 
 
+REDACTED = "[redacted]"
+
+
+def _redacted(obj: Any, values: dict[str, Any]) -> dict[str, Any]:
+    """A model's `__audit_redacted__` fields (personal data): the row says the field was set or changed, never to what.
+    A value that is None stays None (cleared is not personal). Every reader of the trail — the history, the audit
+    pages, a timeline — sees only this, as it is stored so."""
+    hidden = getattr(type(obj), "__audit_redacted__", ())
+    return {k: (REDACTED if k in hidden and v is not None else v) for k, v in values.items()}
+
+
 def _snapshot(obj: Any) -> dict[str, Any]:
-    return {k: jsonable(getattr(obj, k)) for k in _columns(obj) if k not in _BOOKKEEPING}
+    return _redacted(obj, {k: jsonable(getattr(obj, k)) for k in _columns(obj) if k not in _BOOKKEEPING})
 
 
 def _changes(obj: Any, only: frozenset[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -106,7 +118,7 @@ def _changes(obj: Any, only: frozenset[str] | None = None) -> tuple[dict[str, An
         if h.has_changes():
             before[k] = jsonable(h.deleted[0]) if h.deleted else None
             after[k] = jsonable(h.added[0]) if h.added else None
-    return before, after
+    return _redacted(obj, before), _redacted(obj, after)
 
 
 def changed_columns(obj: Any) -> set[str]:

@@ -32,12 +32,14 @@ from app.platform.clock import business_time_sql
 from app.platform.entities import Audited, Versioned
 from app.platform.parts import PartOf
 from app.platform.records import Record
+from app.platform.tree import Classified
 
 ORDER_NUMBER_SEQ = Sequence("sales_order_number_seq", start=1)  # P9 sets it above Zoho's highest
 
 
-class Order(Record, Audited, Versioned, Base, record_type="sales.order", label="Order",
-            read="sales.read", write="sales.order.operate"):
+class Order(Record, Classified, Audited, Versioned, Base, record_type="sales.order", label="Order",
+            read="sales.read", write="sales.order.operate",
+            classified={"customer": "customer_node_id", "place": "place_id"}):
     __tablename__ = "sales_orders"
     __table_args__ = (
         UniqueConstraint("partner_code", "source_order_id", name="uq_sales_orders_source"),
@@ -130,6 +132,17 @@ class Order(Record, Audited, Versioned, Base, record_type="sales.order", label="
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     settled_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     settled_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # sales37 (user 2026-12-01): who the customer is and where — filed under the customer tree and the geography tree,
+    # and the online buyer. Derived from the order (app/services/customer_tree.py) unless a person set them
+    # (classified_by "person": a re-derive leaves them).
+    customer_node_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_customer_nodes.id", ondelete="SET NULL", name="fk_sales_orders_customer_node"), nullable=True,
+        index=True)
+    place_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_places.id", ondelete="SET NULL", name="fk_sales_orders_place"), nullable=True, index=True)
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_customers.id", ondelete="SET NULL", name="fk_sales_orders_customer"), nullable=True, index=True)
+    classified_by: Mapped[str | None] = mapped_column(String(10), nullable=True)  # auto | person
 
     @property
     def ref(self) -> str:

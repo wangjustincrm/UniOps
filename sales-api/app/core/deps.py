@@ -126,6 +126,10 @@ uow_factory = UnitOfWorkFactory(
     AsyncSessionLocal, permissions=check_permission, audit=AuditTrail(AuditRecord),
 )
 
+from app.services.customer_tree import wire as wire_customer_tree  # noqa: E402 — after the factory it wires
+
+wire_customer_tree(uow_factory)  # every order written is filed under the customer and geography trees (sales37)
+
 
 def get_uow_factory() -> UnitOfWorkFactory:
     """The app's factory; tests override this with one bound to a *_test database."""

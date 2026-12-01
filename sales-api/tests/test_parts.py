@@ -26,7 +26,12 @@ NOT_PARTS = {
     ("OrderPayment", "order_id"): FOUND, ("OrderRefund", "order_id"): FOUND,
     ("OrderReturn", "order_id"): "recorded beside the order, once; record_return moves the order itself (a press once)",
     ("Receipt", "transfer_id"): FOUND, ("ShadowMatch", "order_id"): OWN_RECORD, ("Shipment", "order_id"): OWN_RECORD,
-    ("Transfer", "from_warehouse_id"): NAMES, ("Transfer", "to_warehouse_id"): NAMES}
+    ("Transfer", "from_warehouse_id"): NAMES, ("Transfer", "to_warehouse_id"): NAMES,
+    # sales37: an order's filing names nodes of the trees (derived, written apart: services/customer_tree.py); a tree
+    # node names its parent node, its partner and its city — each a record of its own.
+    ("Order", "customer_node_id"): NAMES, ("Order", "place_id"): NAMES, ("Order", "customer_id"): NAMES,
+    ("CustomerNode", "parent_id"): OWN_RECORD, ("CustomerNode", "partner_code"): NAMES, ("CustomerNode", "place_id"): NAMES,
+    ("Place", "parent_id"): OWN_RECORD}
 # Bulk SQL on a part, by hand, with the service stopped.
 KNOWN_BULK = {("scripts/start_orders_from.py", "ShipmentRow"), ("scripts/start_orders_from.py", "OrderLine"), ("scripts/start_orders_from.py", "TransferLine")}
 
