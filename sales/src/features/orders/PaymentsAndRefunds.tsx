@@ -19,6 +19,10 @@ const paymentColumns: ColumnDef<PaymentRead, unknown>[] = [
   { accessorKey: 'authorization', header: 'Authorization', cell: ({ row }) => row.original.authorization ?? '—' },
   { accessorKey: 'payment_id', header: 'Payment ID', cell: ({ row }) => (
     <Cluster as="span" inline gap={1} align="center">{row.original.payment_id ?? '—'}{row.original.test && <Badge variant="neutral">Test</Badge>}</Cluster>) },
+  // The real payment (item 41): the gateway's transaction, and the settlement it was paid out in — a link to its page.
+  // Only where the gateway's own key matched it; otherwise "—", never a guess.
+  { accessorKey: 'gateway_ref', header: 'Gateway transaction', cell: ({ row }) => row.original.gateway_ref ?? '—' },
+  colPaymentRead.recordLink('settlement_ref', 'Settlement', { ref: 'sales.gateway_settlement', key: '{settlement_id}' }),
 ]
 
 const refundColumns = (currency: string): ColumnDef<RefundRead, unknown>[] => [

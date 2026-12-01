@@ -127,6 +127,11 @@ export interface PaymentRead {
   payment_id: string | null
   error_code: string | null
   test: boolean
+  /** Its gateway transaction and the settlement it was paid out in, where the gateway's own key matched it (item 41);
+   *  a probable (amount-and-time) match, or none: null. */
+  gateway_ref?: string | null
+  settlement_id?: number | null
+  settlement_ref?: string | null
 }
 
 export interface RefundRead {

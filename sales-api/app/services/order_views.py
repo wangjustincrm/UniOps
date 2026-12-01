@@ -13,6 +13,7 @@ from sqlalchemy import and_, case, exists, func, or_, select
 from app.core.config import settings as app_settings
 from app.domain.address import address_flags
 from app.domain.carriers import tracking_url
+from app.domain.gateways import EXACT_MATCH_METHODS
 from app.domain.invoicing import CASE_UNIT, amount
 from app.domain.lifecycle import backordered, line_state, spread
 from app.domain.order_rules import (
@@ -52,6 +53,7 @@ from app.domain.status_help import next_step
 from app.models.config import Connection, DcRouting, Item, ItemUnit, Partner
 from app.models.customers import CustomerNode, Place
 from app.models.documents import Document, DocumentLink
+from app.models.gateways import GatewaySettlement, GatewayTransaction
 from app.models.invoices import Invoice, InvoiceLine
 from app.models.orders import WITH_FACTS, Order, OrderLine
 from app.models.payments import (
@@ -627,6 +629,16 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
             }))
         return out
 
+    async def _paid_out(self, payment_ids: list[int]) -> dict[int, dict]:
+        """Each payment's gateway transaction and settlement, where the gateway's own key matched it (item 41)."""
+        if not payment_ids:
+            return {}
+        t, st = GatewayTransaction, GatewaySettlement
+        rows = (await self.uow.session.execute(
+            select(t.payment_row_id, t.external_id, st.id, st.external_id).outerjoin(st, st.id == t.settlement_id)
+            .where(t.payment_row_id.in_(payment_ids), t.match_method.in_(EXACT_MATCH_METHODS)))).all()
+        return {pid: {"gateway_ref": ref, "settlement_id": sid, "settlement_ref": sref} for pid, ref, sid, sref in rows}
+
     async def _payments(self, order_id: int) -> dict:
         """The order's Shopify transactions and refunds (lines, adjustments), oldest first."""
         s = self.uow.session
@@ -639,7 +651,9 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
                                       .order_by(OrderRefundLine.id))).scalars()) if ids else []
         adjs = list((await s.execute(select(OrderRefundAdjustment).where(OrderRefundAdjustment.refund_id.in_(ids))
                                      .order_by(OrderRefundAdjustment.id))).scalars()) if ids else []
-        return {"payments": [PaymentRead.model_validate(p) for p in pays],
+        pays = list(pays)
+        paid_out = await self._paid_out([p.id for p in pays])
+        return {"payments": [PaymentRead.model_validate(p).model_copy(update=paid_out.get(p.id, {})) for p in pays],
                 "refunds": [RefundRead.model_validate(r).model_copy(update={
                     "lines": [RefundLineRead.model_validate(x) for x in lines if x.refund_id == r.id],
                     "adjustments": [RefundAdjustmentRead.model_validate(x) for x in adjs if x.refund_id == r.id]})

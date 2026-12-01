@@ -1,4 +1,4 @@
-import { Badge, Button, HelpTip, useOpenRecord } from '@/platform-ui'
+import { Badge, HelpTip } from '@/platform-ui'
 import type { OrderRead } from './ordersApi'
 
 // Payment (user 2026-11-23): beside the Status, whether the money came. Settled is a finance user's mark
@@ -19,14 +19,3 @@ export function PaymentBadge({ o }: { o: Pick<OrderRead, 'payment_status' | 'set
   )
 }
 
-/** The settlement that settled a Shopify order: opens it in Settlements. */
-export function SettlementLink({ o }: { o: Pick<OrderRead, 'auto_settlement_id' | 'auto_settlement_label'> }) {
-  const openRecord = useOpenRecord()
-  if (o.auto_settlement_id == null) return null
-  return (
-    <Button size="sm" variant="ghost" className="h-auto max-w-full px-0 text-left text-primary-700 underline-offset-2 hover:underline"
-      onClick={() => { openRecord('/settlements', o.auto_settlement_id!) }}>
-      {o.auto_settlement_label}
-    </Button>
-  )
-}

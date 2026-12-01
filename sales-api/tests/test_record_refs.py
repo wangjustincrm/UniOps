@@ -16,7 +16,8 @@ from tests.test_orders import env  # noqa: F401 — env is a fixture
 from tests.test_orders_api import NOBODY, READER, api  # noqa: F401 — api is a fixture
 
 # A field named like this names a record of that type: it declares the Ref, unless it is the list's own key.
-NAMED = {"sales.item": r"item_code", "sales.lot": r"lot", "sales.order": r"order_id|order_ref|order_number|parent_order_id"}
+NAMED = {"sales.item": r"item_code", "sales.lot": r"lot", "sales.order": r"order_id|order_ref|order_number|parent_order_id",
+         "sales.gateway_settlement": r"settlement_id|settlement_ref"}
 OWN_KEY = {("OrderService", "order_number"), ("ItemService", "item_code")}
 # The types to come with their pages (partner, invoice, transfer, document, …) are added to NAMED then.
 
@@ -24,7 +25,8 @@ OWN_KEY = {("OrderService", "order_number"), ("ItemService", "item_code")}
 def test_the_record_types_and_the_list_each_belongs_to():
     assert {t: s.__name__ for t, s in record_types().items()} == {
         "sales.order": "OrderService", "sales.item": "ItemService", "sales.lot": "LotService",
-        "sales.invoice": "InvoiceService", "sales.transfer": "TransferService", "sales.document": "DocumentService"}
+        "sales.invoice": "InvoiceService", "sales.transfer": "TransferService", "sales.document": "DocumentService",
+        "sales.gateway_settlement": "SettlementRowService"}
     assert read_permission_of("sales.item") == "sales.read"
 
 
@@ -33,7 +35,7 @@ def test_a_type_s_list_shows_that_type_s_model_and_reads_by_its_permission():
     list's read_permission is the type's read."""
     for name, svc in record_types().items():
         t = RECORD_TYPES.get(name)
-        assert (svc.repo_cls.model, svc.read_permission) == (t.model, t.read), name
+        assert (svc.repo_cls.record_model or svc.repo_cls.model, svc.read_permission) == (t.model, t.read), name
 
 
 # The client declares each record page once (app/records/recordPages.tsx: `declare({ type: '<record type>', … })`).
@@ -43,7 +45,7 @@ FRONT_TYPES = Path(__file__).resolve().parents[2] / "sales" / "src" / "app" / "r
 def front_record_types(source: str) -> set[str]:
     """The record types the client declares a page for (each `declare({ type: … })` in RECORD_PAGES)."""
     body = source.split("export const RECORD_PAGES = [", 1)[1].split("] as const", 1)[0]
-    return set(re.findall(r"declare\(\{\s*type: '([^']+)'", body))
+    return set(re.findall(r"declare\(\{\s*(?://[^\n]*\n\s*)*type: '([^']+)'", body))  # a comment line may come first
 
 
 def test_the_client_pages_are_the_record_types_with_a_list():
@@ -67,7 +69,7 @@ def test_every_record_the_client_names_is_a_record_type_with_a_page():
     plain text, so it fails here instead."""
     named = client_record_keys(FRONT)
     assert len(named) >= 7 and {t for _f, t in named} == {"sales.order", "sales.item", "sales.lot", "sales.invoice", "sales.transfer",
-                                                          "sales.document"}
+                                                          "sales.document", "sales.gateway_settlement"}
     assert [t for _f, t in named if t not in record_types()] == []
     assert RECORD_KEY.findall("<RefLink record={{ type: 'item', key: code }}>") == ["item"]  # the pattern bites
 

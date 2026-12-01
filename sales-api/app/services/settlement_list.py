@@ -2,6 +2,7 @@
 Read-only; sales.read to look."""
 from __future__ import annotations
 
+from app.models.gateways import GatewaySettlement
 from app.models.settlement_list import GATEWAY_NAMES, ISSUES, SettlementRow
 from app.platform.authorization import requires
 from app.platform.query import QuerySpec
@@ -23,6 +24,7 @@ def _gateway_by_month(gateway: str) -> Preset:
 
 class SettlementRowRepository(Repository[SettlementRow]):
     model = SettlementRow
+    record_model = GatewaySettlement  # each row is a gateway settlement, by its id
     # The gateway ("PayPal"), the batch / transfer id and the state ("In PayPal balance") by any part; the
     # settlement number exactly (user 2026-11-19: "I can not search for it").
     search_fields = ("batch_id", "gateway", "state")
@@ -72,6 +74,7 @@ class SettlementRowService(ReadOnlyService[SettlementRow, SettlementRowRead]):
     repo_cls = SettlementRowRepository
     read_schema = SettlementRowRead
     read_permission = READ
+    record_type = "sales.gateway_settlement"  # a page of its own (platform/record_types.py; the client declares it once)
     resource = Resource(path="/settlements", tags=("settlements",),
                         files=(RecordFile("report/settlements.pdf", "report_pdf", over="list"), RecordFile("statement.pdf", "statement_pdf")))
 

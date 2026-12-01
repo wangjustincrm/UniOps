@@ -33,8 +33,9 @@ export function paymentColumns(): ColumnDef<PaymentRowRead, unknown>[] {
     col.text('financial_status', 'Order financial status'),
     col.status('issue', 'Issue', { tone: issueTone }),
     withHelp(col.date('settled_date', 'Settlement date'), 'term:Settlement'),
-    col.reference('settlement_id', 'Settlement no.'),
-    col.reference('settlement_ref', 'Batch / transfer ID'),
+    // The settlement it was paid out in (item 41): a link to its page (/meta refs), so plain text (no copy chip in a link).
+    col.text('settlement_id', 'Settlement no.'),
+    col.text('settlement_ref', 'Batch / transfer ID'),
     withHelp(col.status('match_method', 'Matched by', { tone: matchTone }), 'term:Matched by'),
     col.datetime('settled_at', 'Settled'),
     col.text('gateway_status', 'Gateway status'),

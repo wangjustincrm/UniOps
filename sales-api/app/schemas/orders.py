@@ -287,6 +287,11 @@ class PaymentRead(BaseModel):
     payment_id: str | None
     error_code: str | None
     test: bool
+    # Its gateway transaction and the settlement it was paid out in, where the gateway's own key matched it (item 41):
+    # never a probable (amount-and-time) match; none: null.
+    gateway_ref: str | None = None
+    settlement_id: int | None = None
+    settlement_ref: str | None = None
 
 
 class RefundLineRead(BaseModel):

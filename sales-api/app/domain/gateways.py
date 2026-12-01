@@ -16,6 +16,9 @@ TX_KINDS = ("sale", "refund", "void", "other")
 # How a gateway transaction was found to be a Shopify payment, strongest first. AMOUNT_TIME is a
 # probable match only (same amount, same kind, within minutes, the only candidate).
 MATCH_METHODS = ("TRANSACTION_ID", "SHOPIFY_PAYMENT_ID", "ORDER_NUMBER", "AMOUNT_TIME")
+# A match by a key the gateway gives (its id, Shopify's payment id, the order number): an order's payment may name its
+# gateway transaction and settlement (item 41). AMOUNT_TIME is probable only: never named, never linked.
+EXACT_MATCH_METHODS = ("TRANSACTION_ID", "SHOPIFY_PAYMENT_ID", "ORDER_NUMBER")
 PROBABLE = frozenset({"AMOUNT_TIME"})
 
 # Authorize.Net: money taken from the card / given back, once settled.

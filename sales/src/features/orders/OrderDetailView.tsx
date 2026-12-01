@@ -2,11 +2,11 @@ import { readMoved } from '@/features/common/moved'
 import { useContext, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Badge, ConfirmAction, useRecordActionItems, type BarItem, Hint, RecordSheet, RecordSheetHostContext, formatDate, formatMoney, queryKeys, type RecordFact, type RecordTab, compareRecord, useFileViewer, useOpenRecord, useRefresh, useRecord, Stack, Cluster,
+  Badge, ConfirmAction, RefLink, useRecordActionItems, type BarItem, Hint, RecordSheet, RecordSheetHostContext, formatDate, formatMoney, queryKeys, type RecordFact, type RecordTab, compareRecord, useFileViewer, useOpenRecord, useRefresh, useRecord, Stack, Cluster,
 } from '@/platform-ui'
 import { SOURCE_LABEL, downloadPacket, fetchOrder, poPdf, ordersClient, reorderOrder, type OrderRead } from './ordersApi'
 import { useOrderHoldItems } from './orderHoldItems'
-import { PaymentBadge, SettlementLink } from './OrderPayment'
+import { PaymentBadge } from './OrderPayment'
 import { ORDER_ACTIONS, ORDER_ACTION_HOST } from './orderActions'
 import { settledFacts } from './orderPaymentFacts'
 import { DetailHelp, NextStep, OrderStatusBadge } from './OrderStatusCells'
@@ -129,7 +129,9 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
     { label: 'Requested delivery', value: d.requested_delivery_date ? formatDate(d.requested_delivery_date) : '—' },
     ...(d.manual_reason ? [{ label: 'Reason', value: d.manual_reason, help: 'term:Reason' as const }] : []),
     ...(d.parent_reference ? [{ label: 'Reorder of', value: d.parent_reference }] : []),
-    ...settledFacts(d, <SettlementLink o={d} />),
+    // The settlement that settled it (item 41): a link to its page, as every reference.
+    ...settledFacts(d, d.auto_settlement_id != null
+      ? <RefLink record={{ type: 'sales.gateway_settlement', key: d.auto_settlement_id }}>{d.auto_settlement_label}</RefLink> : null),
   ]
 
   // The action bar (actionBar.ts): every action of the order's state, declared once; the bar shows at most two.

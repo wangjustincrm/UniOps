@@ -8,7 +8,6 @@ const ALLOWED: Record<string, string> = {
   'features/health/HealthPage.tsx': 'Connections are a CrudPage whose record view is its edit form: no record page yet',
   'features/health/SchedulerSection.tsx': 'Connections are a CrudPage whose record view is its edit form: no record page yet',
   'features/orders/OrderDetailView.tsx': 'Reorder is an action: it opens the order it just made, not a reference',
-  'features/orders/OrderPayment.tsx': 'the settlement gets its record page in step D (item 41), then this becomes a link',
 }
 
 const sources = import.meta.glob<string>(['../../features/**/*.{ts,tsx}', '../**/*.{ts,tsx}', '../../components/**/*.{ts,tsx}', '!../../**/*.test.{ts,tsx}'],

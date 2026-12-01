@@ -51,6 +51,8 @@ function answer(url) {
   if (p.endsWith('/meta')) return META[p.slice(0, -5)] ?? { version: 1, fields: [], views: [] }
   if (p.endsWith('/count')) return { total: 30 }
   if (p === 'orders') return { items: F.orders, total: F.orders.length }
+  if (p === 'payments') return { items: F.payments, total: F.payments.length, totals: F.totalsOf(F.payments) }
+  if (p === 'settlements') return { items: [F.settlement], total: 1 }
   const order = p.match(/^orders\/(\d+)$/)
   if (order) return F.orderDetail(Number(order[1]))
   if (p === 'config/items') {
@@ -189,6 +191,20 @@ async function run(name, viewport) {
     check(!(await tabTitles()).includes('ITEM-1'), `Back closed the item's tab (${(await tabTitles()).join(' | ')})`)
   })
 
+  if (!phone) await step('a payment\'s settlement is a link: its own tab, and Back to Payments (item 41)', async () => {
+    await page.goto(`${BASE}/payments`, { waitUntil: 'networkidle' })
+    const link = page.locator('table tbody a[href="/settlements/9"]').first()
+    await link.waitFor({ timeout: 10000 })
+    await link.click()
+    await page.waitForURL(/\/settlements\/9$/, { timeout: 5000 })
+    const settlement = shown().getByRole('region', { name: 'Settlement 9' })
+    await settlement.waitFor({ timeout: 10000 })
+    check((await tabTitles()).some((t) => t.includes('Settlement 9')), `${name}: the settlement has its own tab`)
+    await shot('settlement-tab')
+    await shown().getByRole('link', { name: '← Back to Payments' }).click()
+    await page.waitForURL(/\/payments$/, { timeout: 5000 })
+    check(!(await tabTitles()).some((t) => t.includes('Settlement 9')), `${name}: Back closed the settlement's tab`)
+  })
   await step('right click on a link: Open, Open in a new browser tab, Copy link', async () => {
     await page.goto(`${BASE}/orders/30`, { waitUntil: 'networkidle' })
     await shown().getByRole('tab', { name: /^Lines/ }).click()

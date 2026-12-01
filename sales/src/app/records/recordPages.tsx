@@ -15,6 +15,8 @@ import { transfersClient } from '@/features/transfers/transfersApi'
 import { TransferSheet } from '@/features/transfers/TransferSheet'
 import { documentsClient } from '@/features/operations/operationsApi'
 import { DocumentSheet } from '@/features/operations/DocumentsPage'
+import { settlementsClient } from '@/features/settlements/settlementsApi'
+import { SettlementDetail } from '@/features/settlements/SettlementsPage'
 import LotRecordPage from './LotRecordPage'
 import { RecordRoute } from './RecordRoute'
 
@@ -108,6 +110,12 @@ export const RECORD_PAGES = [
     type: 'sales.document', noun: 'Document', path: '/documents/:id', icon: 'FileText', list: { path: '/documents', title: 'Documents' },
     tabTitle: (id) => `Document #${id}`,
     view: sheetOf(byListField(documentsClient, 'id'), (d) => d.remote_name ?? `Document #${d.id}`, (d) => <DocumentSheet d={d} />, (id) => `Document #${id}`),
+  }),
+  declare({
+    // A deposit a gateway paid out (item 41): its figures and its payments, in its own tab.
+    type: 'sales.gateway_settlement', noun: 'Settlement', path: '/settlements/:id', icon: 'Landmark', list: { path: '/settlements', title: 'Settlements' },
+    tabTitle: (id) => `Settlement ${id}`,
+    view: sheetOf(byListField(settlementsClient, 'id'), (s) => `Settlement ${s.id}`, (s) => <SettlementDetail s={s} />, (id) => `Settlement ${id}`),
   }),
 ] as const
 

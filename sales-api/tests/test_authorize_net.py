@@ -281,12 +281,32 @@ async def test_a_pass_reads_batches_matches_payments_and_feeds_both_lists(env): 
     async with env.factory(OP) as u:
         grouped = await PaymentRowRepository(u).list(QuerySpec(filters=[parse_filter("settlement_ref:eq:901")], page_size=50))
     assert sorted(x.gateway_ref for x in grouped.items) == ["60001", "60002", "60003", "60005"]
+    # the payments' settlement links to its page (item 41)
+    assert {f["name"]: (f.get("ref") or {}).get("type") for f in PaymentRowRepository.field_meta()
+            if f["name"] in ("settlement_id", "settlement_ref")} == {"settlement_id": "sales.gateway_settlement",
+                                                                      "settlement_ref": "sales.gateway_settlement"}
+
+    # an order's payments name their gateway transaction and settlement — by the gateway's own key only (item 41):
+    # TRANSACTION_ID, SHOPIFY_PAYMENT_ID, ORDER_NUMBER; the probable (AMOUNT_TIME) refund names neither.
+    from app.services.order_views import OrderService
+    sid = {x["external_id"]: x["id"] for x in await env.q("SELECT id, external_id FROM sales_gateway_settlements")}
+    named = {}
+    async with env.factory(OP) as u:
+        for (oid,) in [(x["order_id"],) for x in await env.q("SELECT DISTINCT order_id FROM sales_order_payments")]:
+            for p in (await OrderService(u)._payments(oid))["payments"]:
+                named[p.shopify_id] = (p.gateway_ref, p.settlement_ref, p.settlement_id)
+    assert named[101] == ("60001", "901", sid["901"]) and named[201] == ("60002", "901", sid["901"])
+    assert named[301] == ("60003", "901", sid["901"])
+    assert named[302] == (None, None, None)            # matched by amount and time only: never named, never linked
+    assert named[401] == (None, None, None)            # never settled by the gateway
 
     # the Settlements list
     async with env.factory(OP) as u:
         rows = {x.batch_id: x for x in (await SettlementRowRepository(u).list(QuerySpec(page_size=50))).items}
         meta = await SettlementRowService(u).meta()
     b = rows["901"]
+    # A settlement's row IS its gateway settlement (SettlementRowRepository.record_model): the same id (its page's key).
+    assert {r.batch_id: r.id for r in rows.values()} == {k: v for k, v in sid.items() if k in rows}
     assert (b.sales_amount, b.net_amount, b.matched_net, b.difference, b.unmatched_count, b.declined_count, b.issue) == (
         Decimal("340.00"), Decimal("340.00"), Decimal("300.00"), Decimal("40.00"), 1, 1, "Unmatched transactions")
     assert (rows["902"].net_amount, rows["902"].matched_net, rows["902"].probable_count, rows["902"].issue) == (

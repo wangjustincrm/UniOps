@@ -72,6 +72,9 @@ class Repository(Generic[T]):
     list_fields: ClassVar[tuple[str, ...]] = ()
     # In the read schema but never offered to a client as a column or a field (/meta).
     meta_hidden: ClassVar[tuple[str, ...]] = ()
+    # A read model whose rows ARE another model's records, by the same key (a settlement's figures over its batch): the
+    # record type its list shows is that model's (platform/record_types.py; the guard compares it). Unset: `model`.
+    record_model: ClassVar[type | None] = None
     # A field a client shows that is neither sorted nor filtered by: on purpose, and why (field -> reason).
     display_only: ClassVar[Mapping[str, str]] = {}
     labels: ClassVar[Mapping[str, str]] = {}

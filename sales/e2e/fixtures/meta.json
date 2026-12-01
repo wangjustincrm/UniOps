@@ -2690,7 +2690,11 @@
      "not_null"
     ],
     "in_row": true,
-    "group": "Other"
+    "group": "Other",
+    "ref": {
+     "type": "sales.gateway_settlement",
+     "key": "settlement_id"
+    }
    },
    {
     "name": "settlement_ref",
@@ -2713,7 +2717,11 @@
      "not_null"
     ],
     "in_row": true,
-    "group": "Other"
+    "group": "Other",
+    "ref": {
+     "type": "sales.gateway_settlement",
+     "key": "settlement_id"
+    }
    },
    {
     "name": "settled_at",
@@ -3020,6 +3028,9 @@
    }
   ],
   "refs": {
+   "sales.gateway_settlement": {
+    "readable": true
+   },
    "sales.order": {
     "readable": true
    }

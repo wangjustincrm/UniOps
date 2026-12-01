@@ -7,12 +7,13 @@ import { settlementPdf, settlementsClient, settlementsReportPdf, type Settlement
 import { hiddenSettlementColumns, settlementColumns } from './settlementsColumns'
 
 /** One deposit: its figures, and the payments in it (the Payments list, kept to this batch). */
-function SettlementDetail({ s }: { s: SettlementRowRead }) {
+export function SettlementDetail({ s }: { s: SettlementRowRead }) {
   const columns = useMemo(() => paymentColumns(), [])
   const money = (v: string | null) => (v == null ? '—' : formatMoney(v, s.currency))
   return (
     <RecordSheet
       title={`Settlement ${s.id}`}
+      record={{ type: 'sales.gateway_settlement', key: s.id }}
       subtitle={s.transfer_amount != null ? `${s.gateway} · transfer ${s.batch_id} · ${formatDateTime(s.settled_at)}`
         : s.state === 'In PayPal balance' ? `${s.gateway} · in the balance, not transferred yet · last ${formatDateTime(s.settled_at)}`
           : `${s.gateway} · Batch ID ${s.batch_id} · settled ${formatDateTime(s.settled_at)}`}

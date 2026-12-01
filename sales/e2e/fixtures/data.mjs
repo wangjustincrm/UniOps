@@ -47,8 +47,16 @@ export const payments = weeks.flatMap((w, wi) => [0, 1, 2, 3].map((i) => {
     processed_week: w, processed_month: '2026-11-01', method: 'PayPal', gateway: 'paypal', kind: refund ? 'refund' : 'sale', status: 'success',
     amount: amt, currency: 'CAD', sales_amount: refund ? '0.00' : amt, refund_amount: refund ? amt : '0.00', net_amount: refund ? `-${amt}` : amt,
     gateway_ref: `PP-${1000 + id}`, shopify_payment_id: `${7000 + id}`, order_source: 'web', financial_status: 'paid', order_cancelled: false,
-    issue: null, discount: '0.00', shipping: '0.00', order_total: amt, test: false }
+    issue: null, discount: '0.00', shipping: '0.00', order_total: amt, test: false,
+    // the settlement (deposit) it was paid out in (item 41)
+    settlement_id: 9, settlement_ref: 'PP-SETTLE-9', settled_at: `${w}T23:00:00Z`, settled_date: w }
 }))
+/** The settlement those payments were paid out in (its page, item 41). */
+export const settlement = { id: 9, connection_id: 1, gateway: 'PayPal', batch_id: 'PP-SETTLE-9', settled_at: '2026-11-09T23:00:00Z',
+  settled_date: '2026-11-09', state: null, payment_method: null, currency: 'CAD', sales_amount: '200.00', sales_count: 6, refund_amount: '20.00',
+  refund_count: 2, fee_amount: null, net_amount: '180.00', declined_count: 0, voided_count: 0, chargeback_amount: '0.00', chargeback_count: 0,
+  returned_amount: '0.00', returned_count: 0, other_count: 0, pending_count: 0, transaction_count: 8, matched_net: '180.00', difference: '0.00',
+  transfer_amount: null, carried_amount: null, notes: null, unmatched_count: 0, probable_count: 0, transactions_read_at: null, issue: null }
 const sum = (rows, f) => rows.reduce((a, r) => a + Number(r[f]), 0).toFixed(2)
 export const totalsOf = (rows) => [{ currency: 'CAD', count: rows.length,
   sums: { sales_amount: sum(rows, 'sales_amount'), refund_amount: sum(rows, 'refund_amount'), net_amount: sum(rows, 'net_amount') } }]

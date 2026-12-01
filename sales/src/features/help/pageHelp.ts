@@ -58,13 +58,13 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
     title: 'Payments',
     body: 'Every payment and refund of the orders, by method, week or month, and the exceptions.',
     about: { title: 'Where these come from', text: 'Every payment and refund transaction Shopify has for an order, read-only. Sales, Refunds and Net count successful transactions only. With an Authorize.Net connection, each Authorize.Net payment also shows the batch it was settled in and its Authorize.Net transaction ID, read from Authorize.Net and matched to the Shopify payment. A settled Authorize.Net transaction that is no Shopify payment is a row of its own (Exceptions).' },
-    tasks: ['Choose a view: a method, by week or month, the exceptions.', 'Open the order of a payment.'],
+    tasks: ['Choose a view: a method, by week or month, the exceptions.', 'Open the order of a payment.', 'Open the settlement a payment was paid out in (its Settlement no. or Batch).'],
   },
   'page:settlements': {
     title: 'Settlements',
     body: 'Each deposit a payment provider paid to the bank, with the payments in it.',
     about: { title: 'Where these come from', text: 'Each deposit a payment provider paid to the bank, read from the provider. Authorize.Net: one settled batch, about one a day; it reports no fees per deposit (it bills them monthly). PayPal: one transfer to the bank, with everything since the previous one; Net is after PayPal\'s fees, and what has not been transferred yet is the "In PayPal balance" row. Matched in Shopify adds up the Shopify payments matched to the deposit\'s transactions. Chargebacks and returned items are shown on their own, not in Net.' },
-    tasks: ['Open a deposit to see its payments.', 'Print the report of the list as it is filtered.'],
+    tasks: ['Open a deposit to see its payments.', 'Open a deposit in its own tab (Open in its tab, or a link to it from a payment or an order).', 'Print the report of the list as it is filtered.'],
   },
   'page:health': {
     title: 'Health',
