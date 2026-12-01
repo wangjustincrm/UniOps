@@ -503,6 +503,7 @@ export function DataTable<T>({
                         help={headerAddon ? undefined : h.column.columnDef.meta?.help}
                         width={widthOf(h.column.id)}
                         narrow={width !== null && width > 0 && width < NARROW_TABLE}
+                        least={h.column.id.startsWith('__') ? 0 : undefined}  // the checkbox and ⋯ columns: as narrow as they are
                         resize={onWidthsChange && !h.column.id.startsWith('__') ? {  // not the selection or actions column
                           draft: (px) => setDraft(px === null ? null : { id: h.column.id, px }),
                           commit: (px) => onWidthsChange(withWidth(widths, h.column.id, px)),
@@ -604,7 +605,8 @@ export function DataTable<T>({
                 <tr>
                   {leadCell && <td className={cn(LEAD, freezeLead && 'sticky left-0 bg-neutral-50')} />}
                   {footer.map((f, i) => <td key={i} style={frozenStyle(i)}
-                    className={cn(cellPad, 'text-neutral-800', frozenAt(i) && cn('sticky bg-neutral-50', edgeAt(i) && FROZEN_EDGE))}>{f}</td>)}
+                    // The first cell above the others: what it says (Total · N rows) may lie across the next cells.
+                    className={cn(cellPad, 'relative text-neutral-800', i === 0 && 'z-[2]', frozenAt(i) && cn('sticky bg-neutral-50', edgeAt(i) && FROZEN_EDGE))}>{f}</td>)}
                 </tr>
               </tfoot>
             )}

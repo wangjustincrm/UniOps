@@ -212,6 +212,14 @@ describe('column headers', () => {
     expect(expanded('Code')).toBeNull()
   })
 
+  it("the table's own columns (a row's checkbox, its ⋯) have no least width: only as wide as what they hold", () => {
+    const cols: ColumnDef<Row, unknown>[] = [{ id: '__select', header: () => <input type="checkbox" aria-label="all" /> }, ...columns]
+    const { container } = render(<DataTable<Row> ariaLabel="Sel" columns={cols} rows={rows} rowKey={(r) => r.id} widths={{}} onWidthsChange={() => {}} />)
+    const least = (col: string) => container.querySelector(`thead th[data-col="${col}"]`)!.firstElementChild  // the least-width spacer
+    expect(least('__select')).toHaveStyle({ width: '0px' })
+    expect(least('code')).toHaveStyle({ width: '60px' })                          // a column of data: 60 px at least
+  })
+
   it('a table that keeps no widths has a plain divider, no resize edge', () => {
     render(<DataTable<Row> ariaLabel="Plain" columns={columns} rows={rows} rowKey={(r) => r.id} />)
     expect(screen.queryByRole('separator')).toBeNull()

@@ -376,7 +376,14 @@ function QueryTableView<T>({
           {totals.filter((t) => id in t.sums).map((t) => <span key={t.currency ?? ''}>{formatSum(t.sums[id], t.currency)}</span>)}
         </span>
       }
-      return i === 0 ? <span className="whitespace-nowrap text-neutral-600">Total · {rowsCounted} {rowsCounted === 1 ? 'row' : 'rows'}</span> : null
+      if (i !== 0) return null
+      const label = `Total · ${rowsCounted} ${rowsCounted === 1 ? 'row' : 'rows'}`
+      // The first cell is often the row's checkbox column: the label lies across it and the next cell, on one line,
+      // and never widens it — unless the next column has a total of its own (then it stays in its cell).
+      const next = visible[1] ? columnId(visible[1]) : undefined
+      return next !== undefined && summed.includes(next)
+        ? <span className="whitespace-nowrap text-neutral-600">{label}</span>
+        : <span data-total-label className="absolute left-3 top-1/2 z-[3] -translate-y-1/2 whitespace-nowrap bg-neutral-50 pr-2 text-neutral-600">{label}</span>
     })
     : undefined
 

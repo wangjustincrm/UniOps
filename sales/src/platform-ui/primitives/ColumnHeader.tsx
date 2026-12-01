@@ -53,12 +53,15 @@ export interface ColumnHeaderProps {
   cell?: ThHTMLAttributes<HTMLTableCellElement> & Record<`data-${string}`, string | boolean | undefined>
   /** The table's box is narrow (under 1024 px): a name with no set width may take two lines, never cut. */
   narrow?: boolean
+  /** Its least width at rest (default MIN_WIDTH); 0 for the table's own columns (a row's checkbox, its ⋯), as narrow
+   *  as what they hold. */
+  least?: number
 }
 
 const sortName = (label: string, dir: SortDir) =>
   dir === 'asc' ? `Sort ${label} descending` : dir === 'desc' ? `Clear the sort on ${label}` : `Sort ${label} ascending`
 
-export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, width, resize, cell, narrow = false }: ColumnHeaderProps) {
+export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, width, resize, cell, narrow = false, least = MIN_WIDTH }: ColumnHeaderProps) {
   const cellRef = useRef<HTMLTableCellElement>(null)
   const nameRef = useRef<HTMLButtonElement>(null)
   const strip = useRef<HTMLSpanElement>(null)
@@ -298,7 +301,7 @@ export function ColumnHeader({ id, name, label, marks, sort, tools, help, grip, 
     // Expanded: the cell above its neighbours (its content lies over them), a frozen one too.
     <th {...cell} className={cn(cell?.className, ex && 'z-[4]')} ref={cellRef} {...live} onKeyDown={onKeyDown}>
       {/* The column's least width (or the one a person set). */}
-      <span aria-hidden data-column-width={width ?? undefined} className="block h-0" style={{ width: width ?? MIN_WIDTH }} />
+      <span aria-hidden data-column-width={width ?? undefined} className="block h-0" style={{ width: width ?? least }} />
       {/* Expanded: what the name gave the column at rest, held (hidden) while it lies over the neighbours, so the
           table lays every column out as before. */}
       {ex && (
