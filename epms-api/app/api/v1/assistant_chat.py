@@ -1802,18 +1802,40 @@ async def _answer_account_balance(port, body, planned, actor, year) -> dict:
             "kind": "denied", "query": None, "sources": None,
         }
     payload = {"question": body.message, "kind": "budget_account_balance", **result}
+    worked = answer_facts.budget_balance_sentences(result, body.message)
+    if worked:
+        payload["from_code"] = {"budget_sums": worked[0]}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
+    text = told["text"]
+    if worked:
+        # The sums by code, first (AST-055); the narrator's own percentages go.
+        text = answer_facts.with_budget_sentences(text, worked[0], worked[1], body.message, worked[2])
     return {
-        "answer": told["text"], "kind": "budget_variance", "query": None,
+        "answer": text, "kind": "budget_variance", "query": None,
         "budget_variance": result,
         "sources": {"entity": "budget balance (cost centre × account)",
                     "row_count": 1 if result.get("found") else 0,
                     "complete": "balance_unavailable" not in result},
     }
+
+
+def _percent_values(data) -> list:
+    """Every percentage a service result gives (keys with "pct"), at any depth."""
+    out = []
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if "pct" in str(k) and isinstance(v, (str, int, float)) and v not in ("", None):
+                out.append(v)
+            else:
+                out.extend(_percent_values(v))
+    elif isinstance(data, list):
+        for v in data:
+            out.extend(_percent_values(v))
+    return out
 
 
 async def _answer_budget_variance(port, body, planned, actor) -> dict:
@@ -1844,9 +1866,12 @@ async def _answer_budget_variance(port, body, planned, actor) -> dict:
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
+    # Only the budget service's own percentages (AST-055): one the narrator worked out goes.
+    text = rule_verdicts.without_sentences(
+        told["text"], answer_facts._other_percents(_percent_values(result)))
 
     return {
-        "answer": told["text"], "kind": "budget_variance", "query": None,
+        "answer": text, "kind": "budget_variance", "query": None,
         "budget_variance": result,
         "sources": {
             "entity": "budget_plan_line + journal_voucher_line",

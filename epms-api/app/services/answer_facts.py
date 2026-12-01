@@ -1726,8 +1726,8 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
     return None
 
 
-__all__ = ["supplement", "with_year_on_year", "with_two_periods",
-           "with_spend_from_orders", "with_due_period_only",
+__all__ = ["supplement", "with_year_on_year", "with_two_periods", "budget_balance_sentences", "with_budget_sentences",
+           "extra_amount", "with_spend_from_orders", "with_due_period_only",
            "payment_facts", "payment_sentences",
            "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
            "without_restated", "without_opinions", "asks", "doc_numbers",
@@ -1735,3 +1735,129 @@ __all__ = ["supplement", "with_year_on_year", "with_two_periods",
            "receipt_lines_facts", "po_match_facts", "agreement_ceiling_facts", "part_facts",
            "prepayment_cap_facts", "paid_pa_invoices_facts", "how_placed_facts",
            "payments_facts", "invoice_requester_facts"]
+
+
+# ── Budget: used share and what an extra amount leaves (AST-055) ─────────────
+#
+# "预算再加 1 万够不够" (production, 2026-11-13): no budget was read; the 10,000 was
+# added to the PR's amount and the reply said "not enough". The balance comes from
+# the budget service (the PR form's widget); the sums are done here.
+
+_EXTRA = re.compile(
+    # A Chinese numeral only with 万 / 千: "再加一个成本中心" adds no money.
+    r"(?:再|多|追加|增加|加上?|补)\s*(?:CAD\s*|\$\s*)?(?:(\d[\d,]*(?:\.\d+)?)\s*(万|千|k|K)?"
+    r"|([一二两三四五六七八九十])\s*(万|千))"
+    r"|(?:\badd(?:ed|ing)?|\banother|\bextra|\bmore|\bincrease(?:d)?\s+by|\btop(?:ped)?\s+up\s+(?:by|with))"
+    r"\s*(?:CAD\s*|\$\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?", re.I)
+_ZH_NUMBER = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+# Below this it is a count ("another 5 POs"), not an amount added to a budget.
+_LEAST_EXTRA = Decimal(100)
+
+
+def extra_amount(message: str) -> Decimal | None:
+    """The amount a what-if adds to the budget ("再加 1 万", "add another 5k"), or None."""
+    for m in _EXTRA.finditer(message or ""):
+        if m.group(1):
+            value, unit = calc.number(m.group(1).replace(",", "")), m.group(2)
+        elif m.group(3):
+            value, unit = Decimal(_ZH_NUMBER[m.group(3)]), m.group(4)
+        else:
+            value, unit = calc.number(m.group(5).replace(",", "")), m.group(6)
+        value *= {"万": 10000, "千": 1000, "k": 1000, "thousand": 1000}.get((unit or "").lower(), 1)
+        if value >= _LEAST_EXTRA:
+            return value
+    return None
+
+
+def budget_balance_sentences(result: dict, message: str) -> tuple[str, str, list[str]] | None:
+    """(English, Chinese, the percentages they give) for one cost centre × account."""
+    if not result.get("found") or result.get("balance_unavailable") or result.get("annual_budget") is None:
+        return None
+    cur = result.get("currency") or "CAD"
+    b, c, a = (result.get(k) for k in ("annual_budget", "committed", "actual_spent"))
+    available = calc.number(b) - calc.number(c) - calc.number(a)
+    m = calc.money
+    used = calc.percent(calc.number(c) + calc.number(a), b)
+    where = f"{result.get('cost_center_code') or result.get('cost_center_name')} / {result.get('account_code')}"
+    en = (f"{where}, FY{result.get('fiscal_year')} ({cur}): available = annual budget {m(b)} − committed "
+          f"{m(c)} − actual {m(a)} = {m(available)}.")
+    zh = (f"{where}，{result.get('fiscal_year')} 财年（{cur}）：可用 = 年度预算 {m(b)} − 已承诺 {m(c)} − "
+          f"已发生 {m(a)} = {m(available)}。")
+    if used is None:
+        en += " The annual budget is 0, so no share used can be given."
+        zh += "年度预算为 0，无法计算使用率。"
+    else:
+        en += f" Used = ({m(c)} + {m(a)}) ÷ {m(b)} = {used}%."
+        zh += f"使用率 = （{m(c)} + {m(a)}）÷ {m(b)} = {used}%。"
+    extra = extra_amount(message)
+    if extra is not None:
+        after = available + extra
+        en += f" With another {cur} {m(extra)}: {m(available)} + {m(extra)} = {m(after)} available."
+        zh += f"如再追加 {cur} {m(extra)}：可用 = {m(available)} + {m(extra)} = {m(after)}。"
+    return en, zh, [str(used)] if used is not None else []
+
+
+def with_budget_sentences(text: str, english: str, chinese: str, message: str, percents) -> str:
+    """The budget figures worked out by code first, and the narrator's own percentages
+    (its arithmetic) taken out of its reply."""
+    from app.services import rule_verdicts
+
+    said = chinese if reply_language.detect(message) == "Chinese (Simplified)" else english
+    rest = rule_verdicts.without_sentences(text or "", _other_percents(percents))
+    rest = without_restated(rest, (english, chinese))
+    return f"{said}\n\n{rest}".strip()
+
+
+# ── A document's tax is the one it records (AST-055) ─────────────────────────
+#
+# PA-20261111-0004 (a Purolator freight PA, production 2026-11-13): the model took
+# the subtotal × 13 % = 32.66 and said the system's tax was "17.32 short". A PA's tax
+# is on its lines only and, with invoices linked, is the invoices' own tax (rule card
+# pa_tax); a freight PA's comes from the courier invoice. So the tax said is the one
+# the document records, and a sentence recomputing it or calling it wrong goes.
+
+_TAX_ASKED = re.compile(r"税|\btax|\bhst\b|\bgst\b|\bpst\b", re.I)
+_TAX_DOCUMENTS = ("purchase_order", "payment_application", "invoice", "vendor_credit", "agreement_receipt")
+_TAX_REDONE = [
+    r"税[^。；;\n]{0,16}(少了|多了|少算|多算|算错|错了|错误|不对|不正确|有误|应为|应该是|应当是|偏低|偏高|不足)",
+    r"(少了|多了|少算|多算|差了)\s*(CAD|USD)?\s*\d[\d,.]*[^。；;\n]{0,8}税",
+    r"(×|x|\*|乘以|乘)\s*\d{1,2}(\.\d+)?\s*[%％]",
+    r"\d{1,2}(\.\d+)?\s*[%％]\s*(的)?(税|HST|GST)",
+    r"\btax\b[^.\n]{0,40}\b(short|too low|too high|wrong|incorrect|should (?:be|have been)|understated|"
+    r"overstated|undercharged|overcharged|miscalculated|missing)\b",
+    r"\b(?:short|under|over)[- ]?(?:charged|stated)\b[^.\n]{0,30}\btax\b",
+    r"\b\d{1,2}(?:\.\d+)?\s*%\s*(?:of|on|×|x|times)\b"]
+_TAX_SAID = 10
+
+
+def _document_tax(port, message, query, result) -> None:
+    if not _TAX_ASKED.search(message or "") or result.get("entity") not in _TAX_DOCUMENTS:
+        return
+    rows = [r for r in result.get("rows") or [] if "tax_amount" in r]
+    if not rows or query.get("group_by"):
+        return
+    en, zh = [], []
+    for r in rows[:_TAX_SAID]:
+        name = r.get("number") or r.get("internal_ref") or r.get("credit_number") or r.get("receipt_number")
+        if not name:
+            continue
+        cur = r.get("currency") or ""
+        figure = f"{cur} {calc.money(r['tax_amount'])}".strip() if r.get("tax_amount") is not None else None
+        en.append(f"{name}: {figure}" if figure else f"{name}: no tax recorded")
+        zh.append(f"{name}：{figure}" if figure else f"{name}：未记录税额")
+    if not en:
+        return
+    pa = result.get("entity") == "payment_application"
+    _say(result, "document_tax",
+         "Tax as the document records it (not recomputed): " + "; ".join(en) + "."
+         + (" On a PA, tax is on the lines only — freight and other charges are never taxed — and with"
+            " invoices linked it is the invoices' own tax (for a freight PA, the courier invoice's)."
+            if pa else ""),
+         "税额以单据记录为准（不另行推算）：" + "；".join(zh) + "。"
+         + ("PA 的税只按明细行计算，运费和其他费用不计税；关联了发票时，税额就是发票上的税额（运费 PA 取自快递发票）。"
+            if pa else ""))
+    _overrule(result, "document_tax", _TAX_REDONE)
+
+
+# Supplements defined below supplement() join the list here.
+_PLAIN = (*_PLAIN, _document_tax)
