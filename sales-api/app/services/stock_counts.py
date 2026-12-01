@@ -83,6 +83,9 @@ async def count_moves(s) -> int:
 
 class StockCountRepository(Repository[StockCount]):
     model = StockCount
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"lines": "how many lines: read in the count", "total_ea": "worked out from its lines",
+                    "hold_ea": "worked out from its lines", "updated_at": "a change stamp: read in the count"}
     search_fields = ("note", "file_name", "source")
     list_fields = ("counted_at", "source", "file_name", "note", "applied_at", "applied_by_name", "created_by_name", "created_at")
     labels = {"counted_at": "Counted at", "file_name": "File", "applied_at": "Applied", "applied_by_name": "Applied by",

@@ -61,6 +61,9 @@ AUDIT = "sales.config"  # the Audit Log's permission until the user decides on o
 
 class AuditLogRepository(Repository[AuditLog]):
     model = AuditLog
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"browser_info": "the request's browser: read in the entry",
+                    "url": "the request's address: read in the entry"}
     search_fields = ("correlation_id", "user_name", "route", "url", "error_code", "name")
     list_fields = ("id", "kind", "name", "correlation_id", "user_name", "role", "client_ip", "http_method", "route",
                    "http_status", "execution_time", "execution_duration_ms", "error_code", "entity_changes")

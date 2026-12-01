@@ -27,6 +27,9 @@ CSV_COLUMNS = ("lot", "item_code", "expiry", "qty_shipped_ea", "ship_date", "ord
 
 class LotRepository(Repository[LotRow]):
     model = LotRow
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"carrier": "the shipment's carrier, read with its tracking",
+                    "tracking_url": "the Tracking link: built from the tracking number"}
     refs = {"lot": Ref("sales.lot"), "item_code": Ref("sales.item"), "order_id": Ref("sales.order"), "order_ref": Ref("sales.order", "order_id"), "order_number": Ref("sales.order", "order_id")}
     search_fields = ("lot", "item_code", "order_ref", "partner_name", "tracking", "sscc", "ship_to_postal")
     search_numbers = ("order_number",)  # the Internal no., matched exactly

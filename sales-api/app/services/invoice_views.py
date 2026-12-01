@@ -31,6 +31,11 @@ OPERATE = "sales.order.operate"  # delivery and returns are order work (FR-OB-61
 
 class InvoiceRepository(Repository[Invoice]):
     model = Invoice
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"payment_terms": "the partner's terms, free text",
+                    "subtotal": "read on the invoice; the list totals its Total",
+                    "order_version": "a concurrency token of its order",
+                    "partner_code": "the partner is listed, searched and sorted by name"}
     refs = {"order_id": Ref("sales.order"), "order_ref": Ref("sales.order", "order_id"), "order_number": Ref("sales.order", "order_id")}
     search_fields = ("invoice_number", "order_ref_sql", "partner_name_sql", "delivery_number", "po_sql")
     suggestable = ("invoice_number", "order_ref", "partner_name", "po")

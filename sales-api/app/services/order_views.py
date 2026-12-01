@@ -129,6 +129,10 @@ ORDER_STATE_SQL = case(
 
 class OrderRepository(Repository[Order]):
     model = Order
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"shipping_method": "the source's shipping method, free text",
+                    "status_detail_kind": "how the Detail column looks (a client column)",
+                    "auto_settlement_label": "worked out when read", "auto_settled_on": "worked out when read"}
     # Its own Order ref is a link too (to the order's tab), as an order ref is in every other list (user 2026-11-27).
     refs = {"parent_order_id": Ref("sales.order"), "source_reference": Ref("sales.order", "id")}
     detail_refs = ("sales.item", "sales.lot")  # its lines name items; its packing, lots

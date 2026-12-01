@@ -64,6 +64,8 @@ class Repository(Generic[T]):
     list_fields: ClassVar[tuple[str, ...]] = ()
     # In the read schema but never offered to a client as a column or a field (/meta).
     meta_hidden: ClassVar[tuple[str, ...]] = ()
+    # A field a client shows that is neither sorted nor filtered by: on purpose, and why (field -> reason).
+    display_only: ClassVar[Mapping[str, str]] = {}
     labels: ClassVar[Mapping[str, str]] = {}
     # The search panel's groups (#32, user 2026-11-26): (label, fields), one level, in order. Declared, every field /meta
     # offers for a filter is in exactly one group — "Other" named on purpose (tests/test_field_groups.py). Not declared:

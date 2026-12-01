@@ -23,6 +23,8 @@ CONFIG = "sales.config"
 
 class PartnerRepository(Repository[Partner]):
     model = Partner
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"invoice_cc": "e-mail addresses: read in the partner"}
     search_fields = ("code", "name", "abbrev")
     list_fields = ("code", "name", "abbrev", "channel", "settlement_mode", "sending_mode", "delay_minutes",
                    "invoice_method", "invoice_email", "payment_terms", "dc_routing_required", "min_shelf_life_days",

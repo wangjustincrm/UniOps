@@ -156,6 +156,10 @@ async def gate(session) -> list[GateEventRead]:
 # ── Configuration → Notifications ────────────────────────────────────────────
 class NotificationRuleRepository(Repository[NotificationRule]):
     model = NotificationRule
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"event_label": "the event's name, from event_type (filtered by that)",
+                    "kind": "read in the rule", "gate": "read in the rule",
+                    "test_result": "the last test's result text"}
     search_fields = ("event_type",)
     list_fields = ("event_type", "channel", "active", "tested_at", "created_at", "updated_at")
     labels = {"event_type": "Event", "tested_at": "Last test"}
@@ -275,6 +279,9 @@ class NotificationRuleService(CrudService[NotificationRule, NotificationRuleRead
 
 class NotificationRepository(Repository[NotificationRecord]):
     model = NotificationRecord
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"event_label": "the event's name, from event_type (filtered by that)",
+                    "delivery_error": "the delivery's error text"}
     search_fields = ("subject", "problem_key", "event_type")
     list_fields = ("id", "at", "event_type", "problem_key", "channel", "subject", "test")
     labels = {"at": "When", "event_type": "Event", "problem_key": "Problem"}

@@ -66,6 +66,16 @@ NEEDS_ATTENTION = case((or_(Connection.schedule_paused.is_(True), Connection.las
 
 class ConnectionRepository(Repository[Connection]):
     model = Connection
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"inbound_folder": "a folder path: set in the form",
+                    "outbound_folder": "a folder path: set in the form",
+                    "processed_folder": "a folder path: set in the form",
+                    "error_folder": "a folder path: set in the form",
+                    "secret_present": "whether a secret is stored: never searched for",
+                    "auth_failed_reason": "the last sign-in failure's text",
+                    "active_days": "a schedule's days: read with the schedule",
+                    "last_run_summary": "the last run's summary text", "last_error": "the last error's text",
+                    "overdue": "worked out from the schedule when read"}
     search_fields = ("name", "host")
     # secret_name and host_key are not list fields: never echoed back in a filter error,
     # and not offered as columns either.

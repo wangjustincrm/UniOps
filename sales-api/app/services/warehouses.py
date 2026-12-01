@@ -17,6 +17,8 @@ CONFIG = "sales.config"
 
 class WarehouseRepository(Repository[Warehouse]):
     model = Warehouse
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"address_lines": "an address block: read in the warehouse"}
     search_fields = ("code", "name", "city", "edi_id")
     list_fields = ("code", "name", "role", "edi_id_qualifier", "edi_id", "address1", "city", "province", "zip", "country",
                    "active", "created_at", "updated_at")

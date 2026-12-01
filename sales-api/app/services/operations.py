@@ -46,6 +46,11 @@ FILE_RETRY = "sales.file.retry"
 
 class DocumentRepository(Repository[Document]):
     model = Document
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"has_content": "whether the file's bytes are stored",
+                    "ack_detail": "the acknowledgement's detail text",
+                    "orders_total": "worked out from its orders when read",
+                    "no_order_reason": "free text: why it names no order"}
     search_fields = ("remote_name", "sha256", "error", "order_refs")
     list_fields = ("id", "direction", "origin", "system", "connection_id", "kind", "remote_name", "size",
                    "remote_mtime", "sha256", "processing_status", "file_status", "ack_status", "isa13", "gs06",

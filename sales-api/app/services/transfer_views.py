@@ -28,6 +28,9 @@ MANAGE = "sales.transfer.manage"
 
 class TransferRepository(Repository[Transfer]):
     model = Transfer
+    # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
+    display_only = {"resolution": "the resolution's text", "resolution_reason": "free text",
+                    "resolved_at": "read in the transfer"}
     search_fields = ("transfer_number", "notes")
     list_fields = ("id", "transfer_number", "from_warehouse_id", "to_warehouse_id", "status", "items", "sent_ea", "received_ea",
                    "receipt_date", "attachments", "notes", "error", "created_at", "updated_at")
