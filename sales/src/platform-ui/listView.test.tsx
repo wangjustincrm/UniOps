@@ -87,7 +87,7 @@ describe('query spec helpers', () => {
 describe('QueryTable with /meta', () => {
   it('the column menu sorts (multi-sort) and the request follows', async () => {
     const t = renderTable()
-    fireEvent.click(within(await openMenu('Item code')).getByText('Sort descending'))
+    fireEvent.click(within(await openMenu('Code')).getByText('Sort descending'))
     expect(t.last().sort).toEqual([{ field: 'code', desc: true }])
     expect(t.last().page).toBe(1)
     fireEvent.click(within(await openMenu('Price')).getByText('Sort ascending'))
@@ -189,7 +189,7 @@ describe('QueryTable with /meta', () => {
     fireEvent.click(within(await openMenu('Status')).getByText('Group ascending'))
     expect(t.request().get('group')).toBe('status')
     expect(t.last().page).toBe(1)
-    fireEvent.click(within(await openMenu('Item code')).getByText('Group descending'))
+    fireEvent.click(within(await openMenu('Code')).getByText('Group descending'))
     expect(t.request().get('group')).toBe('status,-code')
     const chips = screen.getByRole('group', { name: 'Active sort, grouping and search' })
     expect(within(chips).getByText('Grouping')).toBeInTheDocument()
@@ -305,25 +305,25 @@ describe("a column's search and a Search chip (#32 a, c, A, E)", () => {
 
   it('opens at the column with that field only; Enter adds, Enter again searches; focus back to the column; the header says it', async () => {
     const t = renderTable({})
-    const pop = await openColumnSearch('Item code')
+    const pop = await openColumnSearch('Code')
     expect(within(pop).queryByLabelText('Price')).toBeNull()                       // only its own field
     expect(screen.queryByRole('dialog', { name: 'Search on any field' })).toBeNull()
     expect(pop).toHaveTextContent('Enter adds · Enter again searches')
-    const code = within(pop).getByLabelText('Item code: value')
+    const code = within(pop).getByLabelText('Code: value')
     fireEvent.change(code, { target: { value: 'CF' } })
     fireEvent.keyDown(code, { key: 'Enter' })
-    expect(screen.getByRole('dialog', { name: 'Search Item code' })).toBeInTheDocument()  // added, not searched
+    expect(screen.getByRole('dialog', { name: 'Search Code' })).toBeInTheDocument()  // added, not searched
     fireEvent.keyDown(code, { key: 'Enter' })
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search Item code' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search Code' })).toBeNull())
     expect(t.request().getAll('filter')).toEqual(['code:contains:CF'])
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Item code column menu' })).toHaveFocus())
-    expect(screen.getByRole('button', { name: 'Edit search: Item code contains "CF"' })).toBeInTheDocument()  // a mark with words, not a colour
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Code column menu' })).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Edit search: Code contains "CF"' })).toBeInTheDocument()  // a mark with words, not a colour
     expect(screen.getByRole('button', { name: 'Search Price' })).toBeInTheDocument()  // not searched: its own faint icon
-    const again = await openColumnSearch('Item code')                                 // again: it starts from its search
+    const again = await openColumnSearch('Code')                                 // again: it starts from its search
     expect(within(again).getByText('CF')).toBeInTheDocument()
     fireEvent.click(within(again).getByRole('button', { name: 'Remove CF' }))
-    fireEvent.change(within(again).getByLabelText('Item code: value'), { target: { value: 'MK' } })
-    fireEvent.keyDown(within(again).getByLabelText('Item code: value'), { key: 'Enter', ctrlKey: true })
+    fireEvent.change(within(again).getByLabelText('Code: value'), { target: { value: 'MK' } })
+    fireEvent.keyDown(within(again).getByLabelText('Code: value'), { key: 'Enter', ctrlKey: true })
     await waitFor(() => expect(t.request().getAll('filter')).toEqual(['code:contains:MK']))  // replaced, not added
   })
 
@@ -363,16 +363,16 @@ describe("the header's filter icon opens the column's own search (user 2026-11-2
 
   it('a searched column: always there, solid, named by its search; a click opens it with that search; no sort', async () => {
     const t = renderTable({ initial: { page: 1, pageSize: 50, filters: [{ field: 'code', op: 'contains', value: 'CF' }] } })
-    const icon = await screen.findByRole('button', { name: 'Edit search: Item code contains "CF"' })
+    const icon = await screen.findByRole('button', { name: 'Edit search: Code contains "CF"' })
     expect(tools(icon)).toBeNull()                                                // a mark, not a tool: always shown
     expect(icon.querySelector('svg')).toHaveAttribute('fill', 'currentColor')     // solid
     const calls = t.onSpec.mock.calls.length
     fireEvent.click(icon)
-    const pop = await screen.findByRole('dialog', { name: 'Search Item code' })
+    const pop = await screen.findByRole('dialog', { name: 'Search Code' })
     expect(within(pop).getByText('CF')).toBeInTheDocument()
     expect(t.onSpec.mock.calls.length).toBe(calls)                                 // the click sorted nothing
     fireEvent.keyDown(pop, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search Item code' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search Code' })).toBeNull())
     await waitFor(() => expect(icon).toHaveFocus())                                // back to the icon, not the column menu
   })
 
@@ -397,7 +397,7 @@ describe("the header's filter icon opens the column's own search (user 2026-11-2
 
   it('no icon on a column the page locks, nor on one that cannot be searched', async () => {
     renderTable({ locked: ['status'] })
-    await screen.findByRole('button', { name: 'Search Item code' })
+    await screen.findByRole('button', { name: 'Search Code' })
     expect(screen.queryByRole('button', { name: /^(Search|Edit search:) Status/ })).toBeNull()
   })
 })

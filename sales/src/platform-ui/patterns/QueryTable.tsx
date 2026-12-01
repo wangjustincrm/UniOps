@@ -367,6 +367,14 @@ function QueryTableView<T>({
     </FieldSearch>
   )
 
+  // A column's field as its header names it: its tools (sort, search, menu) and its search say the header's own words
+  // ("Search Customer PO / ref."), not the field's label in /meta ("Source no.").
+  const shown = (id: string): FieldMeta | undefined => {
+    const f = fields.get(id)
+    const c = byId.get(id)
+    return f && c ? { ...f, label: headerText(c, f) } : f
+  }
+
   const rowsCounted = (totals ?? []).reduce((n, t) => n + t.count, 0)
   const footer = totals && totals.length > 0 && visible.some((c) => summed.includes(columnId(c)))
     ? visible.map((c, i) => {
@@ -432,7 +440,7 @@ function QueryTableView<T>({
         onColumnDrag={meta ? setDragging : undefined}
         leading={lead}
         headerAddon={(id) => {
-          const f = fields.get(id)
+          const f = shown(id)
           const searched = (spec.filters ?? []).filter((x) => x.field === id)
           const helpId = byId.get(id)?.meta?.help
           const help = helpId ? <HelpTip id={helpId} /> : null  // its ? (the menu's "What this column means" opens it)
@@ -458,7 +466,7 @@ function QueryTableView<T>({
           return columnSearch(id, f, searched, <>{searched.length === 0 && searchMark(id, f, searched)}{help}{menu}</>)
         }}
         headerMarks={(id) => {
-          const f = fields.get(id)
+          const f = shown(id)
           const searched = (spec.filters ?? []).filter((x) => x.field === id)
           // A lock is not a mark: no lock icon in the headers (user 2026-11-18); Lock / Unlock column is in the menu.
           return f && searched.length > 0 && panelFields.some((p) => p.name === id) ? searchMark(id, f, searched) : null
