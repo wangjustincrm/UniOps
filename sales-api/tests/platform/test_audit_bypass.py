@@ -22,6 +22,9 @@ ALLOWED = {
     ("scripts/import_zoho_history.py", "update", "Shipment"): "the one-time Zoho history replay (CLI)",
     ("scripts/redact_card_documents.py", "update", "Document.__table__"): "the one-time card-data redaction (CLI)",
     ("platform/jobs.py", "update", "m"): "the job runner's lease / heartbeat on sales_runs: bookkeeping every tick",
+    ("platform/tree.py", "update", "model"): "a moved subtree's path and depth: derived bookkeeping; the moved node's "
+                                             "parent_id goes through the ORM and is audited (tests/platform/test_tree.py)",
+    ("platform/tree.py", "update", "t"): "rebuild_paths: path and depth written again from parent_id (derived bookkeeping)",
 }
 
 

@@ -159,7 +159,7 @@ class Record:
         if parent is not None and not KEY.fullmatch(parent):
             raise ValueError(f"{cls.__name__}: parent {parent!r} is not '<module>.<name>'")
         if parent == record_type:
-            raise ValueError(f"{cls.__name__}: record type {record_type!r} is its own parent")
+            raise ValueError(f"{cls.__name__}: record type {record_type!r} is its own parent (a tree of one type is `Hierarchical`, app/platform/tree.py)")
         if parent_key is not None and parent is None:
             raise ValueError(f"{cls.__name__}: parent_key {parent_key!r} without parent=")
 

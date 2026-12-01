@@ -213,6 +213,10 @@ DYNAMIC_ALLOWED = {
     ("app/integrations/epms_tasks.py", "insert", "t"): "the shared EPMS tasks table (not Sales')",
     ("app/integrations/epms_tasks.py", "update", "self.t"): "the shared EPMS tasks table (not Sales')",
     ("app/platform/views.py", "update", "m"): "saved views (UserView, not a record type)",
+    ("app/platform/tree.py", "update", "model"): "a moved subtree's path and depth (derived bookkeeping, like a root's "
+                                                 "version); the moved node's parent_id goes through the flush and "
+                                                 "raises its event",
+    ("app/platform/tree.py", "update", "t"): "rebuild_paths: path and depth written again from parent_id (bookkeeping)",
 }
 APP = Path(__file__).resolve().parents[1] / "app"
 
