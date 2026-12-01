@@ -22,7 +22,7 @@ from decimal import Decimal
 
 from sqlalchemy import or_, select
 
-from app.core.access_scope import is_po_visible
+from app.core.access_scope import is_gr_visible, is_po_visible
 from app.core.po_facts import three_way_match_passed
 from app.models.gr import GoodsReceipt
 from app.models.invoice import Invoice
@@ -93,7 +93,11 @@ async def compare(db, scope: dict, po_number: str) -> dict | None:
     # Tax compared on the invoices' own figures, not re-computed.
     invoiced_total = sum((Decimal(i.total_amount or 0) for i in invoices), Decimal(0))
 
-    linked_gr = [r.number for r in receipts]
+    # Their numbers only to a caller who may see this PO's goods receipts, as on the
+    # GR pages (View GR and the GR scope; ISS-0289). Whether something was received
+    # still decides the three-way match below.
+    receipts_seen = bool(receipts) and await is_gr_visible(db, receipts[0], scope)
+    linked_gr = [r.number for r in receipts] if receipts_seen else []
     # INV-3WM-006, by the one definition of it: matched to the PO (header or
     # allocation) and something received; no quantity is compared and
     # under-invoicing passes (INV-3WM-002).
@@ -114,5 +118,6 @@ async def compare(db, scope: dict, po_number: str) -> dict | None:
                       "pre_tax": str(Decimal(i.amount or 0)),
                       "total": str(Decimal(i.total_amount or 0))} for i in invoices],
         "goods_receipts": linked_gr,
+        "goods_receipts_hidden": bool(receipts) and not receipts_seen,
         "three_way_matched": three_way,
     }

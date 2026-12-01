@@ -2102,12 +2102,12 @@ async def tax_estimate(port, message: str) -> dict | None:
           + note_en + " This is an estimate, not a tax recorded on a document.")
     zh = (of_zh + "按主数据税率估算（CAD）：" + "；".join(zh_parts) + "。" + note_zh
           + "这是估算，不是单据上记录的税额。")
-    return _tax_reply(en, zh, chinese)
+    return _tax_reply(en, zh, chinese, len(chosen))
 
 
-def _tax_reply(en: str, zh: str, chinese: bool) -> dict:
+def _tax_reply(en: str, zh: str, chinese: bool, codes_used: int = 0) -> dict:
     out = {"answer": zh if chinese else en, "kind": "tax_estimate", "query": None,
-           "sources": {"entity": "tax codes (master data)", "complete": True}}
+           "sources": {"entity": "tax codes (master data)", "row_count": codes_used, "complete": True}}
     if not chinese:
         out["_fixed_text"] = True
     return out

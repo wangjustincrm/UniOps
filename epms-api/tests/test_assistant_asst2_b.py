@@ -327,9 +327,11 @@ async def _paid_pa(test_engine, client, remittance: bool = True) -> str:
     async with _factory(test_engine)() as db:
         v = await _vendor(db)
         number = f"PA-T{tag}"
+        # An EPMS Direct PA: a PA with no PO and no agreement is EPMS's only as one
+        # (ontology.epms_owned_pa; ISS-0290 leaves OA's out like the PA pages do).
         db.add(PaymentApplication(pa_number=number, title="t", vendor_id=v.id, vendor_name=v.name,
                                   subtotal=Decimal("6349.71"), payment_amount=Decimal("7175.17"),
-                                  created_by=uid, status="processed",
+                                  created_by=uid, status="processed", source="direct",
                                   paid_at=datetime(2026, 10, 19, tzinfo=timezone.utc)))
         await db.commit()
     bank, record = uuid.uuid4(), uuid.uuid4()

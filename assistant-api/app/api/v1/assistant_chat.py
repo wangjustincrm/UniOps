@@ -1836,6 +1836,36 @@ async def _answer_account_balance(port, body, planned, actor, year) -> dict:
     }
 
 
+# "How much is left" — the PR form's balance, which needs a cost centre AND an account.
+_ASKS_LEFT = re.compile(r"剩|余额|还有多少|可用|够不够|够吗|\bleft\b|remaining|available|balance|enough", re.I)
+
+
+def _which_half(planned: dict, message: str) -> dict:
+    """"CRM01001 还剩多少预算" with only an account (or only a cost centre): the balance
+    is one cost centre × one account, so the other half is asked for. Answered with
+    every cost centre's variance instead, it was another figure, and asked another
+    way the same question got a third answer (ISS-0317, production 2026-11-13)."""
+    cc, account = planned.get("cost_center"), planned.get("account_code")
+    if account:
+        en = (f"The budget left is kept per cost centre and budget account (the figure the PR "
+              f"form's Budget Balance shows). Which cost centre do you mean for account {account}? "
+              f"For example: \"How much budget is left on <cost centre> / {account}?\"")
+        zh = (f"剩余预算是按\"成本中心 × 预算科目\"算的（就是 PR 表单上 Budget Balance 显示的数）。"
+              f"科目 {account} 是哪个成本中心的？可以这样问：\"<成本中心> / {account} 还剩多少预算？\"")
+    else:
+        en = (f"The budget left is kept per cost centre and budget account (the figure the PR "
+              f"form's Budget Balance shows). Which budget account of {cc} do you mean? "
+              f"For example: \"How much budget is left on {cc} / <account>?\"")
+        zh = (f"剩余预算是按\"成本中心 × 预算科目\"算的（就是 PR 表单上 Budget Balance 显示的数）。"
+              f"请问是 {cc} 的哪个预算科目？可以这样问：\"{cc} / <科目> 还剩多少预算？\"")
+    chinese = reply_language.detect(message) == "Chinese (Simplified)"
+    out = {"answer": zh if chinese else en, "kind": "clarify", "reason": "budget_needs_both",
+           "query": None, "sources": None}
+    if not chinese:
+        out["_fixed_text"] = True
+    return out
+
+
 def _percent_values(data) -> list:
     """Every percentage a service result gives (keys with "pct"), at any depth."""
     out = []
@@ -1862,6 +1892,8 @@ async def _answer_budget_variance(port, body, planned, actor) -> dict:
     year = int(planned.get("fiscal_year") or today.year)
     if planned.get("cost_center") and planned.get("account_code"):
         return await _answer_account_balance(port, body, planned, actor, year)
+    if (planned.get("cost_center") or planned.get("account_code")) and _ASKS_LEFT.search(body.message or ""):
+        return _which_half(planned, body.message)
     # Unasked, the current year runs to the current month: "至 12 月" in
     # October read as though the year were over (ISS-0014).
     through = planned.get("through_month") or (today.month if year == today.year else 12)

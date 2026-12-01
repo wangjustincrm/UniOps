@@ -102,10 +102,12 @@ async def payment_facts(db, scope, pa_number: str) -> dict | None:
     from sqlalchemy import select
 
     from app.core.access_scope import is_pa_visible
+    from app.core.ontology import epms_owned_pa
     from app.models.pa import PaymentApplication
 
+    # Not OA's retired Direct PAs, which the PA pages leave out too (ISS-0290).
     pa = (await db.execute(select(PaymentApplication).where(
-        PaymentApplication.pa_number == pa_number))).scalar_one_or_none()
+        PaymentApplication.pa_number == pa_number, epms_owned_pa()))).scalar_one_or_none()
     if pa is None or not await is_pa_visible(db, pa, scope):
         return None
     out = {"pa_number": pa.pa_number, "status": pa.status,
