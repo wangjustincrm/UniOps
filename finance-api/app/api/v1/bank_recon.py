@@ -15,6 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import bank_authz
+from app.core.authz import require_permission
 from app.core.plant_time import plant_today
 from app.core.deps import BearerToken, CurrentUser
 from app.crud import bank_recon as crud
@@ -589,8 +590,13 @@ async def report(recon_id: uuid.UUID, user: CurrentUser,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+# The Bank Reconciliation page is gated by View Finance (finance AppLayout);
+# its documents list and download use the same gate (ISS-0312).
+_VIEW_FINANCE = require_permission("view_finance")
+
+
 @router.get("/reconciliations/{recon_id}/documents")
-async def documents(recon_id: uuid.UUID, _: CurrentUser,
+async def documents(recon_id: uuid.UUID, user: CurrentUser,
                     db: AsyncSession = Depends(get_db)):
     """Every file this reconciliation stands on, in one list.
 
@@ -604,6 +610,7 @@ async def documents(recon_id: uuid.UUID, _: CurrentUser,
     reconciliation row: finance uploads a payment file the day they pay, so a
     month's worth arrives across several uploads and all of them belong here.
     """
+    await _VIEW_FINANCE(user, db)
     rec = await _recon(db, recon_id)
     out: list[dict] = []
 
@@ -654,13 +661,28 @@ async def documents(recon_id: uuid.UUID, _: CurrentUser,
 
 
 @router.get("/documents/{storage_key}")
-async def download_document(storage_key: uuid.UUID, _: CurrentUser, token: BearerToken):
+async def download_document(storage_key: uuid.UUID, user: CurrentUser, token: BearerToken,
+                            db: AsyncSession = Depends(get_db)):
     """Stream one stored document back through this service.
 
     Proxied rather than handing out a file-server URL: the file server takes the
     caller's own token, and a link that only works for whoever generated it is a
     link that looks broken to everyone else.
     """
+    # View Finance, and only files that belong to a bank statement, payment
+    # advice or reconciliation report: this endpoint fetches with the finance
+    # service token, so it must not serve any other stored file (ISS-0312).
+    await _VIEW_FINANCE(user, db)
+    known = (await db.execute(
+        select(BankStatement.id).where(BankStatement.source_storage_key == storage_key)
+        .union_all(
+            select(BankPaymentAdvice.id).where(
+                BankPaymentAdvice.source_storage_key == storage_key),
+            select(BankReconciliation.id).where(
+                BankReconciliation.report_storage_key == storage_key))
+        .limit(1))).first()
+    if known is None:
+        raise HTTPException(status_code=404, detail="Document not found")
     try:
         resp = await bank_files.fetch(storage_key, token)
     except RuntimeError as exc:
