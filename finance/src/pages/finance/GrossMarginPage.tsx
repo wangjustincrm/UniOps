@@ -102,7 +102,7 @@ export default function GrossMarginPage() {
               )}
             </div>
 
-            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting data</h2>
+            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <p className="mb-2 text-xs text-fg-muted">Gross margin % by product and month. Red = negative; amber = explained above. Click a cell for its figures.</p>
             <div className="overflow-x-auto rounded-lg border border-line">
               <Table density="compact">

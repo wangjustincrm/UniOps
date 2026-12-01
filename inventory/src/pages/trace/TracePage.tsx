@@ -368,7 +368,7 @@ function TraceView({ material }: { material: string }) {
           {/* Category summary + movements */}
           <section className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-fg">By category</h2>
+              <h2 className="text-sm font-semibold text-fg">By Category</h2>
               <label className="flex items-center gap-2 text-xs text-fg-secondary">
                 <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)}
                   />

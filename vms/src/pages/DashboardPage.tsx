@@ -167,7 +167,7 @@ export default function DashboardPage() {
       {/* Today's table */}
       <div className="mt-8">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-fg">Today’s appointments</h2>
+          <h2 className="text-base font-semibold text-fg">Today’s Appointments</h2>
           <Link to="/all" className="inline-flex items-center gap-1 text-xs text-primary-700 hover:underline">
             All visits
             <ArrowRight className="h-3 w-3" />

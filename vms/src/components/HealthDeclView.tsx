@@ -21,6 +21,17 @@ export function HealthDeclView({
   visitorName, result, answers, signature, submittedAt, onClose,
 }: Props) {
   const passed = result === 'passed'
+  // Banner words and colour per result (ISS-0307): failed red, restricted amber,
+  // not required neutral; never the raw code.
+  const RESULT_LABEL: Record<string, string> = { passed: 'Passed', failed: 'Failed', restricted: 'Restricted', not_required: 'Not Required' }
+  const label = RESULT_LABEL[result] ?? String(result).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  const tone = passed
+    ? 'border-success-line bg-success-soft text-success-fg'
+    : result === 'failed'
+      ? 'border-danger-line bg-danger-soft text-danger-fg'
+      : result === 'restricted'
+        ? 'border-warning-line bg-warning-soft text-warning-fg'
+        : 'border-line bg-surface-subtle text-fg-secondary'
   return (
     <Modal
       open
@@ -37,13 +48,11 @@ export function HealthDeclView({
         <div
           className={
             'flex items-center gap-1.5 border-b px-5 py-2.5 text-sm font-medium ' +
-            (passed
-              ? 'border-success-line bg-success-soft text-success-fg'
-              : 'border-danger-line bg-danger-soft text-danger-fg')
+            tone
           }
         >
           {passed ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-          {passed ? 'Passed' : result === 'failed' ? 'Failed' : result}
+          {label}
         </div>
 
         {/* Body */}

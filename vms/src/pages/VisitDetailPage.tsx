@@ -18,6 +18,7 @@ import { VisitAttachments } from '@/components/VisitAttachments'
 import { EditVisitModal } from '@/components/EditVisitModal'
 import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
+import { PURPOSES } from '@/lib/visitOptions'
 
 import { Button, Checkbox, Modal, Textarea, Badge, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
@@ -30,6 +31,19 @@ function getRole(): string | null {
     }
     return null
   } catch { return null }
+}
+
+/** Stored codes as the words VMS shows elsewhere (New Visit purpose list, VMS.md VMS-PR-004). Display only. */
+function purposeLabel(code: string): string {
+  return PURPOSES.find((p) => p.value === code)?.label ?? code.replace(/_/g, ' ')
+}
+
+/** Health-declaration result (VMS.md data model: passed / failed / restricted / not required). */
+const HEALTH_DECL_LABEL: Record<string, string> = {
+  passed: 'Passed', failed: 'Failed', restricted: 'Restricted', not_required: 'Not Required',
+}
+function healthDeclLabel(code: string): string {
+  return HEALTH_DECL_LABEL[code] ?? code.replace(/_/g, ' ')
 }
 
 export default function VisitDetailPage() {
@@ -186,9 +200,9 @@ export default function VisitDetailPage() {
         </Card>
 
         <Card title="Visit" icon={<Clock className="h-4 w-4" />}>
-          <Row label="Purpose"  value={visit.visit_purpose.replace(/_/g, ' ')} />
+          <Row label="Purpose"  value={purposeLabel(visit.visit_purpose)} />
           <Row label="Host"     value={host?.full_name ?? '—'} />
-          <Row label="Health declaration" value={visit.health_decl_status?.replace(/_/g, ' ') ?? '—'} />
+          <Row label="Health declaration" value={visit.health_decl_status ? healthDeclLabel(visit.health_decl_status) : '—'} />
           <Row label="Vehicle plate" value={visit.vehicle_plate ?? '—'} />
         </Card>
       </div>

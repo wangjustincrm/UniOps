@@ -214,7 +214,7 @@ export default function CostChainPage() {
               <p className="text-xs font-semibold text-primary-700">Summary</p>
               <p className="mt-1 text-sm font-semibold leading-relaxed text-fg">{data.headline}</p>
             </div>
-            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting data</h2>
+            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <CompositionSection material={material} period={period} />
             <p className="mb-2 text-sm font-semibold text-fg">The chain, level by level</p>
             <div className="overflow-x-auto rounded-lg border border-line">

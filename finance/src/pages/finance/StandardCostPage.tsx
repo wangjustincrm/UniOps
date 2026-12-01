@@ -174,7 +174,7 @@ export default function StandardCostPage() {
               </ul>
             </div>
 
-            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting data</h2>
+            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <div className="mb-2 flex items-center justify-between">
               <p className="text-sm font-semibold text-fg">Suggested standard cost card — per unit of output</p>
               <Button variant="secondary" size="xs" onClick={exportCsv}>

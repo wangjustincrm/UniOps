@@ -231,7 +231,7 @@ export default function StaffImport() {
       )}
 
       <Card as="section" className="mt-6 overflow-hidden">
-        <h2 className="px-4 pt-4 text-sm font-semibold text-fg">Import history</h2>
+        <h2 className="px-4 pt-4 text-sm font-semibold text-fg">Import History</h2>
         <div className="mt-2 max-h-80 overflow-auto">
           <Table>
             <THead><Tr>

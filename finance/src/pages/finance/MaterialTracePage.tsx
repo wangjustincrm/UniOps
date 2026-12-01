@@ -224,7 +224,7 @@ export default function MaterialTracePage() {
             {data.diagnosis && <div className="mb-6"><DiagnosisPanel d={data.diagnosis} /></div>}
 
             <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">
-              Supporting data
+              Supporting Data
             </h2>
 
             <Section title="Month by month"

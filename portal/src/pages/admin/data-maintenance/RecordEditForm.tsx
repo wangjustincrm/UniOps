@@ -7,9 +7,16 @@ import { ReferenceListPicker, type RefListItem } from './ReferenceListPicker'
 import { LineItemsEditor, type LineRow } from './LineItemsEditor'
 import { ApprovalStatePanel } from './ApprovalStatePanel'
 import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { codeLabel, humanizeCode } from '@/lib/labels'
 
 import { Checkbox, Input, Select, Button, Modal as ShellModal } from '@uniops/shell'
 interface Props { schema: EntitySchema; record: Record<string, unknown>; onClose: () => void }
+
+/** An enum option as words ("in_review" → "In Review"); the option value stays the stored code. */
+function optionLabel(schema: EntitySchema, field: string, code: string): string {
+  return codeLabel(field, code, `${schema.system}:${schema.key}`)
+    ?? (/^[a-z][a-z0-9_]*$/.test(code) ? humanizeCode(code) : code)
+}
 
 export function RecordEditForm({ schema, record, onClose }: Props) {
   const id = String(record.id)
@@ -173,8 +180,8 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
                 <Select selectSize="sm" value={form[f.name] ?? ''} disabled={!f.editable}
                   onChange={(e) => setForm((p) => ({ ...p, [f.name]: e.target.value }))}
                  >
-                  {!f.options.includes(form[f.name]) && form[f.name] && <option value={form[f.name]}>{form[f.name]} (current)</option>}
-                  {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                  {!f.options.includes(form[f.name]) && form[f.name] && <option value={form[f.name]}>{optionLabel(schema, f.name, form[f.name])} (current)</option>}
+                  {f.options.map((o) => <option key={o} value={o}>{optionLabel(schema, f.name, o)}</option>)}
                 </Select>
               ) : f.type === 'bool' ? (
                 <Checkbox checked={form[f.name] === 'true'} disabled={!f.editable}

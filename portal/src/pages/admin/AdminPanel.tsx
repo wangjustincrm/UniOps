@@ -2674,7 +2674,7 @@ export default function AdminPanel() {
             })),
           },
           {
-            title: 'More admin pages',
+            title: 'More Admin Pages',
             items: otherPages.map(({ label, icon: Icon, href }) => ({
               label, href: href.slice('portal:'.length), icon: <Icon />, active: false,
             })),
