@@ -479,10 +479,12 @@ async def place_order(
                     if pdf_row.storage_key:
                         import httpx
                         from app.core.config import settings as _settings
+                        from app.services.service_token import mint_service_token
+                        # file-api serves files to a service token only (ISS-0312).
                         async with httpx.AsyncClient(timeout=20.0) as _client:
                             _resp = await _client.get(
                                 f"{_settings.FILE_SERVER_URL}/files/{pdf_row.storage_key}",
-                                headers={"Authorization": f"Bearer {token}"},
+                                headers={"Authorization": f"Bearer {mint_service_token()}"},
                             )
                         if _resp.is_success:
                             attachments.append((pdf_filename, _resp.content, "application/pdf"))
