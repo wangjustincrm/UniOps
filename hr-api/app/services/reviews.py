@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.forms import builtin
 from app.models.external import Employee, User
 from app.models.performance import HrForm, HrReview, HrReviewEvent, HrReviewNote, HrReviewRound
@@ -24,6 +25,24 @@ OUTCOMES = ("confirm", "extend", "not_confirmed")
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _show(d: date) -> str:
+    """The site's date format, YYYY-MMM-DD."""
+    return f"{d.year}-{d.strftime('%b').upper()}-{d.day:02d}"
+
+
+async def ack_grace_days(db: AsyncSession) -> int:
+    """PR-RES-09 grace period after the due date (setting ack_grace_days, default 10)."""
+    from app.models.performance import HrSetting
+    row = await db.get(HrSetting, "ack_grace_days")
+    return row.value if row and isinstance(row.value, int) and row.value >= 0 else 10
+
+
+def not_acknowledged_after(rnd: HrReviewRound, grace_days: int) -> date:
+    """The last day the employee still has to acknowledge; HR may close it as
+    not acknowledged from the day after (PR-RES-09)."""
+    return rnd.due_date + timedelta(days=grace_days)
 
 
 def conflict(message: str) -> HTTPException:
@@ -324,6 +343,10 @@ async def close_not_acknowledged(db: AsyncSession, v: Viewer, review: HrReview, 
     """PR-RES-09: HR closes a checkpoint the employee did not acknowledge, with a note."""
     _open(review)
     _stage(rnd, "acknowledgement")
+    last_day = not_acknowledged_after(rnd, await ack_grace_days(db))
+    if clock.today() <= last_day:
+        raise conflict(f"{review.employee_name} has until {_show(last_day)} to acknowledge it "
+                       "(the due date plus the grace period). It can be closed as not acknowledged after that.")
     if not (note or "").strip():
         raise invalid("Write what happened, e.g. the employee refused to sign")
     await _close_round(db, review, rnd, "not_acknowledged")
@@ -337,12 +360,17 @@ async def record_outcome(db: AsyncSession, v: Viewer, review: HrReview, *, outco
     _open(review)
     if outcome not in OUTCOMES:
         raise invalid("Choose Confirm, Extend or Do not confirm")
-    if tasks.current_round(await rounds_of(db, review)) is not None:
+    rounds = await rounds_of(db, review)
+    if tasks.current_round(rounds) is not None:
         raise conflict("Finish the 16-week review first")
     if outcome != "confirm" and not (note or "").strip():
         raise invalid("Give the reason")
-    if outcome == "extend" and (extended_to is None or extended_to <= review.start_date):
-        raise invalid("Enter the new end date of the probation")
+    if outcome == "extend":
+        last = max(rounds, key=lambda r: r.seq)
+        if extended_to is None:
+            raise invalid("Enter the new end date of the probation")
+        if extended_to <= last.due_date:
+            raise invalid(f"The new end date must be after the {last.label} date ({_show(last.due_date)})")
     review.outcome, review.outcome_note = outcome, (note or "").strip() or None
     review.extended_to = extended_to if outcome == "extend" else None
     if outcome == "confirm":

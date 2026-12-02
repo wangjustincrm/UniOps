@@ -469,6 +469,10 @@ function NotAcknowledged({ r, rnd }: { r: ReviewDetail; rnd: RoundDetail }) {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
   const qc = useQueryClient()
+  const after = rnd.not_acknowledged_after
+  if (after && todayISO() <= after) {
+    return <p className="mt-3 text-xs text-fg-muted">Can be closed as not acknowledged after {formatDate(after)} (due date plus the grace period).</p>
+  }
   return (
     <div className="mt-3">
       <Button variant="link" className="text-sm" onClick={() => setOpen(true)}>Close as not acknowledged…</Button>
@@ -506,6 +510,8 @@ function OutcomePanel({ r }: { r: ReviewDetail }) {
   const [outcome, setOutcome] = useState('confirm')
   const [note, setNote] = useState('')
   const [extendedTo, setExtendedTo] = useState('')
+  // The new end date must be after the last checkpoint's (16-week) date.
+  const lastDue = r.rounds[r.rounds.length - 1]?.due_date ?? r.start_date
   const allClosed = r.rounds.every((x) => x.stage === 'closed')
   if (r.status === 'awaiting_hr') {
     return (
@@ -540,14 +546,16 @@ function OutcomePanel({ r }: { r: ReviewDetail }) {
           </Select>
         </FormField>
         {outcome === 'extend' && (
-          <FormField label="Extend to" required><Input type="date" value={extendedTo} onChange={(e) => setExtendedTo(e.target.value)} /></FormField>
+          <FormField label="Extend to" required hint={`After ${formatDate(lastDue)}`}>
+            <Input type="date" min={lastDue} value={extendedTo} onChange={(e) => setExtendedTo(e.target.value)} />
+          </FormField>
         )}
       </div>
       <FormField label="Reason" required={outcome !== 'confirm'} className="mt-3">
         <Textarea className="w-full" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
       </FormField>
       <Button className="mt-3" size="md"
-        disabled={action.isPending || (outcome !== 'confirm' && !note.trim()) || (outcome === 'extend' && !extendedTo)}
+        disabled={action.isPending || (outcome !== 'confirm' && !note.trim()) || (outcome === 'extend' && !(extendedTo > lastDue))}
         onClick={() => action.mutate(() => perfApi.outcome(r.id, outcome, note, outcome === 'extend' ? extendedTo : null))}>
         Record outcome
       </Button>

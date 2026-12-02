@@ -1,6 +1,8 @@
 """What each person may see of a review (PR-PRV-01: the server filters, not the screen)."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from app.forms import builtin
 from app.models.performance import HrReview, HrReviewNote, HrReviewRound
 from app.services.access import Access
@@ -68,7 +70,7 @@ def summary(review: HrReview, rounds: list[HrReviewRound], a: Access | None = No
     }
 
 
-def _round(r: HrReviewRound, definition: dict, a: Access) -> dict:
+def _round(r: HrReviewRound, definition: dict, a: Access, grace_days: int) -> dict:
     visible = not a.as_employee or r.stage in ("acknowledgement", "closed")   # PR-WF-02
     out = {
         "seq": r.seq, "key": r.key, "label": r.label, "due_date": r.due_date.isoformat(), "stage": r.stage,
@@ -77,6 +79,9 @@ def _round(r: HrReviewRound, definition: dict, a: Access) -> dict:
         "ack_mode": r.ack_mode, "acknowledged_at": r.acknowledged_at, "signed_on": r.signed_on and r.signed_on.isoformat(),
         "refused": r.refused, "witness": r.witness, "submitted_at": r.submitted_at,
         "employee_comments": r.employee_comments if visible else None, "disagree": r.disagree if visible else False,
+        # PR-RES-09: HR may close it as not acknowledged after this day.
+        "not_acknowledged_after": (r.due_date + timedelta(days=grace_days)).isoformat()
+        if a.full and r.stage == "acknowledgement" else None,
     }
     if visible:
         answers = r.answers or {}
@@ -91,7 +96,7 @@ def _round(r: HrReviewRound, definition: dict, a: Access) -> dict:
 
 
 def detail(review: HrReview, rounds: list[HrReviewRound], definition: dict, a: Access,
-           notes: list[HrReviewNote], events: list, files: list) -> dict:
+           notes: list[HrReviewNote], events: list, files: list, *, ack_grace_days: int = 10) -> dict:
     out = summary(review, rounds, a)
     out |= {
         "form": definition, "hire_date": review.hire_date and review.hire_date.isoformat(),
@@ -99,7 +104,7 @@ def detail(review: HrReview, rounds: list[HrReviewRound], definition: dict, a: A
         "extended_to": (review.extended_to and review.extended_to.isoformat()) if outcome_visible(review, a) else None,
         "withdrawn_reason": review.withdrawn_reason, "my_roles": sorted(a.roles),
         "can_assess": a.can_assess(review),
-        "rounds": [_round(r, definition, a) for r in rounds],
+        "rounds": [_round(r, definition, a, ack_grace_days) for r in rounds],
         # PR-EXE-04: private notes never reach the employee.
         "notes": [{"id": str(n.id), "author": n.author_name, "shared": n.shared, "body": n.body,
                    "created_at": n.created_at} for n in notes if a.full or n.shared],

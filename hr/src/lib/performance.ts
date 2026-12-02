@@ -88,6 +88,8 @@ export interface RoundDetail {
   employee_comments: string | null
   disagree: boolean
   answers: Answers | null
+  /** PR-RES-09: HR may close it as not acknowledged after this day (reviewer, manager, HR only). */
+  not_acknowledged_after: string | null
   overall_label?: string | null
   missing?: string[]
 }

@@ -222,7 +222,8 @@ async def get_review(review_id: uuid.UUID, db: Db, payload: Payload):
                               .where(HrReviewFile.review_id == review.id))).all()
     if access.logged_view(a):
         await reviews.log_view(db, review, v)
-    out = views.detail(review, rounds, await reviews.form_of(db, review), a, list(notes), list(events), list(files))
+    out = views.detail(review, rounds, await reviews.form_of(db, review), a, list(notes), list(events), list(files),
+                       ack_grace_days=await reviews.ack_grace_days(db))
     out["semi_annual"] = await _semi_annual(db, v, review, a)
     if "hr" in a.roles:
         out["reviewer_inactive"] = await reviews.reviewer_inactive(db, review, rounds)

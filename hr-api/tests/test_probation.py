@@ -152,6 +152,9 @@ async def test_full_probation_in_the_system(as_user, people, world):
     [t] = await open_tasks(world.db, rid)
     assert t.type == "record_probation_outcome"
     assert (await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "extend", "note": "More time"})).status_code == 422
+    for too_early in ("2027-02-01", "2027-02-22"):                                # on or before the 16-week date
+        r = await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "extend", "note": "More time", "extended_to": too_early})
+        assert r.status_code == 422 and "16 weeks" in r.json()["detail"]
     assert (await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "extend", "note": "More time",
                                                                "extended_to": "2027-04-01"})).status_code == 200
     [t] = await open_tasks(world.db, rid)

@@ -1,9 +1,11 @@
 """Semi-annual / annual cycles (PRD §4, §6; design §9 slice 2)."""
 import uuid
+from datetime import timedelta
 
 import sqlalchemy as sa
 import pytest
 
+from app.core import clock
 from app.models.external import Task
 
 pytestmark = pytest.mark.asyncio
@@ -98,7 +100,7 @@ async def test_cycle_review_flow_closes_on_acknowledgement(as_user, people, worl
     assert (await hr.post(f"{P}/cycles/{cid}/close", json={})).json() == {"closed_incomplete": 0}
 
 
-async def test_force_close_and_not_acknowledged(as_user, people):
+async def test_force_close_and_not_acknowledged(as_user, people, world):
     hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
     cid = await make(hr, population={"pay_types": ["hourly"]})
     await hr.post(f"{P}/cycles/{cid}/launch")
@@ -110,8 +112,18 @@ async def test_force_close_and_not_acknowledged(as_user, people):
     await sup.post(f"{P}/reviews/{paper['id']}/rounds/1/submit")
     await sup.post(f"{P}/reviews/{paper['id']}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "paper"})
     assert (await sup.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "x"})).status_code == 403
+    # PR-RES-09: only after the due date plus the grace period (10 days).
     r = await hr.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "Refused to sign"})
-    assert r.status_code == 200
+    assert r.status_code == 409 and "has until 2027-AUG-25" in r.json()["detail"]
+    assert (await hr.get(f"{P}/reviews/{paper['id']}")).json()["rounds"][0]["not_acknowledged_after"] == "2027-08-25"
+    await world.run("update hr_review_rounds set due_date = :d where review_id = :r",
+                    d=clock.today() - timedelta(days=10), r=uuid.UUID(paper["id"]))
+    r = await hr.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "Refused to sign"})
+    assert r.status_code == 409                                                   # the last day of grace
+    await world.run("update hr_review_rounds set due_date = :d where review_id = :r",
+                    d=clock.today() - timedelta(days=11), r=uuid.UUID(paper["id"]))
+    r = await hr.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "Refused to sign"})
+    assert r.status_code == 200, r.text
     assert (await hr.get(f"{P}/reviews/{paper['id']}")).json()["rounds"][0]["closed_how"] == "not_acknowledged"
     r = await hr.post(f"{P}/cycles/{cid}/close", json={})
     assert r.status_code == 409
