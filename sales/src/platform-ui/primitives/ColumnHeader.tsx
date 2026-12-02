@@ -90,8 +90,8 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
   const contentWidth = () => {
     const cell = th()
     if (!cell) return width ?? MIN_WIDTH
-    const cs = getComputedStyle(cell)
-    return cell.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+    const pad = paddingOf(cell)
+    return cell.getBoundingClientRect().width - pad.l - pad.r
   }
 
   // The tools are reached with ← → from the name (one Tab stop per header), not with Tab: set when they change.
@@ -128,9 +128,7 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
     const cell = th()
     const nb = nameBlock.current
     if (cell && nb) {
-      const cs = getComputedStyle(cell)
-      const padL = parseFloat(cs.paddingLeft) || 0
-      const padR = parseFloat(cs.paddingRight) || 0
+      const { l: padL, r: padR } = paddingOf(cell)
       const r = cell.getBoundingClientRect()
       // The name and its marks on one line, uncut (a copy, laid out hidden, for a moment).
       const natural = oneLine(nb)
@@ -427,6 +425,18 @@ const END = 6
 const CUT = 'line-clamp-2 whitespace-normal break-words'
 /** A name with no set width in a narrow table: whole words over two lines (its least width set as it lays out). */
 const WRAP = 'whitespace-normal [text-wrap:balance]'
+
+// A header cell's padding, read once per look (its class): every header of a table has the same, and reading the
+// computed style of each one as it mounts is slow (a list renders many headers, in every open tab).
+const paddings = new Map<string, { l: number; r: number }>()
+function paddingOf(cell: HTMLElement): { l: number; r: number } {
+  const known = paddings.get(cell.className)
+  if (known) return known
+  const cs = getComputedStyle(cell)
+  const pad = { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0 }
+  paddings.set(cell.className, pad)
+  return pad
+}
 
 /** An element's content on one line, uncut: a copy laid out hidden for a moment. */
 function oneLine(el: HTMLElement): number {

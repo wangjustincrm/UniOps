@@ -232,6 +232,15 @@ describe('column headers', () => {
     expect(container.querySelector('thead th[data-col="code"] [data-column-group]')).not.toBeNull()  // a column of data keeps them
   })
 
+  it('mounting reads the cell padding once per look, not once per header (a list has many, in every open tab)', () => {
+    const spy = vi.spyOn(window, 'getComputedStyle')
+    const many: ColumnDef<Row, unknown>[] = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, header: `C${i}`, accessorFn: (r: Row) => r.code }))
+    render(<DataTable<Row> ariaLabel="Many" columns={many} rows={rows} rowKey={(r) => r.id} widths={{}} onWidthsChange={() => {}} />)
+    const onHeaders = spy.mock.calls.filter(([el]) => (el as Element).tagName === 'TH').length
+    spy.mockRestore()
+    expect(onHeaders).toBeLessThanOrEqual(1)  // 12 headers, one look: read once (or already known)
+  })
+
   it('a table that keeps no widths has a plain divider, no resize edge', () => {
     render(<DataTable<Row> ariaLabel="Plain" columns={columns} rows={rows} rowKey={(r) => r.id} />)
     expect(screen.queryByRole('separator')).toBeNull()
