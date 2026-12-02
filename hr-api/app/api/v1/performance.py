@@ -221,17 +221,21 @@ async def get_review(review_id: uuid.UUID, db: Db, payload: Payload):
                                      HrReviewFile.size, HrReviewFile.uploaded_at)
                               .where(HrReviewFile.review_id == review.id))).all()
     if access.logged_view(a):
-        reviews.log(db, review, v, "viewed")
+        await reviews.log_view(db, review, v)
     out = views.detail(review, rounds, await reviews.form_of(db, review), a, list(notes), list(events), list(files))
-    out["semi_annual"] = await _semi_annual(db, review, a)
+    out["semi_annual"] = await _semi_annual(db, v, review, a)
     # The History button only where /employees/{id}/history lets this person in.
     out["can_view_history"] = not a.as_employee and (
         "viewer" in a.roles or access.history_allowed(v, reviews.latest_of(await reviews.history_of(db, review.employee_id))))
     return out
 
 
-async def _semi_annual(db, review: HrReview, a: access.Access) -> dict | None:
-    """PR-CYC-07: the annual review shows the same year's semi-annual one, read-only."""
+async def _semi_annual(db, v: Viewer, review: HrReview, a: access.Access) -> dict | None:
+    """PR-CYC-07: the annual review shows the same year's semi-annual one, read-only.
+    The semi-annual has its own access: a viewer sees it only if their grant opens
+    it (closed results only), the employee only what was shared with them. The
+    annual's reviewer, department manager or HR also see it once it is closed,
+    even if they were not on it (PR-CYC-07). Seeing it is logged on it (PR-PRV-03)."""
     if review.type != "annual" or review.period_end is None:
         return None
     prev = (await db.execute(select(HrReview).where(
@@ -241,8 +245,17 @@ async def _semi_annual(db, review: HrReview, a: access.Access) -> dict | None:
         .order_by(HrReview.period_end.desc()).limit(1))).scalar_one_or_none()
     if prev is None:
         return None
+    own = access.access_for(v, prev)
+    if own.any:
+        seen_as = own
+    elif a.full and prev.status in access.CLOSED:
+        seen_as = a
+    else:
+        return None
+    if access.logged_view(seen_as):
+        await reviews.log_view(db, prev, v, within=review.number)
     rounds = await reviews.rounds_of(db, prev)
-    d = views.detail(prev, rounds, await reviews.form_of(db, prev), a, [], [], [])
+    d = views.detail(prev, rounds, await reviews.form_of(db, prev), seen_as, [], [], [])
     return {"id": d["id"], "number": d["number"], "status": d["status"], "form": d["form"], "rounds": d["rounds"]}
 
 

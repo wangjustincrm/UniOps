@@ -166,7 +166,7 @@ async def test_a_long_cycle_name_launches_adds_and_copies(as_user, people):
     assert len((await hr.get(f"{P}/cycles/{again}")).json()["name"]) <= 120
 
 
-async def test_annual_shows_the_semi_annual_of_the_same_year(as_user, people):
+async def test_annual_shows_the_semi_annual_of_the_same_year(as_user, people, world):
     hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
     pop = {"include_ids": [str(people["op"]["employee_id"])], "department_ids": [str(uuid.uuid4())]}
     semi = await make(hr, population=pop)
@@ -182,6 +182,34 @@ async def test_annual_shows_the_semi_annual_of_the_same_year(as_user, people):
     d = (await hr.get(f"{P}/reviews/{a['id']}")).json()
     assert d["semi_annual"]["number"] == s["number"]
     assert d["semi_annual"]["rounds"][0]["answers"]["ratings"]["safety"] == 4
+
+    # The semi-annual has its own access and its own view log.
+    from app.models.performance import HrReviewEvent
+
+    async def views_of(review_id):
+        await world.db.flush()
+        return list((await world.db.execute(sa.select(HrReviewEvent.actor_name).where(
+            HrReviewEvent.review_id == uuid.UUID(review_id), HrReviewEvent.action == "viewed"))).scalars())
+    assert views_of and "Sana Shah" in await views_of(s["id"])
+    vic = await world.employee("000070", "Vic Viewer", "Plant Director")
+    g = await hr.post(f"{P}/grants", json={"grantee_user_id": str(vic["id"]), "employee_ids": [str(people["op"]["employee_id"])]})
+    assert g.status_code == 201
+    op, viewer = await as_user(people["op"]), await as_user(vic)
+    await sup.put(f"{P}/reviews/{a['id']}/rounds/1/answers", json={"answers": answers})
+    for rid in (a["id"],):
+        assert (await sup.post(f"{P}/reviews/{rid}/rounds/1/submit")).status_code == 200
+        await sup.post(f"{P}/reviews/{rid}/rounds/1/share", json={"meeting_date": "2028-01-20", "mode": "system"})
+        assert (await op.post(f"{P}/reviews/{rid}/rounds/1/acknowledge", json={})).status_code == 200
+    d = (await viewer.get(f"{P}/reviews/{a['id']}")).json()
+    assert d["my_roles"] == ["viewer"] and d["semi_annual"] is None          # refused: the semi-annual is not closed
+    assert "Vic Viewer" not in await views_of(s["id"])
+    assert (await op.get(f"{P}/reviews/{a['id']}")).json()["semi_annual"]["rounds"][0]["answers"] is None  # not shared
+    assert (await sup.post(f"{P}/reviews/{s['id']}/rounds/1/submit")).status_code == 200
+    await sup.post(f"{P}/reviews/{s['id']}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "system"})
+    assert (await op.post(f"{P}/reviews/{s['id']}/rounds/1/acknowledge", json={})).status_code == 200
+    d = (await viewer.get(f"{P}/reviews/{a['id']}")).json()
+    assert d["semi_annual"]["rounds"][0]["answers"]["ratings"]["safety"] == 4   # allowed: now closed
+    assert "Vic Viewer" in await views_of(s["id"])
 
 
 async def test_review_list_filters_and_export(as_user, people):

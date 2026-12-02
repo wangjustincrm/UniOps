@@ -41,6 +41,21 @@ def log(db: AsyncSession, review: HrReview, v: Viewer | None, action: str, rnd: 
                          action=action, detail=detail))
 
 
+VIEW_LOG_MINUTES = 15
+
+
+async def log_view(db: AsyncSession, review: HrReview, v: Viewer, **detail) -> None:
+    """PR-PRV-03: who viewed a review, and when. A page refetch (focus, after an
+    action) is the same view: one "viewed" per person and review per 15 minutes."""
+    since = _now() - timedelta(minutes=VIEW_LOG_MINUTES)
+    await db.flush()
+    seen = (await db.execute(select(HrReviewEvent.id).where(
+        HrReviewEvent.review_id == review.id, HrReviewEvent.actor_user_id == v.user_id,
+        HrReviewEvent.action == "viewed", HrReviewEvent.at >= since).limit(1))).first()
+    if seen is None:
+        log(db, review, v, "viewed", **detail)
+
+
 async def rounds_of(db: AsyncSession, review: HrReview) -> list[HrReviewRound]:
     return list((await db.execute(select(HrReviewRound).where(HrReviewRound.review_id == review.id)
                                   .order_by(HrReviewRound.seq))).scalars())

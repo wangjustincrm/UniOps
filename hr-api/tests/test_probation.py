@@ -270,8 +270,10 @@ async def test_private_notes_never_reach_the_employee_and_hr_views_are_logged(as
     assert (await op.post(f"{P}/reviews/{rid}/notes", json={"body": "x"})).status_code == 403
     assert len((await sup.get(f"{P}/reviews/{rid}")).json()["notes"]) == 2
     await hr.get(f"{P}/reviews/{rid}")
+    await hr.get(f"{P}/reviews/{rid}")
     events = (await hr.get(f"{P}/reviews/{rid}")).json()["events"]
-    assert any(e["action"] == "viewed" and e["actor"] == "Sana Shah" for e in events)
+    # Logged once for the three refetches (PR-PRV-03: who and when, not every refetch).
+    assert [(e["action"], e["actor"]) for e in events].count(("viewed", "Sana Shah")) == 1
     assert (await op.get(f"{P}/reviews/{rid}")).json()["events"] == []
 
 
