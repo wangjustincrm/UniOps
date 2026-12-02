@@ -16,7 +16,7 @@ from app.platform.seeds import SEED_CONTRIBUTORS, seed_plan
 from app.services.features import DEFINITIONS as FEATURE_DEFINITIONS
 
 IDENTITY = Path(__file__).resolve().parents[2] / "identity-api" / "alembic" / "versions"
-SEED_FILES = ("0023_sales_perms.py", "0027_sales_settle.py", "0028_sales_customer_read.py")
+SEED_FILES = ("0023_sales_perms.py", "0027_sales_settle.py", "0028_sales_customer_read.py", "0029_sales_customer_grants.py")
 
 
 def seeded_keys(sources: list[str]) -> dict[str, tuple[str, int]]:
