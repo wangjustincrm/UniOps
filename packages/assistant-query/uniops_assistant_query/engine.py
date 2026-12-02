@@ -963,6 +963,12 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
     if entity.apply_scope is None:  # pragma: no cover — registry invariant
         raise RuntimeError(f"Entity {entity.name} has no scope function")
 
+    # Read-only and time-limited from the first statement on: the totals of a
+    # grouped query and the scope lookups ran before these were set and so had
+    # neither (ISS-0319). Each statement is still limited on its own.
+    await db.execute(sa.text("SET LOCAL TRANSACTION READ ONLY"))
+    await db.execute(sa.text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
+
     group_by = list(request.get("group_by") or [])
     metrics = request.get("metrics") or []
     grouped = bool(group_by or metrics)
@@ -1143,8 +1149,6 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
     # "showing the first N" instead of implying it saw everything.
     stmt = stmt.limit(limit + 1)
 
-    await db.execute(sa.text("SET LOCAL TRANSACTION READ ONLY"))
-    await db.execute(sa.text(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}"))
     result = await db.execute(stmt)
     raw = result.all()
 
