@@ -505,6 +505,13 @@ function SemiAnnual({ r }: { r: ReviewDetail }) {
 
 // ── Outcome (PR-PRB-06) ──────────────────────────────────────────────────────
 
+/** The ISO day after an ISO date. Pure date arithmetic in UTC, so the
+ *  browser's time zone can never shift it. */
+function nextDay(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
+}
+
 function OutcomePanel({ r }: { r: ReviewDetail }) {
   const action = useReviewAction()
   const [outcome, setOutcome] = useState('confirm')
@@ -512,6 +519,7 @@ function OutcomePanel({ r }: { r: ReviewDetail }) {
   const [extendedTo, setExtendedTo] = useState('')
   // The new end date must be after the last checkpoint's (16-week) date.
   const lastDue = r.rounds[r.rounds.length - 1]?.due_date ?? r.start_date
+  const firstAllowed = nextDay(lastDue)
   const allClosed = r.rounds.every((x) => x.stage === 'closed')
   if (r.status === 'awaiting_hr') {
     return (
@@ -547,7 +555,7 @@ function OutcomePanel({ r }: { r: ReviewDetail }) {
         </FormField>
         {outcome === 'extend' && (
           <FormField label="Extend to" required hint={`After ${formatDate(lastDue)}`}>
-            <Input type="date" min={lastDue} value={extendedTo} onChange={(e) => setExtendedTo(e.target.value)} />
+            <Input type="date" min={firstAllowed} value={extendedTo} onChange={(e) => setExtendedTo(e.target.value)} />
           </FormField>
         )}
       </div>
