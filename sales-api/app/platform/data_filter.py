@@ -1,0 +1,442 @@
+"""The data filter (design §13 H2, §16 A3/A4, §19 "Enforcement"): one place where rows a person may not see are left out
+of every ORM statement — a list, a count, an export, a get, an ORM UPDATE or DELETE — instead of a check in each
+service.
+
+Filters, one per capability:
+
+- `scoped` — every record type (a class with `record_type=`, records.py). What a person may see is the installed
+  `ScopePolicy`'s answer per type; a type the policy has no rule for is unrestricted. The installed policy is
+  `Unrestricted` until data scope is real (F5.2), so today no row is left out and the SQL is the same.
+- `soft_deleted` — `SoftDeletable` rows with `deleted_at` set (it used to be a Repository.base_query condition, which
+  a plain `select()` passed by).
+- `inactive_hidden` — `Deactivatable` rows that are not active. Declared, **off**: it would change the pickers; switching
+  it on (and where: pickers only?) is a follow-up.
+
+Each filter is a `Specification`: one condition with an SQL side (a criterion for `with_loader_criteria`) and a Python
+side (the same test on a loaded row). The SQL side covers every statement that reaches the database; the Python side
+covers what never does — `Session.get` answered from the identity map (`DataFilterSession.get`), and the rows
+`RecordAccess` and `Repository.get` already hold.
+
+Who is asking is the session's `ScopeContext` (`session.info[CONTEXT]`), set by the unit of work from its actor; the
+system actor holds an explicit `UNRESTRICTED` grant. A session with no context that runs a statement on a scoped type
+is `MissingContext.mode`: WARN (runs unrestricted, one warning per call site, counted for Health), REFUSE
+(`DataScopeMissing`) or ALLOW. Production runs WARN until F5.2; the strict tests run REFUSE.
+
+Not covered, by design (and stated, never silent):
+- Core statements on a `__table__` (they carry no entity): an explicit allowlist (tests/platform/test_data_filter_guards.py).
+- A many-to-one lazy load answered from the identity map (e.g. `shipment.order` when the order is loaded): a child
+  follows its parent; the parent's own reads are filtered. Async code rarely lazy-loads; a test shows the behaviour.
+- Session.refresh / an expired attribute's load (`is_column_load`) and relationship loads: the criteria travel with the
+  statement that loaded the object (`propagate_to_loaders`), they are not added a second time.
+
+Turning a filter off:
+- `disabled(session, name, reason=...)` — a person's bypass (an admin screen): every use is told to the
+  `on_filter_disabled` listeners (the security log, written outside the caller's transaction).
+- `integrity(session, reason)` — the platform's own bookkeeping that must see every row whatever the person may see
+  (a tree's path rewrite, a "does this code exist" check): every filter off, not logged; never from api/ (a guard test).
+"""
+from __future__ import annotations
+
+import logging
+import sys
+from collections import Counter
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapper, ORMExecuteState, Session, with_loader_criteria
+from sqlalchemy.sql import Select, visitors
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.platform.actors import Actor
+from app.platform.entities import Deactivatable, SoftDeletable
+from app.platform.errors import BusinessError
+from app.platform.records import record_type_of
+
+log = logging.getLogger(__name__)
+
+CONTEXT = "data_scope"          # session.info key: the ScopeContext
+_OFF = "data_filters_off"       # session.info key: names of filters turned off (a Counter: blocks nest)
+_INTEGRITY = "data_integrity"   # session.info key: depth of integrity blocks
+
+
+# ── Specification (A3) ──────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Specification:
+    """One condition, two sides that must agree: `where(cls)` an SQL criterion on the mapped class `cls`, `admits(row)`
+    the same test on a loaded row. Combine with `&` and `|`."""
+
+    name: str
+    sql: Callable[[type], ColumnElement[bool]]
+    py: Callable[[Any], bool]
+
+    def where(self, cls: type) -> ColumnElement[bool]:
+        return self.sql(cls)
+
+    def admits(self, row: Any) -> bool:
+        return bool(self.py(row))
+
+    def __and__(self, other: Specification) -> Specification:
+        return Specification(f"({self.name} & {other.name})", lambda c: self.sql(c) & other.sql(c),
+                             lambda r: self.admits(r) and other.admits(r))
+
+    def __or__(self, other: Specification) -> Specification:
+        return Specification(f"({self.name} | {other.name})", lambda c: self.sql(c) | other.sql(c),
+                             lambda r: self.admits(r) or other.admits(r))
+
+
+# ── who is asking ───────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Grant:
+    name: str
+
+
+UNRESTRICTED = Grant("unrestricted")   # sees every row: the system actor, and every person until F5.2
+POLICY = Grant("policy")               # the installed policy decides per type
+
+
+@dataclass(frozen=True)
+class ScopeContext:
+    actor: Actor | None
+    grant: Grant
+    why: str = ""
+
+
+class ScopePolicy(Protocol):
+    name: str
+
+    def grant(self, actor: Actor) -> Grant: ...
+    def spec(self, ctx: ScopeContext, record_type: str) -> Specification | None: ...  # None: unrestricted
+
+
+class Unrestricted:
+    """No data scope yet (until F5.2): every person sees every row."""
+    name = "unrestricted"
+
+    def grant(self, actor: Actor) -> Grant:  # noqa: ARG002
+        return UNRESTRICTED
+
+    def spec(self, ctx: ScopeContext, record_type: str) -> Specification | None:  # noqa: ARG002
+        return None
+
+
+_policy: ScopePolicy = Unrestricted()
+
+
+def use_scope_policy(policy: ScopePolicy) -> ScopePolicy:
+    """Installs the policy; answers the one it replaced (a test puts it back)."""
+    global _policy
+    old, _policy = _policy, policy
+    return old
+
+
+def scope_policy() -> ScopePolicy:
+    return _policy
+
+
+def context_for(actor: Actor) -> ScopeContext:
+    """The unit of work's context: the system actor's is an explicit unrestricted grant, a person's the policy's."""
+    if actor.is_system:
+        return ScopeContext(actor, UNRESTRICTED, "system actor")
+    return ScopeContext(actor, _policy.grant(actor))
+
+
+def set_context(session: AsyncSession | Session, ctx: ScopeContext) -> None:
+    _sync(session).info[CONTEXT] = ctx
+
+
+def grant_system(session: AsyncSession | Session, why: str) -> None:
+    """A session opened outside a unit of work by the app itself (a script, a startup read) sees every row, said
+    explicitly and why."""
+    if not why.strip():
+        raise ValueError("grant_system needs a reason")
+    set_context(session, ScopeContext(None, UNRESTRICTED, why))
+
+
+# ── a session with no context ───────────────────────────────────────────────
+class DataScopeMissing(BusinessError):
+    status_code = 500
+
+    def __init__(self, entities: list[str]) -> None:
+        super().__init__("data_scope.missing", "a statement on scoped records ran without a data scope",
+                         {"entities": entities})
+
+
+WARN, REFUSE, ALLOW = "warn", "refuse", "allow"
+
+
+@dataclass
+class MissingContext:
+    """What a statement on a scoped type does in a session that has no context, and how often it happened (Health)."""
+
+    mode: str = WARN
+    count: int = 0
+    sites: Counter = field(default_factory=Counter)
+
+    def seen(self, entities: list[str]) -> None:
+        if self.mode == REFUSE:
+            raise DataScopeMissing(entities)
+        if self.mode == ALLOW:
+            return
+        self.count += 1
+        site = _call_site()
+        self.sites[site] += 1
+        if self.sites[site] == 1:
+            log.warning("data scope missing: %s ran on %s with no data scope (unrestricted)", site, ", ".join(entities))
+
+
+MISSING = MissingContext()
+
+
+def _call_site() -> str:
+    """Who ran the statement: the newest frame of our own code (not the standard library, not a package, not this
+    module). An async session runs it in a greenlet of its own, so the caller's frames are the asyncio task's."""
+    frames = []
+    f = sys._getframe(1)
+    while f is not None:
+        frames.append(f)
+        f = f.f_back
+    try:
+        import asyncio
+        task = asyncio.current_task()
+        if task is not None:
+            frames += list(reversed(task.get_stack(limit=50)))
+    except RuntimeError:  # no running loop
+        pass
+    for f in frames:
+        name = f.f_code.co_filename
+        if "site-packages" in name or "/lib/python" in name or name == __file__ or name.startswith("<"):
+            continue
+        return f"{name.rsplit('/app/', 1)[-1]}:{f.f_lineno}"
+    return "?"
+
+
+# ── the filters ─────────────────────────────────────────────────────────────
+@dataclass
+class Filter:
+    name: str
+    applies: Callable[[type], bool]
+    spec: Callable[[ScopeContext | None, type], Specification | None]
+    on: bool = True
+    needs_context: bool = False   # scoped: who is asking matters
+
+
+def _scoped_spec(ctx: ScopeContext | None, cls: type) -> Specification | None:
+    if ctx is None or ctx.grant is UNRESTRICTED:
+        return None
+    return _policy.spec(ctx, record_type_of(cls).key)
+
+
+NOT_DELETED = Specification("not_deleted", lambda c: c.deleted_at.is_(None), lambda r: r.deleted_at is None)
+ACTIVE = Specification("active", lambda c: c.active.is_(True), lambda r: r.active is True)
+
+SCOPED = Filter("scoped", lambda c: record_type_of(c) is not None, _scoped_spec, needs_context=True)
+SOFT_DELETED = Filter("soft_deleted", lambda c: issubclass(c, SoftDeletable), lambda ctx, c: NOT_DELETED)  # noqa: ARG005
+INACTIVE_HIDDEN = Filter("inactive_hidden", lambda c: issubclass(c, Deactivatable), lambda ctx, c: ACTIVE,  # noqa: ARG005
+                         on=False)  # follow-up: it would hide inactive rows from pickers (and lists) — not decided
+FILTERS: dict[str, Filter] = {f.name: f for f in (SCOPED, SOFT_DELETED, INACTIVE_HIDDEN)}
+
+
+def _sync(session: AsyncSession | Session) -> Session:
+    return session.sync_session if isinstance(session, AsyncSession) else session
+
+
+def _active(session: Session) -> list[Filter]:
+    if session.info.get(_INTEGRITY):
+        return []
+    off = session.info.get(_OFF) or {}
+    return [f for f in FILTERS.values() if f.on and not off.get(f.name)]
+
+
+def _needed(session: Session, ctx: ScopeContext | None) -> list[Filter]:
+    """The filters that may add something for this context: the fast path is none (a person or the system with an
+    unrestricted grant, and no SoftDeletable model)."""
+    out = []
+    for f in _active(session):
+        if f.needs_context:
+            if ctx is None or ctx.grant is not UNRESTRICTED:
+                out.append(f)
+        elif f is SOFT_DELETED:
+            if _soft_deletable_mapped():
+                out.append(f)
+        else:
+            out.append(f)
+    return out
+
+
+_soft_cache: dict[str, bool] = {}
+
+
+def _soft_deletable_mapped() -> bool:
+    """Whether any mapped class is SoftDeletable (none in v1): the soft_deleted filter's fast path. Forgotten when a
+    mapper is configured (a class mapped later, a test's own model)."""
+    if "v" not in _soft_cache:
+        todo, found = list(SoftDeletable.__subclasses__()), False
+        while todo and not found:
+            c = todo.pop()
+            found = "__mapper__" in c.__dict__ or hasattr(c, "__mapper__")
+            todo.extend(c.__subclasses__())
+        _soft_cache["v"] = found
+    return _soft_cache["v"]
+
+
+@event.listens_for(Mapper, "mapper_configured")
+def _forget_mapped(*_: Any) -> None:
+    _soft_cache.clear()
+
+
+def touched(statement: Any) -> list[type]:
+    """Every mapped class an ORM statement names — selected, joined, in a subquery or the subject of an UPDATE/DELETE."""
+    seen: dict[type, None] = {}
+
+    def note(ent: Any) -> None:
+        mapper = getattr(ent, "mapper", None)
+        if mapper is not None:
+            seen.setdefault(mapper.class_, None)
+    for el in visitors.iterate(statement):
+        ann = getattr(el, "_annotations", None)
+        if ann:
+            note(ann.get("parententity") or ann.get("parentmapper"))
+        if isinstance(el, Select):  # an entity given only as select_from(Model) (a count over its keys)
+            note(el._propagate_attrs.get("plugin_subject"))
+            for f in el._from_obj:
+                fa = getattr(f, "_annotations", None)
+                if fa:
+                    note(fa.get("parententity") or fa.get("parentmapper"))
+    return list(seen)
+
+
+class DataFilterSession(Session):
+    """The session class every session of the module uses (its SESSION_OPTIONS): the filter listens on it, and its
+    `get` checks an object the identity map answers (no statement runs then)."""
+
+    def get(self, entity: Any, ident: Any, **kw: Any) -> Any:  # type: ignore[override]
+        obj = super().get(entity, ident, **kw)
+        if obj is not None and not admitted(self, obj):
+            return None
+        return obj
+
+
+@event.listens_for(DataFilterSession, "do_orm_execute")
+def _filter_statement(state: ORMExecuteState) -> None:
+    if not (state.is_select or state.is_update or state.is_delete):
+        return
+    if state.is_column_load or state.is_relationship_load:
+        return  # the criteria came with the statement that loaded the object (propagate_to_loaders)
+    session = state.session
+    ctx = session.info.get(CONTEXT)
+    filters = _needed(session, ctx)
+    if not filters:
+        return
+    classes = touched(state.statement)
+    if state.is_update or state.is_delete:  # the subject of an ORM UPDATE/DELETE
+        classes += [m.class_ for m in state.all_mappers if m.class_ not in classes]
+    if not classes:
+        return
+    options = []
+    missing: list[str] = []
+    for f in filters:
+        for cls in classes:
+            if not f.applies(cls):
+                continue
+            if f.needs_context and ctx is None:
+                missing.append(cls.__name__)
+                continue
+            spec = f.spec(ctx, cls)
+            if spec is not None:
+                options.append(with_loader_criteria(cls, spec.where(cls), include_aliases=True))
+    if missing:
+        MISSING.seen(sorted(set(missing)))
+    if options:
+        state.statement = _with_criteria(state.statement, options)
+
+
+def _with_criteria(stmt: Any, options: list[Any]) -> Any:
+    """`stmt` with the criteria, and every ORM select nested in it too (a count over a subquery, an IN (SELECT …)): an
+    option on the outer statement is not applied when an inner select is compiled. A mapper's column_property subquery
+    is not a part of the statement (it is the mapper's): a computed fact counts what is under its record — the record
+    itself is filtered."""
+    def nested(el: Any) -> Any:
+        if el is not stmt and isinstance(el, Select) and el._propagate_attrs.get("compile_state_plugin") == "orm":
+            return _with_criteria(el, options)
+        return None
+    out = visitors.replacement_traverse(stmt, {}, nested)
+    return out.options(*options) if hasattr(out, "options") else out
+
+
+def admitted(session: AsyncSession | Session, row: Any) -> bool:
+    """The Python side: whether every active filter admits this loaded row for the session's context."""
+    s = _sync(session)
+    cls = type(row)
+    ctx = s.info.get(CONTEXT)
+    for f in _active(s):
+        if not f.applies(cls):
+            continue
+        if f.needs_context and ctx is None:
+            MISSING.seen([cls.__name__])
+            continue
+        spec = f.spec(ctx, cls)
+        if spec is not None and not spec.admits(row):
+            return False
+    return True
+
+
+def spec_for(session: AsyncSession | Session, cls: type) -> Specification | None:
+    """The scoped filter's Specification for this session and class (None: unrestricted) — RecordAccess asks it."""
+    s = _sync(session)
+    if not SCOPED.on or s.info.get(_INTEGRITY) or (s.info.get(_OFF) or {}).get(SCOPED.name):
+        return None
+    ctx = s.info.get(CONTEXT)
+    if ctx is None:
+        MISSING.seen([cls.__name__])
+        return None
+    return _scoped_spec(ctx, cls)
+
+
+# ── turning a filter off ────────────────────────────────────────────────────
+DisabledListener = Callable[[Actor | None, str, str], Awaitable[None]]
+_disabled_listeners: list[DisabledListener] = []
+
+
+def on_filter_disabled(listener: DisabledListener) -> DisabledListener:
+    if listener not in _disabled_listeners:
+        _disabled_listeners.append(listener)
+    return listener
+
+
+@asynccontextmanager
+async def disabled(session: AsyncSession | Session, name: str, *, reason: str):
+    """A person's bypass of one filter, for this session, for the block. Told to the listeners first (the security
+    log, in its own transaction: a rollback here keeps the record); a listener that fails stops the bypass."""
+    if name not in FILTERS:
+        raise KeyError(name)
+    if not reason or not reason.strip():
+        raise ValueError("disabling a data filter needs a reason")
+    s = _sync(session)
+    ctx = s.info.get(CONTEXT)
+    for listener in list(_disabled_listeners):
+        await listener(ctx.actor if ctx else None, name, reason)
+    off = s.info.setdefault(_OFF, Counter())
+    off[name] += 1
+    try:
+        yield
+    finally:
+        off[name] -= 1
+
+
+@contextmanager
+def integrity(session: AsyncSession | Session, reason: str):
+    """The platform's bookkeeping that must see every row (a tree's paths, a uniqueness check): every filter off for
+    the block. Not a person's bypass, so not logged — and never used from api/ (a guard test). `reason` says why, in
+    the code."""
+    if not reason or not reason.strip():
+        raise ValueError("integrity needs a reason")
+    s = _sync(session)
+    s.info[_INTEGRITY] = s.info.get(_INTEGRITY, 0) + 1
+    try:
+        yield
+    finally:
+        s.info[_INTEGRITY] -= 1

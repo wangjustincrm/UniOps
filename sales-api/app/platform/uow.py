@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform.actors import Actor
 from app.platform.audit import AuditTrail
+from app.platform.data_filter import context_for, set_context
 from app.platform.authorization import PermissionChecker
 from app.platform.events import MAX_DISPATCH_ROUNDS, EventBuffer, HandlerRegistry
 from app.platform.parts import RootVersions
@@ -60,6 +61,7 @@ class SqlAlchemyUnitOfWork:
         self.session = self._session_factory()
         self.session.info["actor"] = self.actor
         self.session.info["audit_reason"] = self.reason
+        set_context(self.session, context_for(self.actor))  # who is asking: the data filter's scope (data_filter.py)
         RootVersions().attach(self.session.sync_session)  # before the audit: it sees a root its parts moved
         if self.audit is not None:
             self.audit.attach(self.session.sync_session)

@@ -30,6 +30,14 @@ from tests import root_locks  # noqa: E402
 
 root_locks.install()
 
+# The data filter's no-context mode (platform/data_filter.py): WARN as in production unless SALES_TEST_DATA_SCOPE says
+# otherwise — "refuse" runs the suite as F5.2 will (a statement on a scoped table from a session with no data scope
+# fails), which is how the app's own background paths are shown to carry one.
+from app.platform import data_filter as _data_filter  # noqa: E402
+
+_data_filter.MISSING.mode = {"refuse": _data_filter.REFUSE, "allow": _data_filter.ALLOW}.get(
+    os.getenv("SALES_TEST_DATA_SCOPE", "").lower(), _data_filter.WARN)
+
 TEST_DB = os.getenv("TEST_SALES_DB", "sales_test")
 TEST_HOST = os.getenv("TEST_PG_HOST", "localhost")
 TEST_USER = os.getenv("TEST_PG_USER", "epms")

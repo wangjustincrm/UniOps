@@ -33,6 +33,7 @@ from app.platform.record_types import Ref
 from app.platform.authorization import may
 from app.platform.clock import clock
 from app.platform.relative_dates import is_relative, period
+from app.platform.data_filter import admitted
 from app.platform.entities import SoftDeletable
 from app.platform.errors import InvalidInput, NotFound
 from app.platform.views import Preset
@@ -151,18 +152,17 @@ class Repository(Generic[T]):
 
     # ── reads ────────────────────────────────────────────────────────────────
     def base_query(self) -> Select:
-        """Applies the automatic filters every read goes through."""
-        q = select(self.model)
-        if issubclass(self.model, SoftDeletable):
-            q = q.where(self.model.deleted_at.is_(None))
-        return q
+        """The model's rows. The automatic filters (a soft-deleted row, data scope) are not conditions here: the data
+        filter adds them to every statement of the session, this one and a plain `select()` alike (data_filter.py)."""
+        return select(self.model)
 
     async def get(self, id: int, *, for_update: bool = False) -> T:
         q = self.base_query().where(self.model.id == id)
         if for_update:
             q = q.with_for_update()
         row = (await self.session.execute(q)).scalar_one_or_none()
-        if row is None:
+        # The Python side too: a row the identity map held is the one answered, whatever the statement selected.
+        if row is None or not admitted(self.session, row):
             raise NotFound(self.model.__name__, id)
         return row
 

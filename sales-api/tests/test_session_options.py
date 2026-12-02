@@ -29,7 +29,9 @@ def test_every_session_is_made_with_the_one_set_of_options():
 
 
 def test_the_live_factory_s_options_are_those():
-    assert {k: AsyncSessionLocal.kw[k] for k in SESSION_OPTIONS} == SESSION_OPTIONS and SESSION_OPTIONS["autoflush"] is False
+    options = {k: v for k, v in SESSION_OPTIONS.items() if k != "class_"}  # the class is the maker's own attribute
+    assert {k: AsyncSessionLocal.kw[k] for k in options} == options and SESSION_OPTIONS["autoflush"] is False
+    assert AsyncSessionLocal.class_ is SESSION_OPTIONS["class_"]
     s: AsyncSession = AsyncSessionLocal()
     assert s.sync_session.autoflush is False and s.sync_session.expire_on_commit is False
 
