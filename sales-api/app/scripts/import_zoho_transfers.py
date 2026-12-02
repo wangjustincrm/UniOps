@@ -24,11 +24,11 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.core.deps import uow_factory
-from app.domain.edi944 import LineIn, allocate, parse_944
+from app.domain.edi.edi944 import LineIn, allocate, parse_944
 from app.domain.intake import classify
 from app.domain.status import TRANSFER, Ack, OutboundFile
 from app.domain.status import Transfer as T
-from app.domain.x12 import segments
+from app.domain.edi.x12 import segments
 from app.models.config import Warehouse
 from app.models.documents import Document, DocumentLink
 from app.models.transfers import Receipt, Transfer

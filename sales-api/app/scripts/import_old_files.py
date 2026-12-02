@@ -28,7 +28,7 @@ from sqlalchemy import func, select
 from app.core.deps import uow_factory
 from app.domain.intake import classify
 from app.domain.status import Ack, OutboundFile
-from app.domain.x12 import X12Error, segments
+from app.domain.edi.x12 import X12Error, segments
 from app.models.documents import Document
 from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR

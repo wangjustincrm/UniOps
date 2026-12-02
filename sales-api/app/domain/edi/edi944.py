@@ -12,8 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from app.domain.edi945 import _date, _get, _int  # same reading rules
-from app.domain.x12 import X12Error, control, segments
+from app.domain.edi.edi945 import _date, _get, _int  # same reading rules
+from app.domain.edi.x12 import X12Error, control, segments
 
 
 @dataclass

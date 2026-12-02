@@ -18,7 +18,7 @@ from app.domain.documents import (
     SYSTEMS,
 )
 from app.domain.intake import classify
-from app.domain.x12 import X12Error, mask_contacts
+from app.domain.edi.x12 import X12Error, mask_contacts
 from app.domain.status import INBOUND_FILE, Ack, InboundFile, OutboundFile
 from app.domain.status import Invoice as Inv
 from app.models.documents import Document, DocumentLink, LogEntry, Run

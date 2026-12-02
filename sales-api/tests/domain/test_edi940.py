@@ -6,9 +6,9 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.edi940 import Address, Line940, Order940, build_940
-from app.domain.edi997 import parse_997
-from app.domain.x12 import X12Error, separators, segments
+from app.domain.edi.edi940 import Address, Line940, Order940, build_940
+from app.domain.edi.edi997 import parse_997
+from app.domain.edi.x12 import X12Error, separators, segments
 
 NOW = datetime(2026, 10, 30, 14, 5)  # America/Toronto local
 SHIP = Address(name="Ana Lévesque", address1="1 rue Saint-Denis", city="Montréal", province="QC", zip="H2X 1Y4", country="CA")

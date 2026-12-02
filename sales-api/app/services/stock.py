@@ -33,7 +33,7 @@ from datetime import date, datetime, time, timezone
 
 from sqlalchemy import func, select
 
-from app.domain.edi944 import parse_944
+from app.domain.edi.edi944 import parse_944
 from app.domain.status import Fulfillment as F
 from app.domain.status import Invoice as Inv
 from app.domain.status import Transfer as T

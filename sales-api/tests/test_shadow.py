@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 import sqlalchemy as sa
 
-from app.domain.edi940 import build_940
+from app.domain.edi.edi940 import build_940
 from app.domain.status import Fulfillment as F
 from app.models.config import Partner
 from app.models.orders import Order

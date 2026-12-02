@@ -17,10 +17,10 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from app.core.deps import uow_factory
-from app.domain.edi997 import parse_997
+from app.domain.edi.edi997 import parse_997
 from app.domain.intake import classify
 from app.domain.status import Ack, OutboundFile
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 from app.models.documents import Document, DocumentLink
 from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR

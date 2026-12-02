@@ -4,8 +4,8 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.edi945 import order_key, parse_945
-from app.domain.x12 import X12Error
+from app.domain.edi.edi945 import order_key, parse_945
+from app.domain.edi.x12 import X12Error
 
 
 def x945(body: list[str], ctl="000000777") -> bytes:

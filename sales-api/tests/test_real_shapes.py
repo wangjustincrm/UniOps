@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest_asyncio
 
-from app.domain.edi945 import parse_945
-from app.domain.edi997 import parse_997
+from app.domain.edi.edi945 import parse_945
+from app.domain.edi.edi997 import parse_997
 from app.domain.sources import from_850
 from app.domain.status import Fulfillment as F
 from app.platform.actors import SYSTEM_ACTOR

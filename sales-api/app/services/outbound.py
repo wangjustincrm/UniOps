@@ -31,15 +31,15 @@ from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.integrations.sftp import write_folder
-from app.domain.edi940 import Address, Line940, Order940, build_940
-from app.domain.edi997 import parse_997
+from app.domain.edi.edi940 import Address, Line940, Order940, build_940
+from app.domain.edi.edi997 import parse_997
 from app.domain.order_rules import facts_of, qualifies
 from app.domain.orders import FROM_945, PAYMENT_SATISFIED
 from app.domain.shadow import TEST_RUN_REFUSAL
 from app.domain.status import ACK, FULFILLMENT, INBOUND_FILE, OUTBOUND_FILE, Ack, InboundFile, OutboundFile
 from app.domain.status import Fulfillment as F
 from app.domain.status import Invoice as Inv
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 from app.models.config import Connection, DcRouting, Item, Partner
 from app.models.documents import Document, DocumentLink
 from app.models.orders import Order, OrderLine

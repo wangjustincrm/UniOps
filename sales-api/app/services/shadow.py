@@ -24,14 +24,14 @@ from typing import Any, Callable
 
 from sqlalchemy import and_, exists, func, select
 
-from app.domain.edi940 import build_940
+from app.domain.edi.edi940 import build_940
 from app.domain.intake import classify
 from app.domain.order_rules import facts_of, qualifies
 from app.domain.orders import FROM_945
 from app.domain.shadow import STATUSES, compare, ignore_rules, reference_940
 from app.domain.status import Ack
 from app.domain.status import Fulfillment as F
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 from app.models.config import Partner
 from app.models.documents import Document, DocumentLink
 from app.models.orders import Order
@@ -322,7 +322,7 @@ class ShadowRun:
 
 
 def _reference_943_keys(data: bytes) -> dict | None:
-    from app.domain.x12 import segments
+    from app.domain.edi.x12 import segments
     try:
         w06 = next((s for s in segments(data) if s[0] == "W06"), None)
     except X12Error:
@@ -350,7 +350,7 @@ async def _orders_for_reference(s, keys: dict) -> list[Order]:
 async def _reference_for_key(s, key_raw: str | None, po: str | None) -> Document | None:
     """The Zoho 940 a 945 answers: W06-06 = its W05 03 (PO), else W06-02 = its
     W05 02 (zero-padding and one trailing letter ignored, FR-OB-28)."""
-    from app.domain.edi945 import order_key
+    from app.domain.edi.edi945 import order_key
     refs = list((await s.execute(select(Document).where(
         Document.origin == "ZOHO_REFERENCE", Document.kind == "940_EDI").order_by(Document.id.desc()))).scalars())
     want = order_key(key_raw or "")
@@ -448,7 +448,7 @@ class ShadowMatchService(ReadOnlyService[ShadowMatch, ShadowMatchRead]):
                 Document.id == m.reference_document_id))).scalar_one_or_none()
         rows = m.rows
         if rows is None and m.sales_text:  # Sales only: no Zoho side
-            from app.domain.x12 import segments
+            from app.domain.edi.x12 import segments
             rows = [{"zoho": None, "sales": "*".join(seg), "same": False} for seg in segments(m.sales_text)]
         doc_name = None
         if m.document_id is not None:

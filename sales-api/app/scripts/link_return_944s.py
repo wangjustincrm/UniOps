@@ -10,7 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from app.core.deps import uow_factory
-from app.domain.edi944 import parse_944
+from app.domain.edi.edi944 import parse_944
 from app.models.documents import Document
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main

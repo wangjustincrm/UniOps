@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.domain.shadow import compare
-from app.domain.x12 import segments
+from app.domain.edi.x12 import segments
 from app.models.config import Item
 from app.platform.actors import SYSTEM_ACTOR
 from tests.test_orders import env  # noqa: F401 — a fixture (p7 needs it)

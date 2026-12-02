@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from app.domain.x12 import X12Error, segments
+from app.domain.edi.x12 import X12Error, segments
 
 # Every refusal a person meets on an order (or a transfer) Zoho handled: one sentence. It must read right
 # after cutover too, when an order received during the shadow run is still Zoho's.

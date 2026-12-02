@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.domain.edi940 import GS_VERSION, ISA_USAGE, RECEIVER_ID, RECEIVER_QUALIFIER, SENDER_ID, SENDER_QUALIFIER
-from app.domain.x12 import TextIssues, ascii_value, interchange, segment, segments
+from app.domain.edi.edi940 import GS_VERSION, ISA_USAGE, RECEIVER_ID, RECEIVER_QUALIFIER, SENDER_ID, SENDER_QUALIFIER
+from app.domain.edi.x12 import TextIssues, ascii_value, interchange, segment, segments
 
 TWO = Decimal("0.01")
 

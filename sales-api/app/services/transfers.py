@@ -31,8 +31,8 @@ from typing import Any, Callable
 from sqlalchemy import func, select, text
 
 from app.integrations.sftp import write_folder
-from app.domain.edi943 import Line943, Party943, Transfer943, build_943
-from app.domain.edi944 import LineIn, allocate, parse_944
+from app.domain.edi.edi943 import Line943, Party943, Transfer943, build_943
+from app.domain.edi.edi944 import LineIn, allocate, parse_944
 from app.domain.shadow import TEST_RUN_TRANSFER_REFUSAL
 from app.domain.status import (
     ACK,
@@ -44,7 +44,7 @@ from app.domain.status import (
     OutboundFile,
 )
 from app.domain.status import Transfer as T
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 from app.models.config import Connection, Item, Warehouse
 from app.models.documents import Document, DocumentLink
 from app.models.records import OutboxRecord

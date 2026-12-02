@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.domain.status import Fulfillment as F
-from app.domain.x12 import segments
+from app.domain.edi.x12 import segments
 from app.platform.errors import BusinessError
 from app.platform.query import QuerySpec, parse_filter
 from app.schemas.orders import AddressIn, ManualLineIn, ManualOrderIn

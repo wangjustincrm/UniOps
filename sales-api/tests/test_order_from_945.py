@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
-from app.domain.edi945 import zoho_reference
+from app.domain.edi.edi945 import zoho_reference
 from app.domain.order_rules import facts_of, qualifies
 from app.domain.orders import FROM_945
 from app.domain.status import Fulfillment as F

@@ -11,7 +11,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app.domain.x12 import TextIssues, ascii_value, interchange, segment
+from app.domain.edi.x12 import TextIssues, ascii_value, interchange, segment
 
 # A.2: the envelope, as Zoho sends it.
 SENDER_QUALIFIER, SENDER_ID = "ZZ", "CANADAROYALMILK"
@@ -226,7 +226,7 @@ def build_940(o: Order940, control_no: int, now: datetime) -> Built940:
 
 def check_structure(text: str, ctl: str) -> list[str]:
     """FR-OB-29a: the mandatory segments, the counts and the control numbers agree."""
-    from app.domain.x12 import segments as read
+    from app.domain.edi.x12 import segments as read
     errs: list[str] = []
     segs = read(text)
     ids = [s[0] for s in segs]

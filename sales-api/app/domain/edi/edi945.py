@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from app.domain.x12 import X12Error, control, segments
+from app.domain.edi.x12 import X12Error, control, segments
 
 
 @dataclass

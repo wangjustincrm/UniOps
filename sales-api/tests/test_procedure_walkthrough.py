@@ -26,7 +26,7 @@ import app.runtime as runtime_module
 from app.domain.order_rules import can_cancel
 from app.domain.shadow import TEST_RUN_REFUSAL
 from app.domain.status import Fulfillment as F
-from app.domain.x12 import segments
+from app.domain.edi.x12 import segments
 from app.integrations.email import FakeEmail
 from app.integrations.sftp import FakeSftp
 from app.models.config import Connection, Item, ItemUnit, Partner

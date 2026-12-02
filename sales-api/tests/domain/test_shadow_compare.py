@@ -2,7 +2,7 @@
 import pytest
 
 from app.domain.shadow import MASK, compare, ignore_rules, masked, reference_940
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 
 
 def x12(body: list[str], ctl="000000001", date="261102", time="0922") -> bytes:

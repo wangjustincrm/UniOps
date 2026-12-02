@@ -40,13 +40,13 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
 
-from app.domain.edi940 import build_940
+from app.domain.edi.edi940 import build_940
 from app.domain.intake import classify
 from app.domain.shadow import compare
 from app.domain.sources import from_shopify
 from app.domain.status import FULFILLMENT, INVOICE, TRANSFER, Ack, OutboundFile
 from app.domain.status import Transfer as T
-from app.domain.x12 import segments
+from app.domain.edi.x12 import segments
 from app.domain.status import Fulfillment as F
 from app.domain.status import Invoice as Inv
 from app.integrations.shopify import ORDER_FIELDS, page_bytes, slim_customer, strip_card_data

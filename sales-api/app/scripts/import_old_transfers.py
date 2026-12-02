@@ -24,10 +24,10 @@ from datetime import datetime, time
 from sqlalchemy import select
 
 from app.core.deps import uow_factory
-from app.domain.edi944 import LineIn, allocate, parse_944
+from app.domain.edi.edi944 import LineIn, allocate, parse_944
 from app.domain.status import InboundFile
 from app.domain.status import Transfer as T
-from app.domain.x12 import X12Error, segments
+from app.domain.edi.x12 import X12Error, segments
 from app.models.config import Item, Warehouse
 from app.models.documents import Document
 from app.models.transfers import Receipt, ReceiptRow, Transfer, TransferLine

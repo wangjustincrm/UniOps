@@ -27,7 +27,7 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
-from app.domain.edi945 import OrderKey, order_key, zoho_reference
+from app.domain.edi.edi945 import OrderKey, order_key, zoho_reference
 from app.domain.orders import FROM_945
 from app.domain.status import Fulfillment as F
 from app.domain.status import Invoice as Inv

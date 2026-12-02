@@ -108,7 +108,7 @@ async def test_ac36_applying_the_same_945_again_changes_nothing(p5):
     o, _, _ = await shipped_order(p5, x945("9301", ["LX*1", "W12*CP*12*12*0*EA**VN*CF0092"]))  # LTL: no SSCC, no tracking
     async with p5.factory(SYSTEM_ACTOR) as u:
         doc = (await u.session.execute(sa.select(Document).where(Document.kind == "945_EDI"))).scalar_one()
-        from app.domain.edi945 import parse_945
+        from app.domain.edi.edi945 import parse_945
         [sh] = parse_945((await u.session.execute(sa.select(Document.content).where(Document.id == doc.id))).scalar_one())
         again = await p5.ships.apply(u, doc, 1, sh, SimpleNamespace(shipments=0, no_order=0, second=0))
         await u.commit()

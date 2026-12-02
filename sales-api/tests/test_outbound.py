@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from app.container import build_container
 from app.domain.order_rules import facts_of, qualifies
 from app.domain.status import Fulfillment as F
-from app.domain.x12 import segments
+from app.domain.edi.x12 import segments
 from app.integrations.email import FakeEmail
 from app.integrations.sftp import FakeSftp
 from app.models.config import Connection, Item, Partner
@@ -504,7 +504,7 @@ async def test_a_manual_order_with_its_ship_to_builds_a_valid_940(edi):
 def test_a_manual_order_by_ltl_ships_as_a_retailer_s_and_none_chosen_is_refused():
     from datetime import date as _date
     from datetime import datetime as _dt
-    from app.domain.edi940 import Address, Line940, Order940, build_940
+    from app.domain.edi.edi940 import Address, Line940, Order940, build_940
     a = Address(name="Shop", address1="1 Rd", city="Kingston", province="ON", zip="K7P 0E9", country="CA")
     def order(carrier):
         return Order940(order_id=1, order_number=1018769, retail=True, source_order_number="MAN-1018769", source_reference="MAN-1018769",

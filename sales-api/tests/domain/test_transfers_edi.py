@@ -5,10 +5,10 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.edi943 import Line943, Party943, Transfer943, build_943
-from app.domain.edi944 import LineIn, allocate, parse_944
+from app.domain.edi.edi943 import Line943, Party943, Transfer943, build_943
+from app.domain.edi.edi944 import LineIn, allocate, parse_944
 from app.domain.shadow import compare
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 
 ZOHO_943 = b"""ISA*00*          *00*          *ZZ*CANADAROYALMILK*12*9055651212     *261007*1009*U*00401*000000104*0*P*>~
 GS*OW*CANADAROYALMILK*9055651212*20261007*1009*000000104*X*006030~
@@ -86,7 +86,7 @@ def test_ac76_the_real_pair_is_a_discrepancy_line_1_received():
 
 def test_received_partially_received_and_over_received():
     lines = [LineIn(1, "CF0092", 1200)]
-    from app.domain.edi944 import Row944
+    from app.domain.edi.edi944 import Row944
     row = lambda q, lot="L1", lx="1": Row944(1, lx, "CF0092", None, q, "EA", lot)  # noqa: E731
     assert allocate(lines, [row(600), row(600)], 1200).outcome == "Received"
     assert allocate(lines, [row(600)], 600).outcome == "Partially Received"

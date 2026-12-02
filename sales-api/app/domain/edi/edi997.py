@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.domain.x12 import X12Error, control, segments
+from app.domain.edi.x12 import X12Error, control, segments
 
 ACCEPTED_CODES = {"A", "E"}  # A.5: A or E accepted; P, R or anything else rejected
 

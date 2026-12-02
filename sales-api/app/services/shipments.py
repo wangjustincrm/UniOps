@@ -42,14 +42,14 @@ from typing import Any, Callable
 
 from sqlalchemy import func, select
 
-from app.domain.edi945 import OrderKey, Shipment945, order_key, parse_945
+from app.domain.edi.edi945 import OrderKey, Shipment945, order_key, parse_945
 from app.domain.later_part import JOB, PART
 from app.domain.orders import FROM_945
 from app.domain.row_matching import Group, Row, line_identifiers, match_rows
 from app.domain.shadow import TEST_RUN_REFUSAL
 from app.domain.status import FULFILLMENT, INBOUND_FILE, SHIPPED_WITHOUT_OUR_940, Ack, InboundFile
 from app.domain.status import Fulfillment as F
-from app.domain.x12 import X12Error
+from app.domain.edi.x12 import X12Error
 from app.integrations.shopify import ShopifyError, ShopifyForbidden, readable as shopify_readable
 from app.models.config import Connection, Item, Partner
 from app.models.documents import Document

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.domain.x12 import plain_text
+from app.domain.edi.x12 import plain_text
 
 CASE_UNIT = "CASE"
 CENT = Decimal("0.01")
