@@ -87,7 +87,9 @@ async def me(db: Db, payload: Payload):
 
 @router.get("/todo")
 async def todo(db: Db, payload: Payload):
-    """PR-TRK-04: reviews waiting on me as reviewer, or on HR when I am HR."""
+    """PR-TRK-04: what I owe: the steps waiting on me as reviewer, and (HR) the
+    steps waiting on HR. A step waiting on the employee, or an outcome waiting
+    for HR's decision, is not on a reviewer's to-do (it stays on My team)."""
     v = await access.viewer(db, payload)
     cond = [HrReview.reviewer_user_id == v.user_id]
     if v.is_hr:
@@ -95,11 +97,12 @@ async def todo(db: Db, payload: Payload):
                  HrReview.status == "awaiting_hr"]
     rows = (await db.execute(select(HrReview).where(
         HrReview.status.in_(("open", "awaiting_hr")), or_(*cond)).order_by(HrReview.start_date))).scalars().all()
-    items = [row for row in await _rows(db, list(rows))
-             if row["waiting_on"] in ("HR", v.name) or row["waiting_on"] == next(
-                 (r.reviewer_name for r in rows if str(r.id) == row["id"]), None)]
-    # A reviewer's to-do excludes the steps waiting on the employee.
-    items = [i for i in items if i["waiting_on"] != i["employee_name"]]
+    items = []
+    for row, r in zip(await _rows(db, list(rows)), rows):
+        mine = (r.reviewer_user_id == v.user_id and not r.entered_by_hr and r.status == "open"
+                and row["waiting_on"] == r.reviewer_name and row["waiting_on"] != r.employee_name)
+        if mine or (v.is_hr and row["waiting_on"] == "HR"):
+            items.append(row)
     return {"items": items}
 
 

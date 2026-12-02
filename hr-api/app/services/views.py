@@ -12,12 +12,18 @@ STAGE_LABEL = {
 }
 
 
-def waiting_on(review: HrReview, rnd: HrReviewRound | None) -> str | None:
+def _assessor(review: HrReview) -> str | None:
+    return "HR" if review.entered_by_hr or review.reviewer_user_id is None else review.reviewer_name
+
+
+def waiting_on(review: HrReview, rnd: HrReviewRound | None, *, as_employee: bool = False) -> str | None:
     if review.status == "awaiting_hr":
-        return "HR"
+        # PR-PRB-06: to the employee an Extend / Do not confirm waiting for HR
+        # looks like the outcome not recorded yet, i.e. still the assessor's step.
+        return _assessor(review) if as_employee else "HR"
     if review.status != "open":
         return None
-    assessor = "HR" if review.entered_by_hr or review.reviewer_user_id is None else review.reviewer_name
+    assessor = _assessor(review)
     if rnd is None:
         return assessor                         # probation outcome
     if rnd.stage in ("assessment", "ready_to_share"):
@@ -28,7 +34,15 @@ def waiting_on(review: HrReview, rnd: HrReviewRound | None) -> str | None:
 
 
 def hidden_outcome(review: HrReview, a: Access | None) -> bool:
-    return bool(a and a.as_employee and review.status != "closed")
+    """PR-PRB-06: an outcome waiting for HR is not the employee's to see yet,
+    so the employee sees the review as still open."""
+    return bool(a and a.as_employee and review.status == "awaiting_hr")
+
+
+def outcome_visible(review: HrReview, a: Access | None) -> bool:
+    """The employee sees an outcome only once the review is closed: a review
+    withdrawn while its outcome waited for HR never had that outcome."""
+    return not (a and a.as_employee) or review.status == "closed"
 
 
 def summary(review: HrReview, rounds: list[HrReviewRound], a: Access | None = None) -> dict:
@@ -44,11 +58,11 @@ def summary(review: HrReview, rounds: list[HrReviewRound], a: Access | None = No
         "period_end": review.period_end and review.period_end.isoformat(),
         # PR-PRB-06: an Extend / Do not confirm waiting for HR is not the employee's to see yet.
         "status": "open" if hidden_outcome(review, a) else review.status,
-        "outcome": None if hidden_outcome(review, a) else review.outcome,
+        "outcome": review.outcome if outcome_visible(review, a) else None,
         "current_round": rnd.label if rnd else None,
         "stage": rnd.stage if rnd else None, "stage_label": STAGE_LABEL.get(rnd.stage) if rnd else None,
         "due_date": rnd.due_date.isoformat() if rnd else None,
-        "waiting_on": waiting_on(review, rnd),
+        "waiting_on": waiting_on(review, rnd, as_employee=bool(a and a.as_employee)),
         "rounds": [{"seq": r.seq, "label": r.label, "due_date": r.due_date.isoformat(), "stage": r.stage,
                     "closed_how": r.closed_how} for r in rounds],
     }
@@ -82,7 +96,7 @@ def detail(review: HrReview, rounds: list[HrReviewRound], definition: dict, a: A
     out |= {
         "form": definition, "hire_date": review.hire_date and review.hire_date.isoformat(),
         "reviewer_title": review.reviewer_title, "outcome_note": review.outcome_note if a.full else None,
-        "extended_to": None if hidden_outcome(review, a) else (review.extended_to and review.extended_to.isoformat()),
+        "extended_to": (review.extended_to and review.extended_to.isoformat()) if outcome_visible(review, a) else None,
         "withdrawn_reason": review.withdrawn_reason, "my_roles": sorted(a.roles),
         "can_assess": a.can_assess(review),
         "rounds": [_round(r, definition, a) for r in rounds],

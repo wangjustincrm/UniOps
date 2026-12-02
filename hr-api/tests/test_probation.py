@@ -156,10 +156,17 @@ async def test_full_probation_in_the_system(as_user, people, world):
                                                                "extended_to": "2027-04-01"})).status_code == 200
     [t] = await open_tasks(world.db, rid)
     assert t.type == "decide_probation_outcome" and t.assigned_role == "hr_performance"
-    # The employee does not see an outcome HR has not decided (PR-PRB-06).
+    # The employee does not see an outcome HR has not decided (PR-PRB-06),
+    # nor that it waits on HR: it still looks like the reviewer's step.
     mine = (await op.get(f"{P}/reviews/{rid}")).json()
     assert mine["outcome"] is None and mine["extended_to"] is None and mine["status"] == "open"
-    assert (await op.get(f"{P}/mine")).json()["items"][0]["outcome"] is None
+    assert mine["waiting_on"] == "Sam Supervisor"
+    [row] = (await op.get(f"{P}/mine")).json()["items"]
+    assert row["outcome"] is None and row["status"] == "open" and row["waiting_on"] == "Sam Supervisor"
+    assert (await sup.get(f"{P}/reviews/{rid}")).json()["waiting_on"] == "HR"     # the others see where it is
+    # The reviewer owes nothing now (PR-TRK-04); HR does.
+    assert (await sup.get(f"{P}/todo")).json()["items"] == []
+    assert [i["id"] for i in (await hr.get(f"{P}/todo")).json()["items"]] == [rid]
     assert (await sup.get(f"{P}/reviews/{rid}")).json()["outcome"] == "extend"
     assert (await sup.post(f"{P}/reviews/{rid}/outcome/decision", json={"approve": True})).status_code == 403
     assert (await hr.post(f"{P}/reviews/{rid}/outcome/decision", json={"approve": True})).status_code == 200
@@ -167,6 +174,24 @@ async def test_full_probation_in_the_system(as_user, people, world):
     assert r["status"] == "closed" and r["extended_to"] == "2027-04-01" and not await open_tasks(world.db, rid)
     assert (await op.get(f"{P}/reviews/{rid}")).json()["outcome"] == "extend"   # decided: now shown
     assert [e["action"] for e in r["events"]].count("acknowledged") == 3
+
+
+async def test_withdrawn_while_waiting_for_hr_shows_withdrawn_and_no_outcome(as_user, people):
+    """The employee sees withdrawn as withdrawn (only awaiting_hr is masked),
+    and never an outcome HR did not approve."""
+    hr, sup, op = await as_user(people["hr"]), await as_user(people["sup"]), await as_user(people["op"])
+    rid = await start(hr, people)
+    for seq in (1, 2, 3):
+        await sup.put(f"{P}/reviews/{rid}/rounds/{seq}/answers", json={"answers": probation_answers()})
+        await sup.post(f"{P}/reviews/{rid}/rounds/{seq}/submit")
+        await sup.post(f"{P}/reviews/{rid}/rounds/{seq}/share", json={"meeting_date": "2027-02-22", "mode": "system"})
+        await op.post(f"{P}/reviews/{rid}/rounds/{seq}/acknowledge", json={})
+    r = await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "not_confirmed", "note": "Not a fit"})
+    assert r.status_code == 200, r.text
+    assert (await hr.post(f"{P}/reviews/{rid}/withdraw", json={"reason": "Left"})).status_code == 200
+    mine = (await op.get(f"{P}/reviews/{rid}")).json()
+    assert mine["status"] == "withdrawn" and mine["outcome"] is None and mine["waiting_on"] is None
+    assert (await hr.get(f"{P}/reviews/{rid}")).json()["outcome"] == "not_confirmed"   # HR still sees it
 
 
 async def test_paper_review_upload_and_file_access(as_user, people, world):
