@@ -59,7 +59,8 @@ async def test_viewer_sees_closed_results_in_scope_only(as_user, people):
     rid = await closed_probation(hr, sup, op, people)
     await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
     d = (await ex.get(f"{P}/reviews/{rid}")).json()
-    assert d["my_roles"] == ["viewer"] and d["can_assess"] is False
+    assert d["my_roles"] == ["viewer"] and d["can_assess"] is False and d["can_view_history"] is True
+    assert (await ex.get(f"{P}/employees/{people['op']['employee_id']}/history")).status_code == 200
     assert d["rounds"][2]["answers"]["overall"] == 2
     assert d["notes"] == [] and d["events"] == [] and d["files"] == []            # results only
     assert [i["id"] for i in (await ex.get(f"{P}/shared")).json()["items"]] == [rid]
@@ -106,6 +107,34 @@ async def test_history_for_hr_and_the_current_reviewer_only(as_user, people):
     assert (await sup.get(url)).status_code == 200
     for c in (op, other, admin):                                                    # self, outsider, plain admin
         assert (await c.get(url)).status_code == 404
+
+
+async def test_history_ignores_withdrawn_and_shows_results_of_closed_reviews_only(as_user, people):
+    hr, sup, op = [await as_user(people[w]) for w in ("hr", "sup", "op")]
+    rid = await closed_probation(hr, sup, op, people)
+    await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
+    url = f"{P}/employees/{people['op']['employee_id']}/history"
+    # A later review with HR as reviewer, withdrawn: it is not the "latest".
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]), "start_date": "2027-03-01",
+                                                       "reason": "promotion", "reviewer_employee_id": str(people["hr"]["employee_id"])})
+    wid = r.json()["id"]
+    assert (await hr.post(f"{P}/reviews/{wid}/withdraw", json={"reason": "Started by mistake"})).status_code == 200
+    assert (await sup.get(url)).status_code == 200
+    assert (await sup.get(f"{P}/reviews/{rid}")).json()["can_view_history"] is True
+    # A later open review with a draft: no result shown for it yet.
+    oid = (await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                          "start_date": "2027-04-01", "reason": "transfer"})).json()["id"]
+    await sup.put(f"{P}/reviews/{oid}/rounds/1/answers", json={"answers": ANSWERS})
+    items = {i["id"]: i for i in (await hr.get(url)).json()["items"]}
+    assert items[oid]["result"] is None and items[wid]["result"] is None
+    assert items[rid]["result"]["label"] == "Meets Expectations"
+    assert {i["id"]: i["result"] for i in (await sup.get(url)).json()["items"]}[oid] is None
+    # Reassigned to HR: Sam is not on the latest review any more: no history, no button.
+    await hr.post(f"{P}/reviews/{oid}/reviewer", json={"reviewer_employee_id": str(people["hr"]["employee_id"]), "reason": "x"})
+    assert (await sup.get(url)).status_code == 404
+    assert (await sup.get(f"{P}/reviews/{rid}")).json()["can_view_history"] is False
+    assert (await hr.get(f"{P}/reviews/{rid}")).json()["can_view_history"] is True
+    assert (await op.get(f"{P}/reviews/{rid}")).json()["can_view_history"] is False
 
 
 # ── Reminders ────────────────────────────────────────────────────────────────

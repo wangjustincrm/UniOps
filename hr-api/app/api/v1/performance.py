@@ -224,6 +224,9 @@ async def get_review(review_id: uuid.UUID, db: Db, payload: Payload):
         reviews.log(db, review, v, "viewed")
     out = views.detail(review, rounds, await reviews.form_of(db, review), a, list(notes), list(events), list(files))
     out["semi_annual"] = await _semi_annual(db, review, a)
+    # The History button only where /employees/{id}/history lets this person in.
+    out["can_view_history"] = not a.as_employee and (
+        "viewer" in a.roles or access.history_allowed(v, reviews.latest_of(await reviews.history_of(db, review.employee_id))))
     return out
 
 

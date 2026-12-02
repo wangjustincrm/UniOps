@@ -101,6 +101,8 @@ export interface ReviewDetail extends Omit<ReviewRow, 'rounds'> {
   withdrawn_reason: string | null
   my_roles: string[]
   can_assess: boolean
+  /** Whether the employee's history (PR-TRK-08) is open to me. */
+  can_view_history: boolean
   rounds: RoundDetail[]
   notes: { id: string; author: string; shared: boolean; body: string; created_at: string }[]
   files: { id: string; round_seq: number; file_name: string; size: number; uploaded_at: string }[]

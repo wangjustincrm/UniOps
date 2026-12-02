@@ -50,6 +50,17 @@ async def form_of(db: AsyncSession, review: HrReview) -> dict:
     return (await db.get(HrForm, review.form_id)).definition
 
 
+async def history_of(db: AsyncSession, employee_id: uuid.UUID) -> list[HrReview]:
+    """An employee's reviews, newest first (PR-TRK-08)."""
+    return list((await db.execute(select(HrReview).where(HrReview.employee_id == employee_id)
+                                  .order_by(HrReview.start_date.desc(), HrReview.created_at.desc()))).scalars())
+
+
+def latest_of(history: list[HrReview]) -> HrReview | None:
+    """The employee's latest review that was not withdrawn."""
+    return next((r for r in history if r.status != "withdrawn"), None)
+
+
 async def employee_user_id(db: AsyncSession, review: HrReview):
     user = await org.active_user_for(db, review.employee_number)
     return user.id if user else None

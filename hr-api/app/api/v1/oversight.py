@@ -134,12 +134,10 @@ async def employee_history(employee_id: uuid.UUID, db: Db, payload: Payload):
     employee = await db.get(Employee, employee_id)
     if employee is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Employee not found")
-    rows = (await db.execute(select(HrReview).where(HrReview.employee_id == employee_id)
-                             .order_by(HrReview.start_date.desc()))).scalars().all()
-    latest = rows[0] if rows else None
+    rows = await reviews.history_of(db, employee_id)
     if v.employee_number == employee.employee_number:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Employee not found")    # own reviews: My reviews
-    allowed = v.is_hr or (latest is not None and v.user_id in (latest.reviewer_user_id, latest.dept_manager_user_id))
+    allowed = access.history_allowed(v, reviews.latest_of(rows))
     visible = [r for r in rows if allowed or "viewer" in access.access_for(v, r).roles]
     if not visible:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Employee not found")
@@ -147,7 +145,8 @@ async def employee_history(employee_id: uuid.UUID, db: Db, payload: Payload):
     for r in visible:
         rounds = await reviews.rounds_of(db, r)
         row = views.summary(r, rounds)
-        row["result"] = _final(await reviews.form_of(db, r), rounds) if r.status in CLOSED or allowed else None
+        # Only a finished review has a result; an open one's ratings may be a draft.
+        row["result"] = _final(await reviews.form_of(db, r), rounds) if r.status in CLOSED else None
         out.append(row)
         if not (v.user_id in (r.reviewer_user_id, r.dept_manager_user_id)):
             reviews.log(db, r, v, "history_viewed")

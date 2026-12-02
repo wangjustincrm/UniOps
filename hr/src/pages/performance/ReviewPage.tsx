@@ -87,7 +87,7 @@ function HeaderActions({ r }: { r: ReviewDetail }) {
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" size="md" disabled={action.isPending}
         onClick={() => action.mutate(() => perfApi.pdf(r.id))}><Printer className="h-4 w-4" />PDF</Button>
-      {!r.my_roles.includes('employee') && (
+      {r.can_view_history && (
         <Button variant="secondary" size="md" onClick={() => navigate(`/performance/employees/${r.employee_id}`)}>
           <History className="h-4 w-4" />History
         </Button>

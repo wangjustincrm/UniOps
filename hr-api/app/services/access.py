@@ -127,6 +127,12 @@ def access_for(v: Viewer, review: HrReview) -> Access:
 CLOSED = ("closed", "closed_incomplete")
 
 
+def history_allowed(v: Viewer, latest: HrReview | None) -> bool:
+    """PR-TRK-08: HR, and the reviewer and department manager of the
+    employee's latest review (a withdrawn one does not count)."""
+    return v.is_hr or (latest is not None and v.user_id in (latest.reviewer_user_id, latest.dept_manager_user_id))
+
+
 def logged_view(a: Access) -> bool:
     """PR-PRV-03: views by anyone but the employee, reviewer and department
     manager are written to the activity log."""
