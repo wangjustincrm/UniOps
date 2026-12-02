@@ -27,8 +27,8 @@ from app.platform.records import Record, finalize_record_types
 from app.platform.registry import Registry
 from app.platform.uow import UnitOfWorkFactory
 from app.platform.tree import (
-    Classified, Hierarchical, add, check_can_archive, child_of, move, path_problems, path_text, rebuild_paths, rollup, tree_column,
-    under,
+    Classified, Hierarchical, add, check_can_archive, child_of, move, path_problems, path_text, rebuild_paths, rollup, subtree,
+    subtree_of, tree_column, under,
 )
 
 SHAPE = {1: 313, 2: 480, 3: 6_333, 4: 17}  # eMaint, 2026-11-30
@@ -495,6 +495,23 @@ async def test_path_text_follows_depth_not_ids_and_shows_an_archived_ancestor(tr
         await move(s, Place, 2, newer.id)  # Ontario (id 2, with Toronto id 3) under it
         await s.execute(sa.update(Place.__table__).where(Place.__table__.c.id == newer.id).values(active=False))
         assert (await s.execute(select(path_text(Place, sa.literal(3))))).scalar() == "Canada › Prairies › Ontario › Toronto"
+
+
+async def test_subtree_is_under_with_constant_prefixes_the_index_can_answer(tree):
+    async with tree() as s:
+        tops = [r["id"] for r in ROWS if r["depth"] == 2][:3]
+        want = set((await s.execute(select(Asset.id).where(under(Asset, tops)))).scalars())
+        cond = await subtree(s, Asset, tops)
+        assert set((await s.execute(select(Asset.id).where(cond))).scalars()) == want and want
+        assert (await s.execute(select(func.count()).select_from(Asset).where(await subtree(s, Asset, [])))).scalar() == 0
+        sql = str(select(Asset.id).where(cond).compile(compile_kwargs={"literal_binds": True}))
+        assert "LIKE '/" in sql and "pt_tree_assets_1" not in sql  # constants, no self-join
+        await s.execute(text("SET LOCAL enable_seqscan = off"))
+        plan = "\n".join((await s.execute(text("EXPLAIN " + sql))).scalars())
+        assert "pt_tree_assets_path" in plan, plan  # the text_pattern_ops index answers the prefixes
+        paths = list((await s.execute(select(Asset.path).where(Asset.id.in_(tops)))).scalars())
+        filed = select(func.count()).select_from(Asset).where(subtree_of(Asset.id, Asset, paths))
+        assert (await s.execute(filed)).scalar() == len(want)
 
 
 class _HideBelow:

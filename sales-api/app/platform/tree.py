@@ -34,7 +34,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
-from sqlalchemy import ARRAY, ForeignKey, Index, Integer, String, and_, any_, cast, func, literal, select, text, update
+from sqlalchemy import ARRAY, ForeignKey, Index, Integer, String, and_, any_, cast, false, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Mapped, aliased, declared_attr, mapped_column
 
@@ -266,6 +266,39 @@ def _subtree_ids(model: type, node_ids: Iterable[int]):
 def child_of(column, model: type, node_ids: Iterable[int]):
     """A condition on records filed under tree `model` by `column`: filed at `node_ids` or anywhere below them."""
     return column.in_(_subtree_ids(model, node_ids))
+
+
+async def subtree(session, model: type, node_ids: Iterable[int]):
+    """A condition on the tree's own rows — the nodes `node_ids` and everything below them — as constant prefixes:
+    `path LIKE '/1/4/%' OR …`, which the path's text_pattern_ops index answers (`under` joins on the path, a pattern
+    the planner cannot use the index for). The top nodes' paths are read first (one statement, every node: the paths
+    are bookkeeping); no node → a condition that holds for nothing. For data scope (F5.2): a person's subtrees."""
+    ids = list(node_ids)
+    if not ids:
+        return false()
+    with integrity(session, "a subtree's top paths are bookkeeping"):
+        tops = list((await session.execute(select(model.path).where(model.id.in_(ids)))).scalars())
+    return or_(false(), *(model.path.like(f"{_like_escape(p)}%", escape="\\") for p in _outermost(tops)))
+
+
+def subtree_of(column, model: type, prefixes: Iterable[str]):
+    """A condition on records filed under tree `model` by `column`, from the top paths themselves (already read):
+    `column IN (SELECT id FROM tree WHERE path LIKE '/1/4/%' OR …)`."""
+    conds = [model.path.like(f"{_like_escape(p)}%", escape="\\") for p in _outermost(prefixes)]
+    return column.in_(select(model.id).where(or_(false(), *conds)))
+
+
+def _outermost(paths: Iterable[str]) -> list[str]:
+    """Paths with none below another kept once: /1/ covers /1/4/."""
+    out: list[str] = []
+    for p in sorted(set(paths), key=len):
+        if not any(p.startswith(q) for q in out):
+            out.append(p)
+    return out
+
+
+def _like_escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def path_text(model: type, node_id_column, sep: str = " › ", label: str = "name"):
