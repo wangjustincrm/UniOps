@@ -1,6 +1,6 @@
 import { orderMoved } from '@/features/common/moved'
 import { useActionSends, type BarItem } from '@/platform-ui'
-import { fulfilInShopify, ordersClient, type OrderDetail } from './ordersApi'
+import { fulfilInShopify, ordersClient, type OrderDetail } from '../ordersApi'
 
 const OPERATE = 'sales.order.operate'
 

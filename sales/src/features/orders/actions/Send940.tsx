@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import {
   ConfirmAction, actionDone, useActionSends, type ActionDone, type ActionResultRow, type BarItem,
 } from '@/platform-ui'
-import { ordersClient, replace940, send940, type OrderDetail } from './ordersApi'
+import { ordersClient, replace940, send940, type OrderDetail } from '../ordersApi'
 
 const OPERATE = 'sales.order.operate'
 

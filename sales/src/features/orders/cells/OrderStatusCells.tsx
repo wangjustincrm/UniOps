@@ -1,8 +1,8 @@
 import {
   Badge, CountdownCell, HelpTip, Hint, RelativeCell, StatusCell, TourMark, dateAndTime, Cluster, Text,
 } from '@/platform-ui'
-import type { OrderRead } from './ordersApi'
-import { orderStatusColour, shopifyBadges, statusDetailText } from './orderStatus'
+import type { OrderRead } from '../ordersApi'
+import { orderStatusColour, shopifyBadges, statusDetailText } from '../model/orderStatus'
 
 /** The Status, and beside it its marks (never a status of their own): Short shipped when the 945s left something unshipped,
  *  "2 shipments" from two 945s that count, Over shipped with the EA above what the 940 carried.

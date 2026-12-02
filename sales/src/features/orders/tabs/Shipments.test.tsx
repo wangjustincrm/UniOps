@@ -3,11 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
-import type { OrderDetail, ShipmentRead } from './ordersApi'
+import type { OrderDetail, ShipmentRead } from '../ordersApi'
 
 const api = vi.hoisted(() => ({ retry: vi.fn() }))
-vi.mock('./ordersApi', async (orig) => {
-  const real = await orig<typeof import('./ordersApi')>()
+vi.mock('../ordersApi', async (orig) => {
+  const real = await orig<typeof import('../ordersApi')>()
   return { ...real, retryShopify: api.retry }
 })
 const { Shipments } = await import('./Shipments')
@@ -97,7 +97,7 @@ describe('Order shipments (945)', () => {
 
 describe('lineNumbers', () => {
   it('Shopify: positions in line_no order; an 850: the PO line number as is', async () => {
-    const { lineNumbers } = await import('./ordersApi')
+    const { lineNumbers } = await import('../ordersApi')
     const lines = [{ line_no: 51697745953074 }, { line_no: 51697745559858 }, { line_no: 51697745592626 }] as OrderDetail['lines']
     expect([...lineNumbers({ source_type: 'SHOPIFY', lines })]).toEqual([[51697745559858, 1], [51697745592626, 2], [51697745953074, 3]])
     expect([...lineNumbers({ source_type: 'EDI_850', lines: [{ line_no: 11 }, { line_no: 3 }] as OrderDetail['lines'] })]).toEqual([[11, 11], [3, 3]])

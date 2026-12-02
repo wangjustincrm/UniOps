@@ -3,7 +3,7 @@ import {
   Autocomplete, MasterDetailForm, problemDone, readColumn, textColumn, type EditableColumn, type FieldSpec, useLookup, versionOf,
 } from '@/platform-ui'
 import { itemOptions } from '@/features/configuration/lookups'
-import { MANUAL_SETTINGS_KEY, amendOrder, carriersFor, fetchManualOrderSettings, isCarrier, lineNumbers, type OrderDetail } from './ordersApi'
+import { MANUAL_SETTINGS_KEY, amendOrder, carriersFor, fetchManualOrderSettings, isCarrier, lineNumbers, type OrderDetail } from '../ordersApi'
 
 const errorMessages: Record<string, string> = {
   'entity.stale': 'Someone else changed this order meanwhile. Nothing was saved: close this and open it again.',

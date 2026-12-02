@@ -1,6 +1,6 @@
 import { orderMoved } from '@/features/common/moved'
 import { formatTime, type ActionDone, type ActionResultRow, type BarItem } from '@/platform-ui'
-import { resolveReview, type OrderRead } from './ordersApi'
+import { resolveReview, type OrderRead } from '../ordersApi'
 
 export const recheckErrors: Record<string, string> = {
   'entity.stale': 'The order changed since you opened it: it is read again here. Look, then re-check again.',

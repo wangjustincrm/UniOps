@@ -2,9 +2,9 @@ import { orderMoved } from '@/features/common/moved'
 import {
   ActionButton, AddressView, Badge, DateCell, DateTimeCell, Tooltip, LocalTable, StatusCell, TrackingLink, ViewFileButton, RefLink, type ColumnDef, Hint, columnsOf, Text, Cluster, Stack, Columns,
 } from '@/platform-ui'
-import { LineNo } from './LineNo'
-import { packingListPdf, retryShopify, type LineRead, type ShipmentRead, type ShipmentRowRead } from './ordersApi'
-import { ResolveRow } from './ResolveRow'
+import { LineNo } from '../cells/LineNo'
+import { packingListPdf, retryShopify, type LineRead, type ShipmentRead, type ShipmentRowRead } from '../ordersApi'
+import { ResolveRow } from '../actions/ResolveRow'
 
 const errorMessages: Record<string, string> = {
   'shipment.not_failed': 'The Shopify write is not failed.',

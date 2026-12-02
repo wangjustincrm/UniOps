@@ -1,11 +1,11 @@
 import { createResourceClient, runOne, type FileSource } from '@/platform-ui'
 import { api } from '@/lib/api'
-import type { OrderRead } from './orderTypes'
-import type { Carrier, OrderDetail, ManualLine, ManualOrderIn, LinePreview } from './orderDetailTypes'
+import type { OrderRead } from './model/orderTypes'
+import type { Carrier, OrderDetail, ManualLine, ManualOrderIn, LinePreview } from './model/orderDetailTypes'
 
 // The wire types live in orderTypes.ts and orderDetailTypes.ts; every import from here keeps working.
-export * from './orderTypes'
-export * from './orderDetailTypes'
+export * from './model/orderTypes'
+export * from './model/orderDetailTypes'
 
 export const ordersClient = createResourceClient<OrderRead, never>(api, '/orders')
 export const cancelOrder = (id: number, version: number, reason: string) => runOne(ordersClient, 'cancel', { id, version }, { reason })

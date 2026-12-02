@@ -1,5 +1,5 @@
 import { Badge, HelpTip } from '@/platform-ui'
-import type { OrderRead } from './ordersApi'
+import type { OrderRead } from '../ordersApi'
 
 // Payment (user 2026-11-23): beside the Status, whether the money came. Settled is a finance user's mark
 // (sales.settle): Mark settled / Undo settled are record actions (orderActions.ts).

@@ -2,7 +2,7 @@ import {
   Badge, LocalTable, Section, TrackingLink, columnsOf, withHelp, type ColumnDef, Text, Cluster,
 } from '@/platform-ui'
 import { lineNumbers, type OrderDetail, type PackingRead } from '../ordersApi'
-import { Shipments } from '../Shipments'
+import { Shipments } from './Shipments'
 import type { RecordTypeKey } from '@/app/records/recordTypes'
 
 // Every pallet row the warehouse packed for the order, with its lot and

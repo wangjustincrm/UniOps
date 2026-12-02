@@ -1,5 +1,5 @@
 import { RecordActionBar } from '@/platform-ui'
-import type { OrderDetail } from './ordersApi'
+import type { OrderDetail } from '../ordersApi'
 import { useOrderHoldItems } from './orderHoldItems'
 
 /** The hold actions alone, as a bar (a page or test that shows only them). */

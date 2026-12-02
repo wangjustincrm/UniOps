@@ -3,7 +3,7 @@ import {
 } from '@/platform-ui'
 import { documentFile } from '@/features/operations/operationsApi'
 import { invoicePdf, type OrderDetail } from '../ordersApi'
-import { useOrderInvoice } from '../useOrderInvoice'
+import { useOrderInvoice } from '../model/useOrderInvoice'
 
 /** The order's invoice: status, number, method, total, the file it was sent as; opened on Invoices. */
 export function InvoiceTab({ o }: { o: OrderDetail }) {

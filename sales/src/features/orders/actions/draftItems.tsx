@@ -2,9 +2,9 @@ import { orderMoved, readMoved } from '@/features/common/moved'
 import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ConfirmAction, Skeleton, useRecord, type BarItem } from '@/platform-ui'
-import { ManualOrderForm } from './ManualOrderForm'
-import { cancelManual, fetchOrder, ordersClient, submitManual, type OrderRead } from './ordersApi'
-import { OPERATE, SUBMIT_ERRORS } from './draftRules'
+import { ManualOrderForm } from '../manual/ManualOrderForm'
+import { cancelManual, fetchOrder, ordersClient, submitManual, type OrderRead } from '../ordersApi'
+import { OPERATE, SUBMIT_ERRORS } from '../model/draftRules'
 
 /** A manual Draft in its record view (FR-OB-19a), in the action bar: Submit and Edit draft its buttons, Cancel
  *  draft… in "⋯". Edit opens the same form as New in `panel` (above the tabs); `node`: the cancel confirmation. */

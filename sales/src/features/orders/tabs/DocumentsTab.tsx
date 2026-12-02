@@ -3,7 +3,7 @@ import {
 } from '@/platform-ui'
 import { Attachments } from '@/features/common/Attachments'
 import { RecordFilesTable } from '@/features/common/RecordFilesTable'
-import { useOrderInvoice } from '../useOrderInvoice'
+import { useOrderInvoice } from '../model/useOrderInvoice'
 import { downloadPacket, invoicePdf, ordersClient, packingListPdf, poPdf, type OrderDetail } from '../ordersApi'
 
 // Every document of the order in one place (user 2026-11-09): the printable ones as soon as they

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Button, FormDialog, SchemaForm, useCan, useLookup, type FieldSpec } from '@/platform-ui'
-import { MANUAL_SETTINGS_KEY, fetchManualOrderSettings, saveManualOrderSettings, type ManualOrderSettings } from './ordersApi'
+import { MANUAL_SETTINGS_KEY, fetchManualOrderSettings, saveManualOrderSettings, type ManualOrderSettings } from '../ordersApi'
 
 const reasonList = z.array(z.string().trim().min(1).max(40, 'At most 40 characters each')).max(20, 'At most 20')
 const schema = z.object({

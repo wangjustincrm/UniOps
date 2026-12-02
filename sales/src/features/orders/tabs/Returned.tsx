@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MasterDetailForm, readColumn, textColumn, type EditableColumn, type FieldSpec, versionOf } from '@/platform-ui'
-import { lineNumbers, setReturned, type OrderDetail } from './ordersApi'
+import { lineNumbers, setReturned, type OrderDetail } from '../ordersApi'
 
 const errorMessages: Record<string, string> = {
   'entity.stale': 'Someone else changed this order meanwhile. Nothing was saved: close this and open it again.',

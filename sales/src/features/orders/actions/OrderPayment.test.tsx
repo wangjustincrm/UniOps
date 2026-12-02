@@ -3,8 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, RecordActionBar, ToastProvider, useRecordActionItems, type ActionHost, type ActionOut } from '@/platform-ui'
 import { openMoreActions } from '@/platform-ui/testing'
-import type { OrderRead } from './ordersApi'
-import { ORDER_ACTIONS } from './orderActions'
+import type { OrderRead } from '../ordersApi'
+import { ORDER_ACTIONS } from '../orderActions'
 import { PaymentBadge } from './OrderPayment'
 
 /** The order's declared actions in its action bar, as its record view shows them. */

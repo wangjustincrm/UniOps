@@ -4,10 +4,10 @@ import { z } from 'zod'
 import {
   ADDRESS_FIELDS, ActionButton, Autocomplete, MasterDetailForm, formatNumber, Skeleton, addressSchema, cleanAddress, numberColumn, readColumn, selectColumn, type EditableColumn, type FieldSpec, useLookup, useLookups, ActionErrors, Text, Stack, versionOf,
 } from '@/platform-ui'
-import { itemOptions, itemUnits, manualPartnerOptions } from '../configuration/lookups'
+import { itemOptions, itemUnits, manualPartnerOptions } from '../../configuration/lookups'
 import {
   MANUAL_SETTINGS_KEY, carriersFor, fetchManualOrderSettings, isCarrier, createManual, previewManual, updateManual, type LinePreview, type ManualLine, type ManualOrderIn, type OrderDetail, type OrderRead,
-} from './ordersApi'
+} from '../ordersApi'
 
 const OPERATE = 'sales.order.operate'
 const blank: ManualLine = { item_code: '', quantity: 1, unit: 'EA' }

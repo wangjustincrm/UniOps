@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }))
-vi.mock('./ordersApi', async (orig) => ({ ...(await orig<typeof import('./ordersApi')>()),
+vi.mock('../ordersApi', async (orig) => ({ ...(await orig<typeof import('../ordersApi')>()),
   fetchManualOrderSettings: api.get, saveManualOrderSettings: api.save }))
 const { ManualOrderSettingsButton } = await import('./ManualOrderSettingsButton')
 

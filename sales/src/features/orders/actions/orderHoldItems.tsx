@@ -4,8 +4,8 @@ import { useState, type ReactNode } from 'react'
 import {
   ActionButton, ConfirmAction, DiffTable, FormSheet, Hint, Stack, useActionSends, type BarItem,
 } from '@/platform-ui'
-import { applyLater945, cancelOrder, ordersClient, releaseHold, type OrderDetail } from './ordersApi'
-import { applied945, compare945, laterChoice } from './orderStatus'
+import { applyLater945, cancelOrder, ordersClient, releaseHold, type OrderDetail } from '../ordersApi'
+import { applied945, compare945, laterChoice } from '../model/orderStatus'
 
 const OPERATE = 'sales.order.operate'
 const NOTHING_WRITTEN = 'This changes Sales only: nothing is written to Shopify, the warehouse or any partner. Tell them yourself if they need to know.'

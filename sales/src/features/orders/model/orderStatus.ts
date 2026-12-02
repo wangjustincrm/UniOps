@@ -1,5 +1,5 @@
 import { formatDate, formatDateTime } from '@/platform-ui'
-import type { Later945, OrderRead, ShipmentRead } from './ordersApi'
+import type { Later945, OrderRead, ShipmentRead } from '../ordersApi'
 
 type Tone = 'neutral' | 'info' | 'success' | 'warning'
 

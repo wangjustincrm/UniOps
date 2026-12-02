@@ -4,7 +4,7 @@ import { useState } from 'react'
 import {
   ActionButton, Autocomplete, ConfirmAction, FormSheet, Hint, type ComboOption, Stack,
 } from '@/platform-ui'
-import { resolveRow, type LineRead, type ShipmentRowRead } from './ordersApi'
+import { resolveRow, type LineRead, type ShipmentRowRead } from '../ordersApi'
 
 const OPERATE = 'sales.order.operate'
 const errorMessages: Record<string, string> = {

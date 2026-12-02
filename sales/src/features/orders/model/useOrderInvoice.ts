@@ -2,7 +2,7 @@ import {
   useRecordList,
 } from '@/platform-ui'
 import { invoicesClient } from '@/features/invoices/invoicesApi'
-import type { OrderDetail } from './ordersApi'
+import type { OrderDetail } from '../ordersApi'
 
 /** The order's invoice (one per order), shared by the Invoice and Documents tabs. */
 export function useOrderInvoice(o: Pick<OrderDetail, 'id' | 'has_invoice'>) {

@@ -1,7 +1,7 @@
 import { registerStatusTones, statusTone } from '@/platform-ui'
 
 // The one place a status of this module gets its tone: lists and record tiles both read it.
-// Order stages have their own colours (features/orders/orderStatus.ts).
+// Order stages have their own colours (features/orders/model/orderStatus.ts).
 registerStatusTones({
   Pending: 'info', Processing: 'info', Processed: 'success', Failed: 'danger', Skipped: 'neutral', Duplicate: 'neutral',
   RUNNING: 'info', SUCCEEDED: 'success', PARTIAL: 'warning', FAILED: 'danger',

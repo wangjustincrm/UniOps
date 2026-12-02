@@ -1,7 +1,7 @@
 import { orderMoved } from '@/features/common/moved'
 import { ActionButton, Stack } from '@/platform-ui'
-import { submitManual, type OrderRead } from './ordersApi'
-import { OPERATE, SUBMIT_ERRORS } from './draftRules'
+import { submitManual, type OrderRead } from '../ordersApi'
+import { OPERATE, SUBMIT_ERRORS } from '../model/draftRules'
 
 /** Submit from the list row (a Draft). */
 export function SubmitDraft({ o }: { o: OrderRead }) {

@@ -1,7 +1,7 @@
 import {
   Badge, DetailList, LocalTable, MoneyCell, Section, StatusCell, formatMoney, type ColumnDef, Hint, columnsOf, Cluster, Text, Stack,
 } from '@/platform-ui'
-import type { OrderDetail, PaymentRead, RefundRead } from './ordersApi'
+import type { OrderDetail, PaymentRead, RefundRead } from '../ordersApi'
 
 const colPaymentRead = columnsOf<PaymentRead>()
 const colRefundRead = columnsOf<RefundRead>()

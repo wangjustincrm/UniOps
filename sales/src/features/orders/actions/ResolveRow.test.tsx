@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
 import { ResolveRow } from './ResolveRow'
-import type { LineRead, ShipmentRowRead } from './ordersApi'
+import type { LineRead, ShipmentRowRead } from '../ordersApi'
 
 const line = { id: 7, line_no: 1, item_code: 'CF0010', qty_ea: 12, removed: false } as unknown as LineRead
 

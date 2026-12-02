@@ -1,6 +1,6 @@
 import { orderMoved } from '@/features/common/moved'
 import { ActionButton, type ActionResultRow, Stack, Text } from '@/platform-ui'
-import { resolveReview, type OrderRead } from './ordersApi'
+import { resolveReview, type OrderRead } from '../ordersApi'
 import { recheckErrors as errorMessages, recheckSaid } from './recheckItems'
 
 /** Re-check a Review order against today's Item Master (FR-OB-15;

@@ -1,8 +1,8 @@
 import {
   Badge, LocalTable, MoneyCell, StatusCell, formatMoney, type ColumnDef, Hint, columnsOf, Text, Cluster,
 } from '@/platform-ui'
-import { VsPo } from '../InvoicePrices'
-import { LineNo } from '../LineNo'
+import { VsPo } from './InvoicePrices'
+import { LineNo } from '../cells/LineNo'
 import { lineNumbers, type LineRead, type OrderDetail, type PackingRead } from '../ordersApi'
 
 const colPackingRead = columnsOf<PackingRead>()

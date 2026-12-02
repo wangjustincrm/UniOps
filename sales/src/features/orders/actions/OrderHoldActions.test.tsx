@@ -3,15 +3,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
 import { chooseMoreAction } from '@/platform-ui/testing'
-import type { OrderDetail, ShipmentRead } from './ordersApi'
-import { applied945, compare945 } from './orderStatus'
+import type { OrderDetail, ShipmentRead } from '../ordersApi'
+import { applied945, compare945 } from '../model/orderStatus'
 
 const cancelOrder = vi.fn(async () => ({}))
 const releaseHold = vi.fn(async () => ({}))
 const applyLater945 = vi.fn(async () => ({}))
 const SENDS = 'the Shopify write its hold stopped, when released to Shipped'
-vi.mock('./ordersApi', async (orig) => ({
-  ...(await orig<typeof import('./ordersApi')>()),
+vi.mock('../ordersApi', async (orig) => ({
+  ...(await orig<typeof import('../ordersApi')>()),
   ordersClient: { basePath: '/orders', meta: async () => ({ version: 1, fields: [], searchable: false, default_sort: [], capabilities: { export: null, suggest: false,
     actions: [{ id: 'release_hold', allowed: true, sends: SENDS }] } }) },
   cancelOrder: (...a: unknown[]) => (cancelOrder as (...x: unknown[]) => unknown)(...a),
