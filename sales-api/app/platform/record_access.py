@@ -12,9 +12,15 @@ A child is reached from its parent through `parent_key` (one select per hop, at 
 up costs more selects than a missing one — accepted). A virtual record type (one key, many rows) is the set of rows with
 that key: visible when one of them is.
 
-`visible(uow, rt, keys)` (it must not raise: it answers the visible keys) is where data scope will plug in (design F0.3 / F5.2). Until then it is `unrestricted`: every
-key is visible, and the contract changes no answer — but every request-driven (type, id) read already goes through it.
-`may_write` is the same contract for a write (the type's write and its parents' read); no write uses it yet (F0.3).
+`visible(uow, rt, keys)` (it must not raise: it answers the visible keys) is data scope: by default `in_scope`, the data
+filter's Specification for the type (platform/data_filter.py) — the same condition the session adds to every statement,
+here asked of the keys. The rows the contract reads come through that filtered session already; each loaded row is also
+checked on the Python side (`admitted`), for a row the identity map held. With today's policy (unrestricted) every key
+is visible and no statement is added: the contract changes no answer.
+
+`may_write` is the same contract for a write (the type's write and its parents' read). `may_see` is the row part only —
+the row and its parents there and visible, else the one 404 — for a route whose permission is its own (a settle, a
+reveal, an amend …): it checks no function permission, so no route's 403 changes.
 """
 from __future__ import annotations
 
@@ -25,6 +31,7 @@ from typing import Any
 from sqlalchemy import select
 
 from app.platform.authorization import PermissionDenied, authorize
+from app.platform.data_filter import admitted, spec_for
 from app.platform.errors import NotFound
 from app.platform.records import MAX_DEPTH, RECORD_TYPES, RecordType, parent_target
 from app.platform.registry import Registry
@@ -33,8 +40,18 @@ Visible = Callable[[Any, RecordType, list[Any]], Awaitable[set[Any]]]
 
 
 async def unrestricted(uow: Any, rt: RecordType, keys: list[Any]) -> set[Any]:  # noqa: ARG001
-    """No data scope yet: every key is visible."""
+    """Every key is visible (a test's hook; the default is `in_scope`)."""
     return set(keys)
+
+
+async def in_scope(uow: Any, rt: RecordType, keys: list[Any]) -> set[Any]:
+    """The keys the data filter's scope admits for this unit's person: no rule for the type → every key, no statement."""
+    spec = spec_for(uow.session, rt.model)
+    if spec is None or not keys:
+        return set(keys)
+    column = rt.model.__mapper__.columns[rt.key_field]
+    return set((await uow.session.execute(
+        select(column).where(column.in_(list(keys)), spec.where(rt.model)))).scalars())
 
 
 _AS = {"int": int, "str": str, "uuid": lambda v: v if isinstance(v, uuid.UUID) else uuid.UUID(str(v))}
@@ -55,7 +72,7 @@ def _as_key(rt: RecordType, value: Any, by_pk: bool) -> Any:
 
 
 class RecordAccess:
-    def __init__(self, types: Registry[str, RecordType] = RECORD_TYPES, *, visible: Visible = unrestricted) -> None:
+    def __init__(self, types: Registry[str, RecordType] = RECORD_TYPES, *, visible: Visible = in_scope) -> None:
         self.types = types
         self.visible = visible
 
@@ -74,11 +91,18 @@ class RecordAccess:
         return await self._check(uow, key, record_id, own=lambda rt: rt.read, by_pk=by_pk)
 
     async def may_write(self, uow: Any, key: str, record_id: Any, *, by_pk: bool = False) -> tuple[RecordType, Any]:
-        """As `may_read`, with the record type's write permission in place of its read (its parents': read). Unused
-        until writes are scoped (F0.3); a read-only type (write=None) is refused."""
+        """As `may_read`, with the record type's write permission in place of its read (its parents': read); a
+        read-only type (write=None) is refused."""
         return await self._check(uow, key, record_id, own=lambda rt: rt.write, by_pk=by_pk)
 
-    async def _check(self, uow: Any, key: str, record_id: Any, *, own: Callable[[RecordType], str | None],
+    async def may_see(self, uow: Any, key: str, record_id: Any, *, by_pk: bool = False,
+                      for_write: bool = False) -> tuple[RecordType, Any]:  # noqa: ARG002
+        """The row part of the contract only: the record and its parents there and visible, else the one 404. For a route
+        guarded by a permission of its own — it checks none, so the route's 403 stays what it was. `for_write`: the
+        route changes the record (the same scope as a read until a policy tells them apart, F5.2)."""
+        return await self._check(uow, key, record_id, own=None, by_pk=by_pk)
+
+    async def _check(self, uow: Any, key: str, record_id: Any, *, own: Callable[[RecordType], str | None] | None,
                      by_pk: bool) -> tuple[RecordType, Any]:
         try:
             chain = self.chain(key)  # a chain longer than MAX_DEPTH raises ValueError: a mistake in the declarations
@@ -88,7 +112,7 @@ class RecordAccess:
         def hidden() -> NotFound:  # the one answer for every row-level refusal, whichever level it was
             return NotFound(chain[0].model.__name__, record_id)
 
-        for i, rt in enumerate(chain):  # function permissions first: they say nothing about the row
+        for i, rt in enumerate(chain if own is not None else []):  # function permissions first: nothing about the row
             perm = own(rt) if i == 0 else rt.read
             if perm is None:  # a read-only type: nobody writes it, whichever record
                 raise PermissionDenied(f"{rt.key} (read-only)", uow.actor)
@@ -107,7 +131,8 @@ class RecordAccess:
                 (column,) = rt.model.__table__.primary_key.columns
             else:
                 column = rt.model.__mapper__.columns[rt.key_field]
-            found = list((await uow.session.execute(select(rt.model).where(column == value))).scalars())
+            found = [r for r in (await uow.session.execute(select(rt.model).where(column == value))).scalars()
+                     if admitted(uow.session, r)]  # the statement is filtered; the identity map's row is checked here
             if not found or (not rt.virtual and len(found) != 1):
                 raise hidden()
             keys = [getattr(r, rt.key_field) for r in found]

@@ -248,13 +248,26 @@ class ReadOnlyService(Service, Generic[T, R]):
 
     async def get(self, id: int) -> R:
         await self._authorize(self.read_permission)
+        await self._see(id)
         return await self._read_one(await self.repo.get(id))
 
     async def detail(self, id: int) -> Any:
         """The record with its parts (Resource.detail): checked here, read by the list's own `_detail`."""
         await self._authorize(self.read_permission)
+        await self._see(id)
         note_action(type(self).__name__, "detail")
         return await self._detail(id)
+
+    async def _see(self, id: int, *, for_write: bool = False) -> None:
+        """Data scope for a route by id, after its own permission (so its 403 is what it was). A root record's row is
+        filtered by the session itself (data_filter.py: hidden = not found). A child's parents are not — a child is
+        seen through them — so a child record type walks them here (RecordAccess.may_see: the one 404)."""
+        rt = record_type_of(self.repo_cls.model)
+        if rt is None or rt.parent is None:
+            return
+        registry = self.repo_cls.model.__record_registry__
+        access = RECORD_ACCESS if registry is RECORD_ACCESS.types else RecordAccess(registry, visible=RECORD_ACCESS.visible)
+        await access.may_see(self.uow, rt.key, id, by_pk=True, for_write=for_write)
 
     async def _detail(self, id: int) -> Any:
         """The record with its parts; the caller has checked (`detail`, or an operation that answers with it)."""
@@ -466,6 +479,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
 
     async def update(self, id: int, data: U, version: int | None = None) -> R:
         await self._authorize(self.write_permission)
+        await self._see(id, for_write=True)
         self._reason("update")
         entity = await self.repo.get(id, for_update=True)
         if isinstance(entity, Versioned):
@@ -484,6 +498,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
 
     async def deactivate(self, id: int) -> R:
         await self._authorize(self.write_permission)
+        await self._see(id, for_write=True)
         self._reason("deactivate")
         entity = await self.repo.get(id, for_update=True)
         if not isinstance(entity, Deactivatable):

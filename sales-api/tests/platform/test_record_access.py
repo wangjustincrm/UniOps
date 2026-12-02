@@ -219,3 +219,46 @@ async def test_visible_ids_asks_the_scope_hook_only(uows):
         assert await RecordAccess(TYPES).visible_ids(u, "pt.head", ["H1", "H2"]) == {"H1", "H2"}
         assert await RecordAccess(TYPES, visible=hiding(("pt.head", "H2"))).visible_ids(u, "pt.head", ["H1", "H2"]) == {"H1"}
         assert await unrestricted(u, TYPES.get("pt.head"), [1]) == {1}
+
+
+async def test_may_see_checks_no_function_permission_and_hides_as_may_read_does(uows):
+    """For a route guarded by its own permission: no 403 from the contract, the same 404 for hidden and missing."""
+    async with uows(actor_with()) as u:  # no permission at all: the route's own guard is what refuses, not this
+        rt, root = await RecordAccess(TYPES).may_see(u, "pt.note", 100)
+        assert (rt.key, root.code) == ("pt.head", "H1")
+        for access, rid in ((RecordAccess(TYPES, visible=hiding(("pt.head", "H1"))), 100), (RecordAccess(TYPES), 99_999)):
+            with pytest.raises(NotFound) as e:
+                await access.may_see(u, "pt.note", rid, for_write=True)
+            assert e.value.code == "entity.not_found"
+
+
+class _HideH2:
+    """Test only: a person sees no head H2 (nor, through it, its lines and notes)."""
+    name = "test-hide-h2"
+
+    def grant(self, actor):  # noqa: ARG002
+        from app.platform.data_filter import POLICY
+        return POLICY
+
+    def spec(self, ctx, record_type):  # noqa: ARG002
+        from app.platform.data_filter import Specification
+        if record_type == "pt.head":
+            return Specification("not_h2", lambda c: c.code != "H2", lambda r: r.code != "H2")
+        return None
+
+
+async def test_the_default_hook_is_the_data_filter_s_scope(uows):
+    from app.platform import data_filter as df
+    old = df.use_scope_policy(_HideH2())
+    try:
+        async with uows(actor_with(*ALL)) as u:
+            assert await RecordAccess(TYPES).visible_ids(u, "pt.head", ["H1", "H2"]) == {"H1"}
+            assert (await RecordAccess(TYPES).may_read(u, "pt.line", 10))[1].code == "H1"  # the allow half
+            for key, rid in (("pt.head", "H2"), ("pt.line", 12), ("pt.line", 99_999)):
+                with pytest.raises(NotFound):
+                    await RecordAccess(TYPES).may_read(u, key, rid)
+        from app.platform.actors import SYSTEM_ACTOR
+        async with uows(SYSTEM_ACTOR) as u:  # the system's explicit grant
+            assert await RecordAccess(TYPES).visible_ids(u, "pt.head", ["H1", "H2"]) == {"H1", "H2"}
+    finally:
+        df.use_scope_policy(old)
