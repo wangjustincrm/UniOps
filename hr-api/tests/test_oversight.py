@@ -163,6 +163,12 @@ async def test_reminders_before_due_on_overdue_and_weekly_each_once(as_user, peo
     assert sent["before"] == 1 and (await _notified(world))["complete_hr_review"] is None
     await world.run("update tasks set notified_at = now()")
     assert (await reminders.run(world.db, today))["before"] == 0                 # once only
+    # The due date moves (e.g. a cycle's new dates): reminded again for the new date, once.
+    await world.run("update tasks set due_date = due_date + 1")
+    assert (await reminders.run(world.db, today))["before"] == 1
+    await world.run("update tasks set notified_at = now()")
+    assert (await reminders.run(world.db, today))["before"] == 0
+    await world.run("update tasks set due_date = due_date - 1")
 
     overdue_day = today + timedelta(days=3)
     sent = await reminders.run(world.db, overdue_day)

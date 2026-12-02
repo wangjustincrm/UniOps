@@ -7,6 +7,8 @@ recorded in hr_reminders, so it goes out once.
 
 - N days before a task's due date (setting reminder_days, default 3);
 - on the first day it is overdue;
+  both are recorded with the due date they were for, so a due date that
+  moves (a cycle's new dates, PR-CYC-21) gets its own reminders again;
 - weekly (Mondays) while it stays overdue, and one HR task counting every
   overdue review, re-sent each Monday while there are any.
 """
@@ -101,9 +103,9 @@ async def run(db: AsyncSession, today: date | None = None) -> dict:
         if created > fresh:
             continue
         if today < due <= today + timedelta(days=days):
-            sent["before"] += await _once(db, task, "before")
+            sent["before"] += await _once(db, task, f"before:{due.isoformat()}")
         elif due < today:
-            if await _once(db, task, "overdue"):
+            if await _once(db, task, f"overdue:{due.isoformat()}"):
                 sent["overdue"] += 1
             elif today.weekday() == 0:
                 sent["weekly"] += await _once(db, task, _week(today))
