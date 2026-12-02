@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
@@ -63,6 +64,14 @@ async def _round(db, review: HrReview, seq: int) -> HrReviewRound:
     if rnd is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Round not found")
     return rnd
+
+
+def _disposition(kind: str, name: str) -> str:
+    """Content-Disposition for any file name (RFC 6266 / 5987): an ASCII
+    fallback, then the real name UTF-8 encoded. A raw name with a quote or a
+    non-Latin-1 character (an uploaded scan's name) broke the header (500)."""
+    fallback = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in name) or "file"
+    return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
 def _forbidden(message="You cannot do this on this review"):
@@ -329,7 +338,7 @@ async def download_file(review_id: uuid.UUID, file_id: uuid.UUID, db: Db, payloa
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
     reviews.log(db, review, v, "file_downloaded", file=f.file_name)
     return Response(f.data, media_type=f.content_type,
-                    headers={"Content-Disposition": f'attachment; filename="{f.file_name}"',
+                    headers={"Content-Disposition": _disposition("attachment", f.file_name),
                              "Access-Control-Expose-Headers": "Content-Disposition"})
 
 
@@ -344,7 +353,7 @@ async def review_pdf(review_id: uuid.UUID, db: Db, payload: Payload, blank: bool
     data = pdf.render(review, rounds, await reviews.form_of(db, review), blank=blank and a.full)
     reviews.log(db, review, v, "printed", blank=blank)
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{review.number}.pdf"',
+                    headers={"Content-Disposition": _disposition("inline", f"{review.number}.pdf"),
                              "Access-Control-Expose-Headers": "Content-Disposition"})
 
 

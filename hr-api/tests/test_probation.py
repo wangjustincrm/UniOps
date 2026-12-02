@@ -223,6 +223,32 @@ async def test_paper_review_upload_and_file_access(as_user, people, world):
     assert (await admin.get(f"{P}/reviews/{rid}/files/{f['id']}")).status_code == 404
 
 
+async def test_a_scan_with_any_file_name_downloads(as_user, people, world):
+    """A quote or a non-Latin-1 character in an uploaded file's name must not
+    break the download header (RFC 5987 filename* with an ASCII fallback)."""
+    from urllib.parse import unquote
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    rid = await start(hr, people, who="paper")
+    await sup.put(f"{P}/reviews/{rid}/rounds/1/answers", json={"answers": probation_answers()})
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/submit")
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/share", json={"meeting_date": "2026-11-30", "mode": "paper"})
+    names = ["Évaluation signée.pdf", "签字页.pdf", "plain.pdf"]
+    r = await sup.post(f"{P}/reviews/{rid}/rounds/1/paper", data={"signed_on": "2026-12-01"},
+                       files=[("files", (n, b"%PDF-1.4 x", "application/pdf")) for n in names])
+    assert r.status_code == 200, r.text
+    # A quote does not survive the multipart upload as typed, so store one directly.
+    await world.db.flush()
+    await world.run("""update hr_review_files set file_name = 'Ann "the scan" \\ v2.pdf' where file_name = 'plain.pdf'""")
+    files = (await hr.get(f"{P}/reviews/{rid}")).json()["files"]
+    assert sorted(f["file_name"] for f in files) == sorted(names[:2] + ['Ann "the scan" \\ v2.pdf'])
+    for f in files:
+        d = await hr.get(f"{P}/reviews/{rid}/files/{f['id']}")
+        assert d.status_code == 200 and d.content == b"%PDF-1.4 x"
+        header = d.headers["content-disposition"]
+        assert header.startswith("attachment; filename=\"") and header.isascii()
+        assert unquote(header.split("filename*=UTF-8''", 1)[1]) == f["file_name"]
+
+
 async def test_refusal_closes_the_round(as_user, people):
     hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
     rid = await start(hr, people, who="paper")
