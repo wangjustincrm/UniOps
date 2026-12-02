@@ -183,7 +183,8 @@ async def _post(self, url, *args, **kwargs):
 
 # ── capture: calls into the model layer ──────────────────────────────────────
 
-_SKIP = {"record_usage", "strip_markup"}
+# record_unrecorded: the usage bookkeeping ISS-0318 added, as record_usage.
+_SKIP = {"record_usage", "record_unrecorded", "strip_markup"}
 
 
 class _RecordingModule(types.ModuleType):

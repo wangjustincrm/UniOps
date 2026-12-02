@@ -268,12 +268,17 @@ def _answered_exchanges(turns: list[ChatTurn]) -> list[ChatTurn]:
 async def chat(body: ChatRequest, db: SessionDep, user: CurrentUserPayload,
                token: BearerToken) -> dict:
     """A message with no words of its own ("S0102") is answered in the language of
-    the conversation's latest question that had one (ISS-0316); see `_answer`."""
+    the conversation's latest question that had one (ISS-0316); see `_answer`.
+    The translation calls' usage is written to the usage records at the end
+    (ISS-0318; assistant_llm.collect_unrecorded)."""
     carried = reply_language.carry(t.text for t in body.history or [] if t.role == "user")
+    kept = assistant_llm.collect_unrecorded()
     try:
         return await _answer(body, db, user, token)
     finally:
         reply_language.reset(carried)
+        await assistant_llm.record_unrecorded(
+            assistant_port.of(db, user=user, token=token), user.get("sub"), kept)
 
 
 async def _answer(body: ChatRequest, db, user: dict, token: str) -> dict:

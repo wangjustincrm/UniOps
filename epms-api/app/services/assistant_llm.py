@@ -24,6 +24,7 @@ invitation to raise it "just for this one case", and one such case is enough to
 exhaust the shared quota and take invoice OCR down with it.
 """
 import asyncio
+import contextvars
 import functools
 import json
 import re
@@ -2250,6 +2251,7 @@ async def restate_in_english(message: str) -> str:
         log.error("restating in English failed %s: %s", exc.status_code, exc.message)
         raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
     _log_usage("restate_in_english", resp)
+    _keep_for_the_record("restate_in_english", _usage(resp))
     return strip_markup("".join(b.text for b in resp.content if b.type == "text")).strip()
 
 
@@ -2300,6 +2302,7 @@ async def restate_and_identify(message: str) -> tuple[str | None, str]:
         log.error("identifying the language failed %s: %s", exc.status_code, exc.message)
         raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
     _log_usage("restate_and_identify", resp)
+    _keep_for_the_record("restate_and_identify", _usage(resp))
     language, english = read_identified("".join(b.text for b in resp.content if b.type == "text"))
     return language, strip_markup(english).strip()
 
@@ -2325,6 +2328,7 @@ async def render_fixed_reply(text: str, question: str, language: str | None,
     for one in said:
         for key, n in one["usage"].items():
             usage[key] = usage.get(key, 0) + (n or 0)
+    _keep_for_the_record("render_reply", usage)
     return {"text": "\n\n".join(one["text"] for one in said), "usage": usage,
             "conclusion": said[0]["conclusion"]}
 
@@ -2465,6 +2469,37 @@ async def record_usage(port, user_id, stage: str, usage: dict) -> None:
                                         model=MODEL, usage=usage)
     except Exception:  # noqa: BLE001 — bookkeeping must never break the reply
         log.exception("assistant: could not record usage for stage=%s", stage)
+
+
+# ── Calls whose usage their callers cannot record (ISS-0318) ─────────────────
+#
+# Restating a question in English and rendering a reply back into the asker's
+# language were logged only (_log_usage), never written to the usage records,
+# unlike every other model call (AST-008). They run where no port or user is at
+# hand, so each keeps its usage here for the request, and the chat endpoint
+# records them all at the end (collect_unrecorded / record_unrecorded).
+
+_UNRECORDED: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "assistant_unrecorded_usage", default=None)
+
+
+def _keep_for_the_record(stage: str, usage: dict) -> None:
+    kept = _UNRECORDED.get()
+    if kept is not None and usage:
+        kept.append((stage, usage))
+
+
+def collect_unrecorded() -> contextvars.Token:
+    """Start keeping this request's translation usage. Returns the token to stop with."""
+    return _UNRECORDED.set([])
+
+
+async def record_unrecorded(port, user_id, token: contextvars.Token) -> None:
+    """Write what was kept to the usage records, then stop keeping. Never raises."""
+    kept = _UNRECORDED.get() or []
+    _UNRECORDED.reset(token)
+    for stage, usage in kept:
+        await record_usage(port, user_id, stage, usage)
 
 # ── Rule questions that reached a refusal (ISS-0022) ─────────────────────────
 #
