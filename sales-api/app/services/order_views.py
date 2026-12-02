@@ -44,7 +44,7 @@ from app.platform.uow import Savepoint
 from app.platform.clock import clock
 from app.services.order_columns import ORDER_COLUMNS
 from app.services.record_files import RECORDS, TIMELINES, timeline_of
-from app.domain.orders import HOLD_REASONS, ORDER_STATES, SOURCE_TYPES
+from app.domain.orders import HOLD_REASONS, ORDER_STATES, SHOPIFY_FINANCIAL_STATUSES, SHOPIFY_FULFILLMENT_STATUSES, SOURCE_TYPES
 from app.domain.row_matching import identifiers, line_identifiers
 from app.domain.status import FULFILLMENT
 from app.domain.status import Fulfillment as F
@@ -171,7 +171,9 @@ class OrderRepository(Repository[Order]):
     enums = {"source_type": SOURCE_TYPES, "fulfillment_status": tuple(s.value for s in F),
              "invoice_status": tuple(s.value for s in Inv), "hold_reason": HOLD_REASONS,
              "order_state": ORDER_STATES, "order_status": ORDER_STATUSES, "on_hold_reason": ON_HOLD_REASONS,
-             "payment_status": PAYMENT_STATUSES}
+             "payment_status": PAYMENT_STATUSES,
+             # Shopify's own (the Orders Shopify column searches them): its values, chosen from a list (user 2026-12-02).
+             "shopify_financial_status": SHOPIFY_FINANCIAL_STATUSES, "shopify_fulfillment_status": SHOPIFY_FULFILLMENT_STATUSES}
     # The internal lines stay filterable and sortable, so a saved view on them still lists,
     # but no list offers them any more: they show on the order page, for diagnosis.
     meta_hidden = ("connection_id", "order_status_label", "short_shipped", "status_detail", "status_detail_at", "next_step", "next_step_who", "delay_starts_at", "delay_minutes", "settlement_mode", "shadow", "to_confirm",

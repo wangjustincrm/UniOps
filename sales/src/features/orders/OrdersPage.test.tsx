@@ -34,6 +34,9 @@ const meta: ListMeta = {
   fields: [
     { name: 'order_number', label: 'Order', type: 'number', enum_values: [], filterable: true, sortable: true, groupable: false, operators: ['eq'] },
     { name: 'fulfillment_status', label: 'Status', type: 'enum', enum_values: ['Review', 'Pending'], filterable: true, sortable: true, groupable: true, operators: ['eq', 'in'] },
+    // the Shopify column's fields (it searches them, user 2026-12-02)
+    ...['shopify_financial_status', 'shopify_fulfillment_status', 'archived_in_shopify_at', 'source_cancelled_at'].map((name) => (
+      { name, label: name, type: 'text' as const, enum_values: [], filterable: true, sortable: true, groupable: false, operators: ['eq' as const] })),
   ],
   // As sales-api OrderRepository.client_columns: the cells only this page has.
   client_columns: ['status_detail', 'shopify', 'ship_to_place'],

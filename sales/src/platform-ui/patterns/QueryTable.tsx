@@ -226,7 +226,8 @@ function QueryTableView<T>({
   // used to do nothing at all). Tests assert columnMismatch directly.
   useEffect(() => {
     if (!import.meta.env.DEV || !meta) return
-    for (const m of columnMismatch(meta, [...pageIds])) console.warn(`[QueryTable ${view.ariaLabel ?? ''}] ${m}`)
+    const composites = Object.fromEntries(columns.filter((c) => c.meta?.fields || c.meta?.sortBy).map((c) => [columnId(c), { fields: c.meta?.fields, sortBy: c.meta?.sortBy }]))
+    for (const m of columnMismatch(meta, [...pageIds], composites)) console.warn(`[QueryTable ${view.ariaLabel ?? ''}] ${m}`)
   }, [meta, pageIds])  // eslint-disable-line react-hooks/exhaustive-deps
   const allColumns = useMemo<ColumnDef<T, unknown>[]>(() => [
     ...columns.map((c) => linked(c, fields, meta)),
@@ -272,8 +273,20 @@ function QueryTableView<T>({
     setLayout({ ...layout, columns: next, hidden })
   }
 
-  const sortableIds = [...sortable, ...(meta?.fields ?? []).filter((f) => f.sortable).map((f) => f.name)]
+  // A composite column's sort (meta.sortBy): the one field it sorts by, shown on the column.
+  const sortByOf = (id: string): string | undefined => {
+    const by = fields.has(id) ? undefined : allColumns.find((c) => columnId(c) === id)?.meta?.sortBy
+    return by && fields.get(by)?.sortable ? by : undefined
+  }
+  const composites = new Map(allColumns.map((c) => [columnId(c), sortByOf(columnId(c))] as const).filter(([, by]) => by !== undefined) as [string, string][])
+  const columnOfSort = (field: string) => [...composites].find(([, by]) => by === field)?.[0] ?? field
+  const fieldOfSort = (id: string) => composites.get(id) ?? id
+  const sortableIds = [...sortable, ...(meta?.fields ?? []).filter((f) => f.sortable).map((f) => f.name), ...composites.keys()]
   const panelFields = (meta?.fields ?? []).filter((f) => f.filterable && !locked.includes(f.name))
+  // A column drawn from several fields (meta.fields; e.g. a state made of a payment and a delivery): the ones a person may search, and the one
+  // it sorts by (meta.sortBy). Its header gets the column search with a field picker; its chips name each field.
+  const membersOf = (id: string): FieldMeta[] => (fields.has(id) ? [] : (byId.get(id)?.meta?.fields ?? [])
+    .map((n) => panelFields.find((p) => p.name === n)).filter((f): f is FieldMeta => !!f))
   const byId = new Map(allColumns.map((c) => [columnId(c), c]))
   // A field the user added (not one the page shows by default): marked, so a phone card always shows it.
   // The same object each render (a new column definition would remount its cells).
@@ -354,7 +367,8 @@ function QueryTableView<T>({
   // A column's filter-icon button: one of its header tools (faint, shown with them), or — searched — a header mark,
   // always there, solid, named by its search.
   const searchMark = (id: string, f: FieldMeta, searched: Filter[]) => {
-    const words = searched.map((x) => filterText(x, f)).join('; ')
+    // A plain column's search says its header's words; a composite's, each field's own ("Payment: paid").
+    const words = searched.map((x) => filterText(x, x.field === id ? f : (fields.get(x.field) ?? f))).join('; ')
     return (
       <button type="button" data-column-search={id} aria-label={searched.length ? `Edit search: ${words}` : `Search ${f.label}`}
         title={searched.length ? words : `Search ${f.label}`}
@@ -377,6 +391,21 @@ function QueryTableView<T>({
       {anchor}
     </FieldSearch>
   )
+
+  // A composite column's search: the same column search, with a field picker (the first one searched, else the first).
+  const compositeSearch = (id: string, title: string, members: FieldMeta[], searched: Filter[], anchor: ReactNode) => {
+    const of = (name: string) => (spec.filters ?? []).filter((x) => x.field === name)
+    const first = members.find((m) => searched.some((x) => x.field === m.name)) ?? members[0]
+    return (
+      <FieldSearch field={first} choices={members} title={title} filters={of(first.name)} filtersOf={of} suggest={suggest}
+        open={fieldSearch?.field === id && fieldSearch.at === 'column'}
+        onOpenChange={(open) => setFieldSearch(open ? { field: id, at: 'column' } : null)}
+        onApply={(next, name) => change(setFieldFilters(spec, name, next))}
+        onAllFields={() => { setFieldSearch(null); setPanel({ open: true, focus: first.name }) }}>
+        {anchor}
+      </FieldSearch>
+    )
+  }
 
   // A column's field as its header names it: its tools (sort, search, menu) and its search say the header's own words
   // ("Search Customer PO / ref."), not the field's label in /meta ("Source no.").
@@ -441,10 +470,10 @@ function QueryTableView<T>({
         grouping={grouping}
         footer={footer}
         errorMessage={error ? errorText(error, errorMessages) : null}
-        sort={(spec.sort ?? []).map((s) => ({ id: s.field, desc: !!s.desc }))}
+        sort={(spec.sort ?? []).map((s) => ({ id: columnOfSort(s.field), desc: !!s.desc }))}
         sortable={sortableIds}
-        onSortChange={(s) => change(specFromSorting(spec, [s]))}
-        onSortClear={(id) => change(removeSort(spec, id))}
+        onSortChange={(s) => change(specFromSorting(spec, [{ ...s, id: fieldOfSort(s.id) }]))}
+        onSortClear={(id) => change(removeSort(spec, fieldOfSort(id)))}
         widths={layout.widths}
         onWidthsChange={(w) => setLayout({ ...layout, columns: order, hidden, widths: Object.keys(w).length ? w : undefined })}
         onColumnMove={meta ? (id, beforeId) => move(id, beforeId === null ? order.length : order.filter((x) => x !== id).indexOf(beforeId)) : undefined}
@@ -458,6 +487,28 @@ function QueryTableView<T>({
             onToggle: () => change(level > 0 ? removeGroup(spec, id) : groupBy(spec, id, false)) }
         } : undefined}
         headerAddon={(id) => {
+          const members = membersOf(id)
+          if (members.length > 0) {
+            const c = byId.get(id)!
+            const title = headerText(c)
+            const names = new Set(members.map((m) => m.name))
+            const searched = (spec.filters ?? []).filter((x) => names.has(x.field))
+            const by = sortByOf(id)
+            const self: FieldMeta = { ...members[0], name: id, label: title, filterable: true, sortable: !!by, groupable: false }
+            const helpId = c.meta?.help
+            const help = helpId ? <HelpTip id={helpId} /> : null
+            const menu = (
+              <ColumnMenu field={self} onSearch={() => setFieldSearch({ field: id, at: 'column' })}
+                onSort={(desc) => { if (by) change(sortBy(spec, by, desc)) }}
+                onHide={() => setHidden([...hidden, id])}
+                lock={{ locked: lockedIds.includes(id), full: lockedCount >= MAX_LOCKED, max: MAX_LOCKED, onToggle: () => toggleLock(id) }}
+                width={{ set: layout.widths?.[id] !== undefined, any: !!layout.widths && Object.keys(layout.widths).length > 0,
+                  onFit: () => setLayout({ ...layout, columns: order, hidden, widths: withoutWidth(layout.widths, id) }),
+                  onResetAll: () => setLayout({ ...layout, columns: order, hidden, widths: undefined }) }}
+                hasHelp={!!helpId} />
+            )
+            return compositeSearch(id, title, members, searched, <>{searched.length === 0 && searchMark(id, self, searched)}{help}{menu}</>)
+          }
           const f = shown(id)
           const searched = (spec.filters ?? []).filter((x) => x.field === id)
           const helpId = byId.get(id)?.meta?.help
@@ -484,6 +535,13 @@ function QueryTableView<T>({
           return columnSearch(id, f, searched, <>{searched.length === 0 && searchMark(id, f, searched)}{help}{menu}</>)
         }}
         headerMarks={(id) => {
+          const members = membersOf(id)
+          if (members.length > 0) {
+            const names = new Set(members.map((m) => m.name))
+            const searched = (spec.filters ?? []).filter((x) => names.has(x.field))
+            const title = headerText(byId.get(id)!)
+            return searched.length > 0 ? searchMark(id, { ...members[0], name: id, label: title }, searched) : null
+          }
           const f = shown(id)
           const searched = (spec.filters ?? []).filter((x) => x.field === id)
           // A lock is not a mark: no lock icon in the headers (user 2026-11-18); Lock / Unlock column is in the menu.

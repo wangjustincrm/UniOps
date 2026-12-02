@@ -12,13 +12,20 @@ import { ValueInput } from './ValueInput'
 import { TourMark } from '../help'
 
 export interface FieldSearchProps {
+  /** The field searched (the first shown, with `choices`). */
   field: FieldMeta
+  /** A column drawn from several fields: the ones it searches, a picker at the top (each its own search). */
+  choices?: FieldMeta[]
+  /** With `choices`: a field's current filters (what it starts from when picked). */
+  filtersOf?: (name: string) => Filter[]
+  /** Its name and heading (default the field's label): the column's, when it has choices. */
+  title?: string
   /** That field's current filters (what the popover starts from). */
   filters: Filter[]
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The field's search as it now is: none (cleared) or one filter; replaces the field's filters. */
-  onApply: (filters: Filter[]) => void
+  /** The field's search as it now is: none (cleared) or one filter; replaces that field's filters (`field`: which one). */
+  onApply: (filters: Filter[], field: string) => void
   /** "All fields…": the whole search panel, this field in it. */
   onAllFields?: () => void
   suggest?: (field: string, query: string) => Promise<string[]>
@@ -28,7 +35,10 @@ export interface FieldSearchProps {
 
 /** One field's search, at its column or its chip (#32 a / c): only that field's operator and values; Search applies it,
  *  Clear empties it (Search then removes it), All fields… opens the panel. Escape closes; focus goes back to where it opened. */
-export function FieldSearch({ field, filters, open, onOpenChange, onApply, onAllFields, suggest, children }: FieldSearchProps) {
+export function FieldSearch({ field, choices, filtersOf, title, filters, open, onOpenChange, onApply, onAllFields, suggest, children }: FieldSearchProps) {
+  const [picked, setPicked] = useState<string | null>(null)  // with choices: the field being searched now
+  const current = (choices && picked ? choices.find((c) => c.name === picked) : undefined) ?? field
+  const name = title ?? field.label
   const anchor = useRef<HTMLSpanElement>(null)
   const opener = useRef<HTMLElement | null>(null)  // what opened it (the header's icon, the column menu): focus goes back there
   // Before the popover takes the focus (a layout effect runs ahead of its own): what had it, opened it.
@@ -38,7 +48,7 @@ export function FieldSearch({ field, filters, open, onOpenChange, onApply, onAll
     <RP.Root open={open} onOpenChange={onOpenChange}>
       <RP.Anchor asChild><span ref={anchor} className="inline-flex items-center">{children}</span></RP.Anchor>
       <RP.Portal>
-        <RP.Content align="start" sideOffset={6} aria-label={`Search ${field.label}`} role="dialog"
+        <RP.Content align="start" sideOffset={6} aria-label={`Search ${name}`} role="dialog"
           onCloseAutoFocus={(e) => {
             e.preventDefault()
             // Back to what opened it (a header's filter icon, beside or in its anchor); gone (a menu's item): the anchor's button.
@@ -50,23 +60,32 @@ export function FieldSearch({ field, filters, open, onOpenChange, onApply, onAll
             elsewhere.current = false
           }}
           className="z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-lg border border-neutral-200 bg-white p-3 shadow-lg focus:outline-none">
-          {open && <FieldSearchForm field={field} filters={filters} suggest={suggest}
+          {open && <FieldSearchForm key={current.name} field={current} filters={current === field ? filters : (filtersOf?.(current.name) ?? [])}
+            suggest={suggest} heading={name}
+            picker={choices && choices.length > 1 && (
+              // A column drawn from several fields: which one to search (each its own search, its chip its own name).
+              <Select aria-label={`${name}: which field`} value={current.name}
+                onChange={(v) => setPicked(v ?? field.name)}
+                options={choices.map((c) => ({ value: c.name, label: c.label }))} />
+            )}
             onAllFields={onAllFields && (() => { elsewhere.current = true; onAllFields() })}
-            onApply={(next) => { onApply(next); onOpenChange(false) }} />}
+            onApply={(next) => { onApply(next, current.name); onOpenChange(false) }} />}
         </RP.Content>
       </RP.Portal>
     </RP.Root>
   )
 }
 
-function FieldSearchForm({ field, filters, onApply, onAllFields, suggest }: Pick<FieldSearchProps, 'field' | 'filters' | 'onApply' | 'onAllFields' | 'suggest'>) {
+function FieldSearchForm({ field, filters, onApply, onAllFields, suggest, heading, picker }: Pick<FieldSearchProps, 'field' | 'filters' | 'onAllFields' | 'suggest'>
+  & { onApply: (filters: Filter[]) => void; heading: string; picker?: ReactNode }) {
   const [d, setD] = useState<Draft>(() => ({ ...draftFrom(field, filters), on: true }))
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
   const ops = panelOps(field)
   const apply = () => { const f = filterFrom(field, d); onApply(f ? [f] : []) }
   return (
     <form className="flex flex-col gap-2" onKeyDownCapture={submitOnEnter} onSubmit={(e) => { e.preventDefault(); apply() }}>
-      <TourMark help="list.columnSearch" slot="list.columnSearch"><h3 className="text-sm font-semibold text-neutral-800">{field.label}</h3></TourMark>
+      <TourMark help="list.columnSearch" slot="list.columnSearch"><h3 className="text-sm font-semibold text-neutral-800">{heading}</h3></TourMark>
+      {picker}
       {ops.length > 1 && (
         <Select aria-label={`${field.label}: how to compare`} value={d.op}
           onChange={(op) => set({ op: (op ?? ops[0]) as DraftOp, ...(op === 'within' || d.op === 'within' ? { values: [] } : {}) })}

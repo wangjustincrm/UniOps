@@ -25,7 +25,8 @@ const orderColumns: ColumnDef<OrderRead, unknown>[] = [
   { accessorKey: 'order_status', header: 'Status', meta: { card: 'badge' }, cell: ({ row }) => <OrderStatusBadge o={row.original} /> },
   { accessorKey: 'payment_status', header: 'Payment', meta: { help: 'term:Payment' }, cell: ({ row }) => <PaymentBadge o={row.original} /> },
   { id: 'status_detail', header: 'Detail', cell: ({ row }) => <StatusDetail o={row.original} /> },
-  { id: 'shopify', header: 'Shopify', cell: ({ row }) => <ShopifyCell o={row.original} /> },
+  { id: 'shopify', header: 'Shopify', cell: ({ row }) => <ShopifyCell o={row.original} />,
+    meta: { fields: ['shopify_financial_status', 'shopify_fulfillment_status', 'archived_in_shopify_at', 'source_cancelled_at'] } },
   col.money('total_amount', 'Total', { currency: 'currency' }),
   { accessorKey: 'returned_ea', header: 'Returned EA', cell: ({ row }) => row.original.returned_ea
     ? <Text tone="warning" weight="medium">{row.original.returned_ea}</Text> : '' },

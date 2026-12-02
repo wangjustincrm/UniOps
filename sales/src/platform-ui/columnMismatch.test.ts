@@ -10,6 +10,11 @@ describe('columnMismatch', () => {
     expect(columnMismatch(meta({ client_columns: ['detail'], views: [{ key: 'v', name: 'V', state: { version: 1, columns: ['total', 'detail'] } }] }),
       ['detail', 'code'])).toEqual([])
   })
+  it('a column drawn from several fields names only fields the list filters by, and sorts by one it sorts by', () => {
+    expect(columnMismatch(meta({}), ['state'], { state: { fields: ['total'], sortBy: 'total' } })).toEqual([])
+    expect(columnMismatch(meta({}), ['state'], { state: { fields: ['total', 'nope'], sortBy: 'nope' } })).toEqual([
+      'column "state" searches "nope", which the list does not filter by', 'column "state" sorts by "nope", which the list does not sort by'])
+  })
   it('names a typo in a view and a client column the page lacks', () => {
     expect(columnMismatch(meta({ client_columns: ['detail'], views: [{ key: 'v', name: 'V', state: { version: 1, hidden: ['payment'] } }] }),
       ['code'])).toEqual(['a system view names "payment", which the page does not have', 'the server expects the page column "detail"'])

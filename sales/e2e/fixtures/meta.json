@@ -839,16 +839,21 @@
    {
     "name": "shopify_financial_status",
     "label": "Shopify Payment",
-    "type": "text",
-    "enum_values": [],
+    "type": "enum",
+    "enum_values": [
+     "paid",
+     "pending",
+     "authorized",
+     "partially_paid",
+     "refunded",
+     "partially_refunded",
+     "voided",
+     "expired"
+    ],
     "filterable": true,
     "sortable": true,
     "groupable": true,
     "operators": [
-     "contains",
-     "not_contains",
-     "starts_with",
-     "ends_with",
      "eq",
      "ne",
      "in",
@@ -862,16 +867,17 @@
    {
     "name": "shopify_fulfillment_status",
     "label": "Shopify Fulfillment",
-    "type": "text",
-    "enum_values": [],
+    "type": "enum",
+    "enum_values": [
+     "fulfilled",
+     "partial",
+     "unfulfilled",
+     "restocked"
+    ],
     "filterable": true,
     "sortable": true,
     "groupable": false,
     "operators": [
-     "contains",
-     "not_contains",
-     "starts_with",
-     "ends_with",
      "eq",
      "ne",
      "in",

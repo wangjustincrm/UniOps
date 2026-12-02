@@ -11,6 +11,7 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
     tasks: [
       'Find an order: search its Order ref, Internal no., PO, partner or a tag.',
       'Use a view: Open, To fulfill, On hold, To invoice, To settle, Manual drafts, Manual orders by reason.',
+      'Search the Shopify column: pick its payment, fulfilment, archived or cancelled.',
       'Open an order to act on it: Send 940 now, Release hold, Confirm delivery.',
       'New manual order: a customer order typed in by hand, with its reason (Gift, Replacement, Sample …).',
       'A gift or replacement: on their order, More → Reorder for this customer; add lines and a reason, then submit.',

@@ -75,13 +75,20 @@ export interface ListCapabilities {
 
 /** What a page and its server disagree on about column ids (2026-11-10): the system views' ids that
  *  are neither a field nor a page column, and declared client columns the page lacks. Empty: agreed. */
-export function columnMismatch(meta: ListMeta, pageIds: string[]): string[] {
+export function columnMismatch(meta: ListMeta, pageIds: string[],
+  composites: Record<string, { fields?: string[]; sortBy?: string }> = {}): string[] {
   const page = new Set(pageIds)
   const fields = new Set(meta.fields.map((f) => f.name))
+  const field = (n: string) => meta.fields.find((f) => f.name === n)
   const named = new Set((meta.views ?? []).flatMap((v) => [...(v.state.columns ?? []), ...(v.state.hidden ?? [])]))
   return [
     ...[...named].filter((id) => !page.has(id) && !fields.has(id)).map((id) => `a system view names "${id}", which the page does not have`),
     ...(meta.client_columns ?? []).filter((id) => !page.has(id)).map((id) => `the server expects the page column "${id}"`),
+    // A column drawn from several fields (meta.fields): each a field the list filters by; its sortBy one it sorts by.
+    ...Object.entries(composites).flatMap(([id, c]) => [
+      ...(c.fields ?? []).filter((n) => !field(n)?.filterable).map((n) => `column "${id}" searches "${n}", which the list does not filter by`),
+      ...(c.sortBy && !field(c.sortBy)?.sortable ? [`column "${id}" sorts by "${c.sortBy}", which the list does not sort by`] : []),
+    ]),
   ]
 }
 

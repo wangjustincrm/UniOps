@@ -23,6 +23,11 @@ declare module '@tanstack/react-table' {
     ref?: false | CellRef<TData>
     /** Where the link finds the row's fields when the table wraps its rows (EditableTable). */
     refRow?: (original: TData) => unknown
+    /** A column drawn from several fields of the list (/meta): its header searches them — the column search, a field
+     *  picker in it — and its chips name the field. Each must be a /meta field the list filters by. */
+    fields?: string[]
+    /** Such a column's sort: the one field it sorts by (none: not sortable). */
+    sortBy?: string
   }
 }
 
