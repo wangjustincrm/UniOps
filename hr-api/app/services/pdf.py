@@ -13,6 +13,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.core import clock
 from app.forms import builtin
 from app.models.performance import HrReview, HrReviewRound
 
@@ -216,7 +217,7 @@ def _build(story_fn, definition: dict) -> bytes:
 def render(review: HrReview, rounds: list[HrReviewRound], definition: dict, *, blank: bool = False) -> bytes:
     def story():
         out = [_p(definition["title"], TITLE)]
-        out += _header(review, definition, date.today())
+        out += _header(review, definition, clock.today())
         out.append(Spacer(1, 4))
         out += _scale(definition)
         if definition.get("intro"):
@@ -233,7 +234,7 @@ def render(review: HrReview, rounds: list[HrReviewRound], definition: dict, *, b
 def render_blank_form(definition: dict) -> bytes:
     def story():
         out = [_p(definition["title"], TITLE)]
-        out += _header(None, definition, date.today())
+        out += _header(None, definition, clock.today())
         out += [Spacer(1, 4)] + _scale(definition)
         if definition.get("intro"):
             out += [Spacer(1, 4), _p(definition["intro"], SMALL)]

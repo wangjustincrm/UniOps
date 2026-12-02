@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
 
     API_V1_PREFIX: str = "/api/v1"
+
+    # The plant's time zone: "today" for due dates, reminders and grant end dates.
+    COMPANY_TIMEZONE: str = "America/Toronto"
     ALLOWED_ORIGINS: list[str] = [
         "http://localhost:5174",  # Portal
         "http://localhost:5183",  # HR frontend

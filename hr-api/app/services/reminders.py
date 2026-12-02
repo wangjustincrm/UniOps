@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.external import Task
 from app.models.performance import HrReminder, HrReview, HrReviewRound, HrSetting
 from app.services.access import HR_ROLE
@@ -79,7 +80,7 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
 
 
 async def run(db: AsyncSession, today: date | None = None) -> dict:
-    today = today or datetime.now(timezone.utc).date()
+    today = today or clock.today()
     setting = await db.get(HrSetting, "reminder_days")
     days = int(setting.value) if setting and isinstance(setting.value, int) else 3
     tasks = (await db.execute(select(Task).where(
@@ -87,7 +88,7 @@ async def run(db: AsyncSession, today: date | None = None) -> dict:
     sent = {"before": 0, "overdue": 0, "weekly": 0}
     # A task e-mailed in the last half day is not reminded yet (it may have been
     # created already inside the window).
-    fresh = datetime.now(timezone.utc) - timedelta(hours=12)
+    fresh = clock.now() - timedelta(hours=12)
     for task in tasks:
         due = task.due_date
         created = task.created_at if task.created_at.tzinfo else task.created_at.replace(tzinfo=timezone.utc)

@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date
 
 from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from uniops_authz import effective_permissions
 
+from app.core import clock
 from app.models.external import User
 from app.models.performance import HrReview, HrViewerGrant
 
@@ -43,7 +44,7 @@ class Viewer:
 
 
 def today() -> date:
-    return datetime.now(timezone.utc).date()
+    return clock.today()
 
 
 async def active_grants(db: AsyncSession, user_id: uuid.UUID) -> list[Grant]:

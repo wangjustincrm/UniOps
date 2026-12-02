@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 import sqlalchemy as sa
 
+from app.core import clock
 from app.models.external import Task
 from app.services import reminders
 
@@ -77,7 +78,7 @@ async def test_grants_are_hr_only_and_need_a_scope(as_user, people, world):
     assert (await ex.post(f"{P}/grants", json=body)).status_code == 403
     assert (await admin.post(f"{P}/grants", json=body)).status_code == 403
     assert (await hr.post(f"{P}/grants", json={"grantee_user_id": str(people["exec"]["id"])})).status_code == 422
-    past = (date.today() - timedelta(days=1)).isoformat()
+    past = (clock.today() - timedelta(days=1)).isoformat()
     assert (await hr.post(f"{P}/grants", json=body | {"ends_on": past})).status_code == 422
 
 
@@ -86,9 +87,9 @@ async def test_an_expired_grant_opens_nothing(as_user, people, world):
     rid = await closed_probation(hr, sup, op, people)
     await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
     await hr.post(f"{P}/grants", json={"grantee_user_id": str(people["exec"]["id"]), "employee_ids": [str(people["op"]["employee_id"])],
-                                       "ends_on": date.today().isoformat()})
+                                       "ends_on": clock.today().isoformat()})
     assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 200
-    await world.run("update hr_viewer_grants set ends_on = current_date - 1")
+    await world.run("update hr_viewer_grants set ends_on = :d", d=clock.today() - timedelta(days=1))
     assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 404
 
 
@@ -123,7 +124,7 @@ async def _notified(world):
 
 async def test_reminders_before_due_on_overdue_and_weekly_each_once(as_user, people, world):
     hr = await as_user(people["hr"])
-    today = date.today()
+    today = clock.today()
     start = (today - timedelta(weeks=4) + timedelta(days=2)).isoformat()        # 4-week checkpoint due in 2 days
     r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
                                                        "start_date": start, "reason": "new_hire"})
@@ -149,7 +150,7 @@ async def test_reminders_before_due_on_overdue_and_weekly_each_once(as_user, peo
 
 async def test_fresh_tasks_are_not_reminded_and_overdue_task_closes(as_user, people, world):
     hr = await as_user(people["hr"])
-    today = date.today()
+    today = clock.today()
     r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
                                                        "start_date": (today - timedelta(weeks=5)).isoformat(), "reason": "new_hire"})
     assert (await reminders.run(world.db, today))["overdue"] == 0                # just created: already e-mailed
@@ -160,9 +161,39 @@ async def test_fresh_tasks_are_not_reminded_and_overdue_task_closes(as_user, peo
                                                              Task.is_completed.is_(False)))).first()
 
 
+async def test_today_is_the_plant_day_at_21h_toronto(as_user, people, world, monkeypatch):
+    """Sunday 21:00 in Toronto is Monday 02:00 UTC. It is still Sunday for the
+    plant: a grant ending today still opens results, an end date of today is
+    not "in the past", and the Monday reminders wait for Monday."""
+    hr, sup, op, ex = [await as_user(people[w]) for w in ("hr", "sup", "op", "exec")]
+    rid = await closed_probation(hr, sup, op, people)
+    await sup.post(f"{P}/reviews/{rid}/outcome", json={"outcome": "confirm"})
+    late = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["other"]["employee_id"]),
+                                                          "start_date": "2026-10-01", "reason": "new_hire",
+                                                          "reviewer_employee_id": str(people["sup"]["employee_id"])})
+    assert late.status_code == 201, late.text
+    await _age_tasks(world)
+
+    sunday_evening = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "now", lambda: sunday_evening)
+    assert clock.today() == date(2026, 12, 6) and clock.today().weekday() == 6
+    g = await hr.post(f"{P}/grants", json={"grantee_user_id": str(people["exec"]["id"]),
+                                           "employee_ids": [str(people["op"]["employee_id"])], "ends_on": "2026-12-06"})
+    assert g.status_code == 201, g.text                                          # today, not yesterday
+    assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 200                 # still open until midnight
+    assert (await reminders.run(world.db))["overdue"] >= 1                         # first overdue day: sent
+    await world.run("update tasks set notified_at = now()")
+    assert (await reminders.run(world.db))["weekly"] == 0                          # Sunday: no weekly send
+
+    monday_morning = datetime(2026, 12, 7, 13, 0, tzinfo=timezone.utc)             # 08:00 Toronto
+    monkeypatch.setattr(clock, "now", lambda: monday_morning)
+    assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 404                 # the grant ended yesterday
+    assert (await reminders.run(world.db))["weekly"] >= 1                          # Monday: sent
+
+
 async def test_hr_remind_resends_the_review_and_cycle_tasks(as_user, people, world):
     hr = await as_user(people["hr"])
-    start = (date.today() - timedelta(weeks=6)).isoformat()                       # 4-week checkpoint overdue
+    start = (clock.today() - timedelta(weeks=6)).isoformat()                       # 4-week checkpoint overdue
     rid = (await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
                                                           "start_date": start, "reason": "new_hire"})).json()["id"]
     await _age_tasks(world)

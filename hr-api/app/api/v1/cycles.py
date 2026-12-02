@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -12,6 +12,7 @@ from openpyxl import Workbook
 from pydantic import BaseModel, Field
 from sqlalchemy import distinct, insert, or_, select
 
+from app.core import clock
 from app.core.deps import Db, Payload
 from app.models.external import Department, Employee
 from app.models.performance import HrCycle, HrForm, HrReview, HrReviewEvent
@@ -59,7 +60,7 @@ def _text_only(cells) -> None:
 
 
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    return clock.today()
 
 
 # ── Lookups for the population rules ─────────────────────────────────────────
