@@ -5,7 +5,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer
+
+from app.platform.sensitive import mask_change, mask_parameters
 
 
 class AuditLogRead(BaseModel):
@@ -39,6 +41,11 @@ class AuditLogActionRead(BaseModel):
     method_name: str
     parameters: Any = None
     execution_time: datetime
+
+    @field_serializer("parameters", when_used="json")
+    def _masked_parameters(self, parameters: Any) -> Any:
+        """The request body's sensitive paths masked by the service's model (user 2026-12-02), old rows too."""
+        return mask_parameters(self.service_name, parameters)
     execution_duration_ms: int | None = None
 
 
@@ -56,6 +63,11 @@ class EntityChangeRead(BaseModel):
     after: Any = None
     reason: str | None = None
     audit_log_id: uuid.UUID | None = None
+
+    @field_serializer("before", "after", when_used="json")
+    def _masked(self, side: Any) -> Any:
+        """Personal data in a change: masked here too (platform/sensitive.py), as on the record's own Activity."""
+        return mask_change(self.entity, side) if isinstance(side, dict) else side
 
 
 class AuditLogDetail(AuditLogRead):

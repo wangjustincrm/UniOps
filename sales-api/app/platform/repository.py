@@ -168,10 +168,30 @@ class Repository(Generic[T]):
 
     async def _admit(self, spec: QuerySpec) -> None:
         """Refuses a query naming a gated field (`gated`) its caller may not use, as an unknown field."""
-        named = {f.field for f in [*spec.scope, *spec.filters]} | {k.field for k in [*spec.sort, *spec.group]}
-        for name in sorted(named & set(self.gated)):
-            if not await may(self.uow, self.gated[name]):
-                raise InvalidInput("query.unknown_field", f"cannot use {name!r}", {"field": name})
+        # The refusal is the very one a field the list does not have gets (same code, message and details), so a
+        # caller cannot tell a gated field from a missing one.
+        denied = {n for n in self.gated if not await may(self.uow, self.gated[n])}
+        for f in [*spec.scope, *spec.filters]:
+            if f.field in denied:
+                raise self._unknown_filter(f.field)
+        for k in spec.sort:
+            if k.field in denied:
+                raise self._unknown_sort(k.field)
+        for k in spec.group:
+            if k.field in denied:
+                raise self._not_groupable(k.field)
+
+    def _unknown_filter(self, field: str) -> InvalidInput:
+        return InvalidInput("query.unknown_field", f"cannot filter on {field!r}",
+                            {"field": field, "allowed": sorted(set(self.filterable) - set(self.gated))})
+
+    def _unknown_sort(self, field: str) -> InvalidInput:
+        return InvalidInput("query.unknown_field", f"cannot sort on {field!r}",
+                            {"field": field, "allowed": sorted(set(self.sortable) - set(self.gated))})
+
+    def _not_groupable(self, field: str) -> InvalidInput:
+        return InvalidInput("query.not_groupable", f"cannot group by {field!r}",
+                            {"field": field, "allowed": [g for g in self.groupable if g not in self.gated]})
 
     async def list(self, spec: QuerySpec, *, open_work: bool = False) -> Page[T]:
         await self._admit(spec)
@@ -253,10 +273,7 @@ class Repository(Generic[T]):
         out = []
         for k in spec.group:
             if k.field not in self.groupable:
-                raise InvalidInput(
-                    "query.not_groupable", f"cannot group by {k.field!r}",
-                    {"field": k.field, "allowed": [g for g in self.groupable if g not in self.gated]},
-                )
+                raise self._not_groupable(k.field)
             col = self.sortable.get(k.field)
             if col is None:
                 col = self.filterable[k.field].column
@@ -418,10 +435,7 @@ class Repository(Generic[T]):
     def _condition(self, f: Filter):
         rule = self.filterable.get(f.field)
         if rule is None:
-            raise InvalidInput(
-                "query.unknown_field", f"cannot filter on {f.field!r}",
-                {"field": f.field, "allowed": sorted(set(self.filterable) - set(self.gated))},
-            )
+            raise self._unknown_filter(f.field)
         allowed = self.field_ops(f.field)
         op = "between" if f.op == "range" else f.op
         if op not in allowed:
@@ -480,10 +494,7 @@ class Repository(Generic[T]):
         for k in keys:
             col = self.sortable.get(k.field)
             if col is None:
-                raise InvalidInput(
-                    "query.unknown_field", f"cannot sort on {k.field!r}",
-                    {"field": k.field, "allowed": sorted(set(self.sortable) - set(self.gated))},
-                )
+                raise self._unknown_sort(k.field)
             clauses.append(col.desc() if k.desc else col.asc())
         # Stable paging: equal sort values never swap between pages.
         clauses.append(self.model.id.desc() if not keys or keys[-1].desc else self.model.id.asc())

@@ -19,6 +19,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 
 from app.platform.audit import AuditEntryRead
+from app.platform.auditing.decorators import audited
 from app.platform.bulk_actions import action_router
 from app.platform.entities import Deactivatable
 from app.platform.files import FileResult, read_upload
@@ -26,6 +27,7 @@ from app.platform.query import Page, QuerySpec, export_columns, query_spec
 from app.platform.resource import RecordFile
 from app.platform.services import MAX_IMPORT_BYTES, CrudService, ReadOnlyService
 from app.platform.routes import Router, own_commit
+from app.platform.sensitive import sensitive_of
 
 
 def page_body(page: Page) -> dict:
@@ -83,6 +85,12 @@ def resource_router(
         _import_route(r, service_cls, UoW)
     if (registry := res.action_registry()) is not None:
         r.include_router(action_router(registry, uow, runtime))
+    if sensitive_of(service_cls.repo_cls.model):
+        @r.get("/{id}/reveal")
+        @audited  # who revealed which field of which record: always kept (never the value)
+        async def reveal(u: UoW, id: int, field: Annotated[str, Query(max_length=80)]) -> dict:
+            return await service_cls(u).reveal(id, field)
+
     if res.history:
         @r.get("/{id}/audit", response_model=list[AuditEntryRead])
         async def history(u: UoW, id: int):

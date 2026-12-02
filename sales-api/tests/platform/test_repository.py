@@ -144,6 +144,12 @@ class GatedWidgetRepository(WidgetRepository):
     gated = {"price": "pt.config"}
 
 
+class PricelessWidgetRepository(WidgetRepository):
+    """The same list with no price at all: what a gated field must look like to whom may not use it."""
+    sortable = {k: v for k, v in WidgetRepository.sortable.items() if k != "price"}
+    filterable = {k: v for k, v in WidgetRepository.filterable.items() if k != "price"}
+
+
 @pytest.mark.parametrize("spec", [
     QuerySpec(sort=[SortKey(field="price")]),
     QuerySpec(filters=[parse_filter("price:range:1.50..3.00")]),
@@ -155,7 +161,12 @@ async def test_a_gated_field_is_unknown_to_whom_may_not_use_it_and_a_field_to_wh
     async with uow_factory(actor_with("pt.read")) as uow:
         with pytest.raises(InvalidInput) as e:
             await GatedWidgetRepository(uow).list(spec)
-        assert e.value.code == "query.unknown_field" and e.value.details == {"field": "price"}
+        with pytest.raises(InvalidInput) as missing:  # the same list without the field at all
+            await PricelessWidgetRepository(uow).list(spec)
+        # Byte for byte the refusal of a field the list does not have: code, message, details (`allowed` included).
+        assert (e.value.code, str(e.value), e.value.details) == (missing.value.code, str(missing.value), missing.value.details)
+        assert e.value.code == "query.unknown_field" and e.value.details["field"] == "price"
+        assert "price" not in e.value.details["allowed"] and "code" in e.value.details["allowed"]
         with pytest.raises(InvalidInput):
             await GatedWidgetRepository(uow).count(spec)
     async with uow_factory(actor_with("pt.read", "pt.config")) as uow:

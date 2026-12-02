@@ -15,7 +15,7 @@ from app.models.customers import Customer, Place
 from app.models.orders import WITH_FACTS, Order
 from app.platform.auditing.scope import current_scope
 from app.platform.authorization import requires
-from app.platform.query import FilterRule, QuerySpec
+from app.platform.query import FilterRule, QuerySpec, parse_bool
 from app.platform.repository import Repository
 from app.platform.resource import Resource
 from app.platform.services import ReadOnlyService
@@ -31,20 +31,21 @@ class CustomerRepository(Repository[Customer]):
     list_fields = ("name", "email", "phone", "shopify_customer_id", "first_order_at", "last_order_at", "created_at",
                    "updated_at")
     labels = {"shopify_customer_id": "Shopify customer ID", "first_order_at": "First order", "last_order_at": "Last order",
-              "order_count": "Orders", "net_spent": "Net spent", "last_place": "Last place",
+              "order_count": "Orders", "net_spent": "Net spent", "mixed_currency": "Mixed currencies", "last_place": "Last place",
               "ordered_to": "Ordered to (any order)"}
     sortable = {"order_count": Customer.order_count_sql, "net_spent": Customer.net_spent_sql,
                 "currency": Customer.currency_sql, "last_place": Customer.last_place_sql}
     filterable = {"order_count": FilterRule(Customer.order_count_sql, kind="number", cast=int),
                   "net_spent": FilterRule(Customer.net_spent_sql, kind="number"),
                   "currency": FilterRule(Customer.currency_sql, kind="text"),
+                  "mixed_currency": FilterRule(Customer.mixed_currency_sql, kind="bool", cast=parse_bool),
                   "last_place": FilterRule(Customer.last_place_sql, kind="text"),
                   # Any of their orders went to a place at or below these (the geography tree).
                   "ordered_to": FilterRule(Order.place_id, tree=Place,
                                            through=lambda c: exists().where(Order.customer_id == Customer.id, c))}
     field_groups = (
         ("Customer", ("name", "email", "phone", "shopify_customer_id")),
-        ("Orders", ("order_count", "net_spent", "currency", "first_order_at", "last_order_at")),
+        ("Orders", ("order_count", "net_spent", "currency", "mixed_currency", "first_order_at", "last_order_at")),
         ("Place", ("last_place", "ordered_to")),
         ("Other", ("created_at", "updated_at")),
     )

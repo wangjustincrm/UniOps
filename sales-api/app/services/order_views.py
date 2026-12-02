@@ -69,6 +69,7 @@ from app.platform.errors import BusinessError, InvalidInput, NotFound
 from app.platform.query import FilterRule
 from app.platform.record_types import Ref
 from app.platform.repository import Repository
+from app.platform.sensitive import restore
 from app.platform.resource import RecordFile, Resource
 from app.platform.services import ReadOnlyService, Service
 from app.platform.views import Preset
@@ -415,7 +416,10 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
         base = self.to_read(o).model_dump()
         shipments = await self._shipments(id)
         return OrderDetail(
-            **base, **{k: getattr(o, k) for k in ("bill_to", "contact", "notes")},  # the amounts, type and department: in the row
+            # The buyer's contact and bill-to only for whom may read customers (user 2026-12-01; masked for them too, with
+            # the eye: platform/sensitive.py); the notes for every reader, masked. The amounts, type, department: in the row.
+            **base, **({k: getattr(o, k) for k in ("bill_to", "contact")} if await may(self.uow, CUSTOMER_READ) else {}),
+            notes=o.notes,
             lines=await self._lifecycle(lines), has_invoice=has_invoice,
             documents=[OrderDocumentRead(**d._asdict()) for d in docs],
             shipments=shipments,
@@ -733,7 +737,9 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
     async def packet(self, order_id: int) -> tuple[str, bytes]:
         """The order's audit packet: every stored file and the PDFs (FR-OB-55)."""
         o = await self.repo.get(order_id)
-        return f"Order-{o.ref or o.order_number}.zip", await print_docs.packet(self.uow.session, o)
+        from app.services.operations import PERSONAL_DOCUMENT_KINDS
+        withheld = frozenset() if await may(self.uow, CUSTOMER_READ) else PERSONAL_DOCUMENT_KINDS
+        return f"Order-{o.ref or o.order_number}.zip", await print_docs.packet(self.uow.session, o, withheld=withheld)
 
     @requires(READ)  # it carries the customer's name and address (found by the coverage test, 2026-11-10)
     async def packing_list(self, order_id: int, shipment_id: int) -> tuple[str, bytes]:
@@ -800,6 +806,7 @@ def manual_address(a: dict | None) -> dict:
 class ManualOrderService(Service):
     """FR-OB-19a. Draft is never eligible; Submit makes it Pending and it
     follows the same flows as any other order. Every step is audited."""
+    parameters_of = Order  # its bodies are an order's (ship_to.phone, notes …): masked in the audit log
 
     def __init__(self, uow) -> None:
         super().__init__(uow)
@@ -854,9 +861,10 @@ class ManualOrderService(Service):
     async def create(self, data: ManualOrderIn) -> Order:
         p = await self._partner(data.partner_code)
         self.uow.set_reason("manual order: create draft")
+        given = restore(Order, {"ship_to": data.ship_to.model_dump(exclude_none=True), "notes": data.notes})  # no bullets stored
         order = Order(partner_code=p.code, source_type="MANUAL", source_order_id=f"MANUAL-{uuid.uuid4().hex}",
                       source_order_number=data.customer_reference, requested_delivery_date=data.requested_delivery_date,
-                      ship_to=data.ship_to.model_dump(exclude_none=True), notes=data.notes, fulfillment_status=F.DRAFT.value,
+                      ship_to=given["ship_to"], notes=given["notes"], fulfillment_status=F.DRAFT.value,
                       shipping_method=data.carrier, manual_reason=data.reason,
                       invoice_status=(Inv.NOT_REQUIRED if p.invoice_method == "NONE" else Inv.PENDING).value,
                       first_received_at=clock().now(), version=1,
@@ -885,7 +893,9 @@ class ManualOrderService(Service):
         p = await self._partner(data.partner_code)
         self.uow.set_reason("manual order: edit draft")
         o.partner_code, o.source_order_number = p.code, data.customer_reference
-        o.requested_delivery_date, o.ship_to, o.notes = data.requested_delivery_date, data.ship_to.model_dump(exclude_none=True), data.notes
+        # A personal value sent back as it was read (masked) keeps the stored one (platform/sensitive.py).
+        given = restore(Order, {"ship_to": data.ship_to.model_dump(exclude_none=True), "notes": data.notes}, o)
+        o.requested_delivery_date, o.ship_to, o.notes = data.requested_delivery_date, given["ship_to"], given["notes"]
         o.shipping_method, o.manual_reason = data.carrier, data.reason
         for ln in (await self.s.execute(select(OrderLine).where(OrderLine.order_id == o.id))).scalars():
             await self.s.delete(ln)

@@ -475,13 +475,20 @@ def _safe(name: str, *, empty: str = "file") -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_") or empty
 
 
-async def packet(s, order: Order) -> bytes:
-    """Everything kept for the order in one zip: its stored files as received or sent, and the PDFs."""
+async def packet(s, order: Order, *, withheld: frozenset[str] = frozenset()) -> bytes:
+    """Everything kept for the order in one zip: its stored files as received or sent, and the PDFs. A stored file of a
+    `withheld` kind (personal data the caller may not read) is named in WITHHELD.txt, its bytes left out."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         docs = (await s.execute(select(Document).join(DocumentLink, DocumentLink.document_id == Document.id).where(
             DocumentLink.entity_type == "order", DocumentLink.entity_id == order.id).order_by(Document.id))).scalars().all()
+        held = [d for d in docs if d.kind in withheld]
+        if held:
+            z.writestr("files/WITHHELD.txt", "Left out (needs the Customers permission):\n"
+                       + "".join(f"{d.id} {d.kind} {d.remote_name or ''}\n" for d in held))
         for d in docs:
+            if d.kind in withheld:
+                continue
             content = (await s.execute(select(Document.content).where(Document.id == d.id))).scalar_one()
             if content is not None:
                 z.writestr(f"files/{d.id}-{_safe(d.remote_name or d.kind)}", bytes(content))

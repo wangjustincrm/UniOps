@@ -30,6 +30,8 @@ class DocumentRead(BaseModel):
     remote_mtime: datetime | None
     sha256: str
     has_content: bool
+    # Whether this person may read its bytes (a Shopify order page: the Customers permission; services/operations.py).
+    content_readable: bool = True
     processing_status: str | None
     file_status: str | None
     ack_status: str | None

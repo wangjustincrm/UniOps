@@ -1,8 +1,12 @@
 import {
-  AddressView, Badge, Callout, DetailList, Hint, Section, formatDate, formatDateTime, formatMoney, Text, Columns,
+  AddressView, Badge, Callout, DetailList, Hint, Section, SensitiveValue, formatDate, formatDateTime, formatMoney, Text, Columns,
+  useCan,
 } from '@/platform-ui'
 import { partnerLabel } from '@/features/common/labels'
-import { SOURCE_LABEL, type OrderDetail } from '../ordersApi'
+import { SOURCE_LABEL, ordersClient, type OrderDetail } from '../ordersApi'
+
+// Who may see the buyer's own details (bill-to, contact) and reveal the masked ones (the eye).
+const CUSTOMER_READ = 'sales.customer.read'
 
 // Where each address came from, under it (the 850 ship-to also names its GLN and the DC it routes to).
 function shipToOrigin(o: OrderDetail): string {
@@ -21,6 +25,7 @@ function billToOrigin(o: OrderDetail): string {
 
 /** Why it is in review, the order's facts, and its addresses. */
 export function OverviewTab({ o }: { o: OrderDetail }) {
+  const canSeeCustomer = useCan(CUSTOMER_READ)
   return (
     <>
       {o.review_reason && (
@@ -38,7 +43,8 @@ export function OverviewTab({ o }: { o: OrderDetail }) {
           ['Requested delivery', o.requested_delivery_date ? formatDate(o.requested_delivery_date) : null],
           ...(o.source_type === 'EDI_850' ? [['EDI mailbox', o.edi_mailbox] as [string, string | null | undefined]] : []),
           ['Total', formatMoney(o.total_amount ?? o.total, o.currency)],
-          ['Notes', o.notes],
+          ['Notes', o.notes ? <SensitiveValue source={ordersClient} id={o.id} path="notes" label="notes" value={o.notes}
+            render={(v) => <span className="whitespace-pre-wrap">{String(v ?? '')}</span>} /> : o.notes],
         ]} />
       </Section>
       {o.source_type === 'SHOPIFY' && (
@@ -53,10 +59,16 @@ export function OverviewTab({ o }: { o: OrderDetail }) {
       )}
       <Columns gap={4} md={2}>
         <Section title="Ship to">
-          <AddressView value={o.ship_to} note={shipToOrigin(o)} />
+          <AddressView value={o.ship_to} note={shipToOrigin(o)} phone={typeof o.ship_to?.phone === 'string' && o.ship_to.phone
+            ? <SensitiveValue source={ordersClient} id={o.id} path="ship_to.phone" label="phone" value={o.ship_to.phone} /> : undefined} />
           {(o.ship_to_flags ?? []).map((f) => <Badge key={f} variant="warning">{f}</Badge>)}
         </Section>
-        <Section title="Bill to"><AddressView value={o.bill_to} note={billToOrigin(o)} /></Section>
+        {canSeeCustomer && (
+          <Section title="Bill to">
+            {o.bill_to ? <SensitiveValue source={ordersClient} id={o.id} path="bill_to" label="bill-to address" value={<AddressView value={o.bill_to} note={billToOrigin(o)} />}
+              render={(v) => <AddressView value={v as Record<string, unknown> | null} note={billToOrigin(o)} />} /> : <AddressView value={null} note={billToOrigin(o)} />}
+          </Section>
+        )}
       </Columns>
       <Section title="Internal status">
         <Hint as="p">The raw values, for diagnosis. The statuses at the top are worked out from these.</Hint>

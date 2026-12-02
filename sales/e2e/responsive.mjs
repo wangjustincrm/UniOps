@@ -88,7 +88,7 @@ function answer(url) {
   if (p === 'config/items') return { items: F.items, total: F.items.length }
   // A customer (synthetic: no real name, email or address).
   const customer = { id: 1, name: 'Example Buyer', email: 'buyer@example.invalid', phone: null, shopify_customer_id: null,
-    first_order_at: '2026-10-01T12:00:00Z', last_order_at: '2026-11-20T12:00:00Z', order_count: 2, net_spent: '140.00', currency: 'CAD',
+    first_order_at: '2026-10-01T12:00:00Z', last_order_at: '2026-11-20T12:00:00Z', order_count: 2, net_spent: '140.00', currency: 'CAD', mixed_currency: false,
     last_place: 'Canada › Ontario › Toronto', version: 1, created_at: '2026-10-01T12:00:00Z', updated_at: null }
   if (p === 'customers') return { items: [customer], total: 1 }
   if (p === 'customers/1') return { ...customer, addresses: [{ address: { city: 'Toronto', province: 'ON', country: 'CA' }, orders: 2, last_used: '2026-11-20T12:00:00Z' }] }

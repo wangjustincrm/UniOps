@@ -58,6 +58,9 @@ export interface ListMeta {
   capabilities?: ListCapabilities
   /** Per record type the fields name: whether this person may read it (a link is offered only then). */
   refs?: Record<string, { readable: boolean }>
+  /** Personal values its answers carry masked (platform/sensitive.py): their path ("email", "ship_to.phone"), kind,
+   *  and whether this person may reveal them (the eye, `ResourceClient.reveal`). */
+  sensitive?: { path: string; kind: string; revealable: boolean }[]
 }
 
 export interface ListCapabilities {

@@ -535,9 +535,10 @@ describe('Orders: manual orders (FR-OB-19a) — New in the standard sheet, draft
 
 describe('the order detail: Ship to and Bill to with where they came from', () => {
   beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); api.list.mockResolvedValue({ items: [pending], total: 1 }) })
-  const open = async (d: Partial<OrderDetail>) => {
+  // Bill to is the buyer's own detail: shown to whom may read customers (sales.customer.read), not to every reader.
+  const open = async (d: Partial<OrderDetail>, keys = ['sales.read', 'sales.customer.read']) => {
     api.fetchOrder.mockResolvedValue({ ...detail, ...pending, ...d })
-    renderAs(['sales.read'])
+    renderAs(keys)
     fireEvent.click(await screen.findByText('9303'))
     return screen.findByRole('dialog', { name: 'SHOP-9303' })
   }
@@ -567,6 +568,14 @@ describe('the order detail: Ship to and Bill to with where they came from', () =
     await within(manual).findByText('1 Main')
     expect(value(manual, 'Ship to')).toHaveTextContent(/Jane.*Attn: Receiving.*1 Main.*613-555-0100.*Entered by hand/)
     expect(value(manual, 'Bill to')).toHaveTextContent('—None for a manual order')
+  })
+
+  it('a reader without the customer permission has no Bill to (the server sends none), the Ship to still', async () => {
+    const sheet = await open({ source_type: 'EDI_850', ship_to: { name: 'WALMART DC 6097', address1: '6800 Maritz Dr' }, bill_to: null },
+      ['sales.read'])
+    await within(sheet).findByText('6800 Maritz Dr')
+    expect(value(sheet, 'Ship to')).toHaveTextContent('WALMART DC 6097')
+    expect(within(sheet).queryByRole('region', { name: 'Bill to' })).toBeNull()
   })
 })
 

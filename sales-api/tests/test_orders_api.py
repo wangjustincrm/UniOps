@@ -121,7 +121,7 @@ async def test_a_manual_order_needs_the_ship_to_the_940_needs_field_by_field(api
     r = await api.post("/api/v1/orders/manual", json=base | {"ship_to": {"name": "A B", "phone": "450-555-0100", "address1": "1 rue", "city": "Laval",
                                                                          "province": "qc", "zip": "h7n1a1"}}, headers=OPERATOR)
     assert r.status_code == 201 or r.status_code == 200, r.text
-    assert r.json()["ship_to"] == {"country": "CA", "name": "A B", "phone": "450-555-0100", "address1": "1 rue", "city": "Laval",
+    assert r.json()["ship_to"] == {"country": "CA", "name": "A B", "phone": "••• ••• 0100", "address1": "1 rue", "city": "Laval",  # masked (sensitive.py)
                                    "province": "QC", "zip": "H7N 1A1"}
     r = await api.post("/api/v1/orders/manual", json=base | {"ship_to": {"country": "US", "name": "A B", "phone": "716-555-0100", "address1": "1 Main St",
                                                                          "city": "Buffalo", "province": "NY", "zip": "14201"}}, headers=OPERATOR)

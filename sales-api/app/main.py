@@ -66,7 +66,9 @@ def create_app() -> FastAPI:
     configure_options(
         AuditingOptions(application_name="sales-api",
                         ignored_routes=("/health", "/health/db", "/api/v1/health", "/api/v1/health/db"),
-                        always_log_routes=("*/export.csv", "*.pdf", "*.zip")),  # bulk data handed out: who took it
+                        always_log_routes=("*/export.csv", "*.pdf", "*.zip"),  # bulk data handed out: who took it
+                        # The buyers' personal data (user 2026-12-02): what was searched / filtered on, never the values.
+                        masked_query_routes=("/api/v1/customers", "/api/v1/customers/*", "*/reveal")),
         LoggingOptions(level=str(settings.LOG_LEVEL).upper(), request_logger="sales.request"))
     from app.platform.log_levels import configure
     configure(str(settings.LOG_LEVEL).upper())

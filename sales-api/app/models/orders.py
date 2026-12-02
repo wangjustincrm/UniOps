@@ -19,7 +19,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, Sequence, String, Text,
-    UniqueConstraint, case, cast, false, func, select, text,
+    UniqueConstraint, and_, case, cast, distinct, false, func, select, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, aliased, column_property, mapped_column, undefer_group
@@ -32,6 +32,7 @@ from app.platform.clock import business_time_sql
 from app.platform.entities import Audited, Versioned
 from app.platform.parts import PartOf
 from app.platform.records import Record
+from app.platform.sensitive import declare as declare_sensitive
 from app.platform.tree import Classified, path_text
 
 ORDER_NUMBER_SEQ = Sequence("sales_order_number_seq", start=1)  # P9 sets it above Zoho's highest
@@ -253,6 +254,10 @@ class Order(Record, Classified, Audited, Versioned, Base, record_type="sales.ord
 
 FULFILLMENT.bind(Order)
 INVOICE.bind(Order)
+# Personal data on the order (user 2026-12-01): masked in every answer, its trail too; whole only by a reveal (the
+# "eye"), to whom may read customers. The 940, 810, labels and PDFs read the row: unchanged.
+declare_sensitive(Order, {"ship_to.phone": "phone", "contact.email": "email", "contact.phone": "phone",
+                          "bill_to": "address", "notes": "free_text"}, reveal="sales.customer.read")
 
 def order_fact(expr):
     """A fact of the order computed in SQL (`*_sql`, 2026-11-10): loaded only by the reads that show
@@ -361,14 +366,22 @@ Order.backordered_ea_sql = order_fact(select(
 # A customer's facts, from their orders (sales.customer.read: the Customers page, user 2026-12-01): deferred like an
 # order's, read by the customer's own reads only (CustomerRepository).
 _theirs = Order.customer_id == Customer.id
+# The orders a customer's facts count: as the sales roll-up counts them (neither Draft nor Cancelled), and an order the
+# source cancelled is cancelled too.
+_counted = and_(_theirs, Order.fulfillment_status.not_in((Fulfillment.DRAFT.value, Fulfillment.CANCELLED.value)),
+                Order.source_cancelled_at.is_(None))
+_currencies = select(func.count(distinct(Order.currency))).where(_counted).correlate_except(Order).scalar_subquery()
 Customer.order_count_sql = order_fact(
-    select(func.count(Order.id)).where(_theirs).correlate_except(Order).scalar_subquery())
-# What they spent: each order's net (its total less its refunds), its total while Shopify has sent no net.
-Customer.net_spent_sql = order_fact(
-    select(func.sum(func.coalesce(Order.net_amount, Order.total))).where(_theirs).correlate_except(Order).scalar_subquery())
-Customer.currency_sql = order_fact(  # their orders' currency (the amount's)
-    select(func.min(Order.currency)).where(_theirs).correlate_except(Order).scalar_subquery())
-# Where they last ordered to: the place of their latest order that has one, as a path of names.
-_last_place_id = (select(Order.place_id).where(_theirs, Order.place_id.is_not(None))
-                  .order_by(Order.first_received_at.desc(), Order.id.desc()).limit(1).correlate_except(Order).scalar_subquery())
+    select(func.count(Order.id)).where(_counted).correlate_except(Order).scalar_subquery())
+# What they spent: each order's net (its total less its refunds), its total while Shopify has sent no net. Never added
+# across currencies: when their orders are in more than one, no amount (and mixed_currency says why).
+Customer.net_spent_sql = order_fact(case((_currencies <= 1, select(func.sum(func.coalesce(Order.net_amount, Order.total)))
+                                          .where(_counted).correlate_except(Order).scalar_subquery()), else_=None))
+Customer.currency_sql = order_fact(case((_currencies == 1, select(func.min(Order.currency)).where(_counted)
+                                         .correlate_except(Order).scalar_subquery()), else_=None))
+Customer.mixed_currency_sql = order_fact(_currencies > 1)
+# Where they last ordered to: the place of their latest order (the order last_order_at is: the latest received, any
+# status) when it has one, as a path of names.
+_last_place_id = (select(Order.place_id).where(_theirs)
+                  .order_by(Order.first_received_at.desc().nulls_last(), Order.id.desc()).limit(1).correlate_except(Order).scalar_subquery())
 Customer.last_place_sql = order_fact(path_text(Place, _last_place_id))

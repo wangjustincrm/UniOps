@@ -95,8 +95,10 @@ export function DocumentSheet({ d }: { d: DocumentRead }) {
       ]}
       actions={d.has_content ? (
         <>
-          <ViewFileButton source={documentFile(d.id, d.remote_name ?? `document-${d.id}`, `${d.kind}: ${d.remote_name ?? d.id}`)}>View</ViewFileButton>
-          <ActionButton size="sm" variant="secondary" onAction={() => downloadOriginal(d)}>Download original</ActionButton>
+          {d.content_readable !== false && <>
+            <ViewFileButton source={documentFile(d.id, d.remote_name ?? `document-${d.id}`, `${d.kind}: ${d.remote_name ?? d.id}`)}>View</ViewFileButton>
+            <ActionButton size="sm" variant="secondary" onAction={() => downloadOriginal(d)}>Download original</ActionButton>
+          </>}
           {stuck && <ActionButton size="sm" permission={RETRY} errorMessages={ERRORS} done="Read again: the next pass reads it"
             onAction={async () => { await readAgain(d.id); await refresh() }}>Read again</ActionButton>}
           {stuck && <ActionButton size="sm" variant="secondary" permission={RETRY} onAction={() => setIgnoring(true)}>Ignore</ActionButton>}
@@ -123,6 +125,8 @@ export function DocumentSheet({ d }: { d: DocumentRead }) {
         ...(d.no_order_reason ? [['No order', d.no_order_reason] as [string, string]] : []),
       ]} />
       {!d.has_content && <Muted as="p">This record keeps no bytes of its own (see the note).</Muted>}
+      {d.has_content && d.content_readable === false && (
+        <Muted as="p">Its content needs the Customers permission: it carries buyers&apos; emails, phones and addresses.</Muted>)}
         </Section>
       ) }, ...(d.orders_total || d.transfers.length ? [{
         id: 'orders', label: 'Orders', count: d.orders_total || d.transfers.length, render: () => <BelongsTo d={d} />,

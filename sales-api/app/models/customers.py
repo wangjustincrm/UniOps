@@ -23,6 +23,7 @@ from app.db.base import Base
 from app.models.config import one_of
 from app.platform.entities import Audited, Deactivatable, Versioned
 from app.platform.records import Record
+from app.platform.sensitive import declare as declare_sensitive
 from app.platform.tree import Hierarchical
 
 
@@ -79,3 +80,8 @@ class Customer(Record, Audited, Versioned, Base, record_type="sales.customer", l
     shopify_customer_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     first_order_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_order_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# Their email and phone (user 2026-12-01): masked in every answer, whole only by a reveal (the "eye"); the name stays
+# visible to the key's holders (the Customers page needs the key already).
+declare_sensitive(Customer, {"email": "email", "phone": "phone"}, reveal="sales.customer.read")

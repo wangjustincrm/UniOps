@@ -16,7 +16,8 @@ const base: DocumentRead = {
 }
 const dup: DocumentRead = { ...base, id: 2, remote_name: 'b.945', has_content: false, processing_status: 'Duplicate', error: 'same bytes as document 1',
   orders: [], orders_total: 0, no_order_reason: 'Duplicate of a file already read' }
-const page: DocumentRead = { ...base, id: 3, kind: 'SHOPIFY_ORDER_JSON', remote_name: 'orders page 1',
+// A Shopify order page to a reader without the Customers permission: listed, its bytes not offered (the server refuses them).
+const page: DocumentRead = { ...base, id: 3, kind: 'SHOPIFY_ORDER_JSON', remote_name: 'orders page 1', content_readable: false,
   orders: [{ id: 21, label: 'SHP-9601' }, { id: 22, label: 'SHP-9602' }, { id: 23, label: 'SHP-9603' }], orders_total: 3 }
 const out = (id: number, kind: string, file_status: string): DocumentRead => ({ ...base, id, kind, file_status, direction: 'OUT', processing_status: null,
   remote_name: `${kind}-${file_status}`, orders: [], orders_total: 0 })
@@ -50,6 +51,15 @@ describe('Documents page', () => {
     sheet = await screen.findByRole('dialog')
     expect(within(sheet).queryByText('Download original')).not.toBeInTheDocument()
     expect(within(sheet).getAllByText('same bytes as document 1').length).toBeGreaterThan(0)
+  })
+
+  it('a Shopify order page is listed, its bytes not offered to whom lacks the Customers permission, and says why', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByText('orders page 1'))
+    const sheet = await screen.findByRole('dialog', { name: /orders page 1/ })
+    expect(within(sheet).queryByText('Download original')).not.toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: 'View' })).not.toBeInTheDocument()
+    expect(within(sheet).getByText(/needs the Customers permission/)).toBeInTheDocument()
   })
 
   it('shows the orders of each file: the first two, "+N more" for all, and why when there is none', async () => {

@@ -8,6 +8,7 @@
 import json
 import logging
 from typing import Any
+from urllib.parse import parse_qsl
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -45,6 +46,25 @@ def _parameters(content_type: str, body: bytes) -> Any:
         except ValueError:
             return {"content_type": content_type, "bytes": len(body), "text": body.decode("utf-8", "replace")}
     return {"content_type": content_type.split(";")[0], "bytes": len(body)}  # an upload: its kind and size
+
+
+MASK = "***"
+FILTER_PARAMS = ("filter", "scope")  # field:op:value: the field and operator kept
+
+
+def masked_query(query: str) -> str:
+    """A query string with every value masked: `search=***`, `filter=email:eq:***` (names kept, values never)."""
+    out = []
+    for name, value in parse_qsl(query, keep_blank_values=True):
+        field, op, rest = value.split(":", 2) if value.count(":") >= 2 else (None, None, None)
+        out.append(f"{name}={field}:{op}:{MASK}" if name in FILTER_PARAMS and field is not None and rest is not None
+                   else f"{name}={MASK}")
+    return "&".join(out)
+
+
+def _mask_parameters(service_name: str, params: Any) -> Any:
+    from app.platform.sensitive import mask_parameters  # errors → auditing: imported when used, not at load
+    return mask_parameters(service_name, params)
 
 
 class AuditingMiddleware:
@@ -87,14 +107,18 @@ class AuditingMiddleware:
                 raise
             finally:
                 info.route = route_of(scope)
-                if (query := scope.get("query_string")) and matches(info.route, options(AuditingOptions).always_log_routes):
-                    info.extra["query"] = query.decode("latin-1")  # bulk data handed out: what was taken, whole
+                o = options(AuditingOptions)
+                if query := scope.get("query_string"):
+                    if matches(info.route, o.masked_query_routes):  # personal data searched on: the names, no value
+                        info.extra["query"] = masked_query(query.decode("latin-1"))
+                    elif matches(info.route, o.always_log_routes):
+                        info.extra["query"] = query.decode("latin-1")  # bulk data handed out: what was taken, whole
                 endpoint = scope.get("endpoint")
                 info.forced = getattr(endpoint, "__auditing__", None)
                 params = _parameters(_header(scope, b"content-type") or "", bytes(body))
                 for a in info.actions:
                     if a.parameters is None:
-                        a.parameters = params
+                        a.parameters = _mask_parameters(a.service_name, params)  # sensitive paths masked as stored
                 line = {"event": "request", "request_id": cid, "method": method, "route": info.route or scope.get("path"),
                         "status": info.http_status, "duration_ms": None, "user_id": info.user_id, "user_name": info.user_name,
                         "role": info.role, "client_ip": info.client_ip,

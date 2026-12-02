@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react'
 import {
-  AddressView, DetailList, EmptyState, PathCell, RecordHistory, RecordSheet, RecordSheetHostContext, Stack, Text, compareRecord,
+  AddressView, DetailList, EmptyState, PathCell, RecordHistory, RecordSheet, RecordSheetHostContext, SensitiveValue, Stack, Text, compareRecord,
   formatDate, formatDateTime, formatMoney, queryKeys, useListCount, useRecord, useRefresh, type ListScope, type RecordFact, type RecordTab,
 } from '@/platform-ui'
 import { OrderList } from '@/features/orders/OrdersPage'
@@ -36,7 +36,8 @@ export function CustomerRecord({ row }: { row: CustomerRead }) {
   const [ownTab, setOwnTab] = useState<string | undefined>(undefined)
   const facts: RecordFact[] = [
     { label: 'Orders', value: c.order_count },
-    { label: 'Net spent', value: c.net_spent != null ? formatMoney(c.net_spent, c.currency ?? 'CAD') : '—', hint: 'after refunds' },
+    { label: 'Net spent', value: c.net_spent != null ? formatMoney(c.net_spent, c.currency ?? 'CAD') : c.mixed_currency ? 'Mixed currencies' : '—',
+      hint: c.mixed_currency ? 'not added across currencies' : 'after refunds, Draft and Cancelled left out' },
     { label: 'Last order', value: c.last_order_at ? formatDate(c.last_order_at) : '—',
       hint: c.first_order_at ? `first ${formatDate(c.first_order_at)}` : undefined },
     { label: 'Last place', value: <PathCell value={c.last_place} max={3} /> },
@@ -44,7 +45,9 @@ export function CustomerRecord({ row }: { row: CustomerRead }) {
   const tabs: RecordTab[] = [
     { id: 'overview', label: 'Overview', render: () => (
       <DetailList items={[
-        ['Name', c.name ?? '—'], ['Email', c.email], ['Phone', c.phone ?? '—'], ['Shopify customer ID', c.shopify_customer_id ?? '—'],
+        ['Name', c.name ?? '—'], ['Email', <SensitiveValue source={customersClient} id={c.id} path="email" label="email" value={c.email} />],
+        ['Phone', c.phone ? <SensitiveValue source={customersClient} id={c.id} path="phone" label="phone" value={c.phone} /> : '—'],
+        ['Shopify customer ID', c.shopify_customer_id ?? '—'],
         ['First order', c.first_order_at ? formatDateTime(c.first_order_at) : '—'], ['Last order', c.last_order_at ? formatDateTime(c.last_order_at) : '—'],
       ]} />) },
     { id: 'orders', label: 'Orders', count: orders, render: () => <OrderList scope={scope} emptyTitle="No order of theirs" /> },

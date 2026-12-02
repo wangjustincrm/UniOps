@@ -15,6 +15,8 @@ export interface DocumentRead {
   remote_mtime: string | null
   sha256: string
   has_content: boolean
+  /** Whether this person may read its bytes (a Shopify order page needs the Customers permission). */
+  content_readable?: boolean
   processing_status: string | null
   file_status: string | null
   ack_status: string | null

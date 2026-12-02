@@ -43,6 +43,7 @@ from app.platform.record_access import RECORD_ACCESS, RecordAccess
 from app.platform.records import record_type_of
 from app.platform.repository import Repository, _humanise
 from app.platform.resource import ResolvedResource, Resource, resolve
+from app.platform.sensitive import mask_change, mask_paths, meta_of, register_parameters, reveal_permission_of, reveal_value, sensitive_of
 from app.platform.uow import Savepoint
 
 T = TypeVar("T")
@@ -68,6 +69,13 @@ class Service:
     work does, once."""
     # The system actor (jobs) may use this service's operations.
     system_allowed: ClassVar[bool] = False
+    # The model whose sensitive paths (platform/sensitive.py) the request bodies of its operations follow, as the audit
+    # log keeps them (masked); default: its repository's model.
+    parameters_of: ClassVar[type | None] = None
+
+    def __init_subclass__(cls, **kw: Any) -> None:
+        super().__init_subclass__(**kw)
+        register_parameters(cls.__name__, lambda: cls.parameters_of or getattr(getattr(cls, "repo_cls", None), "model", None))
 
     def __init__(self, uow) -> None:
         self.uow = uow
@@ -144,16 +152,25 @@ class ReadOnlyService(Service, Generic[T, R]):
         if res.export_headers == "labels":
             return await self._export_columns(spec, list(res.export_fields or self._csv_export_columns()))
         columns = list(res.export_fields or self._csv_export_columns())
+        hide = await self._export_masks()
         rows: list[list[Any]] = []
         page_no = 1
         while True:
             page = await self.repo.list(spec.model_copy(update={"page": page_no, "page_size": EXPORT_PAGE}))
-            rows.extend([self.csv_value(e, c) for c in columns] for e in page.items)
+            rows.extend([hide(c, self.csv_value(e, c)) for c in columns] for e in page.items)
             if page_no * EXPORT_PAGE >= page.total:
                 break
             page_no += 1
         return csv_bytes(columns, rows)
 
+
+    async def _export_masks(self):
+        """How an export writes a column: its sensitive paths whole for whom may reveal them, masked for anyone else."""
+        model = self.repo_cls.model
+        paths = sensitive_of(model)
+        if not paths or await may(self.uow, reveal_permission_of(model) or ""):
+            return lambda c, v: v
+        return lambda c, v: mask_paths({c: v}, paths)[c]
 
     async def _authorize_export(self) -> None:
         await self._authorize(self.read_permission)
@@ -194,10 +211,12 @@ class ReadOnlyService(Service, Generic[T, R]):
                 return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).astimezone(zone).strftime("%Y-%m-%d %H:%M")
             return v.isoformat() if isinstance(v, date) and not isinstance(v, datetime) else v
 
+        hide = await self._export_masks()
+
         def cell(row: Any, entity: Any, c: str) -> Any:  # as the list reads it; a field the row does not carry: the record's
             if c in computed:
                 return computed[c].value(row)
-            return shown(getattr(row, c) if c in self.read_schema.model_fields else getattr(entity, c, None))
+            return shown(hide(c, getattr(row, c) if c in self.read_schema.model_fields else getattr(entity, c, None)))
         rows: list[list[Any]] = []
         page_no = 1
         while True:
@@ -267,7 +286,29 @@ class ReadOnlyService(Service, Generic[T, R]):
         rows = (await self.s.execute(
             select(trail).where(trail.entity == self.repo_cls.model.__tablename__, trail.entity_id == str(id))
             .order_by(trail.at.desc(), trail.id.desc()).limit(options(ResourceOptions).history_entries))).scalars().all()
-        return [AuditEntryRead.model_validate(r) for r in rows]
+        table = self.repo_cls.model.__tablename__  # personal data in a change: masked (platform/sensitive.py)
+        return [AuditEntryRead.model_validate(r).model_copy(update={"before": mask_change(table, r.before),
+                                                                     "after": mask_change(table, r.after)}) for r in rows]
+
+    async def reveal(self, id: int, field: str) -> dict[str, Any]:
+        """One sensitive path's real value (the "eye"): the model's reveal permission, then the record's read contract
+        (its read 403, hidden 404). The request's audit log says who revealed which field of which record — never the
+        value (crud_router saves it always)."""
+        model = self.repo_cls.model
+        paths = sensitive_of(model)
+        if field not in paths:
+            raise InvalidInput("sensitive.not_sensitive", f"{field!r} is not a field that can be revealed",
+                               {"field": field, "allowed": sorted(paths)})
+        await self._authorize(reveal_permission_of(model) or "")
+        rt = record_type_of(model)
+        if rt is not None:
+            await RECORD_ACCESS.may_read(self.uow, rt.key, id, by_pk=True)
+        entity = await self.repo.get(id)
+        note_action(type(self).__name__, "reveal")
+        from app.platform.auditing.scope import current_scope
+        if (scope := current_scope()) is not None:
+            scope.log.extra["reveal"] = {"record_type": rt.key if rt else model.__tablename__, "id": id, "field": field}
+        return {"field": field, "value": reveal_value(entity, field)}
 
     async def count(self, spec: QuerySpec) -> int:
         """The list's count alone (the search panel's "Search (42)"): as `list` counts, nothing else."""
@@ -292,7 +333,15 @@ class ReadOnlyService(Service, Generic[T, R]):
                 "client_columns": list(repo.client_columns),
                 "views": [p.as_dict() for p in repo.presets],
                 "groups": repo.group_labels(), "relative_dates": relative_dates(),
-                "capabilities": await self.capabilities(), "refs": await self.ref_access()}
+                "capabilities": await self.capabilities(), "refs": await self.ref_access(), **await self._sensitive_meta()}
+
+    async def _sensitive_meta(self) -> dict[str, Any]:
+        """The list's sensitive paths (platform/sensitive.py) and whether this person may reveal them (the eye)."""
+        model = self.repo_cls.model
+        if not sensitive_of(model):
+            return {}
+        revealable = await may(self.uow, reveal_permission_of(model) or "")
+        return {"sensitive": [{**s, "revealable": revealable} for s in meta_of(model)]}
 
     async def ref_access(self) -> dict[str, dict[str, bool]]:
         """Per record type this list's fields name: whether this person may read it (the type's `read`), so a

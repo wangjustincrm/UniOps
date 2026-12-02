@@ -27,7 +27,7 @@ from app.models.shipments import (
     Shipment,  # noqa: F401 — maps Document.shipments_without_order
 )
 from app.models.transfers import Receipt, Transfer
-from app.platform.authorization import requires
+from app.platform.authorization import authorize, may, requires
 from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
 from app.platform.query import FilterRule
@@ -48,6 +48,7 @@ class DocumentRepository(Repository[Document]):
     model = Document
     # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
     display_only = {"has_content": "whether the file's bytes are stored",
+                    "content_readable": "whether this person may read its bytes (a permission, not a property of the file)",
                     "ack_detail": "the acknowledgement's detail text",
                     "orders_total": "worked out from its orders when read",
                     "no_order_reason": "free text: why it names no order"}
@@ -106,6 +107,12 @@ def no_order_reason(d: Document) -> str:
     return "Not linked to an order"
 
 
+# Stored files that carry buyers' personal data whole (a Shopify order page: emails, phones, addresses): their bytes only
+# for whom may read customers (user 2026-12-02). 940 / EDI files stay with sales.read: operations need them.
+CUSTOMER_READ = "sales.customer.read"
+PERSONAL_DOCUMENT_KINDS = frozenset({"SHOPIFY_ORDER_JSON"})
+
+
 def _document_actions():
     from app.services.document_actions import DOCUMENT_ACTIONS  # it imports this module
     return DOCUMENT_ACTIONS
@@ -141,7 +148,9 @@ class DocumentService(ReadOnlyService[Document, DocumentRead]):
                                                  .join(Transfer, Transfer.id == pairs.c.t).distinct())).all():
             transfers[did].append(EntityRef(id=tid, label=f"TO-{number}"))
         by_id = {d.id: d for d in docs}
+        personal_readable = await may(self.uow, CUSTOMER_READ)
         for r in rows:
+            r.content_readable = r.kind not in PERSONAL_DOCUMENT_KINDS or personal_readable
             r.orders, r.orders_total, r.transfers = orders.get(r.id, []), totals.get(r.id, 0), transfers.get(r.id, [])
             r.no_order_reason = None if (r.orders or r.transfers) else no_order_reason(by_id[r.id])
 
@@ -150,6 +159,8 @@ class DocumentService(ReadOnlyService[Document, DocumentRead]):
         """The original bytes (FR-OB-05). An identity row has none: it points
         at the document that holds them."""
         doc = await self.repo.get(id)
+        if doc.kind in PERSONAL_DOCUMENT_KINDS:
+            await authorize(self.uow, CUSTOMER_READ)  # 403, and the refusal heard as any other
         content = (await self.uow.session.execute(select(Document.content).where(Document.id == id))).scalar_one()
         if content is None:
             original = (await self.uow.session.execute(select(Document.id).where(

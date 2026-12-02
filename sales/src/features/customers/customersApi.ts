@@ -15,6 +15,8 @@ export interface CustomerRead {
   /** Their orders' net (total less refunds), the total while Shopify has sent none. */
   net_spent: string | null
   currency: string | null
+  /** Their counted orders are in more than one currency: no Net spent (never added across currencies). */
+  mixed_currency: boolean
   /** Where their latest order with a place went: a path of names. */
   last_place: string | null
   version: number

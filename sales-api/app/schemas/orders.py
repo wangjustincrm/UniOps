@@ -8,9 +8,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_serializer, field_validator
 
 from app.domain.address import CA_POSTAL, CA_PROVINCES, postal_mismatch
+from app.models.orders import Order
+from app.platform.sensitive import MaskedRead, mask_change, mask_paths, sensitive_of
 
 Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 Unit = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=20)]
@@ -19,7 +21,8 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)]
 
 
-class OrderRead(BaseModel):
+class OrderRead(MaskedRead):
+    masks = Order  # its personal data masked in every answer (models/orders.py)
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -203,6 +206,11 @@ class TimelineEntry(BaseModel):
     audit_log_id: uuid.UUID | None = None
     about: str | None = None  # which part of the record, where it is not the whole: "Line 1 · CF0092"
 
+    @field_serializer("before", "after", when_used="json")
+    def _masked(self, side: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Personal data in a change (an order's ship-to phone, contact, bill-to, notes): masked, old rows too."""
+        return mask_change(self.entity, side)
+
 
 class ShipmentRowRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -260,6 +268,11 @@ class ShipmentRead(BaseModel):
     ship_to: dict[str, Any] | None = None
     carrier_name: str | None = None
     tracking_links: list[TrackingLinkRead] = []
+
+    @field_serializer("ship_to", when_used="json")
+    def _ship_to_masked(self, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The 945's ship-to masked as an order's is (its phone, should a 945 ever carry one); name and address stay."""
+        return mask_paths(v, {k.split(".", 1)[1]: kind for k, kind in sensitive_of(Order).items() if k.startswith("ship_to.")})
     set_control: str | None = None
     isa13: str | None = None
     gs06: str | None = None

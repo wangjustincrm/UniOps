@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.platform.authorization import authorize
+from app.platform.authorization import authorize, may
 from app.platform.entities import Audited, Versioned
 from app.platform.errors import BusinessError, InvalidInput, NotFound
 from app.platform.query import MAX_FILTERS, MAX_GROUP_KEYS, MAX_PAGE_SIZE
@@ -78,7 +78,7 @@ def _names(entries: Any, key: str) -> list[str]:
     return [e[key] for e in entries]
 
 
-def check_state(state: Any, repo: Any) -> dict[str, Any]:
+def check_state(state: Any, repo: Any, denied: frozenset[str] = frozenset()) -> dict[str, Any]:
     """The state as stored: the current version (a trivially older one is
     upgraded), only known keys, and only fields this list has. Raises
     InvalidInput otherwise."""
@@ -121,16 +121,18 @@ def check_state(state: Any, repo: Any) -> dict[str, Any]:
             raise ValueError(f"widths are column id → {MIN_WIDTH}…{MAX_WIDTH} px, at most {MAX_WIDTHS}")
     except ValueError as e:
         raise InvalidInput("view.bad_state", f"the view's state is not valid: {e}", {"field": "state"}) from e
-    missing = (set(sort) - set(repo.sortable)) | (set(group) - set(repo.groupable)) | (set(filters) - set(repo.filterable))
+    # A gated field the saver may not use (Repository.gated) is a field the list does not have, for them.
+    missing = ((set(sort) - set(repo.sortable)) | (set(group) - set(repo.groupable)) | (set(filters) - set(repo.filterable))
+               | ((set(sort) | set(group) | set(filters)) & denied))
     if missing:
         raise InvalidInput("view.unknown_field", f"this list has no field {', '.join(sorted(missing))}",
                            {"field": "state", "fields": sorted(missing)})
     return out
 
 
-def is_stale(state: dict[str, Any], repo: Any) -> bool:
+def is_stale(state: dict[str, Any], repo: Any, denied: frozenset[str] = frozenset()) -> bool:
     try:
-        return check_state(state, repo) != state
+        return check_state(state, repo, denied) != state
     except InvalidInput:
         return True
 
@@ -196,9 +198,14 @@ class ViewService:
             raise NotFound("UserView", "-")
         return uid
 
-    def _read(self, v, repo) -> ViewRead:
+    async def _denied(self, repo) -> frozenset[str]:
+        """The list's gated fields this person may not use."""
+        gated = getattr(repo, "gated", {})
+        return frozenset([n for n, p in gated.items() if not await may(self.uow, p)])
+
+    def _read(self, v, repo, denied: frozenset[str] = frozenset()) -> ViewRead:
         return ViewRead(id=v.id, resource=v.resource, name=v.name, state=v.state, is_default=v.is_default,
-                        sort=v.sort, version=v.version, stale=is_stale(v.state, repo))
+                        sort=v.sort, version=v.version, stale=is_stale(v.state, repo, denied))
 
     async def _own(self, id: int, *, for_update: bool = False):
         m = self.model
@@ -223,11 +230,13 @@ class ViewService:
         m = self.model
         rows = (await self.s.execute(select(m).where(m.user_id == self._user(), m.resource == resource)
                                      .order_by(m.sort, func.lower(m.name)))).scalars()
-        return [self._read(v, svc.repo_cls) for v in rows]
+        denied = await self._denied(svc.repo_cls)
+        return [self._read(v, svc.repo_cls, denied) for v in rows]
 
     async def create(self, data: ViewCreate) -> ViewRead:
         svc = await self._list(data.resource)
-        state = check_state(data.state, svc.repo_cls)
+        denied = await self._denied(svc.repo_cls)
+        state = check_state(data.state, svc.repo_cls, denied)
         await self._name_free(data.resource, data.name)
         m = self.model
         count = (await self.s.execute(select(func.count()).where(m.user_id == self._user(), m.resource == data.resource))).scalar_one()
@@ -237,7 +246,7 @@ class ViewService:
               version=1)
         self.s.add(v)
         await self._flush()
-        return self._read(v, svc.repo_cls)
+        return self._read(v, svc.repo_cls, denied)
 
     async def update(self, id: int, data: ViewUpdate, version: int | None) -> ViewRead:
         v = await self._own(id, for_update=True)
@@ -248,9 +257,9 @@ class ViewService:
             await self._name_free(v.resource, data.name, but=v.id)
             v.name = data.name
         if data.state is not None:
-            v.state = check_state(data.state, svc.repo_cls)
+            v.state = check_state(data.state, svc.repo_cls, await self._denied(svc.repo_cls))
         await self._flush()
-        return self._read(v, svc.repo_cls)
+        return self._read(v, svc.repo_cls, await self._denied(svc.repo_cls))
 
     async def delete(self, id: int) -> None:
         v = await self._own(id, for_update=True)
@@ -268,7 +277,7 @@ class ViewService:
                                                  m.is_default.is_(True)).values(is_default=False))
         v.is_default = on
         await self._flush()
-        return self._read(v, svc.repo_cls)
+        return self._read(v, svc.repo_cls, await self._denied(svc.repo_cls))
 
     async def _flush(self) -> None:
         try:

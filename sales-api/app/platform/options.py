@@ -21,6 +21,9 @@ class AuditingOptions:
     always_log_on_exception: bool = True         # …unless they fail
     # Routes (templates, fnmatch patterns) always saved, GET too ≈ AlwaysLogSelectors: bulk data handed out.
     always_log_routes: tuple[str, ...] = ()
+    # Routes whose query string is kept with its values masked (personal data searched or filtered on): the parameter
+    # names, and a filter's field and operator, kept; every value "***". Their query is kept even when not always saved.
+    masked_query_routes: tuple[str, ...] = ()
     # Never saved, not even on failure ≈ AbpAspNetCoreAuditingOptions.IgnoredUrls (the container's health probe).
     ignored_routes: tuple[str, ...] = ()
     # Background work (jobs, outbox sends, intake passes): ABP does not audit it; we save a background scope when it
