@@ -8045,6 +8045,23 @@
     "group": "Orders"
    },
    {
+    "name": "mixed_currency",
+    "label": "Mixed currencies",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": false,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Orders"
+   },
+   {
     "name": "last_place",
     "label": "Last place",
     "type": "text",
