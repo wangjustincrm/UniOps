@@ -203,7 +203,10 @@ async function run(name, viewport) {
     await shot('settlement-tab')
     await shown().getByRole('link', { name: '← Back to Payments' }).click()
     await page.waitForURL(/\/payments$/, { timeout: 5000 })
-    check(!(await tabTitles()).some((t) => t.includes('Settlement 9')), `${name}: Back closed the settlement's tab`)
+    // Back closes the settlement's tab: waited for (a busy machine closes it a moment after the address changes), then checked.
+    const closed = await page.waitForFunction(() => ![...document.querySelectorAll('[data-shell-tabbar] [role="tab"]')]
+      .some((t) => t.textContent.includes('Settlement 9')), null, { timeout: 10000 }).then(() => true, () => false)
+    check(closed, `${name}: Back closed the settlement's tab`)
   })
   await step('right click on a link: Open, Open in a new browser tab, Copy link', async () => {
     await page.goto(`${BASE}/orders/30`, { waitUntil: 'networkidle' })
