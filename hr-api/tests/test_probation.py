@@ -249,6 +249,26 @@ async def test_private_notes_never_reach_the_employee_and_hr_views_are_logged(as
     assert (await op.get(f"{P}/reviews/{rid}")).json()["events"] == []
 
 
+async def test_employee_view_needs_the_one_active_linked_sign_in(as_user, people, world):
+    """users.erp_person_code is not unique: a second active sign-in with the
+    employee's number gets nothing, and the employee loses the view until it
+    is deactivated (then the one remaining sign-in is let in again)."""
+    import uuid
+    hr, op = await as_user(people["hr"]), await as_user(people["op"])
+    rid = await start(hr, people)
+    assert (await op.get(f"{P}/reviews/{rid}")).json()["my_roles"] == ["employee"]      # allowed: the one sign-in
+    twin = {"id": uuid.uuid4(), "role": "requester"}
+    await world.run("insert into users(id, email, full_name, erp_person_code) values (:id, 'twin@example.com', 'Twin', '000030')",
+                    id=twin["id"])
+    tw = await as_user(twin)
+    for c in (tw, op):
+        assert (await c.get(f"{P}/reviews/{rid}")).status_code == 404
+        assert (await c.get(f"{P}/mine")).json()["items"] == []
+    await world.run("update users set is_active=false where id=:id", id=twin["id"])
+    assert (await op.get(f"{P}/reviews/{rid}")).json()["my_roles"] == ["employee"]
+    assert [i["id"] for i in (await op.get(f"{P}/mine")).json()["items"]] == [rid]
+
+
 async def test_lists_for_each_person(as_user, people):
     hr, sup, op, lead = [await as_user(people[w]) for w in ("hr", "sup", "op", "lead")]
     rid = await start(hr, people)

@@ -38,11 +38,14 @@ async def no_review_titles(db: AsyncSession) -> list[str]:
 
 
 async def active_user_for(db: AsyncSession, employee_number: str | None) -> User | None:
-    """The sign-in linked to an employee (users.erp_person_code = employee number)."""
+    """The sign-in linked to an employee (users.erp_person_code = employee number).
+    users.erp_person_code is not unique: when two active sign-ins carry the same
+    number, neither is taken as the employee's (no task, no employee view)."""
     if not employee_number:
         return None
-    return (await db.execute(select(User).where(
-        User.erp_person_code == employee_number, User.is_active.is_(True)).limit(1))).scalar_one_or_none()
+    rows = (await db.execute(select(User).where(
+        User.erp_person_code == employee_number, User.is_active.is_(True)).limit(2))).scalars().all()
+    return rows[0] if len(rows) == 1 else None
 
 
 async def employee_for_user(db: AsyncSession, user_id: uuid.UUID) -> Employee | None:

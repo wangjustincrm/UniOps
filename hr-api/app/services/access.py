@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from uniops_authz import effective_permissions
 
@@ -41,6 +41,9 @@ class Viewer:
     employee_number: str | None
     is_hr: bool
     grants: list[Grant] = field(default_factory=list)
+    # True when this is the ONE active sign-in carrying employee_number
+    # (org.active_user_for): only then does it get the employee view.
+    is_linked: bool = False
 
 
 def today() -> date:
@@ -60,8 +63,13 @@ async def viewer(db: AsyncSession, payload: dict) -> Viewer:
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your account is not active")
     perms = await effective_permissions(db, user_id, payload.get("role", ""))
+    linked = False
+    if user.erp_person_code:
+        same = (await db.execute(select(func.count()).select_from(User).where(
+            User.erp_person_code == user.erp_person_code, User.is_active.is_(True)))).scalar_one()
+        linked = same == 1
     return Viewer(user_id=user_id, name=user.full_name, employee_number=user.erp_person_code,
-                  is_hr=bool(perms.get(HR_PERMISSION)), grants=await active_grants(db, user_id))
+                  is_hr=bool(perms.get(HR_PERMISSION)), grants=await active_grants(db, user_id), is_linked=linked)
 
 
 def require_hr(v: Viewer) -> None:
@@ -98,7 +106,11 @@ class Access:
 def access_for(v: Viewer, review: HrReview) -> Access:
     a = Access()
     if v.employee_number and v.employee_number == review.employee_number:
-        a.roles.add("employee")
+        # PR-ROL-01: one's own review only through the employee view, and only
+        # for the single active sign-in linked to the employee; a second sign-in
+        # carrying the same number sees nothing of it.
+        if v.is_linked:
+            a.roles.add("employee")
         return a
     if review.reviewer_user_id == v.user_id:
         a.roles.add("reviewer")

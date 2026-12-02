@@ -161,8 +161,10 @@ async def sync_cycle(db: AsyncSession, cycle_id) -> None:
     cycle = (await db.execute(select(HrCycle).where(HrCycle.id == cycle_id).with_for_update())).scalar_one_or_none()
     if cycle is None:
         return
-    has_sign_in = select(User.id).where(User.erp_person_code == HrReview.employee_number,
-                                        User.is_active.is_(True)).exists()
+    from sqlalchemy import func
+    # One active linked sign-in, as org.active_user_for decides it.
+    has_sign_in = select(func.count(User.id)).where(User.erp_person_code == HrReview.employee_number,
+                                                    User.is_active.is_(True)).scalar_subquery() == 1
     rows = (await db.execute(
         select(HrReview.entered_by_hr, HrReview.reviewer_user_id, HrReviewRound.stage, HrReviewRound.ack_mode,
                HrReviewRound.due_date, has_sign_in)

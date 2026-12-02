@@ -110,7 +110,7 @@ async def todo(db: Db, payload: Payload):
 async def mine(db: Db, payload: Payload):
     """PR-TRK-06: my own reviews (employee view)."""
     v = await access.viewer(db, payload)
-    if not v.employee_number:
+    if not v.employee_number or not v.is_linked:
         return {"items": []}
     rows = (await db.execute(select(HrReview).where(
         HrReview.employee_number == v.employee_number).order_by(HrReview.start_date.desc()))).scalars().all()
