@@ -1,7 +1,6 @@
 """hr-api: the HR module's backend (Performance Review first)."""
-import asyncio
 import logging
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import api_router
 from app.api.v1.health import router as health_router
+from app.core import background
 from app.core.config import settings
 from app.db.session import engine
 
@@ -17,15 +17,11 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ARG001
-    sweep_task = None
     if settings.HR_SWEEP_ENABLED:
         from app.services import sweep
-        sweep_task = asyncio.create_task(sweep.loop())   # held and cancelled below
+        background.spawn(sweep.loop(), name="hr-sweep")
     yield
-    if sweep_task is not None:
-        sweep_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await sweep_task
+    await background.drain()        # cancels the sweep and waits for it to unwind
     await engine.dispose()
 
 
