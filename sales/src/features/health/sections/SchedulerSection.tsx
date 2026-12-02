@@ -7,7 +7,7 @@ import { RefreshCw } from 'lucide-react'
 import { runConnectionNow } from '@/features/configuration/connections/connectionsApi'
 import { useRunFollower } from '@/features/operations/useRunFollower'
 import { runSystemNow } from '@/features/operations/operationsApi'
-import type { HealthRead, JobRead } from './healthApi'
+import type { HealthRead, JobRead } from '../healthApi'
 
 /** Health → Scheduler: every job (each connection's, the system job) with its
  *  last and next run; overdue ones flagged; the system job's Run now. Status

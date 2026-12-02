@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
-import type { HealthRead, LogOverride } from './healthApi'
+import type { HealthRead, LogOverride } from '../healthApi'
 
 const api = vi.hoisted(() => ({ raise: vi.fn(), clear: vi.fn() }))
-vi.mock('./healthApi', async (orig) => ({ ...(await orig<typeof import('./healthApi')>()), raiseLogLevel: api.raise, clearLogLevel: api.clear }))
+vi.mock('../healthApi', async (orig) => ({ ...(await orig<typeof import('../healthApi')>()), raiseLogLevel: api.raise, clearLogLevel: api.clear }))
 const { LogLevelsSection } = await import('./LogLevelsSection')
 
 const health = (overrides: LogOverride[]) => ({

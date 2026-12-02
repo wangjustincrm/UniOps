@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ActionButton, Badge, ConfirmAction, LocalTable, NoticeScope, Section, Text, type ColumnDef } from '@/platform-ui'
-import { setFeature, type FeatureRead, type HealthRead } from './healthApi'
+import { setFeature, type FeatureRead, type HealthRead } from '../healthApi'
 
 const CONFIG = 'sales.config'
 const HEALTH = [['sales', 'health']]

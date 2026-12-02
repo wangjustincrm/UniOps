@@ -1,4 +1,4 @@
-import type { TimelineEntry } from '@/features/common/recordFiles'
+import type { TimelineEntry } from '@/features/common/files/recordFiles'
 import { createResourceClient, runOne, type ActionOut } from '@/platform-ui'
 import { api } from '@/lib/api'
 

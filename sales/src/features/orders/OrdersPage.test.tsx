@@ -864,7 +864,7 @@ describe('the order sheet: facts, actions and tabs', () => {
   })
 
   it('a retailer order: no Payments; Invoice and Documents tabs; a document downloads; no 945 yet is said in its tab', async () => {
-    const files = await import('@/features/common/recordFiles')
+    const files = await import('@/features/common/files/recordFiles')
     const download = vi.spyOn(files, 'downloadRecordFile').mockResolvedValue(undefined)
     vi.spyOn(files, 'listAttachments').mockResolvedValue([])
     api.list.mockResolvedValue({ items: [{ ...pending, source_type: 'EDI_850' as const, invoice_status: 'Pending' }], total: 1 })

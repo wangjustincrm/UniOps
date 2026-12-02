@@ -7,9 +7,9 @@ import { testConnection, type ConnectionTest } from '@/features/configuration/co
 import { fetchHealth, type CheckRead, type GateEventRead, type HealthRead } from './healthApi'
 import { HealthBadge } from './HealthBadge'
 import { useOpenList } from './openList'
-import { SchedulerSection } from './SchedulerSection'
-import { LogLevelsSection } from './LogLevelsSection'
-import { SwitchesSection } from './SwitchesSection'
+import { SchedulerSection } from './sections/SchedulerSection'
+import { LogLevelsSection } from './sections/LogLevelsSection'
+import { SwitchesSection } from './sections/SwitchesSection'
 
 const colCheckRead = columnsOf<CheckRead>()
 const colGateEventRead = columnsOf<GateEventRead>()

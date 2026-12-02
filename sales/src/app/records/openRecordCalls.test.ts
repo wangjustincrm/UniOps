@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 // it says why, here. A new one fails until it is a link, or is added with its reason.
 const ALLOWED: Record<string, string> = {
   'features/health/HealthPage.tsx': 'Connections are a CrudPage whose record view is its edit form: no record page yet',
-  'features/health/SchedulerSection.tsx': 'Connections are a CrudPage whose record view is its edit form: no record page yet',
+  'features/health/sections/SchedulerSection.tsx': 'Connections are a CrudPage whose record view is its edit form: no record page yet',
   'features/orders/OrderDetailView.tsx': 'Reorder is an action: it opens the order it just made, not a reference',
 }
 

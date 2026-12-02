@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
-import type { HealthRead } from './healthApi'
+import type { HealthRead } from '../healthApi'
 
 const api = vi.hoisted(() => ({ set: vi.fn() }))
-vi.mock('./healthApi', async (orig) => ({ ...(await orig<typeof import('./healthApi')>()), setFeature: api.set }))
+vi.mock('../healthApi', async (orig) => ({ ...(await orig<typeof import('../healthApi')>()), setFeature: api.set }))
 const { SwitchesSection } = await import('./SwitchesSection')
 
 const health = { features: [

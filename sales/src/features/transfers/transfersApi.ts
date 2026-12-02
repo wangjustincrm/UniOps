@@ -1,6 +1,6 @@
 import { createResourceClient, runOne, type FileSource } from '@/platform-ui'
 import { api } from '@/lib/api'
-import type { RecordDocument, TimelineEntry } from '@/features/common/recordFiles'
+import type { RecordDocument, TimelineEntry } from '@/features/common/files/recordFiles'
 
 // Mirrors sales-api app/schemas/transfers.py (hand-written, see partnersApi.ts).
 export interface TransferRead {

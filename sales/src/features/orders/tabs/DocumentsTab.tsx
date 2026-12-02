@@ -1,8 +1,8 @@
 import {
   DownloadButton, Section, ViewFileButton, Cluster, Text,
 } from '@/platform-ui'
-import { Attachments } from '@/features/common/Attachments'
-import { RecordFilesTable } from '@/features/common/RecordFilesTable'
+import { Attachments } from '@/features/common/files/Attachments'
+import { RecordFilesTable } from '@/features/common/files/RecordFilesTable'
 import { useOrderInvoice } from '../model/useOrderInvoice'
 import { downloadPacket, invoicePdf, ordersClient, packingListPdf, poPdf, type OrderDetail } from '../ordersApi'
 

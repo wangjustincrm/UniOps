@@ -5,7 +5,7 @@ import {
   type ColumnDef, type FieldSpec, Icon,
 } from '@/platform-ui'
 import { RotateCcw } from 'lucide-react'
-import { clearLogLevel, raiseLogLevel, type HealthRead, type LogOverride } from './healthApi'
+import { clearLogLevel, raiseLogLevel, type HealthRead, type LogOverride } from '../healthApi'
 
 const CONFIG = 'sales.config'
 const col = columnsOf<LogOverride>()

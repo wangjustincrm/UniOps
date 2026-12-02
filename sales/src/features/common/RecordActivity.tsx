@@ -3,7 +3,7 @@ import {
   AuditLogSheet, Button, Timeline, formatDateTime, type TimelineItem, Text, useCan,
 } from '@/platform-ui'
 import { AUDIT, fetchAuditLog } from '@/features/auditLog/auditLogApi'
-import type { TimelineEntry } from './recordFiles'
+import type { TimelineEntry } from './files/recordFiles'
 
 const WARN = ['On Hold', 'Review', 'Blocked', 'Failed', '940 Rejected', '940 Failed', '940 Timeout', 'Discrepancy', 'Partially Received']
 const statusOf = (e: TimelineEntry) => String(e.after?.fulfillment_status ?? e.after?.invoice_status ?? e.after?.status ?? e.after?.Status ?? '')

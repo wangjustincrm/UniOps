@@ -37,8 +37,8 @@ vi.mock('./transfersApi', async (orig) => {
     amendTransfer: api.amend, resolveTransfer: api.resolve }
 })
 const files = vi.hoisted(() => ({ list: vi.fn(), attach: vi.fn(), remove: vi.fn() }))
-vi.mock('@/features/common/recordFiles', async (orig) => {
-  const real = await orig<typeof import('@/features/common/recordFiles')>()
+vi.mock('@/features/common/files/recordFiles', async (orig) => {
+  const real = await orig<typeof import('@/features/common/files/recordFiles')>()
   return { ...real, listAttachments: files.list, attachFile: files.attach, removeAttachment: files.remove }
 })
 vi.mock('../configuration/lookups', () => ({
