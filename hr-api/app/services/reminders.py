@@ -48,6 +48,24 @@ async def _once(db: AsyncSession, task: Task, kind: str) -> bool:
     return True
 
 
+async def _once_for_due(db: AsyncSession, task: Task, base: str, due: date) -> bool:
+    """A "before" / "overdue" reminder for this due date, once.
+
+    Rows written before the kinds carried a date say only "before" / "overdue".
+    Such a legacy row covers the due date the task has when it is first met
+    here: that date is recorded as reminded (no e-mail), so the task is not
+    reminded twice, and a later move of the due date is reminded as usual."""
+    kind = f"{base}:{due.isoformat()}"
+    kinds = set((await db.execute(select(HrReminder.kind).where(
+        HrReminder.task_id == task.id, HrReminder.kind.in_((base, kind)) | HrReminder.kind.like(f"{base}:%")))).scalars())
+    if kind in kinds:
+        return False
+    if base in kinds and not any(k.startswith(f"{base}:") for k in kinds):
+        await db.execute(insert(HrReminder).values(task_id=task.id, kind=kind).on_conflict_do_nothing())
+        return False
+    return await _once(db, task, kind)
+
+
 async def overdue_reviews(db: AsyncSession, today: date) -> set[uuid.UUID]:
     """Open reviews whose current step is past its due date."""
     rows = (await db.execute(
@@ -103,9 +121,9 @@ async def run(db: AsyncSession, today: date | None = None) -> dict:
         if created > fresh:
             continue
         if today < due <= today + timedelta(days=days):
-            sent["before"] += await _once(db, task, f"before:{due.isoformat()}")
+            sent["before"] += await _once_for_due(db, task, "before", due)
         elif due < today:
-            if await _once(db, task, f"overdue:{due.isoformat()}"):
+            if await _once_for_due(db, task, "overdue", due):
                 sent["overdue"] += 1
             elif today.weekday() == 0:
                 sent["weekly"] += await _once(db, task, _week(today))

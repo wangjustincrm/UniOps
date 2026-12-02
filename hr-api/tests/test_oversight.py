@@ -183,6 +183,29 @@ async def test_reminders_before_due_on_overdue_and_weekly_each_once(as_user, peo
     assert (await reminders.run(world.db, monday))["weekly"] == 0                # once a week
 
 
+async def test_a_legacy_undated_reminder_covers_the_current_due_date_only(as_user, people, world):
+    """Rows from before the kinds carried a date ('overdue') must not make every
+    open task e-mail again; once the due date moves, the new date is reminded."""
+    hr = await as_user(people["hr"])
+    today = clock.today()
+    start = (today - timedelta(weeks=6)).isoformat()                                # 4-week checkpoint overdue
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                       "start_date": start, "reason": "new_hire"})
+    assert r.status_code == 201, r.text
+    await _age_tasks(world)
+    [task] = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_review",
+                                                           Task.is_completed.is_(False)))).scalars().all()
+    await world.run("insert into hr_reminders(task_id, kind) values (:t, 'overdue')", t=task.id)
+    assert (await reminders.run(world.db, today))["overdue"] == 0                  # legacy row covers it
+    assert (await reminders.run(world.db, today))["overdue"] == 0
+    assert (await _notified(world))["complete_hr_review"] is not None
+    await world.run("update tasks set due_date = due_date + 1 where id = :t", t=task.id)
+    await world.db.refresh(task)                                                   # the raw UPDATE, into the session
+    assert (await reminders.run(world.db, today))["overdue"] == 1                  # moved: reminded once
+    await world.run("update tasks set notified_at = now()")
+    assert (await reminders.run(world.db, today))["overdue"] == 0
+
+
 async def test_fresh_tasks_are_not_reminded_and_overdue_task_closes(as_user, people, world):
     hr = await as_user(people["hr"])
     today = clock.today()
