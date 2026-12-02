@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -211,6 +212,35 @@ def _open(review: HrReview) -> None:
 _ANSWER_KEYS = {"ratings", "item_comments", "comments", "overall", "kpis", "goals"}
 
 
+def _text(value, limit: int) -> str:
+    return "" if value is None or isinstance(value, (dict, list)) else str(value)[:limit]
+
+
+def _weight(value) -> int | float | None:
+    """A KPI weight in percent, 0 to 100, two decimals; anything else is dropped."""
+    if value is None or isinstance(value, bool) or value == "":
+        return None
+    try:
+        w = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    if not w.is_finite() or w < 0 or w > 100:
+        return None
+    w = w.quantize(Decimal("0.01"))
+    return int(w) if w == w.to_integral_value() else float(w)
+
+
+def _max_rows(definition: dict, kind: str, default: int) -> int:
+    """How many rows the form's section of this kind has (0: the form has none)."""
+    section = next((s for s in definition["sections"] if s["type"] == kind), None)
+    return int(section.get("max_items", default)) if section else 0
+
+
+def _table(answers: dict, key: str, limit: int) -> list[dict]:
+    rows = answers.get(key)
+    return [r for r in rows if isinstance(r, dict)][:limit] if isinstance(rows, list) else []
+
+
 def clean_answers(definition: dict, answers: dict) -> dict:
     """Keep only what the form has, so a client cannot store arbitrary keys."""
     out = {k: answers[k] for k in _ANSWER_KEYS if k in answers}
@@ -222,6 +252,17 @@ def clean_answers(definition: dict, answers: dict) -> dict:
     out["comments"] = {k: str(v)[:10000] for k, v in (out.get("comments") or {}).items() if k in boxes}
     if out.get("overall") not in values:
         out["overall"] = None
+    # KPI and goal rows: the form's columns only, bounded text, a weight that is
+    # a number, a rating on the scale, so score(), missing() and the PDF never fail.
+    if "kpis" in out:
+        out["kpis"] = [{"name": _text(k.get("name"), 200), "target": _text(k.get("target"), 500),
+                        "weight": _weight(k.get("weight")), "actual": _text(k.get("actual"), 500),
+                        "rating": k.get("rating") if k.get("rating") in values else None}
+                       for k in _table(out, "kpis", _max_rows(definition, "kpis", 5))]
+    if "goals" in out:
+        out["goals"] = [{"goal": _text(g.get("goal"), 500), "measure": _text(g.get("measure"), 500),
+                         "target_date": _text(g.get("target_date"), 20)}
+                        for g in _table(out, "goals", _max_rows(definition, "goals", 3))]
     return out
 
 

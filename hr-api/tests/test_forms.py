@@ -62,6 +62,42 @@ def test_overall_rating_is_required_at_every_checkpoint():
     assert "Choose the overall rating" in builtin.missing(d, rated, "w4")
 
 
+def test_kpi_and_goal_rows_are_cleaned_so_scoring_and_the_pdf_never_fail():
+    """Rows from the client are shaped and bounded: unknown keys, text where a
+    number belongs, too many rows or a huge text never reach score() or the PDF."""
+    import uuid
+    from datetime import date
+    from app.models.performance import HrReview, HrReviewRound
+    from app.services import pdf, reviews
+    d = builtin.builtin("weighted")
+    items = [i["key"] for i in next(s for s in d["sections"] if s["key"] == "competencies")["items"]]
+    good = [{"name": "Recruitment", "target": "4 hires", "weight": "60", "actual": "5", "rating": 4},
+            {"name": "Training", "weight": 40.0, "rating": 3}]
+    junk = ["not a row", {"name": "x" * 100000, "weight": "abc", "rating": 99, "evil": {"a": 1}},
+            {"name": ["list"], "weight": True}, {"name": "Neg", "weight": -5}, {"name": "Inf", "weight": "Infinity"}]
+    raw = {"ratings": dict(zip(items, [3] * 6)), "kpis": good + junk + [{"name": f"r{i}"} for i in range(50)],
+           "goals": [{"goal": "g" * 100000, "measure": 5, "target_date": "2027-06-30" * 10, "x": 1}] * 20}
+    out = reviews.clean_answers(d, raw)
+    assert out["kpis"][:2] == [
+        {"name": "Recruitment", "target": "4 hires", "weight": 60, "actual": "5", "rating": 4},
+        {"name": "Training", "target": "", "weight": 40, "actual": "", "rating": 3}]
+    assert len(out["kpis"]) == 5 and len(out["goals"]) == 3                       # the form's rows
+    assert out["kpis"][2] == {"name": "x" * 200, "target": "", "weight": None, "actual": "", "rating": None}
+    assert out["kpis"][3]["name"] == "" and out["kpis"][3]["weight"] is None
+    assert out["kpis"][4]["weight"] is None
+    assert out["goals"][0] == {"goal": "g" * 500, "measure": "5", "target_date": "2027-06-30" * 2}
+    builtin.missing(d, out)                                                         # no exception
+    assert builtin.score(d, reviews.clean_answers(d, {"ratings": raw["ratings"], "kpis": good}))["results"] == 3.6
+    review = HrReview(id=uuid.uuid4(), number="PRV-2027-0001", type="annual", employee_name="Ola", reviewer_name="Sam",
+                      job_title="Op", reviewer_title="Sup", hire_date=date(2020, 1, 1), start_date=date(2027, 1, 1),
+                      entered_by_hr=False)
+    rnd = HrReviewRound(seq=1, key=None, label="2027 Annual", due_date=date(2028, 1, 15), stage="closed", answers=out)
+    assert pdf.render(review, [rnd], d).startswith(b"%PDF")
+    # The probation form has no KPI rows: whatever is sent is dropped.
+    assert reviews.clean_answers(builtin.builtin("probation"), {"kpis": good, "goals": []}) | {} == {
+        "ratings": {}, "item_comments": {}, "comments": {}, "overall": None, "kpis": [], "goals": []}
+
+
 def test_text_edits_keep_structure_and_keys():
     d = builtin.builtin("salaried")
     out = builtin.apply_text_edits(d, {"title": "New title", "scale": [{"value": 4, "label": "Exceeds"}],
