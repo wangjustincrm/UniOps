@@ -21,6 +21,9 @@ from app.services import org, reviews, tasks
 from app.services.access import Viewer
 
 TYPES = ("semi_annual", "annual", "ad_hoc")
+NAME_MAX = 120                              # hr_cycles.name
+ROUND_LABEL_MAX = 40                        # hr_review_rounds.label
+COPY_SUFFIX = " (copy)"
 CYCLE_FORMS = ("manager", "salaried")       # weighted: P2, once KPI sets exist
 
 
@@ -158,7 +161,9 @@ async def _create_review(db: AsyncSession, v: Viewer, c: HrCycle, cand: Candidat
         dept_manager_user_id=cand.dept_manager.user_id if cand.dept_manager else None,
         entered_by_hr=cand.reviewer.user_id is None, created_by=v.user_id)
     db.add(review)
-    db.add(HrReviewRound(review_id=review.id, seq=1, key=None, label=c.name, due_date=c.assessment_due,
+    # The round's label is the cycle name, cut to fit its column (a cycle name may be longer).
+    db.add(HrReviewRound(review_id=review.id, seq=1, key=None, label=c.name[:ROUND_LABEL_MAX].rstrip(),
+                         due_date=c.assessment_due,
                          stage="assessment", answers={}))
     reviews.log(db, review, v, "started", cycle=c.name, form=cand.form, reviewer=cand.reviewer.name,
                 entered_by_hr=review.entered_by_hr)
@@ -288,7 +293,7 @@ def copy(c: HrCycle, v: Viewer) -> HrCycle:
     months = {"semi_annual": 6, "annual": 12}.get(c.type, 0) or max(
         1, (c.period_end.year - c.period_start.year) * 12 + c.period_end.month - c.period_start.month + 1)
     return HrCycle(
-        name=f"{c.name} (copy)", type=c.type, period_start=_shift(c.period_start, months),
+        name=c.name[:NAME_MAX - len(COPY_SUFFIX)].rstrip() + COPY_SUFFIX, type=c.type, period_start=_shift(c.period_start, months),
         period_end=_shift(c.period_end, months), assessment_due=_shift(c.assessment_due, months),
         share_due=_shift(c.share_due, months), ack_due=_shift(c.ack_due, months), status="draft",
         population=dict(c.population or {}), form_overrides=dict(c.form_overrides or {}),

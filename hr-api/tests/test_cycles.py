@@ -146,6 +146,26 @@ async def test_copy_shifts_dates_by_one_period(as_user, people):
     assert c["population"] == {"pay_types": ["hourly"]} and c["status"] == "draft"
 
 
+async def test_a_long_cycle_name_launches_adds_and_copies(as_user, people):
+    """A name up to 120 characters is accepted; the round label (40) and the
+    copy's name (120) are cut to fit instead of failing with a 500."""
+    hr = await as_user(people["hr"])
+    name = "2027 Semi-annual performance review for the plant and office, all departments, salaried and hourly "
+    name += "x" * (120 - len(name))
+    cid = await make(hr, name=name, population={"pay_types": ["hourly"]})
+    r = await hr.post(f"{P}/cycles/{cid}/launch")
+    assert r.status_code == 200, r.text
+    r = await hr.post(f"{P}/cycles/{cid}/employees", json={"employee_id": str(people["sup"]["employee_id"]), "form": "salaried"})
+    assert r.status_code == 201, r.text
+    [row, *_] = (await hr.get(f"{P}/reviews?cycle_id={cid}")).json()["items"]
+    assert row["current_round"] == name[:40].rstrip()
+    new = (await hr.post(f"{P}/cycles/{cid}/copy")).json()["id"]
+    copied = (await hr.get(f"{P}/cycles/{new}")).json()["name"]
+    assert len(copied) <= 120 and copied.endswith(" (copy)")
+    again = (await hr.post(f"{P}/cycles/{new}/copy")).json()["id"]
+    assert len((await hr.get(f"{P}/cycles/{again}")).json()["name"]) <= 120
+
+
 async def test_annual_shows_the_semi_annual_of_the_same_year(as_user, people):
     hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
     pop = {"include_ids": [str(people["op"]["employee_id"])], "department_ids": [str(uuid.uuid4())]}
