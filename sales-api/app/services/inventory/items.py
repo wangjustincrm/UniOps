@@ -9,6 +9,7 @@ from sqlalchemy import exists, select
 
 from app.domain.items import check_units, factor, normalise_unit, titles_column, titles_list, units_text
 from app.models.config import DcRouting, Item, ItemPartnerCode, ItemUnit, Partner
+from app.platform.data_filter import integrity
 from app.platform.errors import InvalidInput
 from app.platform.query import FilterRule
 from app.platform.record_types import Ref
@@ -91,7 +92,8 @@ class ItemService(CrudService[Item, ItemRead, ItemCreate, ItemUpdate]):
 
     async def validate_create(self, data: ItemCreate) -> None:
         check_units(data.model_dump()["units"])
-        taken = (await self.uow.session.execute(select(Item.item_code).where(Item.item_code == data.item_code))).scalar_one_or_none()
+        with integrity(self.uow.session, "an item code is taken whoever may see the item that has it"):
+            taken = (await self.uow.session.execute(select(Item.item_code).where(Item.item_code == data.item_code))).scalar_one_or_none()
         if taken is not None:
             raise InvalidInput("item.code_taken", f"item {taken!r} already exists", {"field": "item_code"})
 

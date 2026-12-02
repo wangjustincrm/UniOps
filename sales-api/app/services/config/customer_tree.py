@@ -41,6 +41,7 @@ from app.models.config import Partner
 from app.models.customers import Customer, CustomerNode, Place
 from app.models.orders import Order
 from app.platform.events import RecordCreated, RecordUpdated
+from app.platform.data_filter import integrity
 from app.platform.tree import add, lock_tree
 from app.platform.uow import Savepoint
 
@@ -92,7 +93,14 @@ async def _find(session, model: type, parent_id: int | None, kind: str, match_ke
 async def get_or_create(session, model: type, parent_id: int | None, kind: str, name: str, *, match_key: str | None = None,
                         **fields: Any):
     """The node of `kind` named `name` under `parent_id`, made (auto_created) when there is none. Under the tree's lock:
-    two orders naming the same new city make it once."""
+    two orders naming the same new city make it once. It sees every node (data_filter.integrity): a node the person may
+    not see is still the one there — making a second would break the unique key (and say it exists)."""
+    with integrity(session, "get-or-create finds the node whoever may see it"):
+        return await _get_or_create(session, model, parent_id, kind, name, match_key=match_key, **fields)
+
+
+async def _get_or_create(session, model: type, parent_id: int | None, kind: str, name: str, *, match_key: str | None,
+                         **fields: Any):
     key = match_key or key_of(name)
     found = await _find(session, model, parent_id, kind, key)
     if found is not None:
@@ -202,7 +210,14 @@ async def _buyer(session, order: Order):
 
 
 async def file_order(session, order: Order) -> Filing | None:
-    """File `order` (its three columns set; classified_by "auto"); None, and nothing touched, when a person filed it."""
+    """File `order` (its three columns set; classified_by "auto"); None, and nothing touched, when a person filed it.
+    Bookkeeping: it sees every node, buyer and the order whatever the person who changed the order may see
+    (data_filter.integrity)."""
+    with integrity(session, "an order is filed under the nodes that are there, seen or not"):
+        return await _file_order(session, order)
+
+
+async def _file_order(session, order: Order) -> Filing | None:
     if order.classified_by == "person":
         return None
     ship_to = order.ship_to if isinstance(order.ship_to, dict) else {}

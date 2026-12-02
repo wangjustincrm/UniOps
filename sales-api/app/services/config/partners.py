@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from app.domain.config import CHANNELS, INVOICE_METHODS, SENDING_MODES, SETTLEMENT_MODES
 from app.domain.partners import check_partner
 from app.models.config import Partner
+from app.platform.data_filter import integrity
 from app.platform.errors import BusinessError
 from app.platform.repository import Repository
 from app.platform.resource import Resource
@@ -64,9 +65,10 @@ class PartnerService(CrudService[Partner, PartnerRead, PartnerCreate, PartnerUpd
     async def validate_create(self, data: PartnerCreate) -> None:
         check_partner(data.model_dump())
         # Codes are compared as the CSV import compares them: "abc " is "ABC".
-        taken = (await self.uow.session.execute(
-            select(Partner.code).where(func.lower(Partner.code) == data.code.lower())
-        )).scalar_one_or_none()
+        with integrity(self.uow.session, "a code is taken whoever may see the partner that has it"):
+            taken = (await self.uow.session.execute(
+                select(Partner.code).where(func.lower(Partner.code) == data.code.lower())
+            )).scalar_one_or_none()
         if taken is not None:
             raise BusinessError(
                 "partner.code_taken", f"partner code {taken!r} already exists",

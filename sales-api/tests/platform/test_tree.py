@@ -495,3 +495,40 @@ async def test_path_text_follows_depth_not_ids_and_shows_an_archived_ancestor(tr
         await move(s, Place, 2, newer.id)  # Ontario (id 2, with Toronto id 3) under it
         await s.execute(sa.update(Place.__table__).where(Place.__table__.c.id == newer.id).values(active=False))
         assert (await s.execute(select(path_text(Place, sa.literal(3))))).scalar() == "Canada › Prairies › Ontario › Toronto"
+
+
+class _HideBelow:
+    """Test only: a person sees no place below Ontario (Toronto, Mississauga) and no asset."""
+    name = "test-hide-below"
+
+    def grant(self, actor):  # noqa: ARG002
+        from app.platform.data_filter import POLICY
+        return POLICY
+
+    def spec(self, ctx, record_type):  # noqa: ARG002
+        from app.platform.data_filter import Specification
+        if record_type == "pt.place":
+            return Specification("no_city", lambda c: c.id.not_in([3, 4]), lambda r: r.id not in (3, 4))
+        return None
+
+
+async def test_the_tree_s_bookkeeping_sees_nodes_the_person_may_not(tree):
+    """A move rewrites hidden descendants; an archive is refused by a hidden active child (data_filter.integrity)."""
+    from app.platform import data_filter as df
+    from tests.platform.conftest import actor_with, fake_permissions
+    uows = UnitOfWorkFactory(tree, permissions=fake_permissions)
+    old = df.use_scope_policy(_HideBelow())
+    try:
+        async with uows(actor_with("pt.read", "pt.write")) as u:
+            assert {p.id for p in (await u.session.execute(select(Place))).scalars()} == {1, 2, 5, 6}  # hidden: 3, 4
+            with pytest.raises(BusinessError) as e:
+                await check_can_archive(u.session, Place, 2)  # Ontario: its cities are hidden, and still active
+            assert e.value.details["children"] == 2
+            await move(u.session, Place, 2, 5)  # Ontario under Alberta: Toronto and Mississauga go with it
+            assert await path_problems(u.session, Place) == []
+            await u.commit()
+        async with uows(SYSTEM_ACTOR) as u:
+            paths = dict((await u.session.execute(select(Place.id, Place.path))).all())
+        assert paths[3] == "/1/5/2/3/" and paths[4] == "/1/5/2/4/"
+    finally:
+        df.use_scope_policy(old)

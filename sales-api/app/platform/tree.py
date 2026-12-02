@@ -29,6 +29,7 @@ own measures, and the total it is a part of: a report read one level at a time).
 """
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
@@ -37,6 +38,7 @@ from sqlalchemy import ARRAY, ForeignKey, Index, Integer, String, and_, any_, ca
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Mapped, aliased, declared_attr, mapped_column
 
+from app.platform.data_filter import integrity
 from app.platform.errors import BusinessError, NotFound
 from app.platform.records import Capability, RecordType
 
@@ -112,6 +114,19 @@ def _path(parent_path: str | None, node_id: int) -> str:
     return f"{parent_path or SEP}{node_id}{SEP}"
 
 
+def _sees_every_node(reason: str):
+    """The tree's own bookkeeping sees every node, whatever the person may see (data_filter.integrity): a path rewrite
+    that skipped a hidden descendant would break the tree; an archive check that missed a hidden active child would
+    leave it under an archived node; a hidden parent read as missing would be an add's 404 for the wrong reason."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        async def run(session, *args, **kw):
+            with integrity(session, reason):
+                return await fn(session, *args, **kw)
+        return run
+    return wrap
+
+
 async def lock_tree(session, model: type) -> None:
     """One writer of a tree's shape at a time (until the transaction ends): adds and moves read paths under it."""
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
@@ -134,6 +149,7 @@ def _check_parent_active(model: type, parent) -> None:
                             {"parent_id": parent.id}, status_code=409)
 
 
+@_sees_every_node("a node's id, path and depth come from its parent")
 async def add(session, node: Any, parent_id: int | None = None) -> Any:
     """Add `node` under `parent_id` (None: a root) with its id, path and depth given before it is written. The id is
     taken from the table's id sequence first (the path holds it): the id column must be serial or identity."""
@@ -155,6 +171,7 @@ async def add(session, node: Any, parent_id: int | None = None) -> Any:
     return node
 
 
+@_sees_every_node("a move rewrites every node below, the hidden ones too")
 async def move(session, model: type, node_id: int, new_parent_id: int | None) -> None:
     """Put a node (and everything below it) under `new_parent_id` (None: make it a root). Refused when the new parent
     is the node or below it. Paths are read again under the tree's lock, so a move that raced another sees its result."""
@@ -183,6 +200,7 @@ async def move(session, model: type, node_id: int, new_parent_id: int | None) ->
             session.expire(obj, ["path", "depth"])
 
 
+@_sees_every_node("an archive is refused by any active node below, a hidden one too")
 async def active_below(session, model: type, node_id: int) -> int:
     """Nodes still active anywhere below the node (a Deactivatable tree; any tree: every node below it). An archived
     child does not hide an active grandchild."""
@@ -212,6 +230,7 @@ def _expected(model: type):
         .join(base, child.c.parent_id == base.c.id))
 
 
+@_sees_every_node("every node's path is checked")
 async def path_problems(session, model: type) -> list[int]:
     """Ids whose path or depth is not what their parents give, and ids no root reaches (a cycle in parent_id)."""
     t, exp = model.__table__, _expected(model)
@@ -220,6 +239,7 @@ async def path_problems(session, model: type) -> list[int]:
     return list((await session.execute(wrong)).scalars())
 
 
+@_sees_every_node("every node's path is written again")
 async def rebuild_paths(session, model: type) -> int:
     """Write every reachable node's path and depth again from parent_id; the number of rows changed."""
     await lock_tree(session, model)

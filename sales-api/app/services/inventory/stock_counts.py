@@ -24,6 +24,7 @@ from app.domain.radiant_stock import StockFileError, parse_stock_file
 from app.models.config import Item
 from app.models.documents import Document, DocumentLink
 from app.models.stock import ADJUSTED, RADIANT, StockCount, StockCountLine, StockMove, _net
+from app.platform.data_filter import integrity
 from app.platform.authorization import authorize
 from app.platform.clock import clock
 from app.platform.errors import BusinessError, NotFound
@@ -181,10 +182,11 @@ class StockCountService(ReadOnlyService[StockCount, StockCountRead]):
     async def _run_undo(self, c: StockCount, reason: str) -> None:
         s = self.uow.session
         # Each move taken away is in the audit (its row as it was) with this reason (user 2026-11-23: record more).
-        moves = list((await s.execute(select(StockMove).where(_own(c.id)))).scalars())
-        for m in moves:
-            audit_also(s, "delete", m)
-        gone = (await s.execute(delete(StockMove).where(_own(c.id)))).rowcount
+        with integrity(s, "an undo takes away every move the count made, seen or not"):
+            moves = list((await s.execute(select(StockMove).where(_own(c.id)))).scalars())
+            for m in moves:
+                audit_also(s, "delete", m)
+            gone = (await s.execute(delete(StockMove).where(_own(c.id)))).rowcount
         c.applied_at = c.applied_by_name = None
         self.uow.set_reason(f"Radiant count undone: {reason}")
         await s.flush()

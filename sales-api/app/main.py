@@ -33,6 +33,9 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
     from app.services.system.security_log import inactive_listener
     use_principal_status(CachedPrincipalStatus(UsersTablePrincipalStatus(AsyncSessionLocal)))
     on_inactive(inactive_listener(AsyncSessionLocal))
+    from app.platform.data_filter import on_filter_disabled
+    from app.services.system.security_log import filter_disabled_listener
+    on_filter_disabled(filter_disabled_listener(AsyncSessionLocal))  # a person's filter bypass: logged, own transaction
     from app.services.system.security_log import log_startup
     await log_startup(settings, AsyncSessionLocal)  # the switches (values) and the secrets set (names only)
     runtime = get_runtime()

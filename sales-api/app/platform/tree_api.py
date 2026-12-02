@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from app.platform.commands import check_version
+from app.platform.data_filter import integrity
 from app.platform.errors import BusinessError, InvalidInput, NotFound
 from app.platform.routes import Router
 from app.platform.services import Service
@@ -228,9 +229,10 @@ class TreeService(Service):
         await lock_tree(self.s, self.model)
         m = self.model
         key = self.match_key_for(getattr(n, "kind", ""), name, None)
-        siblings = (await self.s.execute(select(m).where(
-            m.parent_id.is_(None) if n.parent_id is None else m.parent_id == n.parent_id, m.id != n.id,
-            *([m.kind == n.kind] if hasattr(m, "kind") else [])))).scalars().all()
+        with integrity(self.s, "a duplicate name is one whoever may see the sibling"):
+            siblings = (await self.s.execute(select(m).where(
+                m.parent_id.is_(None) if n.parent_id is None else m.parent_id == n.parent_id, m.id != n.id,
+                *([m.kind == n.kind] if hasattr(m, "kind") else [])))).scalars().all()
         for sib in siblings:
             if key == self.match_key_for(getattr(sib, "kind", ""), sib.name, None):
                 raise BusinessError("tree.duplicate", f"Another {getattr(n, 'kind', 'node')} under it is already called {sib.name}",

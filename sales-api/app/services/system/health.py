@@ -32,6 +32,7 @@ from app.models.documents import Run
 from app.models.records import OutboxRecord
 from app.models.shipments import Shipment, ShipmentRow
 from app.models.transfers import Receipt
+from app.platform.data_filter import MISSING
 from app.platform.authorization import requires
 from app.platform.clock import clock
 from app.platform.services import Service
@@ -225,6 +226,13 @@ class Health:
         add("outbox", "Outgoing sends", WARNING if failed or backlog else PASSED,
             f"{failed} failed, {backlog} waiting longer than {backlog_min} minutes, {suppressed} refused by the write guard",
             count=failed + backlog, link="/runs")
+
+        # the data filter (platform/data_filter.py): statements on scoped records that ran with no data scope since the
+        # start — unrestricted and logged now (WARN); refused once data scope is real (F5.2), so this must stay 0.
+        n = MISSING.count
+        sites = sorted(MISSING.sites, key=lambda k: -MISSING.sites[k])[:3]
+        add("data_scope", "Data scope", WARNING if n else PASSED,
+            f"data scope missing: {n}" + (f" — {', '.join(sites)}" if n else ""), count=n)
 
         # open tasks older than the set age
         age = await SETTINGS.get(self.s, TASK_AGE_HOURS)

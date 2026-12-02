@@ -23,6 +23,7 @@ from app.models.orders import Order, OrderLine
 from app.models.records import AuditRecord
 from app.models.transfers import Transfer, TransferLine
 from app.core.record_refs import DOCUMENT_LINKS
+from app.platform.data_filter import integrity
 from app.platform.record_access import RECORD_ACCESS
 from app.platform.record_refs import record_type_for
 from app.platform.records import record_types_of
@@ -211,7 +212,8 @@ class Attachments(Service):
             raise BusinessError("attachment.type", f"this kind of file cannot be attached ({k.kinds})")
         note = (note or "").strip()[:500] or None
         sha = hashlib.sha256(data).hexdigest()
-        doc = (await self.s.execute(select(Document).where(Document.sha256 == sha, Document.content.is_not(None)))).scalar_one_or_none()
+        with integrity(self.s, "the same file is kept once, whoever may see the record it came with"):
+            doc = (await self.s.execute(select(Document).where(Document.sha256 == sha, Document.content.is_not(None)))).scalar_one_or_none()
         if doc is None:
             doc = Document(direction="IN", origin="USER", system=None, kind="ATTACHMENT", remote_name=name, size=len(data), sha256=sha,
                            content=data, body_json={"note": note} if note else None,

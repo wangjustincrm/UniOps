@@ -1,6 +1,7 @@
 """The security log (≈ ABP SecurityLog, user 2026-11-23). Logins, MFA and role changes are identity-api's; Sales
 records what it decides itself:
 
+- a data filter turned off by a person (platform/data_filter.disabled), with the reason, in a session of its own;
 - every refusal (PermissionDenied → 403): a `sales_log` row, step "security", with the person, the permission, the
   route and the request id, in a session of its own (the refused request's unit of work rolls back);
 - at startup, the switches the server runs with (values) and which SALES_SECRET_* variables are set (names only —
@@ -34,9 +35,13 @@ class SalesLogSecurityStore:
         if factory is None:
             return
         async with factory() as s:
-            what = f"needs {e.permission}" if e.permission else f"{e.action.replace('_', ' ')} (token refused)"
-            await oplog.write(s, "WARNING", STEP, f"refused: {e.user_name} ({e.role or 'no role'}) {what}"
-                              + (f" on {e.route}" if e.route else ""),
+            if e.action == "data_filter_disabled":
+                text = (f"data filter off: {e.user_name} ({e.role or 'no role'}) turned \"{e.detail.get('filter')}\" off — "
+                        f"{e.detail.get('reason')}")
+            else:
+                what = f"needs {e.permission}" if e.permission else f"{e.action.replace('_', ' ')} (token refused)"
+                text = f"refused: {e.user_name} ({e.role or 'no role'}) {what}"
+            await oplog.write(s, "WARNING", STEP, text + (f" on {e.route}" if e.route else ""),
                               context={"user_id": e.user_id, "user_name": e.user_name, "role": e.role, "action": e.action,
                                        "permission": e.permission, "route": e.route, **e.detail})
             await s.commit()
@@ -64,6 +69,20 @@ def inactive_listener(session_factory):
         await STORE.save(SecurityEvent(action=f"user_{state}", user_id=str(user_id), user_name=p.get("full_name") or p.get("email") or str(user_id),
                                        role=p.get("role"), route=current_route(), correlation_id=correlation.current(),
                                        detail={"refused": "a valid token of a user who is not active"}), _Uow())
+    return listen
+
+
+def filter_disabled_listener(session_factory):
+    """A person turned a data filter off (platform/data_filter.disabled): a security event with the reason, in a session
+    and transaction of its own — the caller's rolling back keeps the record (the composition root registers it)."""
+    class _Uow:
+        _session_factory = session_factory
+
+    async def listen(actor: Any, name: str, reason: str) -> None:
+        await STORE.save(SecurityEvent(action="data_filter_disabled", user_id=str(actor.user_id) if actor and actor.user_id else None,
+                                       user_name=actor.name if actor else "no actor", role=actor.role if actor else None,
+                                       route=current_route(), correlation_id=correlation.current(),
+                                       detail={"filter": name, "reason": reason}), _Uow())
     return listen
 
 
