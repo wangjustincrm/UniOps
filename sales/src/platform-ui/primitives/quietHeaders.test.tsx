@@ -241,6 +241,19 @@ describe('column headers', () => {
     expect(onHeaders).toBeLessThanOrEqual(1)  // 12 headers, one look: read once (or already known)
   })
 
+  it('a resize (zoom, root font size, a breakpoint) reads the padding again', () => {
+    const many: ColumnDef<Row, unknown>[] = Array.from({ length: 3 }, (_, i) => ({ id: `c${i}`, header: `C${i}`, accessorFn: (r: Row) => r.code }))
+    const { unmount } = render(<DataTable<Row> ariaLabel="A" columns={many} rows={rows} rowKey={(r) => r.id} widths={{}} onWidthsChange={() => {}} />)
+    unmount()  // its look's padding is known now
+    window.dispatchEvent(new Event('resize'))
+    const spy = vi.spyOn(window, 'getComputedStyle')
+    render(<DataTable<Row> ariaLabel="B" columns={many} rows={rows} rowKey={(r) => r.id} widths={{}} onWidthsChange={() => {}} />)
+    const onHeaders = spy.mock.calls.filter(([el]) => (el as Element).tagName === 'TH').length
+    spy.mockRestore()
+    expect(onHeaders).toBeGreaterThan(0)  // read again after the resize (once per look: the frozen first column is one,
+    expect(onHeaders).toBeLessThanOrEqual(2)  // the others another), never once per header
+  })
+
   it('a table that keeps no widths has a plain divider, no resize edge', () => {
     render(<DataTable<Row> ariaLabel="Plain" columns={columns} rows={rows} rowKey={(r) => r.id} />)
     expect(screen.queryByRole('separator')).toBeNull()

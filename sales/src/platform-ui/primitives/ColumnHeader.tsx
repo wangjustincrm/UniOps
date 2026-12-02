@@ -429,6 +429,9 @@ const WRAP = 'whitespace-normal [text-wrap:balance]'
 // A header cell's padding, read once per look (its class): every header of a table has the same, and reading the
 // computed style of each one as it mounts is slow (a list renders many headers, in every open tab).
 const paddings = new Map<string, { l: number; r: number }>()
+// The same class can pad differently after a resize (the browser's zoom or root font size under rem padding, a
+// breakpoint's padding): read again then. One listener for every header, like the last-input pair above.
+if (typeof window !== 'undefined') window.addEventListener('resize', () => paddings.clear())
 function paddingOf(cell: HTMLElement): { l: number; r: number } {
   const known = paddings.get(cell.className)
   if (known) return known
