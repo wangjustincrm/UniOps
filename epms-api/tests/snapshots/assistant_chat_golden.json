@@ -3,8 +3,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "List all issued purchase orders",
     {
@@ -159,8 +159,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "列出所有 issued 状态的采购订单",
     {
@@ -317,8 +317,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "哪些 PO 已经过了预计交期还没有全部收货？",
     {
@@ -506,8 +506,8 @@
   {
    "args": [
     {
-     "_digest": "af9c11ea1f3b195a",
-     "_size": 55103
+     "_digest": "ccf02b7e7242d084",
+     "_size": 58117
     },
     "What is the status of PR-20990971-0091?",
     {
@@ -547,8 +547,8 @@
   {
    "args": [
     {
-     "_digest": "af9c11ea1f3b195a",
-     "_size": 55103
+     "_digest": "ccf02b7e7242d084",
+     "_size": 58117
     },
     "PR-20990971-0091 现在是什么状态？",
     {
@@ -655,8 +655,8 @@
   {
    "args": [
     {
-     "_digest": "558a4ad6e0a91e19",
-     "_size": 54895
+     "_digest": "8b212137c6e6d6c0",
+     "_size": 57861
     },
     "PO-T640955-2609-02 的 3-way match 结果怎样？",
     {
@@ -709,6 +709,7 @@
         "goods_receipts": [
          "GR-T640955-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -856,8 +857,8 @@
   {
    "args": [
     {
-     "_digest": "56bffd4e05985052",
-     "_size": 55055
+     "_digest": "831be653b07762db",
+     "_size": 58069
     },
     "PA-T0D60B3 什么时候付的？用的哪个账户？汇款通知发了吗？",
     {
@@ -959,8 +960,13 @@
       }
      },
      "row_cap": 100,
-     "row_count": 0,
-     "rows": [],
+     "row_count": 1,
+     "rows": [
+      {
+       "pa_number": "PA-T0D60B3",
+       "status": "processed"
+      }
+     ],
      "said_with_this_list": [
       [
        "pa_payment",
@@ -1023,7 +1029,7 @@
     },
     "sources": {
      "entity": "payment_application",
-     "row_count": 0,
+     "row_count": 1,
      "total_rows": null,
      "truncated": false
     }
@@ -1038,8 +1044,8 @@
   {
    "args": [
     {
-     "_digest": "b9aa51bc922d8cb7",
-     "_size": 55159
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "零件 MB5D140 最近三次的采购价格是多少？",
     {
@@ -1099,8 +1105,8 @@
   {
    "args": [
     {
-     "_digest": "558a4ad6e0a91e19",
-     "_size": 54895
+     "_digest": "8b212137c6e6d6c0",
+     "_size": 57861
     },
     "PO-T4F88D2-2609-02 收过几次货？每次收了多少？",
     {
@@ -1257,8 +1263,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "供应商 Summary 7A57FA 和我们合作的情况总结一下。",
     {
@@ -1452,8 +1458,8 @@
   {
    "args": [
     {
-     "_digest": "558a4ad6e0a91e19",
-     "_size": 54895
+     "_digest": "8b212137c6e6d6c0",
+     "_size": 57861
     },
     "供应商 Boot-Boy 7C622D 最多能预付百分之几？",
     {
@@ -1586,8 +1592,8 @@
   {
    "args": [
     {
-     "_digest": "558a4ad6e0a91e19",
-     "_size": 54895
+     "_digest": "8b212137c6e6d6c0",
+     "_size": 57861
     },
     "PO-T2F4E35-2609-02 的发票金额有没有超过 PO？差异多少？",
     {
@@ -1641,6 +1647,7 @@
         "goods_receipts": [
          "GR-T2F4E35-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -1808,8 +1815,8 @@
   {
    "args": [
     {
-     "_digest": "558a4ad6e0a91e19",
-     "_size": 54895
+     "_digest": "8b212137c6e6d6c0",
+     "_size": 57861
     },
     "Is the invoice for PO-T2F4E35-2609-02 over the PO?",
     {
@@ -1861,6 +1868,7 @@
         "goods_receipts": [
          "GR-T2F4E35-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -2023,8 +2031,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "今年已付款 PA 对应的发票是否都显示 paid？",
     {
@@ -2340,8 +2348,8 @@
   {
    "args": [
     {
-     "_digest": "af9c11ea1f3b195a",
-     "_size": 55103
+     "_digest": "ccf02b7e7242d084",
+     "_size": 58117
     },
     "发票 INV-TD09500 最早是谁申请采购的？",
     {
@@ -2456,8 +2464,8 @@
   {
    "args": [
     {
-     "_digest": "af9c11ea1f3b195a",
-     "_size": 55103
+     "_digest": "ccf02b7e7242d084",
+     "_size": 58117
     },
     "Who requested the purchase for INV-TD09500?",
     {
@@ -2651,8 +2659,8 @@
   {
    "args": [
     {
-     "_digest": "558a4ad6e0a91e19",
-     "_size": 54895
+     "_digest": "8b212137c6e6d6c0",
+     "_size": 57861
     },
     "本月采购额和去年同期相比增长了多少？",
     {
@@ -2811,8 +2819,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "PR-N2eb63b 现在到哪一步了？",
     {
@@ -2907,8 +2915,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "发票已经匹配好了，下一步是什么？谁来做？",
     {
@@ -2955,8 +2963,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "我的请购单批准了，接下来会发生什么？我还要做什么？",
     {
@@ -3008,8 +3016,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "本月一共下了多少张 PO？",
     {
@@ -3107,8 +3115,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "How many POs were placed last month?",
     {
@@ -3208,8 +3216,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "本月一共提交了多少张 PR？",
     {
@@ -3328,8 +3336,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "这个结果用的到期日范围和发票状态条件是什么？",
     {
@@ -3410,8 +3418,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "10/11 那天收了哪些货？",
     {
@@ -3508,8 +3516,8 @@
   {
    "args": [
     {
-     "_digest": "5d0fffcb4c9f7cca",
-     "_size": 53819
+     "_digest": "9c3cc27dee5250f0",
+     "_size": 56785
     },
     "10/11 那天收了哪些货？",
     {
@@ -3608,8 +3616,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "付款申请已经批完了，什么时候付款？谁来付？付完以后还有什么步骤？",
     {
@@ -3652,8 +3660,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "The invoice is matched. What happens next?",
     {
@@ -3700,8 +3708,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "发票总额是多少？",
     {
@@ -3787,8 +3795,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "PR-CH-<tag> 现在到哪一步了？下一步该谁做什么？",
     {
@@ -4027,8 +4035,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "PR-CH-<tag> 下一步该谁做什么？",
     {
@@ -4257,8 +4265,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "What is the next step for PA-CH-<tag>?",
     {
@@ -4489,8 +4497,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "PA-20261013-0003 什么时候付的？用的哪个账户？",
     {
@@ -4532,8 +4540,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "上周有哪些发票被取消匹配了？",
     {
@@ -4575,8 +4583,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "项目类请购单提交前必须填哪些内容？",
     {
@@ -4637,8 +4645,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "PO-800-2609-01 已经全部收货了，还能再建收货单吗？",
     {
@@ -4680,8 +4688,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "采购金额最多的供应商排名",
     {
@@ -4822,8 +4830,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "采购金额最多的供应商排名",
     {
@@ -5036,8 +5044,8 @@
   {
    "args": [
     {
-     "_digest": "752c329e6b82e490",
-     "_size": 55207
+     "_digest": "9ea48b1d975445b4",
+     "_size": 58173
     },
     "直接付款申请的审批流程是怎样的？现在还能建吗？",
     {
@@ -5405,8 +5413,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "今年采购金额前 2 的供应商是哪些？",
     {
@@ -5889,8 +5897,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "我收藏了哪些问题？另外我现在有几条待办？",
     {
@@ -5916,8 +5924,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "我收藏了哪些问题？",
     {
@@ -5948,8 +5956,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "我现在有几条待办？",
     {
@@ -6093,8 +6101,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "你可以查询到我mark问题有哪些吗？",
     {
@@ -6141,8 +6149,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "你可以查询到我mark问题有哪些吗？",
     {
@@ -6189,8 +6197,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "你可以查询到我mark问题有哪些吗？",
     {
@@ -6237,8 +6245,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "你可以查询到我mark问题有哪些吗？",
     {
@@ -6285,8 +6293,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "你可以查询到我mark问题有哪些吗？",
     {
@@ -6333,8 +6341,8 @@
   {
    "args": [
     {
-     "_digest": "c13598baac22daa2",
-     "_size": 55214
+     "_digest": "c08aaa1609c7d1db",
+     "_size": 58180
     },
     "Which questions have I marked?",
     {
@@ -6383,8 +6391,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "我现在有几条待办？",
     {
@@ -6589,8 +6597,8 @@
   {
    "args": [
     {
-     "_digest": "13f4f4db1d2ba1d2",
-     "_size": 34500
+     "_digest": "ebaf7de80739cdd7",
+     "_size": 37264
     },
     "我收藏了哪些问题？",
     {
@@ -6636,8 +6644,8 @@
   {
    "args": [
     {
-     "_digest": "13f4f4db1d2ba1d2",
-     "_size": 34500
+     "_digest": "ebaf7de80739cdd7",
+     "_size": 37264
     },
     "show my saved questions",
     {
@@ -6685,8 +6693,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "零件 M87F86D 的名称、供应商、单价、单位是什么？",
     {
@@ -6801,8 +6809,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "供应商 Raise BE8B4C 可以预付吗？",
     {
@@ -7025,8 +7033,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PA-T6084D1 什么时候付的？用的哪个账户？",
     {
@@ -7114,8 +7122,14 @@
       }
      },
      "row_cap": 100,
-     "row_count": 0,
-     "rows": [],
+     "row_count": 1,
+     "rows": [
+      {
+       "created_at": "<ts>",
+       "pa_number": "PA-T6084D1",
+       "status": "processed"
+      }
+     ],
      "said_with_this_list": [
       [
        "pa_payment",
@@ -7179,7 +7193,7 @@
     },
     "sources": {
      "entity": "payment_application",
-     "row_count": 0,
+     "row_count": 1,
      "total_rows": null,
      "truncated": false
     }
@@ -7194,8 +7208,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PO-T9344E6-2609-02 的发票金额有没有超过 PO？差异多少？",
     {
@@ -7249,6 +7263,7 @@
         "goods_receipts": [
          "GR-T9344E6-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -7416,8 +7431,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "Is the invoice for PO-T9344E6-2609-02 over the PO?",
     {
@@ -7469,6 +7484,7 @@
         "goods_receipts": [
          "GR-T9344E6-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -7613,8 +7629,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PO-TDB300C-2609-02 收过几次货？每次收了多少？",
     {
@@ -7771,8 +7787,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "What is the 3-way match result of PO-TAAA093-2609-02?",
     {
@@ -7825,6 +7841,7 @@
         "goods_receipts": [
          "GR-TAAA093-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -7991,8 +8008,8 @@
   {
    "args": [
     {
-     "_digest": "900b8418d3bc3642",
-     "_size": 53839
+     "_digest": "d2999a1846d530de",
+     "_size": 56805
     },
     "收了多少？",
     {
@@ -8147,8 +8164,8 @@
   {
    "args": [
     {
-     "_digest": "900b8418d3bc3642",
-     "_size": 53839
+     "_digest": "d2999a1846d530de",
+     "_size": 56805
     },
     "收了多少？",
     {
@@ -8299,8 +8316,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "这些发票里有预付款 PA 的吗？",
     {
@@ -8461,8 +8478,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PA-TEA6F57 的汇款通知发给供应商了吗？",
     {
@@ -8554,8 +8571,13 @@
       }
      },
      "row_cap": 100,
-     "row_count": 0,
-     "rows": [],
+     "row_count": 1,
+     "rows": [
+      {
+       "pa_number": "PA-TEA6F57",
+       "status": "processed"
+      }
+     ],
      "said_with_this_list": [
       [
        "pa_payment",
@@ -8618,7 +8640,7 @@
     },
     "sources": {
      "entity": "payment_application",
-     "row_count": 0,
+     "row_count": 1,
      "total_rows": null,
      "truncated": false
     }
@@ -8633,8 +8655,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "供应商 Opinion B6BB68 和我们合作的情况总结一下。",
     {
@@ -8776,8 +8798,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PO-T549759-2609-02 的 3-way match 结果怎样？",
     {
@@ -8830,6 +8852,7 @@
         "goods_receipts": [
          "GR-T549759-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -8977,8 +9000,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PO-T06B6F1-2609-02 的 3-way match 结果怎样？",
     {
@@ -9031,6 +9054,7 @@
         "goods_receipts": [
          "GR-T06B6F1-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -9178,8 +9202,8 @@
   {
    "args": [
     {
-     "_digest": "1a5005c74a01216e",
-     "_size": 55227
+     "_digest": "d3cfcd10d1b91498",
+     "_size": 58193
     },
     "PO-T40D79D-2609-02 的 3-way match 结果怎样？",
     {
@@ -9232,6 +9256,7 @@
         "goods_receipts": [
          "GR-T40D79D-0024"
         ],
+        "goods_receipts_hidden": false,
         "invoiced_pre_tax": "6349.71",
         "invoiced_total": "7175.17",
         "invoices": [
@@ -9379,8 +9404,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "有哪些供应商已经停用？",
     {
@@ -9505,8 +9530,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "有哪些供应商已经停用？",
     {
@@ -9631,8 +9656,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "有几家供应商已经停用？",
     {
@@ -9759,8 +9784,8 @@
   {
    "args": [
     {
-     "_digest": "548acf3e208c1b60",
-     "_size": 55282
+     "_digest": "15b6546990694e9a",
+     "_size": 58248
     },
     "PA-20267957-4200 的付款记录是什么？",
     {
@@ -10138,8 +10163,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "最近有哪些快递单？",
     {
@@ -10287,8 +10312,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "上面这些是按什么日期算的？",
     {
@@ -10323,8 +10348,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "上面这些是按什么日期算的？",
     {
@@ -10386,8 +10411,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PR-20261015-0006 was returned; if I resubmit it, does it start again?",
     {
@@ -10429,8 +10454,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PA-20999723-9133 现在是什么状态",
     {
@@ -10548,8 +10573,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PA-20990101-0001 status?",
     {
@@ -10641,8 +10666,8 @@
   {
    "args": [
     {
-     "_digest": "a7143a3b9819092b",
-     "_size": 34555
+     "_digest": "65d3c00bd103f59b",
+     "_size": 37319
     },
     "PA-20992253-1688 状态？",
     {
@@ -10944,8 +10969,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PO-079-2605-03 是什么状态",
     {
@@ -10976,8 +11001,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "INV-2026-0123 金额多少",
     {
@@ -11097,8 +11122,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "有哪些供应商已经停用？",
     {
@@ -11532,8 +11557,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PO-576-2610-01 的状态是什么？",
     {
@@ -11564,8 +11589,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PO-535-2609-02 的金额是什么？",
     {
@@ -11605,8 +11630,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "供应商 Raise The Standard 的联系人是什么？",
     {
@@ -11774,8 +11799,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "who has PO-BC-<tag>?",
     {
@@ -11860,8 +11885,8 @@
   {
    "args": [
     {
-     "_digest": "a7143a3b9819092b",
-     "_size": 34555
+     "_digest": "65d3c00bd103f59b",
+     "_size": 37319
     },
     "who has PO-HIDDEN-<tag>?",
     {
@@ -11903,8 +11928,8 @@
   {
    "args": [
     {
-     "_digest": "a7143a3b9819092b",
-     "_size": 34555
+     "_digest": "65d3c00bd103f59b",
+     "_size": 37319
     },
     "why can't I submit PR-HID-<tag>?",
     {
@@ -11946,8 +11971,8 @@
   {
    "args": [
     {
-     "_digest": "acddd32e1932f2b4",
-     "_size": 34603
+     "_digest": "fe5379e45afb4837",
+     "_size": 37367
     },
     "show me every PO",
     {
@@ -12043,8 +12068,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "why can't I submit PR-1?",
     {
@@ -12094,8 +12119,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "why can't I submit PO-1?",
     {
@@ -12158,8 +12183,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "list my POs",
     {
@@ -12185,8 +12210,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "list my POs",
     {
@@ -12207,7 +12232,7 @@
    "kind": "llm",
    "kwargs": {
     "history": [],
-    "retry_error": "Unknown field 'not_a_column' on purchase_order. Available: budget_code, created_at, currency, expected_delivery, has_pa, invoiced, is_prepaid, number, place_order_email_to, place_order_method, place_order_reference, placed_at, pr_number, source, status, subtotal, tax_amount, three_way_matched, title, total, type, vendor_name"
+    "retry_error": "Unknown field 'not_a_column' on purchase_order. Available: budget_code, created_at, currency, days_past_delivery, delivery_vs_required_days, expected_delivery, first_received_on, has_pa, invoiced, is_prepaid, last_received_on, number, place_order_email_to, place_order_method, place_order_reference, placed_at, pr_number, pr_to_po_days, source, status, subtotal, tax_amount, three_way_matched, title, total, type, vendor_name"
    }
   },
   {
@@ -12281,8 +12306,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "anything for me?",
     {
@@ -12549,8 +12574,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "why can't I submit PR-GATE-136060?",
     {
@@ -12678,8 +12703,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "where is it",
     {
@@ -12764,8 +12789,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "how do expenses work?",
     {
@@ -12991,8 +13016,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "anything",
     {
@@ -13044,8 +13069,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "was the remittance sent?",
     {
@@ -13095,8 +13120,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "who is it with?",
     {
@@ -13182,8 +13207,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "how does the PR process work?",
     {
@@ -13328,8 +13353,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "anything",
     {
@@ -13367,8 +13392,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "why is it blocked?",
     {
@@ -13594,8 +13619,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "who is this with?",
     {
@@ -13827,8 +13852,8 @@
   {
    "args": [
     {
-     "_digest": "f315162dd5872cfc",
-     "_size": 53917
+     "_digest": "31494c904c8bd3e0",
+     "_size": 56883
     },
     "what is the status of this one?",
     {
@@ -13878,8 +13903,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "how many?",
     {
@@ -13975,8 +14000,8 @@
   {
    "args": [
     {
-     "_digest": "f315162dd5872cfc",
-     "_size": 53917
+     "_digest": "31494c904c8bd3e0",
+     "_size": 56883
     },
     "why can't I submit this?",
     {
@@ -14122,8 +14147,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "why is PR-FIX-<tag> stuck?",
     {
@@ -14251,8 +14276,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "anything",
     {
@@ -14294,8 +14319,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "list POs",
     {
@@ -14321,8 +14346,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "list POs",
     {
@@ -14343,7 +14368,7 @@
    "kind": "llm",
    "kwargs": {
     "history": [],
-    "retry_error": "Unknown field 'still_not_a_column' on purchase_order. Available: budget_code, created_at, currency, expected_delivery, has_pa, invoiced, is_prepaid, number, place_order_email_to, place_order_method, place_order_reference, placed_at, pr_number, source, status, subtotal, tax_amount, three_way_matched, title, total, type, vendor_name"
+    "retry_error": "Unknown field 'still_not_a_column' on purchase_order. Available: budget_code, created_at, currency, days_past_delivery, delivery_vs_required_days, expected_delivery, first_received_on, has_pa, invoiced, is_prepaid, last_received_on, number, place_order_email_to, place_order_method, place_order_reference, placed_at, pr_number, pr_to_po_days, source, status, subtotal, tax_amount, three_way_matched, title, total, type, vendor_name"
    }
   },
   {
@@ -14365,8 +14390,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "PO-079-2605-03 发给供应商了吗？",
     {
@@ -14439,8 +14464,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "what should I be doing?",
     {
@@ -14693,8 +14718,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "who is PO-WF-<tag> waiting on?",
     {
@@ -14779,8 +14804,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "who confirms a GR when the PO has no PR?",
     {
@@ -14840,8 +14865,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "list every purchase order",
     {
@@ -14883,8 +14908,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "Qualtech <tag> 合作情况总结",
     {
@@ -15104,8 +15129,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "MOH-ENG 科目 CRM0090202 今年还有多少预算？",
     {
@@ -15193,8 +15218,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "本财年预算用了多少？",
     {
@@ -15257,8 +15282,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "收货报表 2099 年 1 月收了多少",
     {
@@ -15333,8 +15358,8 @@
   {
    "args": [
     {
-     "_digest": "f315162dd5872cfc",
-     "_size": 53917
+     "_digest": "31494c904c8bd3e0",
+     "_size": 56883
     },
     "unpaid invoices?",
     {
@@ -15361,8 +15386,8 @@
   {
    "args": [
     {
-     "_digest": "f315162dd5872cfc",
-     "_size": 53917
+     "_digest": "31494c904c8bd3e0",
+     "_size": 56883
     },
     "unpaid invoices?",
     {
@@ -15407,8 +15432,8 @@
   {
    "args": [
     {
-     "_digest": "cf9a1312f2509983",
-     "_size": 55305
+     "_digest": "ee34d42628b66c6a",
+     "_size": 58271
     },
     "AP posting?",
     {
@@ -18930,8 +18955,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "同比增长了多少？",
     {
@@ -19087,8 +19112,8 @@
   {
    "args": [
     {
-     "_digest": "c69437ca515cc2ba",
-     "_size": 54070
+     "_digest": "3dc6af88d2b13193",
+     "_size": 57036
     },
     "这张收货单是哪个 PO 的？收了多少？",
     {
@@ -19148,8 +19173,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "and the PO?",
     {
@@ -19378,8 +19403,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "刚才那张单呢？",
     {
@@ -19421,8 +19446,8 @@
   {
    "args": [
     {
-     "_digest": "f45ea9061eed7132",
-     "_size": 34560
+     "_digest": "4ddde2dbefd6dab5",
+     "_size": 37324
     },
     "这张单是什么情况？",
     {
@@ -19470,8 +19495,8 @@
   {
    "args": [
     {
-     "_digest": "f45ea9061eed7132",
-     "_size": 34560
+     "_digest": "4ddde2dbefd6dab5",
+     "_size": 37324
     },
     "这张单是什么情况？",
     {
@@ -19519,8 +19544,8 @@
   {
    "args": [
     {
-     "_digest": "f45ea9061eed7132",
-     "_size": 34560
+     "_digest": "4ddde2dbefd6dab5",
+     "_size": 37324
     },
     "这张单是什么情况？",
     {
@@ -19568,8 +19593,8 @@
   {
    "args": [
     {
-     "_digest": "f45ea9061eed7132",
-     "_size": 34560
+     "_digest": "4ddde2dbefd6dab5",
+     "_size": 37324
     },
     "这张单是什么情况？",
     {
@@ -19619,8 +19644,8 @@
   {
    "args": [
     {
-     "_digest": "f45ea9061eed7132",
-     "_size": 34560
+     "_digest": "4ddde2dbefd6dab5",
+     "_size": 37324
     },
     "a?",
     {
@@ -19711,8 +19736,8 @@
   {
    "args": [
     {
-     "_digest": "f45ea9061eed7132",
-     "_size": 34560
+     "_digest": "4ddde2dbefd6dab5",
+     "_size": 37324
     },
     "and b?",
     {
@@ -19857,8 +19882,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "only one?",
     {
@@ -19884,8 +19909,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "only one?",
     {
@@ -19930,8 +19955,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "x and also y",
     {
@@ -19957,8 +19982,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "x?",
     {
@@ -19989,8 +20014,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "y?",
     {
@@ -20064,8 +20089,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "PO-CH-<tag> 是什么状态",
     {
@@ -20161,8 +20186,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "INV-CH-<tag> 金额多少",
     {
@@ -20242,8 +20267,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "帮我写一首诗",
     {
@@ -20565,8 +20590,8 @@
   {
    "args": [
     {
-     "_digest": "86b27d6a9c4ef653",
-     "_size": 61362
+     "_digest": "51d567b3731f6c6c",
+     "_size": 64784
     },
     "这张单是什么情况？",
     {
@@ -20624,8 +20649,8 @@
   {
    "args": [
     {
-     "_digest": "86b27d6a9c4ef653",
-     "_size": 61362
+     "_digest": "51d567b3731f6c6c",
+     "_size": 64784
     },
     "这张单是什么情况？",
     {
@@ -20683,8 +20708,8 @@
   {
    "args": [
     {
-     "_digest": "86b27d6a9c4ef653",
-     "_size": 61362
+     "_digest": "51d567b3731f6c6c",
+     "_size": 64784
     },
     "这张单是什么情况？",
     {
@@ -20747,8 +20772,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "what is waiting for me, and who am I?",
     {
@@ -20774,8 +20799,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "what is waiting for me?",
     {
@@ -20818,8 +20843,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "who am I?",
     {
@@ -20899,8 +20924,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "PR-CH-<tag> 从请购到付款的完整进度是怎样的？",
     {
@@ -21129,8 +21154,8 @@
   {
    "args": [
     {
-     "_digest": "86b27d6a9c4ef653",
-     "_size": 61362
+     "_digest": "51d567b3731f6c6c",
+     "_size": 64784
     },
     "这张收货单后面开票付款了吗？",
     {
@@ -21377,8 +21402,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "PO-NOPE-1 到哪一步了？",
     {
@@ -21607,8 +21632,8 @@
   {
    "args": [
     {
-     "_digest": "cd2e3417ae43f14a",
-     "_size": 43004
+     "_digest": "c62011b7e90d013c",
+     "_size": 45970
     },
     "my open PRs",
     {
@@ -21769,8 +21794,8 @@
   {
    "args": [
     {
-     "_digest": "d24626638a2cdd88",
-     "_size": 55426
+     "_digest": "4ff6ce65353dbf35",
+     "_size": 58392
     },
     "我有哪些待办已经超时了？",
     {
@@ -21876,8 +21901,8 @@
   {
    "args": [
     {
-     "_digest": "dcf28dddbc7df7f8",
-     "_size": 55458
+     "_digest": "b0cb5ce0153d44fc",
+     "_size": 58424
     },
     "我是谁？",
     {
@@ -21970,8 +21995,8 @@
   {
    "args": [
     {
-     "_digest": "dcf28dddbc7df7f8",
-     "_size": 55458
+     "_digest": "b0cb5ce0153d44fc",
+     "_size": 58424
     },
     "我有哪些角色？",
     {
@@ -22057,8 +22082,8 @@
   {
    "args": [
     {
-     "_digest": "cd2e3417ae43f14a",
-     "_size": 43004
+     "_digest": "c62011b7e90d013c",
+     "_size": 45970
     },
     "who am I?",
     {
@@ -22097,8 +22122,8 @@
   {
    "args": [
     {
-     "_digest": "cd2e3417ae43f14a",
-     "_size": 43004
+     "_digest": "c62011b7e90d013c",
+     "_size": 45970
     },
     "what roles do I have?",
     {
@@ -22174,8 +22199,8 @@
   {
    "args": [
     {
-     "_digest": "cd2e3417ae43f14a",
-     "_size": 43004
+     "_digest": "c62011b7e90d013c",
+     "_size": 45970
     },
     "我是谁？",
     {
@@ -22224,8 +22249,8 @@
   {
    "args": [
     {
-     "_digest": "cd2e3417ae43f14a",
-     "_size": 43004
+     "_digest": "c62011b7e90d013c",
+     "_size": 45970
     },
     "我有哪些角色？",
     {
@@ -22303,8 +22328,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "系统里有哪几种采购类型？",
     {
@@ -22414,8 +22439,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "What procurement types are there?",
     {
@@ -22525,8 +22550,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "How many POs per type?",
     {
@@ -22642,8 +22667,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "列出 PO",
     {
@@ -22755,8 +22780,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "我现在有几条待办？",
     {
@@ -22981,8 +23006,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "PO-079-2605-03 已经发给供应商了吗？",
     {
@@ -26800,8 +26825,8 @@
   {
    "args": [
     {
-     "_digest": "f55e2b21fbf2b3e7",
-     "_size": 62750
+     "_digest": "c061eedf80ebeec2",
+     "_size": 66172
     },
     "List five PRs",
     {
@@ -26914,8 +26939,8 @@
   {
    "args": [
     {
-     "_digest": "ee2ff466bb5d8c6b",
-     "_size": 34569
+     "_digest": "c94e11e09be45bf5",
+     "_size": 37333
     },
     "这张单的供应商是谁？",
     {
@@ -26965,8 +26990,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "协议的 NTE 还剩多少？",
     {
@@ -27023,14 +27048,16 @@
         "currency": "CAD",
         "not_to_exceed": "1000.00",
         "number": "AGR-ISS2-<tag>",
-        "remaining_amount": "750.00"
+        "remaining_amount": "750.00",
+        "used_pct": "25.0"
        },
        {
         "consumed_amount": "0.00",
         "currency": "CAD",
         "not_to_exceed": null,
         "number": "AGR-ISS2-<tag>",
-        "remaining_amount": null
+        "remaining_amount": null,
+        "used_pct": null
        }
       ]
      },
@@ -27065,8 +27092,8 @@
      "said_with_this_list": [
       [
        "agreement_ceiling",
-       "AGR-ISS2-<tag>: Not to Exceed CAD 1,000.00, consumed CAD 250.00, remaining CAD 750.00 (before tax). AGR-ISS2-<tag> has no Not to Exceed ceiling, so there is no limit on what is left (consumed so far CAD 0.00, before tax).",
-       "AGR-ISS2-<tag>：Not to Exceed 上限 CAD 1,000.00，已使用 CAD 250.00，剩余 CAD 750.00（税前）。AGR-ISS2-<tag> 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制（目前已使用 CAD 0.00，税前）。"
+       "AGR-ISS2-<tag>: Not to Exceed CAD 1,000.00, consumed CAD 250.00, remaining CAD 750.00 (before tax), 25.0% used. AGR-ISS2-<tag> has no Not to Exceed ceiling, so there is no limit on what is left (consumed so far CAD 0.00, before tax).",
+       "AGR-ISS2-<tag>：Not to Exceed 上限 CAD 1,000.00，已使用 CAD 250.00，剩余 CAD 750.00（税前），使用率 25.0%。AGR-ISS2-<tag> 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制（目前已使用 CAD 0.00，税前）。"
       ]
      ],
      "truncated": false
@@ -27079,7 +27106,7 @@
   {
    "kind": "chat",
    "reply": {
-    "answer": "ok\n\nAGR-ISS2-<tag>：Not to Exceed 上限 CAD 1,000.00，已使用 CAD 250.00，剩余 CAD 750.00（税前）。AGR-ISS2-<tag> 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制（目前已使用 CAD 0.00，税前）。",
+    "answer": "ok\n\nAGR-ISS2-<tag>：Not to Exceed 上限 CAD 1,000.00，已使用 CAD 250.00，剩余 CAD 750.00（税前），使用率 25.0%。AGR-ISS2-<tag> 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制（目前已使用 CAD 0.00，税前）。",
     "kind": "answer",
     "query": {
      "entity": "purchase_agreement",
@@ -27119,8 +27146,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "how does this process work?",
     {
@@ -32311,8 +32338,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "哪些协议在 30 天内到期？",
     {
@@ -32428,8 +32455,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "这个是什么？",
     {
@@ -32471,8 +32498,8 @@
   {
    "args": [
     {
-     "_digest": "4f0f3044c9815353",
-     "_size": 61371
+     "_digest": "c25449710610a0ff",
+     "_size": 64793
     },
     "这张单的供应商是谁？金额多少？",
     {
@@ -33938,8 +33965,8 @@
   {
    "args": [
     {
-     "_digest": "a26cb1e97a0f99b3",
-     "_size": 41838
+     "_digest": "8ac9baf8eacd43ed",
+     "_size": 45058
     },
     "my agreements",
     {
@@ -34039,8 +34066,8 @@
   {
    "args": [
     {
-     "_digest": "ee2ff466bb5d8c6b",
-     "_size": 34569
+     "_digest": "c94e11e09be45bf5",
+     "_size": 37333
     },
     "agreements",
     {
@@ -34080,8 +34107,8 @@
   {
    "args": [
     {
-     "_digest": "dcc74504ecafad02",
-     "_size": 41790
+     "_digest": "91319ce073dddff9",
+     "_size": 45010
     },
     "agreements",
     {
@@ -34123,8 +34150,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "这个流程是怎样的？",
     {
@@ -35198,8 +35225,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "能在微信里审批吗？",
     {
@@ -37918,8 +37945,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "服务完成日期是哪天？负责人是谁？",
     {
@@ -38037,8 +38064,8 @@
   {
    "args": [
     {
-     "_digest": "03559d913180bf19",
-     "_size": 62759
+     "_digest": "4f19cfcfe6c08ddf",
+     "_size": 66181
     },
     "我现在有几条待办？",
     {
@@ -38568,8 +38595,8 @@
   {
    "args": [
     {
-     "_digest": "7707f8156afc6870",
-     "_size": 62771
+     "_digest": "5fe6ddee7d15219a",
+     "_size": 66193
     },
     "有哪些发票已经匹配了但货还没收到？",
     {
@@ -38685,8 +38712,8 @@
   {
    "args": [
     {
-     "_digest": "7707f8156afc6870",
-     "_size": 62771
+     "_digest": "5fe6ddee7d15219a",
+     "_size": 66193
     },
     "x",
     {
@@ -38810,8 +38837,8 @@
   {
    "args": [
     {
-     "_digest": "7707f8156afc6870",
-     "_size": 62771
+     "_digest": "5fe6ddee7d15219a",
+     "_size": 66193
     },
     "列出这些采购订单",
     {
@@ -38911,8 +38938,8 @@
   {
    "args": [
     {
-     "_digest": "7707f8156afc6870",
-     "_size": 62771
+     "_digest": "5fe6ddee7d15219a",
+     "_size": 66193
     },
     "x",
     {
@@ -39259,8 +39286,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "NC 订单多久同步一次？",
     {
@@ -39403,8 +39430,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "为什么不能提交这张 PA？",
     {
@@ -39475,8 +39502,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "代理人能再委托吗？",
     {
@@ -39575,8 +39602,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "同一个人连续两步都是审批人会怎样？",
     {
@@ -39687,8 +39714,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "我的仪表盘上的数字分别是什么？",
     {
@@ -39807,8 +39834,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "what is the weather",
     {
@@ -39858,8 +39885,8 @@
   {
    "args": [
     {
-     "_digest": "af60fd91c5a4e93d",
-     "_size": 62883
+     "_digest": "2203654040469da3",
+     "_size": 66305
     },
     "为什么 PO-800-2609-01 不能建收货单？",
     {
