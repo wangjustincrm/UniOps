@@ -5,7 +5,7 @@ import json
 import logging
 from types import SimpleNamespace
 
-from app.services.security_log import log_startup, switches
+from app.services.system.security_log import log_startup, switches
 from tests.test_order_payment import OPERATOR, SETTLE_INPUT, _orders, act, api  # noqa: F401 — api is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture
 

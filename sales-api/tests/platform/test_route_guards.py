@@ -42,8 +42,10 @@ def test_every_record_action_has_a_permission():
     import importlib
     import pkgutil
     registries = []
-    for m in pkgutil.iter_modules(services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
+    names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
+    assert len(names) == 66, names
+    for name in names:
+        mod = importlib.import_module(name)
         registries += [v for v in vars(mod).values() if isinstance(v, ActionRegistry)]
     assert registries, "the guard sees the registries"
     for reg in registries:

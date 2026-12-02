@@ -16,12 +16,12 @@ from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import ANY_VERSION
 from app.schemas.orders import AmendOrderIn
 from app.schemas.transfers import AmendIn
-from app.services import generated
-from app.services.generated import FileRefused
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.order_views import OrderService
-from app.services.problems import CHANGED_AFTER_940, EDI_940_TIMEOUT, EDI_943_TIMEOUT, TRANSFER_FAILED, problem
-from app.services.transfer_views import TransferService
+from app.services.outbound import generated
+from app.services.outbound.generated import FileRefused
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.orders.order_views import OrderService
+from app.services.system.problems import CHANGED_AFTER_940, EDI_940_TIMEOUT, EDI_943_TIMEOUT, TRANSFER_FAILED, problem
+from app.services.inventory.transfer_views import TransferService
 from tests.conftest import make_token
 from tests.test_order_amend import SHIP_TO, _order
 from tests.test_invoicing import OP, p6  # noqa: F401 — p6 is a fixture
@@ -313,7 +313,7 @@ def test_the_audit_list_can_be_filtered_by_every_act_that_is_kept():
     from pathlib import Path
 
     import app as package
-    from app.services.audit_logs import EntityChangeRepository
+    from app.services.system.audit_logs import EntityChangeRepository
     acts = set()
     for p in (Path(package.__path__[0]) / "services").rglob("*.py"):
         s = p.read_text()

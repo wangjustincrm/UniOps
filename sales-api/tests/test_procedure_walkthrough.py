@@ -39,11 +39,11 @@ from app.platform.query import Filter, QuerySpec
 from app.runtime import build_runtime
 from app.schemas.invoices import ConfirmIn, ReleaseIn
 from app.schemas.orders import ManualOrderIn
-from app.services.invoice_views import InvoiceService
-from app.services.order_holds import OrderActions
-from app.services.order_views import ManualOrderService, OrderRepository, OrderService
-from app.services.settings import EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, SETTINGS, SHADOW_MODE
-from app.services.shadow import mark_open_orders
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.orders.order_holds import OrderActions
+from app.services.orders.order_views import ManualOrderService, OrderRepository, OrderService
+from app.services.config.settings import EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, SETTINGS, SHADOW_MODE
+from app.services.outbound.shadow import mark_open_orders
 from tests import acting
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_invoicing import order_version

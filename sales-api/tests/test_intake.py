@@ -27,9 +27,9 @@ from app.platform.guard import GuardedGateway
 from app.platform.outbox import Outbox, OutboxWorker
 
 from app.platform.uow import UnitOfWorkFactory
-from app.services.cycle import SalesScheduler
-from app.services.intake import ConnectionSnapshot, Intake
-from app.services.problems import task_service
+from app.services.intake.cycle import SalesScheduler
+from app.services.intake.intake import ConnectionSnapshot, Intake
+from app.services.system.problems import task_service
 
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
 
@@ -236,7 +236,7 @@ async def test_ac07_a_file_that_cannot_be_stored_goes_to_the_error_folder(env, p
 
 
 async def test_ac07_the_connection_test_changes_nothing(env):
-    from app.services.connections import ConnectionService
+    from app.services.config.connections import ConnectionService
     c = await env.add_conn()
     env.fake.files.update({"/in/a.945": x12("945"), "/processed/old.945": b"x"})
     before = dict(env.fake.files)
@@ -359,7 +359,7 @@ async def test_ac46_a_run_left_running_is_closed_as_failed_by_the_next_cycle(env
 
 async def automatic_runs_on(factory):
     """Automatic runs are Off until someone turns them on."""
-    from app.services.settings import SCHEDULER_PAUSED, SETTINGS
+    from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
     async with factory(SYSTEM_ACTOR) as u:
         await SETTINGS.set(u.session, SCHEDULER_PAUSED, False)
         await u.commit()
@@ -383,7 +383,7 @@ async def test_ac47_one_unreachable_partner_does_not_stop_the_others(env):
 
 
 async def test_ac48_a_refused_login_is_reported_once_and_not_retried_until_cleared(env):
-    from app.services.connections import ConnectionService
+    from app.services.config.connections import ConnectionService
     c = await env.add_conn()
     env.fake.fail_for[(c.id, "list")] = SftpAuthFailed("login refused by sftp-test: bad password")
     cycle = make_cycle(env, c.id)

@@ -26,8 +26,8 @@ from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
 from app.scripts.import_zoho_history import History, refuse_unless_quiet
-from app.services import oplog
-from app.services.intake import ConnectionSnapshot
+from app.services.system import oplog
+from app.services.intake.intake import ConnectionSnapshot
 
 BATCH_PAGES = 20
 

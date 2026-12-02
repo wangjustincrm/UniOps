@@ -15,7 +15,7 @@ from __future__ import annotations
 from app.core.deps import uow_factory
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import script_main
-from app.services.shipments import Shipments
+from app.services.outbound.shipments import Shipments
 
 
 async def main(apply: bool, relink: bool = False) -> dict:

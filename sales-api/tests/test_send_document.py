@@ -14,12 +14,12 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.authorization import PermissionDenied
 from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.errors import BusinessError, InvalidInput, NotFound
-from app.services.document_actions import DOCUMENT_ACTIONS
-from app.services.invoice_views import InvoiceService
-from app.services.invoicing import SEND_INVOICE
-from app.services.outbound import SEND_940
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.transfers import SEND_943
+from app.services.system.document_actions import DOCUMENT_ACTIONS
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.invoicing.invoicing import SEND_INVOICE
+from app.services.outbound.outbound import SEND_940
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.inventory.transfers import SEND_943
 from tests import acting
 from tests import test_send_940 as s940
 from tests import test_send_943 as s943

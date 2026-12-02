@@ -18,7 +18,7 @@ from app.core.permissions import SALES_PERMISSION_DEFINITIONS
 from app.models.records import AuditRecord
 from app.platform.principal import ensure_active
 from app.platform.request_log import note_actor
-from app.services import security_log  # noqa: F401 — registers the refusal listener (≈ ABP SecurityLog)
+from app.services.system import security_log  # noqa: F401 — registers the refusal listener (≈ ABP SecurityLog)
 from app.platform.actors import Actor, actor_from_token
 from app.platform.audit import AuditTrail
 from app.platform.uow import SqlAlchemyUnitOfWork, UnitOfWorkFactory
@@ -89,7 +89,7 @@ async def check_permission(session: AsyncSession, actor: Actor, key: str) -> boo
 
 def _feature_on(name: str) -> bool:
     from app.core.config import settings as app_settings
-    from app.services.features import FEATURES  # late: the features module reads the settings registry
+    from app.services.config.features import FEATURES  # late: the features module reads the settings registry
     return FEATURES.effective(name, app_settings)
 
 
@@ -126,7 +126,7 @@ uow_factory = UnitOfWorkFactory(
     AsyncSessionLocal, permissions=check_permission, audit=AuditTrail(AuditRecord),
 )
 
-from app.services.customer_tree import wire as wire_customer_tree  # noqa: E402 — after the factory it wires
+from app.services.config.customer_tree import wire as wire_customer_tree  # noqa: E402 — after the factory it wires
 
 wire_customer_tree(uow_factory)  # every order written is filed under the customer and geography trees (sales37)
 

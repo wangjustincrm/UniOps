@@ -10,9 +10,9 @@ from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
 from app.platform.query import QuerySpec
 from app.schemas.transfers import AmendIn, ResolveIn
-from app.services.problems import EDI_943_REJECTED, EDI_943_TIMEOUT, TRANSFER_FAILED, problem
-from app.services.stock import StockItemService, sync
-from app.services.transfer_views import TransferService
+from app.services.system.problems import EDI_943_REJECTED, EDI_943_TIMEOUT, TRANSFER_FAILED, problem
+from app.services.inventory.stock import StockItemService, sync
+from app.services.inventory.transfer_views import TransferService
 from tests.domain.test_transfers_edi import real_944
 from tests.test_orders import OP, env  # noqa: F401 — a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture

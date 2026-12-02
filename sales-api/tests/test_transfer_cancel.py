@@ -10,8 +10,8 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
-from app.services.transfer_actions import TRANSFER_ACTIONS
-from app.services.transfers import SEND_943
+from app.services.inventory.transfer_actions import TRANSFER_ACTIONS
+from app.services.inventory.transfers import SEND_943
 from tests import acting
 from tests.sending import crash, rows, says, way_out
 from tests.test_lock_order import meets, queued_943, state

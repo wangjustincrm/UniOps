@@ -19,7 +19,7 @@ import sqlalchemy as sa
 
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
+from app.services.system import oplog
 
 STEP = "cutover"
 SEQUENCES = {"order": "sales_order_number_seq", "control": "sales_x12_control_seq", "transfer": "sales_transfer_number_seq"}

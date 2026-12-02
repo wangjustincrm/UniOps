@@ -7,7 +7,7 @@ from app.platform.clock import FixedClock, use_clock
 from app.platform.errors import InvalidInput
 from app.platform.query import Filter, QuerySpec
 from app.platform.relative_dates import RELATIVE, period
-from app.services.order_views import OrderService
+from app.services.orders.order_views import OrderService
 from tests.test_list_resources import LISTS
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_orders_api import NOBODY, READER, api  # noqa: F401 — api is a fixture

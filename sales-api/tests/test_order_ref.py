@@ -15,9 +15,9 @@ from app.models.config import Partner
 from app.platform.actors import SYSTEM_ACTOR
 from app.schemas.invoices import InvoiceEdit
 from app.schemas.orders import AddressIn, ManualLineIn, ManualOrderIn
-from app.services.invoice_views import InvoiceService
-from app.services.order_views import ManualOrderService, OrderRepository
-from app.services.problems import partners_without_abbreviation
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.orders.order_views import ManualOrderService, OrderRepository
+from app.services.system.problems import partners_without_abbreviation
 from tests.test_invoicing import OP, confirm, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env, po, run_850, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
@@ -75,7 +75,7 @@ async def test_a_partner_without_abbreviation_reviews_its_orders_and_raises_one_
     [t] = await env.q("SELECT title, is_completed FROM tasks WHERE type = 'sales_partner_no_abbrev'")
     assert t["title"] == "Partner SOB needs an abbreviation" and not t["is_completed"]
     from app.schemas.partners import PartnerUpdate
-    from app.services.partners import PartnerService
+    from app.services.config.partners import PartnerService
     async with env.factory(OP) as u:
         p = (await u.session.execute(sa.select(Partner).where(Partner.code == "SOB"))).scalar_one()
         await PartnerService(u).update(p.id, PartnerUpdate(abbrev="sob"), p.version)
@@ -137,7 +137,7 @@ async def test_the_partner_abbreviation_is_required_and_unique(env):  # noqa: F8
         PartnerCreate(**base)
     with pytest.raises(ValidationError):
         PartnerCreate(**base, abbrev="L-C")  # letters and digits only
-    from app.services.partners import PartnerService
+    from app.services.config.partners import PartnerService
     async with env.factory(OP) as u:
         try:
             await PartnerService(u).create(PartnerCreate(**base, abbrev="lbl"))  # LBL's, in another case

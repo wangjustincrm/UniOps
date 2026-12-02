@@ -19,20 +19,20 @@ from app.models.documents import Run
 from app.models.records import OutboxRecord
 from app.platform.jobs import Background
 from app.platform.outbox import Outbox, OutboxWorker
-from app.services.outbound import FULFILL_AT_997, SEND_940, Outbound940
-from app.services import oplog
-from app.services.cycle import SalesScheduler
-from app.services.edi_intake import EdiIntake
-from app.services.intake import Intake
-from app.services.shadow import ShadowRun
-from app.services.invoicing import INTERNAL_COPY, SEND_INVOICE, Invoicing
-from app.services.transfers import SEND_943, Transfers
-from app.services.shipments import CLOSE, CLOSE_AT_997, FULFILL, Shipments
-from app.services.shopify_intake import ShopifyIntake
-from app.services.gateway_intake import AuthorizeNetIntake
-from app.services.paypal_intake import PayPalIntake
-from app.services.notifications import NOTIFY_EMAIL, email_kind
-from app.services.problems import hook_failed, task_service
+from app.services.outbound.outbound import FULFILL_AT_997, SEND_940, Outbound940
+from app.services.system import oplog
+from app.services.intake.cycle import SalesScheduler
+from app.services.intake.edi_intake import EdiIntake
+from app.services.intake.intake import Intake
+from app.services.outbound.shadow import ShadowRun
+from app.services.invoicing.invoicing import INTERNAL_COPY, SEND_INVOICE, Invoicing
+from app.services.inventory.transfers import SEND_943, Transfers
+from app.services.outbound.shipments import CLOSE, CLOSE_AT_997, FULFILL, Shipments
+from app.services.intake.shopify_intake import ShopifyIntake
+from app.services.intake.gateway_intake import AuthorizeNetIntake
+from app.services.intake.paypal_intake import PayPalIntake
+from app.services.config.notifications import NOTIFY_EMAIL, email_kind
+from app.services.system.problems import hook_failed, task_service
 
 
 @dataclass
@@ -119,6 +119,6 @@ def get_runtime() -> Runtime:
         from app.core.deps import uow_factory
         # The switches as features (services/features.py): the guards read their effective value (env is the ceiling).
         from app.platform.features import FeatureSettingsView
-        from app.services.features import FEATURES
+        from app.services.config.features import FEATURES
         _runtime = build_runtime(FeatureSettingsView(settings, FEATURES), uow_factory)
     return _runtime

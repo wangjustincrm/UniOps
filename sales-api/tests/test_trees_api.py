@@ -12,7 +12,7 @@ from app.models.customers import CustomerNode, Place
 from app.models.orders import Order
 from app.models.records import AuditRecord
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.customer_tree import seed, wire
+from app.services.config.customer_tree import seed, wire
 from tests.conftest import make_token
 from tests.test_orders import env  # noqa: F401 — a fixture
 from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture

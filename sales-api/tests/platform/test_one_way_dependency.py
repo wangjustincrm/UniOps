@@ -71,7 +71,7 @@ def test_checker_catches_absolute_and_relative_business_imports():
     assert business_imports("from . import errors", "app.platform.x") == []
     assert business_imports("from app.platform.errors import BusinessError", "app.platform.x") == []
     assert business_imports("import sqlalchemy", "app.platform.x") == []
-    for layer in ("app.integrations.x12", "app.integrations", "app.domain.status", "app.services.orders",
+    for layer in ("app.integrations.x12", "app.integrations", "app.domain.status", "app.services.orders.orders",
                   "app.api.v1.health", "app.core.config", "app.db.session", "app.models"):
         assert business_imports(f"import {layer}", "app.platform.x") == [layer], layer
     assert business_imports("from ..integrations import sftp", "app.platform.x") == ["app.integrations"]
@@ -86,7 +86,7 @@ def test_integrations_import_only_platform_and_themselves():
 
 def test_integration_checker_flags_upper_layers_and_allows_platform():
     m = "app.integrations.sftp"
-    assert integration_violations("from app.services.orders import X", m) == ["app.services.orders"]
+    assert integration_violations("from app.services.orders.orders import X", m) == ["app.services.orders.orders"]
     assert integration_violations("import app.api.v1.health", m) == ["app.api.v1.health"]
     assert integration_violations("from app.domain import status", m) == ["app.domain"]
     assert integration_violations("from ..domain import status", m) == ["app.domain"]

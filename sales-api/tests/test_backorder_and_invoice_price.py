@@ -17,7 +17,7 @@ from app.models.orders import Order, OrderLine
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.query import Filter, QuerySpec, SortKey
 from app.schemas.orders import InvoicePricesIn
-from app.services.order_views import OrderRepository, OrderService
+from app.services.orders.order_views import OrderRepository, OrderService
 from tests.test_invoicing import OP, confirm, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
@@ -129,8 +129,8 @@ async def test_the_internal_number_is_searched_exactly(p6):  # noqa: F811
 
 
 async def test_the_internal_number_is_beside_the_ref_on_invoices_lots_and_in_task_text(p6):  # noqa: F811
-    from app.services.invoice_views import InvoiceRepository
-    from app.services.lots import LotRepository
+    from app.services.invoicing.invoice_views import InvoiceRepository
+    from app.services.inventory.lots import LotRepository
     o = await shipped_850(p6, qty=10, shipped=54)
     [t] = await tasks(p6, "short_shipment")
     assert f"Order {o.source_reference} (internal no. {o.order_number})" in t  # both, in the task's text

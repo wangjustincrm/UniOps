@@ -12,7 +12,7 @@ from app.models.orders import Order, OrderLine
 from app.models.shipments import Shipment
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.start_orders_from import Refused, lowest_number, run
-from app.services.settings import SETTINGS, SHADOW_MODE
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 from tests.test_orders import env  # noqa: F401 — a fixture
 
 START = date(2026, 11, 4)

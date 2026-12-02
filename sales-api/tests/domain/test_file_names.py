@@ -1,7 +1,7 @@
 """One name for every PDF of an order (user 2026-11-26), as the EDI files: <Doc>-<partner abbrev>-<order number>-<PO>.pdf."""
 from types import SimpleNamespace
 
-from app.services.print_docs import INVOICE, PACKING_LIST, PO, doc_name
+from app.services.invoicing.print_docs import INVOICE, PACKING_LIST, PO, doc_name
 
 
 def order(number, po, partner="X"):

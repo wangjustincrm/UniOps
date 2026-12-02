@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from app.core.deps import get_uow
 from app.platform.routes import Router
 from app.platform.tree_api import tree_router
-from app.services.trees import CustomerGroupService, OrderFiling, PlaceService
+from app.services.config.trees import CustomerGroupService, OrderFiling, PlaceService
 
 UoW = Annotated[Any, Depends(get_uow)]
 

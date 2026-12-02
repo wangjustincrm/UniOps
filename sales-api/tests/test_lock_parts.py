@@ -149,7 +149,7 @@ async def test_the_shadow_rows_links(p5, which):  # noqa: F811
 
 async def test_the_picked_pallets_script(env, monkeypatch):  # noqa: F811
     from tests.test_stock_counts import SUMMARY
-    from app.services.stock_counts import StockCountService
+    from app.services.inventory.stock_counts import StockCountService
     async with env.factory(OP) as u:
         c = await StockCountService(u).create(name="i.csv", data=SUMMARY.encode(), counted_at=datetime.now(timezone.utc) - timedelta(hours=1), note=None)
         await u.commit()
@@ -214,7 +214,7 @@ async def test_the_radiant_shipments_script_links_a_945(p5):  # noqa: F811
 
 async def test_an_item_s_units_and_its_lock(env):  # noqa: F811
     from app.schemas.items import ItemUpdate
-    from app.services.items import ItemService
+    from app.services.inventory.items import ItemService
     from app.models.config import ItemUnit
     [item] = await ids_of(env.q, "sales_items", item_code="CF0092")
     parts = await ids_of(env.q, "sales_item_units", item_code="CF0092")

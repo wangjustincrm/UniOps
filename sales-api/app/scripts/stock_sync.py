@@ -8,8 +8,8 @@ from __future__ import annotations
 from app.core.deps import uow_factory
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
-from app.services.stock import sync
+from app.services.system import oplog
+from app.services.inventory.stock import sync
 
 
 async def main(args: ScriptArgs) -> dict:

@@ -169,7 +169,7 @@ async def test_a_post_answers_with_the_same_next_step_as_a_get(api):  # noqa: F8
 
 
 def test_a_read_that_never_learned_whether_runs_happen_shows_no_step():
-    from app.services.order_views import OrderService
+    from app.services.orders.order_views import OrderService
     assert OrderService._runs_on is None  # the class default: a path that forgets shows nothing, never a false promise
 
 
@@ -204,7 +204,7 @@ async def test_the_order_says_when_its_delay_starts_and_sql_agrees(api):  # noqa
     from app.models.config import Partner
     from app.models.orders import Order
     from app.platform.actors import SYSTEM_ACTOR
-    from app.services.order_status_sql import DELAY_START_SQL
+    from app.services.orders.order_status_sql import DELAY_START_SQL
     from tests.test_orders import shopify_order
     api.env.shop.orders = [shopify_order(1, 9301)]
     await api.env.pull()

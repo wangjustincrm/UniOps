@@ -317,7 +317,7 @@ async def test_the_database_refuses_a_code_differing_only_in_case(http, db_engin
     from sqlalchemy.exc import IntegrityError
 
     from app.domain.partners import check_partner
-    from app.services.partners import PartnerService
+    from app.services.config.partners import PartnerService
 
     async def no_lookup(self, data):  # the service's own uniqueness check, skipped
         check_partner(data.model_dump())

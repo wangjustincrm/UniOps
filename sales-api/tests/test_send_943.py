@@ -14,9 +14,9 @@ from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import Stale
 from app.platform.errors import InvalidInput
 from app.platform.outbox import AcceptedThenFailed
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.transfer_actions import TRANSFER_ACTIONS
-from app.services.transfers import SEND_943
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.inventory.transfer_actions import TRANSFER_ACTIONS
+from app.services.inventory.transfers import SEND_943
 from tests import acting
 from tests.sending import STATE_IDS, STATES, crash, put_row, rows, said, says, twice, way_out
 from tests.test_orders import OP, env  # noqa: F401 — a fixture

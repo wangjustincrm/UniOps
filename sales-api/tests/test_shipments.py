@@ -18,9 +18,9 @@ from app.models.records import OutboxRecord
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
 from app.platform.outbox import Outbox, OutboxWorker
-from app.services.outbound import FULFILL_AT_997, SEND_940
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.shipments import CLOSE, CLOSE_AT_997, FULFILL, Shipments
+from app.services.outbound.outbound import FULFILL_AT_997, SEND_940
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.outbound.shipments import CLOSE, CLOSE_AT_997, FULFILL, Shipments
 from tests.test_orders import T0, env, po, run_850  # noqa: F401 — env is a fixture (p4_edi needs it)
 from tests.test_outbound import a_paid_order, ack997, sent_order, status, store_997
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
@@ -348,7 +348,7 @@ async def test_archiving_at_the_997_without_the_scope_is_a_task_that_opens_the_o
     [t] = await tasks(p5, "shopify_write")
     assert "write_orders" in t and "Fulfil in Shopify now" in t
     [k] = await p5.q("SELECT document_number k FROM tasks WHERE type = 'sales_shopify_write'")
-    from app.services.inbox import InboxService
+    from app.services.intake.inbox import InboxService
     async with p5.factory(SYSTEM_ACTOR) as u:
         target = await InboxService.resolve.__wrapped__(InboxService(u), k["k"])
     assert (target.page, target.id) == ("/orders", o.id)
@@ -472,7 +472,7 @@ async def test_a_store_with_write_off_skips_the_shopify_write_and_the_order_goes
 @pytest.mark.parametrize("before", [F.ARCHIVE_SUPPRESSED, F.PENDING, F.REVIEW, F.REJECTED_940, F.FAILED_940])
 async def test_a_945_ships_an_order_no_940_of_ours_went_for_and_says_so(p5, before):
     """User 2026-11-09 (9567): archived in Shopify, Zoho's 940 went, the 945 came back → Shipped, not stuck."""
-    from app.services.problems import EDI_940_FAILED, EDI_940_REJECTED, ORDER_ARCHIVED, ORDER_REVIEW, problem
+    from app.services.system.problems import EDI_940_FAILED, EDI_940_REJECTED, ORDER_ARCHIVED, ORDER_REVIEW, problem
     o = await a_paid_order(p5.edi, number=9567)
     event = {F.ARCHIVE_SUPPRESSED: ORDER_ARCHIVED, F.REVIEW: ORDER_REVIEW, F.REJECTED_940: EDI_940_REJECTED,
              F.FAILED_940: EDI_940_FAILED}.get(before)

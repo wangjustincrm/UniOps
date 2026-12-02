@@ -7,7 +7,7 @@ from datetime import timedelta
 from app.models.documents import Document
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.query import QuerySpec
-from app.services.operations import DocumentService
+from app.services.system.operations import DocumentService
 from tests.test_orders import OP, T0, env, po, run_850, shopify_order  # noqa: F401 — env is a fixture
 
 
@@ -57,7 +57,7 @@ async def test_a_shopify_page_links_the_orders_on_it_that_did_not_change(env):
 async def test_the_channel_views_split_open_orders_by_where_they_came_from(env):
     """Open Shopify and Open retailers (user 2026-11-09): the same Open rule, one channel each."""
     from app.platform.query import Filter, SortKey
-    from app.services.order_views import OrderRepository, OrderService
+    from app.services.orders.order_views import OrderRepository, OrderService
     env.shop.orders = [shopify_order(1, 9301)]
     await env.pull()
     await run_850(env, {"PurchaseOrder": [po("LBL", "PO-R", [{"Line": 1, "BuyerPart": "X", "Quantity": 1, "UOM": "CA"}])]})

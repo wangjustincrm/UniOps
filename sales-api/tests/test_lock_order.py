@@ -13,8 +13,8 @@ from app.models.orders import Order
 from app.models.transfers import Transfer
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
-from app.services.outbound import SEND_940
-from app.services.transfers import SEND_943
+from app.services.outbound.outbound import SEND_940
+from app.services.inventory.transfers import SEND_943
 from tests import acting
 from tests.sending import rows, says
 from tests.test_orders import OP, env  # noqa: F401 — a fixture

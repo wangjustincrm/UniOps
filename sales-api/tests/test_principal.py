@@ -10,8 +10,8 @@ from app.integrations.epms_users import shared_users_table
 from app.platform.principal import (
     ACTIVE, INACTIVE, AllPrincipalsActive, CachedPrincipalStatus, _listeners, ensure_active, on_inactive, use_principal_status,
 )
-from app.services.principals import UsersTablePrincipalStatus
-from app.services.security_log import inactive_listener
+from app.services.system.principals import UsersTablePrincipalStatus
+from app.services.system.security_log import inactive_listener
 from tests.conftest import make_token
 from tests.test_order_payment import GRANTS, api  # noqa: F401 — api is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture

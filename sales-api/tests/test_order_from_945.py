@@ -18,8 +18,8 @@ from app.models.shipments import Shipment
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import BusinessError, InvalidInput
 from app.scripts.orders_from_945 import run
-from app.services.order_from_945 import OrderFrom945
-from app.services.settings import SETTINGS, SHADOW_MODE
+from app.services.orders.order_from_945 import OrderFrom945
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 from tests.test_invoicing import confirm, inv_status, p6  # noqa: F401 — p6 is a fixture
 from tests.test_orders import OP, T0, env, po, run_850  # noqa: F401 — env is a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
@@ -236,7 +236,7 @@ async def test_shadow_compare_sees_the_order_and_no_sales_only_row(p5):  # noqa:
         order = await OrderFrom945(u).create((await u.session.execute(sa.select(Shipment.id))).scalar_one(), "WMT")
         await u.commit()
     assert order.source_type == FROM_945
-    from app.services.shadow import ShadowRun
+    from app.services.outbound.shadow import ShadowRun
     run_ = ShadowRun.__new__(ShadowRun)
     run_.clock = lambda: T0.replace(year=2030)
     async with p5.factory(SYSTEM_ACTOR) as u:

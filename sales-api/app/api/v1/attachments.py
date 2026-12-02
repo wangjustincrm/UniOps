@@ -8,7 +8,7 @@ from app.core.deps import get_uow
 from app.platform.files import read_upload
 from app.platform.routes import Router
 from app.schemas.records import AttachmentRead, RemoveAttachmentIn
-from app.services.record_files import Attachments, kind_of
+from app.services.system.record_files import Attachments, kind_of
 
 UoW = Annotated[Any, Depends(get_uow)]
 

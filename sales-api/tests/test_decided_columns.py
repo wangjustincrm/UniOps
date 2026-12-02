@@ -7,9 +7,9 @@ from app.models.config import Item, ItemUnit, Warehouse
 from app.models.records import TASK_WRITTEN, NotificationRecord, OutboxRecord
 from app.models.transfers import Transfer
 from app.platform.query import Filter, QuerySpec, SortKey
-from app.services.items import ItemRepository, ItemService
-from app.services.notifications import NotificationRepository, NotificationService
-from app.services.transfer_views import TransferRepository, TransferService
+from app.services.inventory.items import ItemRepository, ItemService
+from app.services.config.notifications import NotificationRepository, NotificationService
+from app.services.inventory.transfer_views import TransferRepository, TransferService
 
 
 def meta(repo, svc, name):

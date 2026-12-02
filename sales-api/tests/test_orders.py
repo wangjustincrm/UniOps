@@ -28,11 +28,11 @@ from app.models.records import AuditRecord
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.audit import AuditTrail
 from app.platform.uow import UnitOfWorkFactory
-from app.services.edi_intake import EdiIntake
-from app.services.intake import ConnectionSnapshot
-from app.services.order_views import ManualOrderService, OrderService
-from app.services.problems import task_service
-from app.services.shopify_intake import ShopifyIntake
+from app.services.intake.edi_intake import EdiIntake
+from app.services.intake.intake import ConnectionSnapshot
+from app.services.orders.order_views import ManualOrderService, OrderService
+from app.services.system.problems import task_service
+from app.services.intake.shopify_intake import ShopifyIntake
 
 T0 = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
 OP = SimpleNamespace(user_id=uuid.uuid4(), name="Op", role="sales_operator", is_system=False)

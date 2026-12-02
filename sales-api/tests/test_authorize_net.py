@@ -21,10 +21,10 @@ from app.models.config import Connection
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import InvalidInput
 from app.platform.query import QuerySpec, parse_filter
-from app.services.gateway_intake import AuthorizeNetIntake, batch_totals
-from app.services.intake import ConnectionSnapshot
-from app.services.payment_list import PaymentRowRepository
-from app.services.settlement_list import SettlementRowRepository, SettlementRowService
+from app.services.intake.gateway_intake import AuthorizeNetIntake, batch_totals
+from app.services.intake.intake import ConnectionSnapshot
+from app.services.payments.payment_list import PaymentRowRepository
+from app.services.payments.settlement_list import SettlementRowRepository, SettlementRowService
 from tests.test_orders import OP, T0, env, shopify_order  # noqa: F401 — env is a fixture
 
 KEY = "s3cretTransactionKey"
@@ -288,7 +288,7 @@ async def test_a_pass_reads_batches_matches_payments_and_feeds_both_lists(env): 
 
     # an order's payments name their gateway transaction and settlement — by the gateway's own key only (item 41):
     # TRANSACTION_ID, SHOPIFY_PAYMENT_ID, ORDER_NUMBER; the probable (AMOUNT_TIME) refund names neither.
-    from app.services.order_views import OrderService
+    from app.services.orders.order_views import OrderService
     sid = {x["external_id"]: x["id"] for x in await env.q("SELECT id, external_id FROM sales_gateway_settlements")}
     named = {}
     async with env.factory(OP) as u:
@@ -445,7 +445,7 @@ async def test_a_start_older_than_authorize_net_keeps_is_moved_up_to_jan_1_two_y
 
 
 async def test_a_first_history_read_drains_its_details_in_one_pass_within_the_budget(env, monkeypatch):  # noqa: F811
-    import app.services.gateway_intake as gi
+    import app.services.intake.gateway_intake as gi
     monkeypatch.setattr(gi, "DETAILS_PER_PASS", 2)
     txs = [gtx(str(80000 + i), "settledSuccessfully", 10.0 + i, "2026-10-01T15:00:00Z") for i in range(5)]
     anet = FakeAuthorizeNet()
@@ -550,8 +550,8 @@ def _row(i, cur, net, issue=None):
 
 
 def test_the_report_in_two_currencies_has_a_box_per_currency_and_no_single_total():
-    from app.services.pdf_layout import Company
-    from app.services.print_docs import settlements_report_pdf_from
+    from app.services.invoicing.pdf_layout import Company
+    from app.services.invoicing.print_docs import settlements_report_pdf_from
     from tests.test_order_ref import pdf_text
     rows = [_row(0, "CAD", "100.00"), _row(1, "USD", "40.00"), _row(2, "CAD", "50.00", issue="Differs from Shopify")]
     t = pdf_text(settlements_report_pdf_from(rows, company=Company("Co", []), period="October 2026", truncated=False)).decode("latin-1")
@@ -564,7 +564,7 @@ def test_the_report_in_two_currencies_has_a_box_per_currency_and_no_single_total
 
 
 async def test_the_report_stops_at_its_limit_and_says_so(env, monkeypatch):  # noqa: F811
-    import app.services.settlement_list as sl
+    import app.services.payments.settlement_list as sl
     from tests.test_order_ref import pdf_text
     monkeypatch.setattr(sl, "REPORT_MAX", 2)
     anet = FakeAuthorizeNet()

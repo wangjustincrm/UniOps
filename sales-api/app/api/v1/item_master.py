@@ -2,9 +2,9 @@
 checked by the services."""
 from app.core.deps import get_uow
 from app.platform.crud_router import resource_router
-from app.services.items import DcRoutingService, ItemService, PartnerCodeService
-from app.services.carriers import CarrierService
-from app.services.warehouses import WarehouseService
+from app.services.inventory.items import DcRoutingService, ItemService, PartnerCodeService
+from app.services.config.carriers import CarrierService
+from app.services.inventory.warehouses import WarehouseService
 
 items = resource_router(ItemService, uow=get_uow)
 partner_codes = resource_router(PartnerCodeService, uow=get_uow)

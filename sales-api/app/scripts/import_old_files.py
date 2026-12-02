@@ -34,7 +34,7 @@ from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
 from app.scripts.import_zoho_history import TOR, ZOHO, History, refuse_unless_quiet
-from app.services import oplog
+from app.services.system import oplog
 
 US = ("CRM", "CAN")  # our ISA06 / GS02 starts so (Canada Royal Milk)
 WHO = "Old system history"

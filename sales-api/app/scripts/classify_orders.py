@@ -18,8 +18,8 @@ from app.models.customers import Customer, CustomerNode, Place
 from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
-from app.services.customer_tree import file_order
+from app.services.system import oplog
+from app.services.config.customer_tree import file_order
 
 BATCH = 500
 

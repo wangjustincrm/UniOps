@@ -19,7 +19,7 @@ from app.models.records import AuditRecord
 from app.platform.audit import AuditTrail
 from app.platform.uow import UnitOfWorkFactory
 from app.runtime import build_runtime, get_runtime
-from app.services.connections import ConnectionService
+from app.services.config.connections import ConnectionService
 from tests.conftest import make_token
 from tests.test_intake import Fake, x12
 

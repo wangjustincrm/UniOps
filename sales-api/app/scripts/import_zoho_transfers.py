@@ -36,7 +36,7 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.scripts import import_old_transfers
 from app.scripts.base import ScriptArgs, script_main
 from app.scripts.import_zoho_history import TOR, ZOHO, History, envelope_time, file_time, refuse_unless_quiet
-from app.services import oplog
+from app.services.system import oplog
 
 OLD = import_old_transfers.OLD
 

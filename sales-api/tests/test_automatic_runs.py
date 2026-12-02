@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from app.core.config import settings
 from app.models.config import Connection
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.health import Health
-from app.services.settings import SCHEDULER_PAUSED, SETTINGS
+from app.services.system.health import Health
+from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
 from tests.test_intake import automatic_runs_on, env, make_scheduler, x12  # noqa: F401 — env is a fixture
 from tests.test_operations_api import C, OP, READER, make_conn
 from tests.test_operations_api import api as ops_api  # noqa: F401 — a fixture
@@ -129,7 +129,7 @@ async def test_health_the_three_states_and_overdue_only_while_on(http):
 
 async def test_the_list_says_overdue_only_while_on(http, monkeypatch):
     from types import SimpleNamespace
-    from app.services.connections import ConnectionService
+    from app.services.config.connections import ConnectionService
     c = await make_conn(http)
     async with http.runtime.uow_factory(SYSTEM_ACTOR) as u:
         await u.session.execute(sa.update(Connection.__table__).values(next_run_at=datetime.now(UTC) - timedelta(minutes=30)))

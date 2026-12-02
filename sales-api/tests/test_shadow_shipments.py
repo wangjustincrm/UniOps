@@ -10,8 +10,8 @@ from app.domain.carriers import tracking_url
 from app.domain.status import Fulfillment as F
 from app.models.shipments import ShipmentRow
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.order_views import OrderService
-from app.services.settings import SETTINGS, SHADOW_MODE
+from app.services.orders.order_views import OrderService
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 from tests.test_orders import OP, env  # noqa: F401 — a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
 from tests.test_outbound import sent_order, status

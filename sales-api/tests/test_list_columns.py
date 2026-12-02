@@ -9,11 +9,11 @@ from decimal import Decimal
 import pytest
 
 from app.platform.repository import Repository
-from app.services.order_views import OrderService
-from app.services.payment_list import PaymentRowService
-from app.services.settlement_list import SettlementRowService
-from app.services.stock import StockItemService, StockLotService, StockMoveService
-from app.services.views import LISTS
+from app.services.orders.order_views import OrderService
+from app.services.payments.payment_list import PaymentRowService
+from app.services.payments.settlement_list import SettlementRowService
+from app.services.inventory.stock import StockItemService, StockLotService, StockMoveService
+from app.services.config.views import LISTS
 from app.platform.query import QuerySpec
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 
@@ -76,8 +76,8 @@ async def test_the_csv_follows_the_view_columns_labels_currency_and_refuses_what
 
 
 def test_amounts_are_totalled_unless_repeated_per_row():
-    from app.services.order_views import OrderRepository
-    from app.services.payment_list import PaymentRowRepository
+    from app.services.orders.order_views import OrderRepository
+    from app.services.payments.payment_list import PaymentRowRepository
     assert {"subtotal", "tax", "shipping", "discount", "total_amount"} <= set(OrderRepository.totalled)
     assert set(PaymentRowRepository.totalled) == {"sales_amount", "refund_amount", "net_amount", "gateway_fee", "net_after_fee"}  # order values repeat per payment
     assert all(f in r.sortable for r in (OrderRepository, PaymentRowRepository) for f in r.totalled)

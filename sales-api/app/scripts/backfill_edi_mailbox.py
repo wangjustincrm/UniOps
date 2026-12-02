@@ -18,7 +18,7 @@ from app.models.documents import Document, DocumentLink
 from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
+from app.services.system import oplog
 
 
 async def main(args: ScriptArgs) -> dict:

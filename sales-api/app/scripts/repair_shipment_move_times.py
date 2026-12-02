@@ -16,8 +16,8 @@ from app.models.shipments import Shipment, ShipmentRow
 from app.models.stock import StockMove
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
-from app.services.stock import ship_moment, sync
+from app.services.system import oplog
+from app.services.inventory.stock import ship_moment, sync
 
 
 async def main(args: ScriptArgs) -> dict:

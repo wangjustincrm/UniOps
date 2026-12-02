@@ -14,7 +14,7 @@ import app.services as services
 from app.main import app
 from app.platform.authorization import PermissionDenied
 from app.platform.services import CrudService, ReadOnlyService
-from app.services.shadow import ShadowMatchService
+from app.services.outbound.shadow import ShadowMatchService
 
 PREFIX = "/api/v1"
 APP = pathlib.Path(__file__).resolve().parents[1] / "app"
@@ -24,8 +24,10 @@ NOT_MOUNTED = {ShadowMatchService: "the shadow comparison: read through the save
 
 def lists():
     out = set()
-    for m in pkgutil.iter_modules(services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
+    names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
+    assert len(names) == 66, names
+    for name in names:
+        mod = importlib.import_module(name)
         out |= {c for _, c in inspect.getmembers(mod, inspect.isclass)
                 if c.__module__ == mod.__name__ and issubclass(c, ReadOnlyService) and hasattr(c, "repo_cls")}
     return sorted(out, key=lambda c: c.__name__)
@@ -135,7 +137,7 @@ def test_no_service_calls_round_its_check():
 
 def test_a_record_s_attachments_are_declared_by_its_list_and_by_nothing_else():
     """Both ways: every kind the attachment routes serve is a list's, and every list that declares one is served."""
-    from app.services.record_files import RECORDS
+    from app.services.system.record_files import RECORDS
     on = {c: c.resolved().attachments for c in LISTS if c.resolved().attachments is not None}
     assert {k.entity_type: k for k in on.values()} == RECORDS and len(on) == len(RECORDS)
     for c, k in on.items():
@@ -147,7 +149,7 @@ def test_a_record_s_attachments_are_declared_by_its_list_and_by_nothing_else():
 
 def test_a_record_s_activity_is_declared_by_its_list_and_by_nothing_else():
     """Both ways, and apart from attachments: an invoice has an Activity and no attachments (user 2026-11-24)."""
-    from app.services.record_files import RECORDS, TIMELINES
+    from app.services.system.record_files import RECORDS, TIMELINES
     on = {c: c.resolved().timeline for c in LISTS if c.resolved().timeline is not None}
     assert sorted(map(id, on.values())) == sorted(map(id, TIMELINES.values()))
     for c, k in on.items():

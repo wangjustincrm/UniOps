@@ -35,7 +35,7 @@ def test_display_only_is_true_and_has_a_reason(svc):
 
 def test_the_guard_catches_a_bare_field(monkeypatch):
     """The Invoices PO as it was: in the rows, neither sortable nor filterable, not declared — flagged."""
-    from app.services.invoice_views import InvoiceRepository, InvoiceService
+    from app.services.invoicing.invoice_views import InvoiceRepository, InvoiceService
     monkeypatch.setattr(InvoiceRepository, "sortable", {k: v for k, v in InvoiceRepository.sortable.items() if k != "po"})
     monkeypatch.setattr(InvoiceRepository, "filterable", {k: v for k, v in InvoiceRepository.filterable.items() if k != "po"})
     with pytest.raises(AssertionError, match="'po'"):

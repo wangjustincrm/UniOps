@@ -5,17 +5,17 @@ Run from the repository root (any time a list's fields or views change):
 """
 import json, logging
 logging.disable(logging.CRITICAL)
-from app.services.payment_list import PaymentRowService
-from app.services.stock import StockItemService, StockLotService
-from app.services.order_views import OrderService
-from app.services.lots import LotService, ShippedService
-from app.services.invoice_views import InvoiceService
-from app.services.transfer_views import TransferService
-from app.services.stock import StockMoveService
-from app.services.items import PartnerCodeService
-from app.services.items import ItemService
-from app.services.notifications import NotificationService
-from app.services.customers import CustomerService
+from app.services.payments.payment_list import PaymentRowService
+from app.services.inventory.stock import StockItemService, StockLotService
+from app.services.orders.order_views import OrderService
+from app.services.inventory.lots import LotService, ShippedService
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.inventory.transfer_views import TransferService
+from app.services.inventory.stock import StockMoveService
+from app.services.inventory.items import PartnerCodeService
+from app.services.inventory.items import ItemService
+from app.services.config.notifications import NotificationService
+from app.services.config.customers import CustomerService
 from app.domain.status_help import payload as status_help
 from app.platform.relative_dates import as_meta as relative_dates
 out = {}

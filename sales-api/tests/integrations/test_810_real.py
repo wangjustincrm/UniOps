@@ -14,8 +14,8 @@ from app.integrations.sftp import AsyncsshSftp
 from app.models.config import Connection
 from app.platform.actors import SYSTEM_ACTOR
 from app.schemas.invoices import ConfirmIn
-from app.services.invoice_views import InvoiceService
-from app.services.settings import INVOICE_CONNECTION_ID, SETTINGS
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.config.settings import INVOICE_CONNECTION_ID, SETTINGS
 from tests.test_invoicing import order_version  # noqa: E402
 from tests.test_invoicing import inv_status, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import OP, env  # noqa: F401

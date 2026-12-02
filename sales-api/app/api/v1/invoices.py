@@ -13,7 +13,7 @@ from app.runtime import Runtime, get_runtime
 from app.schemas.invoices import (
     ConfirmIn, InvoiceDetail, InvoiceEdit, ReleaseIn, ReturnIn,
 )
-from app.services.invoice_views import InvoiceService
+from app.services.invoicing.invoice_views import InvoiceService
 
 UoW = Annotated[Any, Depends(get_uow)]
 Rt = Annotated[Runtime, Depends(get_runtime)]

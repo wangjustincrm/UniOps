@@ -60,15 +60,15 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
 from app.platform.outbox import CANCELLED, FAILED, PENDING
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
-from app.services.edi_intake import EdiIntake
-from app.services.invoicing import Invoicing
-from app.services.orders import OrderSync
-from app.services.outbound import Outbound940
-from app.services.settings import EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, SCHEDULER_PAUSED, SETTINGS, SHADOW_MODE
+from app.services.system import oplog
+from app.services.intake.edi_intake import EdiIntake
+from app.services.invoicing.invoicing import Invoicing
+from app.services.orders.orders import OrderSync
+from app.services.outbound.outbound import Outbound940
+from app.services.config.settings import EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, SCHEDULER_PAUSED, SETTINGS, SHADOW_MODE
 from app.models.shipments import Shipment
-from app.services.shipments import Shipments
-from app.services.transfers import Transfers
+from app.services.outbound.shipments import Shipments
+from app.services.inventory.transfers import Transfers
 
 STEP = "zoho history"
 ZOHO = "ZOHO_MIGRATION"

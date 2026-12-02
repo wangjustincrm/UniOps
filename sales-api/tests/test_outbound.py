@@ -27,9 +27,9 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
 from app.platform.outbox import Outbox, OutboxWorker
-from app.services.order_views import OrderService
-from app.services.outbound import SEND_940, Outbound940, eligible_clause
-from app.services.settings import EDI_CONNECTION_ID, SETTINGS
+from app.services.orders.order_views import OrderService
+from app.services.outbound.outbound import SEND_940, Outbound940, eligible_clause
+from app.services.config.settings import EDI_CONNECTION_ID, SETTINGS
 from tests import acting
 from tests.test_orders import OP, T0, env, po, run_850, shopify_order  # noqa: F401 — env is a fixture
 
@@ -421,7 +421,7 @@ async def test_edi_settings_take_only_an_active_sftp_connection_and_need_config(
     from app.platform.authorization import PermissionDenied
     from app.platform.errors import InvalidInput
     from app.schemas.connections import EdiSettings
-    from app.services.connections import EdiSettingsService
+    from app.services.config.connections import EdiSettingsService
     async with edi.env.factory(OP) as u:
         assert await EdiSettingsService(u).get() == EdiSettings(connection_id=edi.conn_id, ack_timeout_minutes=120,
                                                                  invoice_connection_id=None)
@@ -449,7 +449,7 @@ async def test_edi_settings_take_only_an_active_sftp_connection_and_need_config(
 
 async def test_a_settings_save_writes_only_what_changes_and_answers_what_was_written(edi):  # SettingsGroup, 2026-11-10
     from app.schemas.connections import EdiSettings
-    from app.services.connections import EdiSettingsService
+    from app.services.config.connections import EdiSettingsService
     audits = "SELECT count(*) FROM sales_audit WHERE entity = 'sales_settings'"
     before = (await edi.env.q(audits))[0]["count"]
     async with edi.env.factory(OP) as u:
@@ -470,7 +470,7 @@ async def test_a_manual_order_with_its_ship_to_builds_a_valid_940(edi):
     one G62; by LTL in the retailer's layout (the next test)."""
     import pytest
     from app.schemas.orders import AddressIn, ManualLineIn, ManualOrderIn
-    from app.services.order_views import ManualOrderService
+    from app.services.orders.order_views import ManualOrderService
     ship = AddressIn(name="Staff shop", phone="613-555-0100", attention="J. Doe", address1="1680 Venture Dr", city="Kingston",
                      province="ON", zip="k7p0e9")
     async with edi.env.factory(OP) as u:
@@ -564,8 +564,8 @@ async def test_the_operator_who_gets_the_tasks_is_set_with_the_edi_settings_and_
     import app.integrations.epms_users as users_mod
     from app.platform.errors import InvalidInput
     from app.schemas.connections import EdiSettings
-    from app.services.connections import EdiSettingsService
-    from app.services.problems import _operator
+    from app.services.config.connections import EdiSettingsService
+    from app.services.system.problems import _operator
     active = SimpleNamespace(id=_uuid.uuid4(), name="Op", email="op@example.invalid")
 
     async def search(session, q="", limit=20):  # noqa: ARG001 — the users table is epms-api's, not in the test schema
@@ -586,8 +586,8 @@ async def test_purolator_express_and_the_ltl_weight_are_settings_the_owner_sets(
     """User 2026-11-13: nothing hard-coded — Express offered or not, and the LTL suggestion weight."""
     import pytest
     from app.schemas.orders import AddressIn, ManualLineIn, ManualOrderIn
-    from app.services.order_settings import ManualOrderSettingsService
-    from app.services.order_views import ManualOrderService
+    from app.services.orders.order_settings import ManualOrderSettingsService
+    from app.services.orders.order_views import ManualOrderService
     async with edi.env.factory(OP) as u:
         s = await ManualOrderSettingsService(u).get()
         assert (s.express_offered, s.ltl_from_lb) == (True, 150)  # the defaults

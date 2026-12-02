@@ -7,7 +7,7 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
 from app.platform.outbox import AcceptedThenFailed, Outbox, OutboxKind, OutboxWorker
 from app.schemas.invoices import InvoiceEdit
-from app.services.invoice_views import InvoiceService
+from app.services.invoicing.invoice_views import InvoiceService
 from tests.test_invoicing import (  # noqa: F401 — fixtures
     confirm,
     p4_edi,

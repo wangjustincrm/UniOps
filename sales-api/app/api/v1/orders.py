@@ -13,8 +13,8 @@ from app.runtime import Runtime, get_runtime
 from app.schemas.orders import (
     AmendOrderIn, InvoicePricesIn, ReturnedIn, LinePreview, ManualLineIn, ManualOrderIn, OrderDetail, OrderRead, ResolveRowIn,
 )
-from app.services.order_holds import OrderActions
-from app.services.order_views import ManualOrderService, OrderService
+from app.services.orders.order_holds import OrderActions
+from app.services.orders.order_views import ManualOrderService, OrderService
 
 UoW = Annotated[Any, Depends(get_uow)]
 Rt = Annotated[Runtime, Depends(get_runtime)]

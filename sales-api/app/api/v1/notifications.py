@@ -13,9 +13,9 @@ from app.platform.routes import Router
 from app.runtime import Runtime, get_runtime
 from app.schemas.health import DashboardRead, HealthRead, InboxTarget
 from app.schemas.notifications import EventTypeRead, GateEventRead, RuleTestResult, UserOption
-from app.services.health import HealthService
-from app.services.inbox import InboxService
-from app.services.notifications import NotificationRuleService, NotificationService
+from app.services.system.health import HealthService
+from app.services.intake.inbox import InboxService
+from app.services.config.notifications import NotificationRuleService, NotificationService
 
 UoW = Annotated[Any, Depends(get_uow)]
 Rt = Annotated[Runtime, Depends(get_runtime)]

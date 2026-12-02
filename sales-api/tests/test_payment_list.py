@@ -6,7 +6,7 @@ from decimal import Decimal
 from app.models.payment_list import ISSUES
 from app.platform.query import QuerySpec, SortKey, parse_filter
 from app.platform.views import check_state
-from app.services.payment_list import PaymentRowRepository, PaymentRowService
+from app.services.payments.payment_list import PaymentRowRepository, PaymentRowService
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_shopify_finance import CARD
 

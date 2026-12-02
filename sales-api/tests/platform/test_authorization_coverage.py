@@ -53,19 +53,25 @@ def _checked_inline(fn) -> bool:
         return False
 
 
+def _service_modules():
+    """Every module under app.services, its subpackages included (short name, module); a blind walk fails here."""
+    names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
+    assert len(names) == 66, names
+    return [(n.rsplit(".", 1)[-1], importlib.import_module(n)) for n in names]
+
+
 def _unchecked() -> list[str]:
     out = []
-    for m in pkgutil.iter_modules(services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
+    for mname, mod in _service_modules():
         for cname, cls in inspect.getmembers(mod, inspect.isclass):
-            if cls.__module__ != mod.__name__ or f"{m.name}.{cname}" in ENGINES:
+            if cls.__module__ != mod.__name__ or f"{mname}.{cname}" in ENGINES:
                 continue
             for name, fn in cls.__dict__.items():
                 f = getattr(fn, "__func__", fn)
                 if (name.startswith("_") or not inspect.iscoroutinefunction(f) or hasattr(f, "__requires__")
                         or name in HOOKS or _checked_inline(f)):
                     continue
-                out.append(f"{m.name}.{cname}.{name}")
+                out.append(f"{mname}.{cname}.{name}")
     return sorted(out)
 
 
@@ -81,9 +87,8 @@ def test_no_router_calls_an_engine_directly():
 
 def test_the_engine_list_names_classes_that_exist():
     names = set()
-    for m in pkgutil.iter_modules(services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
-        names |= {f"{m.name}.{c}" for c, k in inspect.getmembers(mod, inspect.isclass) if k.__module__ == mod.__name__}
+    for mname, mod in _service_modules():
+        names |= {f"{mname}.{c}" for c, k in inspect.getmembers(mod, inspect.isclass) if k.__module__ == mod.__name__}
     assert sorted(set(ENGINES) - names) == []
 
 
@@ -104,11 +109,10 @@ def _unbased(module_classes) -> list[str]:
 
 
 def _service_classes():
-    for m in pkgutil.iter_modules(services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
+    for mname, mod in _service_modules():
         for cname, cls in inspect.getmembers(mod, inspect.isclass):
             if cls.__module__ == mod.__name__:
-                yield f"{m.name}.{cname}", cls
+                yield f"{mname}.{cname}", cls
 
 
 # Platform bases of their own (a settings group, the saved views, the task gateway, a scheduled job): each

@@ -19,8 +19,8 @@ from app.models.orders import Order
 from app.models.shipments import Shipment
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import script_main
-from app.services import oplog
-from app.services.problems import SETTLED_BY_SHIPMENT, task_service
+from app.services.system import oplog
+from app.services.system.problems import SETTLED_BY_SHIPMENT, task_service
 
 
 async def main(apply: bool) -> dict:

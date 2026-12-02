@@ -2,8 +2,8 @@
 import pytest
 
 from app.platform.errors import BusinessError
-from app.services.record_files import Attachments
-from app.services.transfer_views import TransferService
+from app.services.system.record_files import Attachments
+from app.services.inventory.transfer_views import TransferService
 from tests import acting
 from tests.domain.test_transfers_edi import real_944
 from tests.test_invoicing import p6, shipped_850  # noqa: F401 — p6 is a fixture
@@ -90,7 +90,7 @@ async def test_a_transfer_on_hold_is_released_with_a_reason_and_shows_its_activi
 
 
 async def test_the_list_says_who_may_attach_what_and_an_order_s_activity_names_its_files(p6, monkeypatch):  # noqa: F811
-    from app.services.order_views import OrderService
+    from app.services.orders.order_views import OrderService
     o = await shipped_850(p6, "PO-A9")
     async with p6.factory(OP) as u:
         a = await Attachments(u).attach("order", o.id, name="pod.pdf", data=PDF, note=None)
@@ -114,7 +114,7 @@ async def test_a_kind_s_own_limits_are_enforced_and_said(p6, monkeypatch):  # no
     """Review 2026-11-24: /meta said the kind's limit while the server kept the module's — one rule, one place."""
     import dataclasses
 
-    from app.services import record_files as rf
+    from app.services.system import record_files as rf
     o = await shipped_850(p6, "PO-A10")
     small = dataclasses.replace(rf.RECORDS["order"], max_bytes=2 * 1024 * 1024, extensions=("pdf", "zip"), kinds="PDF, archives")
     monkeypatch.setitem(rf.RECORDS, "order", small)
@@ -132,7 +132,7 @@ async def test_the_route_reads_no_more_than_the_kind_s_limit(monkeypatch):
     import dataclasses
 
     from app.api.v1 import attachments as route
-    from app.services import record_files as rf
+    from app.services.system import record_files as rf
     monkeypatch.setitem(rf.RECORDS, "order", dataclasses.replace(rf.RECORDS["order"], max_bytes=1000))
     asked = []
 

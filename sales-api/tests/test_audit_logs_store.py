@@ -4,7 +4,7 @@ request's header is kept although the request rolled back."""
 import pytest
 
 from app.platform.auditing import NullAuditingStore, use_store
-from app.services.audit_logs import SqlAuditingStore
+from app.services.system.audit_logs import SqlAuditingStore
 from tests.test_order_payment import FINANCE, OPERATOR, SETTLE_INPUT, _orders, act, api  # noqa: F401 — api is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture
 

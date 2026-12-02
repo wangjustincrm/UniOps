@@ -22,15 +22,15 @@ from app.platform.authorization import PermissionDenied
 from app.platform.errors import BusinessError
 from app.platform.outbox import Outbox, OutboxWorker
 from app.platform.uow import UnitOfWorkFactory
-from app.services.invoice_views import InvoiceService
-from app.services.invoicing import SEND_INVOICE, Invoicing
-from app.services.settings import INVOICE_CONNECTION_ID, SETTINGS, SHADOW_MODE
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.invoicing.invoicing import SEND_INVOICE, Invoicing
+from app.services.config.settings import INVOICE_CONNECTION_ID, SETTINGS, SHADOW_MODE
 from app.schemas.invoices import ConfirmIn, DeliveredLine, InvoiceEdit, ReleaseIn, ReturnIn
 from tests import acting
 from tests.test_orders import OP, env, po, run_850  # noqa: F401 — env is a fixture (p4_edi needs it)
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
 from tests.test_shipments import store_945, x945
-from app.services.shipments import Shipments
+from app.services.outbound.shipments import Shipments
 
 NOV5 = datetime(2026, 11, 5, 17, 0, tzinfo=timezone.utc)  # 12:00 in Toronto, the 850's requested date
 
@@ -142,7 +142,7 @@ async def test_ac43_unconfirmed_for_30_days_stays_and_nothing_escalates(p6):
 async def confirm_many(t, *ids, date_=None, send=False, uow=None):
     """The bulk confirmation: the record action, by the versions seen now."""
     from app.platform.bulk_actions import ActionIn, run_action
-    from app.services.order_actions import ORDER_ACTIONS
+    from app.services.orders.order_actions import ORDER_ACTIONS
     async with t.factory(OP) as u:
         seen = {i: (await u.session.execute(sa.text("SELECT version FROM sales_orders WHERE id = :i"), {"i": i})).scalar_one_or_none() or 1 for i in ids}
         out = await run_action(u, ORDER_ACTIONS, "confirm_delivery", ActionIn(ids=seen, input={"confirmed_date": date_, "send": send}),
@@ -466,14 +466,14 @@ async def test_ac40_cancelled_after_the_940_holds_with_one_task_stating_what_shi
 
 
 async def internal(p6, *addresses):
-    from app.services.settings import INVOICE_INTERNAL_EMAILS
+    from app.services.config.settings import INVOICE_INTERNAL_EMAILS
     async with p6.factory(SYSTEM_ACTOR) as u:
         await SETTINGS.set(u.session, INVOICE_INTERNAL_EMAILS, list(addresses))
         await u.commit()
     p6.edi.settings.SALES_INTERNAL_EMAIL_ENABLED = True
     p6.edi.settings.internal_email_domains = frozenset({"crm.example"})
     from app.platform.outbox import Outbox, OutboxWorker
-    from app.services.invoicing import INTERNAL_COPY
+    from app.services.invoicing.invoicing import INTERNAL_COPY
     return OutboxWorker(Outbox(OutboxRecord), {SEND_INVOICE: p6.inv.outbox_kind(), INTERNAL_COPY: p6.inv.internal_kind()},
                         p6.factory)
 

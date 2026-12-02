@@ -18,8 +18,10 @@ NO_ROUTES = {"ShadowSettingService"}  # the shadow run's switch: no page turns i
 
 def groups() -> list[type[SettingsGroup]]:
     out = set()
-    for m in pkgutil.iter_modules(services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
+    names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
+    assert len(names) == 66, names
+    for name in names:
+        mod = importlib.import_module(name)
         out |= {c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, SettingsGroup) and c is not SettingsGroup}
     return sorted(out, key=lambda c: c.__name__)
 

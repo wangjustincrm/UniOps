@@ -15,10 +15,10 @@ from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.errors import BusinessError
 from app.platform.query import Filter, QuerySpec
 from app.schemas.orders import ReturnedIn
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.order_views import OrderService
-from app.services.return_total import refuse_more_than_shipped
-from app.services.stock import StockItemService, StockMoveService, sync
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.orders.order_views import OrderService
+from app.services.orders.return_total import refuse_more_than_shipped
+from app.services.inventory.stock import StockItemService, StockMoveService, sync
 from tests import acting
 from tests.test_orders import OP, T0, env  # noqa: F401 — a fixture
 from tests.test_outbound import a_paid_order, ack997, docs, status, store_997
@@ -535,7 +535,7 @@ async def test_a_press_on_an_order_that_is_not_held_or_is_zohos_is_refused(p5): 
 
 async def test_the_press_looks_again_at_what_it_is_under_its_locks(p5):  # noqa: F811
     from app.domain.later_part import MORE
-    from app.services import later_part
+    from app.services.orders import later_part
     oid = await held_part(p5)  # a part
     async with p5.factory(OP) as u:
         o = await u.session.get(Order, oid, with_for_update=True)

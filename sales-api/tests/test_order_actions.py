@@ -15,8 +15,8 @@ from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import Stale
 from app.platform.errors import BusinessError, InvalidInput
 from app.schemas.invoices import ReleaseIn, ReturnIn
-from app.services.invoice_views import InvoiceService
-from app.services.order_actions import ORDER_ACTIONS
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.orders.order_actions import ORDER_ACTIONS
 from tests.test_invoicing import OP, confirm, order_version, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_order_amend import _order
 from tests.test_orders import env, shopify_order  # noqa: F401 — env is a fixture
@@ -135,7 +135,7 @@ async def test_recheck_in_bulk_reads_the_store_before_any_lock_and_says_what_is_
 
 async def test_drafts_submit_and_cancel_as_their_routes(env):  # noqa: F811
     from app.schemas.orders import AddressIn, ManualOrderIn
-    from app.services.order_views import ManualOrderService
+    from app.services.orders.order_views import ManualOrderService
     t = SimpleNamespace(factory=env.factory, edi=SimpleNamespace(env=env), q=env.q)
     async with env.factory(SYSTEM_ACTOR) as u:
         from app.models.config import Partner

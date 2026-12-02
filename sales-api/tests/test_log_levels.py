@@ -86,31 +86,31 @@ def test_the_limits_and_a_bad_stored_value():
 
 
 async def test_raised_from_health_audited_shown_and_a_bad_value_is_safe_off(api):  # noqa: F811
-    r = await api.post("/api/v1/config/log-levels", json={"logger": "app.services.shopify_intake", "level": "debug",
+    r = await api.post("/api/v1/config/log-levels", json={"logger": "app.services.intake.shopify_intake", "level": "debug",
                                                           "reason": "Shopify pass fails"}, headers=FINANCE)
     assert r.status_code == 403  # sales.config only
-    r = await api.post("/api/v1/config/log-levels", json={"logger": "app.services.shopify_intake", "level": "DEBUG",
+    r = await api.post("/api/v1/config/log-levels", json={"logger": "app.services.intake.shopify_intake", "level": "DEBUG",
                                                           "minutes": 2000, "reason": "too long"}, headers=OPERATOR)
     assert r.status_code == 422 and r.json()["error"]["code"] == "logging.invalid"
-    r = await api.post("/api/v1/config/log-levels", json={"logger": "app.services.shopify_intake", "level": "debug",
+    r = await api.post("/api/v1/config/log-levels", json={"logger": "app.services.intake.shopify_intake", "level": "debug",
                                                           "reason": "Shopify pass fails"}, headers=OPERATOR)
     assert r.status_code == 200, r.text
     [o] = r.json()["overrides"]
     until = datetime.fromisoformat(o["until"])
     assert o["level"] == "DEBUG" and timedelta(minutes=59) < until - datetime.now(timezone.utc) <= timedelta(minutes=60)
-    assert r.json()["effective"]["app.services.shopify_intake"] == "DEBUG"
+    assert r.json()["effective"]["app.services.intake.shopify_intake"] == "DEBUG"
     [a] = await api.env.q("SELECT reason, user_name FROM sales_audit WHERE entity = 'sales_settings' AND reason LIKE 'log level%'")
-    assert a["reason"] == "log level app.services.shopify_intake → DEBUG for 60 min: Shopify pass fails" and a["user_name"]
+    assert a["reason"] == "log level app.services.intake.shopify_intake → DEBUG for 60 min: Shopify pass fails" and a["user_name"]
     h = (await api.get("/api/v1/operations/health", headers=OPERATOR)).json()["log_levels"]
-    assert [x["logger"] for x in h["overrides"]] == ["app.services.shopify_intake"] and h["max_minutes"] == 1440
-    r = await api.post("/api/v1/config/log-levels/clear", json={"logger": "app.services.shopify_intake", "reason": "found it"},
+    assert [x["logger"] for x in h["overrides"]] == ["app.services.intake.shopify_intake"] and h["max_minutes"] == 1440
+    r = await api.post("/api/v1/config/log-levels/clear", json={"logger": "app.services.intake.shopify_intake", "reason": "found it"},
                        headers=OPERATOR)
-    assert r.json()["overrides"] == [] and logging.getLogger("app.services.shopify_intake").level == logging.NOTSET
+    assert r.json()["overrides"] == [] and logging.getLogger("app.services.intake.shopify_intake").level == logging.NOTSET
     # a value stored by hand that does not parse: no override (the server's own levels)
     async with api.env.factory(SYSTEM_ACTOR) as u:
         await u.session.execute(sa.text("UPDATE sales_settings SET value = '\"DEBUG forever\"' WHERE key = 'logging.overrides'"))
         await u.commit()
-    from app.services.settings import SETTINGS
+    from app.services.config.settings import SETTINGS
     SETTINGS.invalidate()
     h = (await api.get("/api/v1/operations/health", headers=OPERATOR)).json()["log_levels"]
     assert h["overrides"] == []

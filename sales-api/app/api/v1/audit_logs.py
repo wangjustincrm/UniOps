@@ -9,7 +9,7 @@ from app.core.deps import get_uow
 from app.platform.crud_router import resource_router
 from app.platform.routes import Router
 from app.schemas.audit_logs import AuditLogDetail
-from app.services.audit_logs import AuditLogService, EntityChangeService
+from app.services.system.audit_logs import AuditLogService, EntityChangeService
 
 UoW = Annotated[Any, Depends(get_uow)]
 

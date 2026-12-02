@@ -16,11 +16,11 @@ from app.schemas.connections import (
     ConnectionRead, ConnectionTestRead, CursorReset,
 )
 from app.schemas.operations import RunStarted
-from app.services.connections import (
+from app.services.config.connections import (
     ConnectionService, EdiSettingsService, SchedulerSettingsService,
 )
-from app.services.order_settings import ManualOrderSettingsService
-from app.services.operations import DocumentService, LogService, RunService
+from app.services.orders.order_settings import ManualOrderSettingsService
+from app.services.system.operations import DocumentService, LogService, RunService
 
 UoW = Annotated[Any, Depends(get_uow)]
 Rt = Annotated[Runtime, Depends(get_runtime)]
@@ -99,19 +99,19 @@ class LogLevelClearIn(BaseModel):
 
 @log_levels.get("")
 async def get_log_levels(u: UoW) -> dict:
-    from app.services.log_levels import LogLevelService
+    from app.services.config.log_levels import LogLevelService
     return await LogLevelService(u, settings).get()
 
 
 @log_levels.post("")
 async def raise_log_level(u: UoW, body: LogLevelIn) -> dict:
-    from app.services.log_levels import LogLevelService
+    from app.services.config.log_levels import LogLevelService
     return await LogLevelService(u, settings).raise_level(body.logger, body.level.upper(), body.minutes, body.reason)
 
 
 @log_levels.post("/clear")
 async def clear_log_level(u: UoW, body: LogLevelClearIn) -> dict:
-    from app.services.log_levels import LogLevelService
+    from app.services.config.log_levels import LogLevelService
     return await LogLevelService(u, settings).clear(body.logger, body.reason)
 
 
@@ -128,11 +128,11 @@ class FeatureIn(BaseModel):
 
 @features.get("")
 async def get_features(u: UoW) -> list[dict]:
-    from app.services.features import FeatureService
+    from app.services.config.features import FeatureService
     return await FeatureService(u, settings).get()
 
 
 @features.post("")
 async def set_feature(u: UoW, body: FeatureIn) -> list[dict]:
-    from app.services.features import FeatureService
+    from app.services.config.features import FeatureService
     return await FeatureService(u, settings).set(body.name, body.value, body.reason)

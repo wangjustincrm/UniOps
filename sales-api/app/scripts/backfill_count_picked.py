@@ -17,7 +17,7 @@ from app.models.stock import StockCount, StockCountLine
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import lock
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
+from app.services.system import oplog
 
 
 async def main(args: ScriptArgs) -> dict:

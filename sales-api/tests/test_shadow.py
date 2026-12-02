@@ -15,8 +15,8 @@ from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import BusinessError
 from app.platform.clock import clock
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.shadow import ShadowMatchService, ShadowRun
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.outbound.shadow import ShadowMatchService, ShadowRun
 from tests.test_orders import OP, T0, env, shopify_order  # noqa: F401 — env is a fixture (p4_edi needs it)
 from tests.test_outbound import a_paid_order, ack997, send_now, sent_order, status, store_997
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
@@ -206,7 +206,7 @@ async def test_marking_needs_the_operate_permission(edi, tmp_path):
 async def test_the_switch_needs_sales_config_and_is_audited(edi):
     from app.platform.authorization import PermissionDenied
     from app.schemas.connections import ShadowSetting
-    from app.services.connections import ShadowSettingService
+    from app.services.config.connections import ShadowSettingService
     async with edi.env.factory(OP) as u:
         assert (await ShadowSettingService(u).get()).shadow_mode is False
         await ShadowSettingService(u).update(ShadowSetting(shadow_mode=True))
@@ -225,7 +225,7 @@ async def test_the_switch_needs_sales_config_and_is_audited(edi):
 
 async def test_switching_on_marks_every_open_order_and_off_never_clears_it(edi):
     from app.schemas.connections import ShadowSetting
-    from app.services.connections import ShadowSettingService
+    from app.services.config.connections import ShadowSettingService
     sent, _ = await sent_order(edi, number=9301)       # a live 940: stays Sales'
     edi.env.shop.orders = []
     pending = await a_paid_order(edi, number=9302)     # open, before the switch-on
@@ -257,7 +257,7 @@ async def test_switching_on_marks_every_open_order_and_off_never_clears_it(edi):
 # ── P5: real 997s and 945s against the references (moved from the shadow run) ─
 
 async def test_a_997_and_a_945_in_the_shadow_run_are_matched_to_the_zoho_940_never_applied(edi, tmp_path):
-    from app.services.shipments import Shipments
+    from app.services.outbound.shipments import Shipments
     from tests.test_shipments import store_945, x945
     await shadow(edi)
     o = await a_paid_order(edi)

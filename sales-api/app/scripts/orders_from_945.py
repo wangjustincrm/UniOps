@@ -16,7 +16,7 @@ from app.core.deps import uow_factory
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import BusinessError
 from app.scripts.base import script_main
-from app.services.order_from_945 import OrderFrom945
+from app.services.orders.order_from_945 import OrderFrom945
 
 UNNAMED_PARTNER = "Manual"
 

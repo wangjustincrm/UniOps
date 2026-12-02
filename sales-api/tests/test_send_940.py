@@ -14,10 +14,10 @@ from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import Stale
 from app.platform.errors import BusinessError, InvalidInput
 from app.platform.outbox import AcceptedThenFailed
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.order_views import OrderService
-from app.services.outbound import SEND_940
-from app.services.settings import SETTINGS, SHADOW_MODE
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.orders.order_views import OrderService
+from app.services.outbound.outbound import SEND_940
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 from tests import acting
 from tests.sending import STATE_IDS, STATES, crash, put_row, rows, said, says, twice, way_out
 from tests.test_orders import OP, env  # noqa: F401 — a fixture

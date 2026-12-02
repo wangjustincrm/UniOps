@@ -16,8 +16,8 @@ from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.auditing.scope import current_scope
 from app.platform.sensitive import mask
-from app.services import customers as customers_module
-from app.services.customer_tree import seed, wire
+from app.services.config import customers as customers_module
+from app.services.config.customer_tree import seed, wire
 from tests.conftest import make_token
 from tests.test_orders import env, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture
@@ -421,7 +421,7 @@ async def test_a_stored_shopify_page_s_bytes_are_for_the_customers_key_its_row_f
 async def test_an_action_s_parameters_keep_the_body_with_its_sensitive_paths_masked_stored_and_read(shop):
     from app.models.records import AuditLog, AuditLogAction
     from app.platform.auditing import NullAuditingStore, use_store
-    from app.services.audit_logs import SqlAuditingStore
+    from app.services.system.audit_logs import SqlAuditingStore
     CFG = who("cfg")
     use_store(SqlAuditingStore(shop.env.factory.session_factory))
     try:

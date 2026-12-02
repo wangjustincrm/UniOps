@@ -5,7 +5,7 @@ import sqlalchemy as sa
 
 from app.models.invoices import Invoice
 from app.platform.query import Filter, QuerySpec, SortKey
-from app.services.invoice_views import InvoiceRepository, InvoiceService
+from app.services.invoicing.invoice_views import InvoiceRepository, InvoiceService
 from tests.test_invoicing import OP, confirm, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture (p6 needs it)
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture (p6 needs it)

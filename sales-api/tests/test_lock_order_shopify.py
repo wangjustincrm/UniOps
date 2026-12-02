@@ -9,8 +9,8 @@ from app.models.orders import Order
 from app.models.shipments import Shipment, ShipmentRow
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import BusinessError
-from app.services.order_holds import OrderActions
-from app.services.shipments import FULFILL
+from app.services.orders.order_holds import OrderActions
+from app.services.outbound.shipments import FULFILL
 from tests.sending import put_row, rows, says
 from tests.test_orders import OP, env  # noqa: F401 — a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
@@ -189,7 +189,7 @@ async def test_a_second_decision_at_the_same_moment_waits_and_is_refused(p5):  #
 
 
 async def test_a_retry_locks_only_its_shipment_and_is_as_before(p5):  # noqa: F811
-    from app.services.order_views import OrderService
+    from app.services.orders.order_views import OrderService
     oid, sid = await shipment(p5)
     await p5.worker.run_once()
     async with p5.factory(SYSTEM_ACTOR) as u:

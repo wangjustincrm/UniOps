@@ -12,7 +12,7 @@ import pytest
 import pytest_asyncio
 
 from app.integrations.sftp import AsyncsshSftp, SftpAuthFailed, SftpError, SftpRefused
-from app.services.intake import ConnectionSnapshot
+from app.services.intake.intake import ConnectionSnapshot
 from tests.test_intake import env, x12  # noqa: F401 — env is a fixture
 
 HOST = os.getenv("SALES_TEST_SFTP_HOST")

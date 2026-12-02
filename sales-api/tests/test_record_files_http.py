@@ -2,11 +2,11 @@
 without the permission gets nothing, one who holds it the file; a record that is not there is said."""
 import pytest
 
-from app.services.invoice_views import InvoiceService
-from app.services.operations import DocumentService
-from app.services.order_views import OrderService
-from app.services.settlement_list import SettlementRowService
-from app.services.transfer_views import TransferService
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.system.operations import DocumentService
+from app.services.orders.order_views import OrderService
+from app.services.payments.settlement_list import SettlementRowService
+from app.services.inventory.transfer_views import TransferService
 from tests.test_orders import env  # noqa: F401 — a fixture
 from tests.test_orders_api import NOBODY, READER, api  # noqa: F401 — api is a fixture
 

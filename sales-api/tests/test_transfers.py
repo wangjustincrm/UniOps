@@ -20,9 +20,9 @@ from app.platform.errors import BusinessError
 from app.platform.outbox import Outbox, OutboxWorker
 from app.platform.query import QuerySpec
 from app.schemas.transfers import TransferIn
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.transfer_views import TransferService
-from app.services.transfers import SEND_943, Transfers
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.inventory.transfer_views import TransferService
+from app.services.inventory.transfers import SEND_943, Transfers
 from tests import acting
 from tests.domain.test_transfers_edi import ZOHO_943, real_944
 from tests.test_orders import OP, env  # noqa: F401 — env is a fixture (p4_edi needs it)
@@ -266,7 +266,7 @@ async def test_shadow_no_943_is_sent_and_a_944_is_compared_never_applied(p7, tmp
     y = await create(p7, (("CF0092", 600),))
     await act(p7, "ready", y.id, ANY_VERSION)
     assert (await p7.tr.queue_ready()).skipped == "shadow run: no 943 is generated"
-    from app.services.shadow import ShadowRun
+    from app.services.outbound.shadow import ShadowRun
     (tmp_path / "z943.edi").write_bytes(ZOHO_943)             # Zoho's 943 for 00104
     matcher = ShadowRun(uow_factory=p7.factory, outbound=p7.edi.out, reference_dir=str(tmp_path), clock=lambda: NOW)
     await matcher.run()

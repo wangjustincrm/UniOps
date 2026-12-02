@@ -91,4 +91,4 @@ def test_no_command_moves_a_record_for_its_parts_by_hand():
     """touch() is left for a press that changes nothing yet: these, and no other."""
     found = {(p.relative_to(ROOT).as_posix(), m.group(1)) for p in (ROOT / "services").rglob("*.py")
              for m in re.finditer(r"\btouch\(\w+(?:\.\w+)*, (\w+)\)", p.read_text())}
-    assert found == {("services/shipments.py", "order"), ("services/invoicing.py", "inv"), ("services/invoicing.py", "order")}
+    assert found == {("services/outbound/shipments.py", "order"), ("services/invoicing/invoicing.py", "inv"), ("services/invoicing/invoicing.py", "order")}

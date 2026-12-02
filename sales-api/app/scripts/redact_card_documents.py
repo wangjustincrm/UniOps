@@ -25,7 +25,7 @@ from app.integrations.shopify import CARD_KEYS, is_card_key, page_bytes, strip_c
 from app.models.documents import Document
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, quiet_sql, script_main  # noqa: F401 — quiet_sql: tests import it here
-from app.services import oplog
+from app.services.system import oplog
 
 STEP = "redaction"
 # What marks a document to look at; the JSON itself decides what goes.

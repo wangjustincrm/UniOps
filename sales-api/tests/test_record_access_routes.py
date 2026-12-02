@@ -143,8 +143,10 @@ def test_every_history_service_on_a_record_type_reads_with_the_type_s_read():
     from app.platform.records import record_type_of
     from app.platform.services import ReadOnlyService
     seen, wrong = set(), []
-    for m in pkgutil.iter_modules(app.services.__path__):
-        mod = importlib.import_module(f"app.services.{m.name}")
+    names = [m.name for m in pkgutil.walk_packages(app.services.__path__, prefix="app.services.") if not m.ispkg]
+    assert len(names) == 66, names
+    for name in names:
+        mod = importlib.import_module(name)
         for obj in vars(mod).values():
             if not (isinstance(obj, type) and issubclass(obj, ReadOnlyService) and obj.__module__ == mod.__name__):
                 continue

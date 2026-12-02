@@ -17,9 +17,9 @@ from app.platform.commands import ANY_VERSION, Stale
 from app.platform.errors import BusinessError, InvalidInput
 from app.schemas.invoices import ConfirmIn, DeliveredLine, InvoiceEdit
 from app.schemas.orders import ReturnedIn
-from app.services.invoice_views import InvoiceService
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.order_views import OrderService
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.orders.order_views import OrderService
 from tests import acting
 from tests.test_invoicing import OP, confirm, inv_status, order_version, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture

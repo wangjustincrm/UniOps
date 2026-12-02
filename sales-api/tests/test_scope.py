@@ -9,8 +9,8 @@ from app.models.orders import OrderLine
 from app.models.shipments import Shipment
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.query import QuerySpec, parse_filter
-from app.services.lots import LotService, ShippedService
-from app.services.order_views import OrderService
+from app.services.inventory.lots import LotService, ShippedService
+from app.services.orders.order_views import OrderService
 from sqlalchemy import select, update
 from tests.test_invoicing import OP, confirm, p6  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env, shopify_order  # noqa: F401 — env is a fixture

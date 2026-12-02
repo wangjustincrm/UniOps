@@ -29,8 +29,8 @@ from app.models.shadow import ShadowMatch
 from app.models.shipments import Shipment, ShipmentRow
 from app.models.transfers import Transfer, TransferLine
 from app.platform.actors import SYSTEM_ACTOR
-from app.services import oplog
-from app.services.settings import SETTINGS, SHADOW_MODE
+from app.services.system import oplog
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 
 STEP = "restart"
 

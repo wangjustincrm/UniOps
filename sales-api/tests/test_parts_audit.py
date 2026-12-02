@@ -9,9 +9,9 @@ from app.models.stock import StockCount, StockCountLine
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.entities import Audited
 from app.schemas.transfers import TransferIn
-from app.services.order_holds import OrderActions
-from app.services.record_files import timeline_of
-from app.services.transfer_views import TransferService
+from app.services.orders.order_holds import OrderActions
+from app.services.system.record_files import timeline_of
+from app.services.inventory.transfer_views import TransferService
 from tests.domain.test_transfers_edi import real_944
 from tests.test_lock_order_shopify import p5, to_decide  # noqa: F401 — p5 is a fixture
 from tests.test_order_from_945 import a_945, make
@@ -86,7 +86,7 @@ async def test_the_rows_of_a_945_that_joins_an_order_are_part_of_its_making(p5):
 
 async def test_a_count_s_lines_leave_none_when_uploaded_and_one_each_when_changed_or_deleted(env):  # noqa: F811
     from datetime import datetime, timedelta, timezone
-    from app.services.stock_counts import StockCountService
+    from app.services.inventory.stock_counts import StockCountService
     from tests.test_stock_counts import SUMMARY
     async with env.factory(OP) as u:
         c = await StockCountService(u).create(name="i.csv", data=SUMMARY.encode(), counted_at=datetime.now(timezone.utc) - timedelta(hours=1), note=None)

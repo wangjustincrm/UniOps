@@ -7,8 +7,8 @@ import pytest
 from app.models.orders import Order
 from app.platform.authorization import PermissionDenied
 from app.schemas.invoices import InvoiceEdit
-from app.services.invoice_views import InvoiceService
-from app.services.record_files import TIMELINES
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.system.record_files import TIMELINES
 from tests.test_attachments import READER
 from tests.test_invoicing import OP, confirm, p6, send, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture

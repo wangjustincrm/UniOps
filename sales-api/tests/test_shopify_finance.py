@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from app.domain.shopify_finance import finance_of
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.query import QuerySpec, parse_filter
-from app.services.order_views import OrderRepository, OrderService
+from app.services.orders.order_views import OrderRepository, OrderService
 from app.integrations.shopify import ShopifyError
 from tests.test_orders import OP, T0, env, shopify_order  # noqa: F401 — env is a fixture
 

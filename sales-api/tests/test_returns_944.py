@@ -1,5 +1,5 @@
 """A customer's return received at Radiant: a 944 keyed "RA CRM<Shopify no.>" (user 2026-11-13)."""
-from app.services.returns_944 import ra_number
+from app.services.orders.returns_944 import ra_number
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
 from tests.test_transfers import p7, store  # noqa: F401 — p7 is a fixture

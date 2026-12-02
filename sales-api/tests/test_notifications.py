@@ -32,11 +32,11 @@ from app.platform.audit import AuditTrail
 from app.platform.outbox import Outbox, OutboxWorker
 from app.platform.uow import UnitOfWorkFactory
 from app.runtime import build_runtime, get_runtime
-from app.services import problems
-from app.services.notifications import NOTIFY_EMAIL, email_kind
-from app.services.order_views import ORDER_STATE_SQL
-from app.services.problems import problem
-from app.services.settings import OPERATOR_USER_ID, SCHEDULER_PAUSED, SETTINGS, SHADOW_MODE
+from app.services.system import problems
+from app.services.config.notifications import NOTIFY_EMAIL, email_kind
+from app.services.orders.order_views import ORDER_STATE_SQL
+from app.services.system.problems import problem
+from app.services.config.settings import OPERATOR_USER_ID, SCHEDULER_PAUSED, SETTINGS, SHADOW_MODE
 from tests.conftest import make_token
 from tests.test_operations_api import matrix
 from tests.test_orders import T0, env  # noqa: F401 — env is a fixture

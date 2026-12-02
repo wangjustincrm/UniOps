@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.platform.features import FeatureDefinition, FeatureManager, FeatureSettingsView
-from app.services.features import FEATURES
-from app.services.settings import automatic_runs_on
+from app.services.config.features import FEATURES
+from app.services.config.settings import automatic_runs_on
 from tests.test_order_payment import FINANCE, OPERATOR, api  # noqa: F401 — api is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture
 
@@ -58,7 +58,7 @@ async def test_turned_off_from_health_audited_effective_and_back(api):  # noqa: 
 async def test_the_scheduler_switch_off_stops_automatic_runs(api):  # noqa: F811
     on = SimpleNamespace(SALES_SCHEDULER_ENABLED=True)
     from app.platform.actors import SYSTEM_ACTOR
-    from app.services.settings import SCHEDULER_PAUSED, SETTINGS
+    from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
     async with api.env.factory(SYSTEM_ACTOR) as u:
         await SETTINGS.set(u.session, SCHEDULER_PAUSED, False)  # the master switch on (it starts paused)
         SETTINGS.invalidate()

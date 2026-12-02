@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.deps import get_uow_factory
 from app.domain.order_payment import DUE, NOT_NEEDED, NOT_SETTLED, OVERDUE, SETTLED, payment_status, terms_days
 from app.main import app
-from app.services.order_payment import ORDER_ACTIONS
+from app.services.orders.order_payment import ORDER_ACTIONS
 from app.platform.actors import SYSTEM_ACTOR
 from app.runtime import build_runtime, get_runtime
 from tests.conftest import make_token
@@ -255,7 +255,7 @@ async def test_a_failed_skipped_or_dry_run_record_leaves_no_event_behind(api):
     from app.platform.bulk_actions import ActionIn, ActionRegistry, BulkAction, run_action
     from app.platform.errors import BusinessError
     from app.platform.events import RecordUpdated, StatusChanged
-    from app.services.order_views import OrderRepository
+    from app.services.orders.order_views import OrderRepository
 
     o = await _orders(api, 9671, 9672, 9673)
     fail_id, skip_id = o["9672"]["id"], o["9673"]["id"]

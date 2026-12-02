@@ -8,8 +8,8 @@ import pytest
 from app.models.shipments import Shipment, ShipmentRow
 from app.platform.errors import BusinessError
 from app.schemas.invoices import InvoiceEdit
-from app.services.invoice_views import InvoiceService
-from app.services.order_holds import OrderActions
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.orders.order_holds import OrderActions
 from tests.conftest import make_token
 from tests.test_invoicing import OP, confirm, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_lock_order_shopify import p5, to_decide  # noqa: F401 — p5 is a fixture

@@ -12,7 +12,7 @@ from app.domain.edi.x12 import segments
 from app.platform.errors import BusinessError
 from app.platform.query import QuerySpec, parse_filter
 from app.schemas.orders import AddressIn, ManualLineIn, ManualOrderIn
-from app.services.order_views import ManualOrderService, OrderRepository, OrderService
+from app.services.orders.order_views import ManualOrderService, OrderRepository, OrderService
 from tests import acting
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 from tests.test_outbound import edi  # noqa: F401 — a fixture
@@ -33,7 +33,7 @@ async def test_reorder_copies_the_customer_as_a_draft_with_no_lines_and_a_reason
     assert draft.fulfillment_status == F.DRAFT and o.partner_code == "MAN"
     assert (o.source_order_number, o.parent_order_id, o.parent_reference) == (source["source_reference"], source["id"],
                                                                             source["source_reference"])
-    from app.services.order_views import manual_address
+    from app.services.orders.order_views import manual_address
     assert o.ship_to == manual_address(source["ship_to"])  # in a manual order's shape (no company, codes)
     lines = await env_.q(f"SELECT id FROM sales_order_lines WHERE order_id = {draft.id}")
     assert lines == []  # the lines are the person's to add
@@ -106,7 +106,7 @@ async def test_a_reorder_of_a_manual_order_keeps_its_partner_and_a_draft_with_no
 
 async def test_the_reasons_are_a_setting_and_submit_takes_only_one_of_them(edi):  # noqa: F811
     """User 2026-11-19: the reason list is configurable (Orders → Manual order settings); no separate "free" list."""
-    from app.services.order_settings import ManualOrderSettingsService
+    from app.services.orders.order_settings import ManualOrderSettingsService
     env_ = edi.env
     ship = AddressIn(name="Shop", phone="613-555-0100", address1="1 Rd", city="Kingston", province="ON", zip="K7P 0E9")
     async with env_.factory(OP) as u:
@@ -129,7 +129,7 @@ async def test_a_reorder_of_a_shopify_order_saves_and_submits_with_the_address_i
     """Review 2026-11-19: Shopify's ship-to has company, country_code, province_code (and may name the country and
     province in full); the reorder keeps AddressIn's shape, so the draft's own address saves and submits as it is."""
     from app.models.orders import Order
-    from app.services.order_views import manual_address
+    from app.services.orders.order_views import manual_address
     env_ = edi.env
     env_.shop.orders = [shopify_order(1, 9501)]
     await env_.pull()

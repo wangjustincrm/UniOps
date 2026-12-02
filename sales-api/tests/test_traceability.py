@@ -14,8 +14,8 @@ from app.domain.status import Fulfillment as F
 from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.query import QuerySpec, parse_filter, parse_sort
-from app.services.lots import LotService
-from app.services.order_views import OrderService
+from app.services.inventory.lots import LotService
+from app.services.orders.order_views import OrderService
 from tests.test_invoicing import OP, confirm, p6  # noqa: F401 — p6 is a fixture
 from tests.test_order_ref import pdf_text
 from tests.test_orders import env, po, run_850  # noqa: F401 — env is a fixture

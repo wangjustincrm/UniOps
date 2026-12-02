@@ -10,9 +10,9 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.authorization import PermissionDenied
 from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.errors import BusinessError, InvalidInput
-from app.services.count_actions import COUNT_ACTIONS
-from app.services.document_actions import DOCUMENT_ACTIONS
-from app.services.transfer_actions import TRANSFER_ACTIONS
+from app.services.inventory.count_actions import COUNT_ACTIONS
+from app.services.system.document_actions import DOCUMENT_ACTIONS
+from app.services.inventory.transfer_actions import TRANSFER_ACTIONS
 from tests.test_document_actions import _stored
 from tests.test_intake import PO_CONTROL_CHARS
 from tests.test_orders import OP, env  # noqa: F401 — a fixture

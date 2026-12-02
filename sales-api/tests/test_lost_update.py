@@ -10,7 +10,7 @@ from app.models.orders import Order
 from app.platform.commands import Stale
 from app.platform.errors import InvalidInput
 from app.schemas.orders import AmendOrderIn, InvoicePricesIn, ReturnedIn
-from app.services.order_views import OrderService
+from app.services.orders.order_views import OrderService
 from tests.test_invoicing import OP, confirm, p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_order_amend import SHIP_TO, _order
 from tests.test_order_payment import OPERATOR, _orders, api  # noqa: F401 — api is a fixture

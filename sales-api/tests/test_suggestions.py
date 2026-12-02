@@ -8,13 +8,15 @@ import app.services
 from app.platform.errors import InvalidInput
 from app.platform.repository import Repository
 from app.platform.query import QuerySpec  # noqa: F401
-from app.services.order_views import OrderRepository, OrderService
+from app.services.orders.order_views import OrderRepository, OrderService
 from tests.test_orders import OP, env, po, run_850  # noqa: F401 — env is a fixture
 
 
 def _all_repositories():
-    for m in pkgutil.iter_modules(app.services.__path__):
-        import_module(f"app.services.{m.name}")
+    names = [m.name for m in pkgutil.walk_packages(app.services.__path__, prefix="app.services.") if not m.ispkg]
+    assert len(names) == 66, names
+    for name in names:
+        import_module(name)
 
     def walk(c):
         for s in c.__subclasses__():

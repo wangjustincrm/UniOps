@@ -137,11 +137,11 @@ def test_field_meta_comes_from_the_declaration():
 
 
 def test_every_listed_resource_names_each_field_once_and_keeps_its_schema_fields():
-    from app.services.connections import ConnectionService
-    from app.services.items import DcRoutingService, ItemService, PartnerCodeService
-    from app.services.operations import DocumentService, LogService, RunService
-    from app.services.order_views import OrderService
-    from app.services.partners import PartnerService
+    from app.services.config.connections import ConnectionService
+    from app.services.inventory.items import DcRoutingService, ItemService, PartnerCodeService
+    from app.services.system.operations import DocumentService, LogService, RunService
+    from app.services.orders.order_views import OrderService
+    from app.services.config.partners import PartnerService
     for svc in (PartnerService, ItemService, PartnerCodeService, DcRoutingService, ConnectionService, OrderService,
                 DocumentService, RunService, LogService):
         names = [f["name"] for f in svc.repo_cls.field_meta(svc.read_schema)]

@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from app.domain.schedule import Window, describe, is_due, next_run, parse_days
 from app.models.config import Connection
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.settings import SCHEDULER_PAUSED, SETTINGS
+from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
 import pytest_asyncio
 
 from tests.test_intake import automatic_runs_on, env, make_scheduler, x12  # noqa: F401 — env is a fixture
@@ -174,7 +174,7 @@ async def test_the_schedule_is_edited_with_sales_config_and_audited(http):
     assert one_end.status_code == 422 and one_end.json()["error"]["code"] == "connection.active_window"
     assert (await http.put(f"{C}/{c['id']}?version=2", json={"schedule_minutes": 0}, headers=OP)).status_code == 422
     assert (await http.put(f"{C}/{c['id']}?version=2", json={"active_days": "Mon,Funday"}, headers=OP)).status_code == 422
-    from app.services.connections import ConnectionService
+    from app.services.config.connections import ConnectionService
     built = ConnectionService(None).build({"name": "store", "kind": "SHOPIFY", "after_read": "LEAVE", "can_write": False})
     assert built.schedule_minutes == 10  # a new Shopify connection: 10
     csv = (await http.get(f"{C}/export.csv", headers=READER)).content.decode("utf-8-sig").splitlines()[0]
@@ -236,7 +236,7 @@ async def test_a_job_overdue_by_more_than_three_intervals_is_flagged(http):
     await automatic_runs_on(http.runtime.uow_factory)
     from app.core.config import settings
     settings_on = settings.model_copy(update={"SALES_SCHEDULER_ENABLED": True})
-    from app.services.health import Health
+    from app.services.system.health import Health
     async with http.runtime.uow_factory(SYSTEM_ACTOR) as u:
         h = await Health(u, settings_on).checks()
     [job] = [j for j in h.jobs if j.connection_id == c["id"]]
@@ -276,7 +276,7 @@ def test_overdue_needs_two_intervals_or_ten_minutes_and_respects_pause_and_hours
 
 async def test_connections_say_whether_the_scheduler_runs_and_which_are_overdue(http, monkeypatch):
     from types import SimpleNamespace
-    from app.services.connections import ConnectionService
+    from app.services.config.connections import ConnectionService
     c = await make_conn(http)
     p = await make_conn(http, name="paused-one")
     async with http.runtime.uow_factory(SYSTEM_ACTOR) as u:
@@ -305,7 +305,7 @@ async def test_health_lists_each_overdue_connection_as_an_error(http):
         await u.commit()
     await automatic_runs_on(http.runtime.uow_factory)
     from app.core.config import settings
-    from app.services.health import Health
+    from app.services.system.health import Health
     async with http.runtime.uow_factory(SYSTEM_ACTOR) as u:
         on = await Health(u, settings.model_copy(update={"SALES_SCHEDULER_ENABLED": True})).checks()
         off = await Health(u, settings.model_copy(update={"SALES_SCHEDULER_ENABLED": False})).checks()

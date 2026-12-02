@@ -7,7 +7,7 @@ import sqlalchemy as sa
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
-from app.services.stock import StockItemService, StockLotService, StockMoveService, sync
+from app.services.inventory.stock import StockItemService, StockLotService, StockMoveService, sync
 from app.platform.query import QuerySpec
 from tests.domain.test_transfers_edi import real_944
 from tests.test_invoicing import confirm, p6, send, shipped_850  # noqa: F401 — p6 is a fixture
@@ -63,7 +63,7 @@ async def test_a_945_takes_stock_out_and_a_final_delivery_splits_shipped_and_ret
     case = int(line["factor_ea"])
     async with p6.factory(OP) as u:
         from app.schemas.orders import ReturnedIn
-        from app.services.order_views import OrderService
+        from app.services.orders.order_views import OrderService
         await OrderService(u).set_returned(o.id, ReturnedIn(reason="one case refused", lines=[{"id": line["id"], "returned_ea": case}]), ANY_VERSION)
         await u.commit()
     await p6.inv.advance()
@@ -85,7 +85,7 @@ async def test_a_row_that_comes_after_its_lines_delivery_is_delivered_whole_and_
     case, code = int(line["factor_ea"]), line["item_code"]
     async with p6.factory(OP) as u:
         from app.schemas.orders import ReturnedIn
-        from app.services.order_views import OrderService
+        from app.services.orders.order_views import OrderService
         await OrderService(u).set_returned(o.id, ReturnedIn(reason="one case refused", lines=[{"id": line["id"], "returned_ea": case}]), ANY_VERSION)
         await u.commit()
     await p6.inv.advance()

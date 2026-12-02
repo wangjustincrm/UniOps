@@ -14,7 +14,7 @@ from app.domain.edi.edi944 import parse_944
 from app.models.documents import Document
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services.returns_944 import RA_ERROR, apply_return_944
+from app.services.orders.returns_944 import RA_ERROR, apply_return_944
 
 
 async def main(args: ScriptArgs) -> dict:

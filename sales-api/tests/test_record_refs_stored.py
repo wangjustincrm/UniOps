@@ -16,7 +16,7 @@ from app.core.record_refs import AUDIT, DOCUMENT_LINKS, OUTBOX
 from app.db.base import Base as SalesBase
 from app.platform.record_refs import ALIAS, RECORD_REFS, TABLE, StoredRef, alias_of, record_type_for, tables_of
 from app.platform.records import record_types_of
-from app.services.record_files import RECORDS
+from app.services.system.record_files import RECORDS
 from tests.test_record_types import NOT_RECORDS
 
 APP = Path(app.models.__file__).resolve().parents[1]

@@ -9,11 +9,11 @@ from app.models.orders import Order
 from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import ANY_VERSION, Stale
 from app.platform.errors import BusinessError, NotFound
-from app.services.count_actions import COUNT_ACTIONS
-from app.services.document_actions import DOCUMENT_ACTIONS
-from app.services.invoice_actions import INVOICE_ACTIONS
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.transfer_actions import TRANSFER_ACTIONS
+from app.services.inventory.count_actions import COUNT_ACTIONS
+from app.services.system.document_actions import DOCUMENT_ACTIONS
+from app.services.invoicing.invoice_actions import INVOICE_ACTIONS
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.inventory.transfer_actions import TRANSFER_ACTIONS
 
 # A result has the code and the words, not the details: which state a send is in, from its words.
 STATES_IN_WORDS = (("already queued", "pending"), ("being sent", "sending"), ("never recorded", "unknown"))
@@ -80,7 +80,7 @@ async def send_invoice(u, invoicing, id, version=ANY_VERSION, *, again=False, re
 # ── transfers ────────────────────────────────────────────────────────────────
 
 async def transfer(u, transfers, action, id, version=ANY_VERSION, reason=None):
-    from app.services.transfer_views import TransferService
+    from app.services.inventory.transfer_views import TransferService
     await one(u, TRANSFER_ACTIONS, action, id, version, rt=SimpleNamespace(transfers=transfers), reason=reason)
     return await TransferService(u)._detail_after(id)
 
@@ -97,6 +97,6 @@ async def send_again(u, id, rt, reason=None):
 
 
 async def count(u, action, id, version=ANY_VERSION, reason=None):
-    from app.services.stock_counts import StockCountService
+    from app.services.inventory.stock_counts import StockCountService
     await one(u, COUNT_ACTIONS, action, id, version, reason=reason)
     return await StockCountService(u).get(id)

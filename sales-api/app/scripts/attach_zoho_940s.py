@@ -26,9 +26,9 @@ from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
 from app.scripts.import_zoho_history import ZOHO, History, index
-from app.services import oplog
-from app.services.outbound import Outbound940
-from app.services.problems import EDI_997_UNMATCHED, task_service
+from app.services.system import oplog
+from app.services.outbound.outbound import Outbound940
+from app.services.system.problems import EDI_997_UNMATCHED, task_service
 
 
 async def _order(s, c) -> Order | None:

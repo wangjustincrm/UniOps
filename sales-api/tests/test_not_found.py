@@ -11,7 +11,7 @@ from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture
 
 ROOT = Path(package.__path__[0])
 # Not "this record is not there": a kind of record the address names that does not exist, and a document that exists but keeps no bytes.
-OWN = {("services/record_files.py", "record.kind"), ("services/operations.py", "document.no_content")}
+OWN = {("services/system/record_files.py", "record.kind"), ("services/system/operations.py", "document.no_content")}
 GONE = 99_999
 CASES = [("POST", "/orders/{n}/amend?version=1", {"reason": "wrong item", "lines": [{"id": 1, "item_code": "CF0092", "ordered_qty": "1"}]}, "Order"),
          ("POST", "/orders/shipments/{n}/shopify-retry", None, "Shipment"),

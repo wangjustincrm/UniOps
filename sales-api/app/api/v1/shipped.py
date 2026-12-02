@@ -2,6 +2,6 @@
 read permission."""
 from app.core.deps import get_uow
 from app.platform.crud_router import resource_router
-from app.services.lots import ShippedService
+from app.services.inventory.lots import ShippedService
 
 router = resource_router(ShippedService, uow=get_uow)

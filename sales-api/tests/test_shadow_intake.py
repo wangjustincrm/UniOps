@@ -4,7 +4,7 @@ import pytest_asyncio
 import sqlalchemy as sa
 
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.settings import SETTINGS, SHADOW_MODE
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 from tests.test_intake import PO_BROKEN, x12
 from tests.test_intake import env as p2_env  # noqa: F401 — a fixture
 

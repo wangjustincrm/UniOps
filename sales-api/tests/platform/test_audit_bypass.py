@@ -8,11 +8,11 @@ APP = pathlib.Path(__file__).resolve().parents[2] / "app"
 CORE_WRITE = re.compile(r"execute\(\s*(?:sa\.)?(update|delete)\(\s*([A-Za-z_][\w.]*)")
 
 ALLOWED = {
-    ("services/cycle.py", "update", "t"): "a connection's last run / next run: bookkeeping every run (the run is in sales_runs)",
-    ("services/gateway_base.py", "update", "Connection"): "the gateway read cursor: bookkeeping every run",
-    ("services/shopify_intake.py", "update", "Connection"): "the Shopify read cursor: bookkeeping every run",
-    ("services/gateway_intake.py", "update", "G"): "marks a transaction whose details could not be read (raw.details_failed): retry bookkeeping",
-    ("services/stock_counts.py", "delete", "StockMove"): "a count's own moves on Undo: each recorded first with audit_also",
+    ("services/intake/cycle.py", "update", "t"): "a connection's last run / next run: bookkeeping every run (the run is in sales_runs)",
+    ("services/intake/gateway_base.py", "update", "Connection"): "the gateway read cursor: bookkeeping every run",
+    ("services/intake/shopify_intake.py", "update", "Connection"): "the Shopify read cursor: bookkeeping every run",
+    ("services/intake/gateway_intake.py", "update", "G"): "marks a transaction whose details could not be read (raw.details_failed): retry bookkeeping",
+    ("services/inventory/stock_counts.py", "delete", "StockMove"): "a count's own moves on Undo: each recorded first with audit_also",
     ("platform/views.py", "update", "m"): "a person's other saved views lose the default flag: a preference, not a record",
     ("integrations/epms_tasks.py", "update", "t"): "the shared tasks table (epms-api's), not a Sales record",
     ("integrations/epms_tasks.py", "update", "self.t"): "the shared tasks table (epms-api's), not a Sales record",
@@ -25,7 +25,7 @@ ALLOWED = {
     ("platform/tree.py", "update", "model"): "a moved subtree's path and depth: derived bookkeeping; the moved node's "
                                              "parent_id goes through the ORM and is audited (tests/platform/test_tree.py)",
     ("platform/tree.py", "update", "t"): "rebuild_paths: path and depth written again from parent_id (derived bookkeeping)",
-    ("services/customer_tree.py", "update", "Order"): "an order's filing (customer group, place, buyer): derived "
+    ("services/config/customer_tree.py", "update", "Order"): "an order's filing (customer group, place, buyer): derived "
                                                       "bookkeeping, no audit row; a person's re-filing is audited",
 }
 

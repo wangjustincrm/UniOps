@@ -54,11 +54,11 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import lock
 from app.scripts.base import ScriptArgs, script_main
 from app.scripts.import_zoho_history import refuse_unless_quiet
-from app.services import oplog
-from app.services.doc_links import link
-from app.services.orders import order_ref
-from app.services.problems import EDI_945_NO_ORDER, task_service
-from app.services.stock import ship_moment
+from app.services.system import oplog
+from app.services.system.doc_links import link
+from app.services.orders.orders import order_ref
+from app.services.system.problems import EDI_945_NO_ORDER, task_service
+from app.services.inventory.stock import ship_moment
 
 FIRST, LAST = 800_001, 899_999
 TORONTO = ZoneInfo("America/Toronto")

@@ -17,7 +17,7 @@ from app.models.payments import OrderRefund
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.clock import clock
 from app.platform.tree import add
-from app.services.customer_tree import seed
+from app.services.config.customer_tree import seed
 from tests.conftest import make_token
 from tests.test_orders import env  # noqa: F401 — a fixture
 from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture

@@ -10,8 +10,8 @@ import sqlalchemy as sa
 
 from app.platform.auditing import use_store
 from app.platform.auditing.store import NullAuditingStore
-from app.services.audit_logs import SqlAuditingStore
-from app.services.order_views import OrderService
+from app.services.system.audit_logs import SqlAuditingStore
+from app.services.orders.order_views import OrderService
 from tests.conftest import make_token
 from tests.test_order_payment import FINANCE, _exec, _orders, api  # noqa: F401 — api is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture

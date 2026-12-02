@@ -19,12 +19,12 @@ from app.platform.errors import BusinessError, InvalidInput
 from app.platform.outbox import AcceptedThenFailed
 from app.schemas.invoices import ConfirmIn, InvoiceEdit
 from app.schemas.orders import ReturnedIn
-from app.services.invoice_actions import INVOICE_ACTIONS
-from app.services.invoice_views import InvoiceService
-from app.services.invoicing import INTERNAL_COPY, SEND_INVOICE
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.order_views import OrderService
-from app.services.settings import INVOICE_INTERNAL_EMAILS, SETTINGS, SHADOW_MODE
+from app.services.invoicing.invoice_actions import INVOICE_ACTIONS
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.invoicing.invoicing import INTERNAL_COPY, SEND_INVOICE
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.orders.order_views import OrderService
+from app.services.config.settings import INVOICE_INTERNAL_EMAILS, SETTINGS, SHADOW_MODE
 from tests import acting
 from tests.sending import STATE_IDS, STATES, crash, put_row, rows, said, says, twice, way_out
 from tests.test_invoicing import OP, confirm, inv_status, order_version, p6, shipped_850  # noqa: F401 — p6 is a fixture
@@ -422,7 +422,7 @@ async def test_sending_several_needs_the_invoice_permission(p6, monkeypatch):  #
 
 async def test_the_ready_to_send_view_lists_only_the_ready_ones(p6):  # noqa: F811
     from app.platform.query import Filter, QuerySpec
-    from app.services.invoice_views import InvoiceRepository
+    from app.services.invoicing.invoice_views import InvoiceRepository
     r, ir = await ready(p6, "PO-R1")
     s, is_ = await sent(p6, "PO-R2")
     [view] = [p for p in InvoiceRepository.presets if p.key == "ready"]

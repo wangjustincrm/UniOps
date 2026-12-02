@@ -19,10 +19,10 @@ from app.models.documents import Document
 from app.models.orders import WITH_FACTS, Order, OrderLine
 from app.models.shipments import Shipment, ShipmentRow
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.health import DASHBOARD_CARDS
-from app.services.order_status_sql import ON_HOLD_REASON_SQL, ORDER_STATUS_SQL
-from app.services.order_views import OrderRepository, OrderService, status_facts
-from app.services.orders import OrderSync
+from app.services.system.health import DASHBOARD_CARDS
+from app.services.orders.order_status_sql import ON_HOLD_REASON_SQL, ORDER_STATUS_SQL
+from app.services.orders.order_views import OrderRepository, OrderService, status_facts
+from app.services.orders.orders import OrderSync
 from tests.test_orders import OP, T0, env, shopify_order  # noqa: F401 — env is a fixture
 
 T1 = T0 + timedelta(days=1)
@@ -224,7 +224,7 @@ def test_no_list_or_count_has_a_condition_of_its_own():
     for _, _, link in DASHBOARD_CARDS:
         assert not {f for f, _, _ in link.filters} & {"fulfillment_status", "invoice_status", "order_state"}
     root = pathlib.Path("app/services")
-    for name in ("health.py", "inbox.py"):
+    for name in ("system/health.py", "intake/inbox.py"):
         tree = ast.parse((root / name).read_text())
         strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         assert not strings & {"fulfillment_status", "invoice_status", "order_state"}, name

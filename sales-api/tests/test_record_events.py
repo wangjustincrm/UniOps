@@ -191,14 +191,14 @@ def test_every_record_type_on_a_table_raises_events_and_a_read_model_none():
 BYPASS_ALLOWED = {
     ("app/scripts/import_zoho_history.py", "update", "Shipment"): "history replay script: marks replayed rows, notifies nothing",
     ("app/scripts/redact_card_documents.py", "update", "Document"): "card-data redaction script (Core on the table)",
-    ("app/services/customer_tree.py", "update", "Order"): "an order's filing under the customer and geography trees: "
+    ("app/services/config/customer_tree.py", "update", "Order"): "an order's filing under the customer and geography trees: "
                                                           "derived bookkeeping, no event (a person's re-filing is an "
                                                           "ORM write and raises one)",
     # F0.1c made these models records; their bulk writes stay as they are (Design 2026-11-30: not changed in F0.1c).
-    ("app/services/gateway_base.py", "update", "Connection"): "a gateway's read cursor: scheduler bookkeeping, no new "
+    ("app/services/intake/gateway_base.py", "update", "Connection"): "a gateway's read cursor: scheduler bookkeeping, no new "
                                                               "version or audit row (an open edit form stays valid)",
-    ("app/services/shopify_intake.py", "update", "Connection"): "Shopify's read cursor: scheduler bookkeeping, as above",
-    ("app/services/stock_counts.py", "delete", "StockMove"): "undoing a Radiant count: each move is audited one by one "
+    ("app/services/intake/shopify_intake.py", "update", "Connection"): "Shopify's read cursor: scheduler bookkeeping, as above",
+    ("app/services/inventory/stock_counts.py", "delete", "StockMove"): "undoing a Radiant count: each move is audited one by one "
                                                              "(audit_also) before the bulk delete; no event per move",
 }
 # On a model or table held in a variable (which one, the scan cannot tell): what it is.
@@ -206,9 +206,9 @@ DYNAMIC_ALLOWED = {
     ("app/scripts/start_orders_from.py", "delete", "model"): "reset script: bulk-deletes orders and their rows by design "
                                                               "(shipment rows, payments, refunds and their lines, delivery "
                                                               "confirmations among them; no events)",
-    ("app/services/cycle.py", "update", "t"): "Connection's table: the scheduler's last-run bookkeeping, no audit "
+    ("app/services/intake/cycle.py", "update", "t"): "Connection's table: the scheduler's last-run bookkeeping, no audit "
                                               "row or new version by design",
-    ("app/services/gateway_intake.py", "update", "G"): "GatewayTransaction's table: marks a row whose details "
+    ("app/services/intake/gateway_intake.py", "update", "G"): "GatewayTransaction's table: marks a row whose details "
                                                        "failed (raw.details_failed); imported data, no event",
     ("app/platform/audit.py", "insert", "self.model"): "the audit trail's own rows (not a record type)",
     ("app/platform/jobs.py", "update", "m"): "the job runs' table (not a record type)",

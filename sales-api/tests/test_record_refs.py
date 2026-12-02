@@ -108,7 +108,7 @@ def test_every_ref_is_a_known_type_and_its_key_is_in_the_row(svc):
 
 
 def test_a_detail_names_only_known_types_and_meta_says_them():
-    from app.services.order_views import OrderService
+    from app.services.orders.order_views import OrderService
     assert OrderService.repo_cls.detail_refs == ("sales.item", "sales.lot")
     for svc in LISTS:
         assert set(svc.repo_cls.detail_refs) <= set(record_types()), svc.__name__

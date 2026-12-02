@@ -8,7 +8,7 @@ import pytest
 from app.models.documents import Document
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import BusinessError
-from app.services.edi_intake import EdiIntake
+from app.services.intake.edi_intake import EdiIntake
 from tests import acting
 from tests.test_intake import PO_CONTROL_CHARS
 from tests.test_orders import OP, env, po  # noqa: F401 — env is a fixture

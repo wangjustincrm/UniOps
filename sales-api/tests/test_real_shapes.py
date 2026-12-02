@@ -17,8 +17,8 @@ from app.domain.edi.edi997 import parse_997
 from app.domain.sources import from_850
 from app.domain.status import Fulfillment as F
 from app.platform.actors import SYSTEM_ACTOR
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.shipments import Shipments
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.outbound.shipments import Shipments
 from tests.test_orders import env, run_850  # noqa: F401 — env is a fixture
 from tests.test_outbound import a_paid_order, docs, sent_order, status, store_997
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture

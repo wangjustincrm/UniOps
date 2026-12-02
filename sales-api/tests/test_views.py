@@ -18,7 +18,7 @@ from app.models.records import AuditRecord
 from app.platform.audit import AuditTrail
 from app.platform.uow import UnitOfWorkFactory
 from app.platform.views import VIEW_STATE_VERSION, check_state
-from app.services.views import LISTS
+from app.services.config.views import LISTS
 from tests.conftest import make_token
 
 GRANTS = {"reader": {"sales.read"}}
@@ -177,7 +177,7 @@ async def test_system_views_are_in_meta_and_fit_their_list(http):
 
 def test_a_typo_in_a_system_view_column_is_caught():  # 'payment' for 'shopify_financial_status', 2026-11-10
     from app.platform.views import Preset
-    from app.services.order_views import OrderRepository
+    from app.services.orders.order_views import OrderRepository
     from app.schemas.orders import OrderRead
 
     class Typo(OrderRepository):

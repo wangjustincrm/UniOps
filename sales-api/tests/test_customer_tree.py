@@ -21,7 +21,7 @@ from app.platform.audit import AuditTrail
 from app.platform.events import RecordCreated, RecordEvent, RecordUpdated
 from app.platform.tree import move, path_problems
 from app.platform.uow import UnitOfWorkFactory
-from app.services.customer_tree import file_order, get_or_create, key_of, province_of, seed, wire
+from app.services.config.customer_tree import file_order, get_or_create, key_of, province_of, seed, wire
 
 T0 = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
 PARTNERS = (("RET", "Retailer One", "TRUECOMMERCE"), ("WEB", "Web Store", "SHOPIFY"), ("HAND", "By Hand", "MANUAL"))
@@ -214,7 +214,7 @@ async def test_an_order_a_person_filed_is_not_filed_again(trees):
 
 
 async def test_filing_is_bookkeeping_no_version_no_updated_by_no_audit_no_event(trees, monkeypatch):
-    import app.services.customer_tree as ct
+    import app.services.config.customer_tree as ct
     calls = []
     real = ct.file_order
 
@@ -375,7 +375,7 @@ async def test_a_shopify_id_another_customer_holds_is_never_given_twice(trees):
 
 
 async def test_a_failing_filing_never_refuses_the_order_and_the_unit_goes_on(trees, monkeypatch, caplog):
-    import app.services.customer_tree as ct
+    import app.services.config.customer_tree as ct
     real = ct.file_order
 
     async def failing(s, o):
@@ -423,7 +423,7 @@ async def test_a_customer_s_audit_rows_name_the_personal_fields_but_never_their_
 
 def test_the_app_s_own_factory_files_orders():
     from app.core.deps import uow_factory
-    from app.services.customer_tree import on_order_event
+    from app.services.config.customer_tree import on_order_event
     made = RecordCreated(actor=SYSTEM_ACTOR, record_type="sales.order", record_id="1", entity="sales_orders")
     assert on_order_event in uow_factory.handlers.handlers_for(made)
     upd = RecordUpdated(actor=SYSTEM_ACTOR, record_type="sales.order", record_id="1", entity="sales_orders", fields=("ship_to",))

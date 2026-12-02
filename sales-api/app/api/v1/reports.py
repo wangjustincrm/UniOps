@@ -6,7 +6,7 @@ from fastapi import Depends, Query
 
 from app.core.deps import get_uow
 from app.platform.routes import Router
-from app.services.rollup import SalesRollup, Tree
+from app.services.system.rollup import SalesRollup, Tree
 
 UoW = Annotated[Any, Depends(get_uow)]
 

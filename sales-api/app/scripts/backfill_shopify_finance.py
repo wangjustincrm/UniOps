@@ -17,10 +17,10 @@ from app.core.deps import uow_factory
 from app.models.config import Connection, Partner
 from app.platform.actors import SYSTEM_ACTOR
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
-from app.services.intake import ConnectionSnapshot
-from app.services.shopify_finance import stale_finance
-from app.services.shopify_intake import BarcodeLookup, ShopifyReport
+from app.services.system import oplog
+from app.services.intake.intake import ConnectionSnapshot
+from app.services.payments.shopify_finance import stale_finance
+from app.services.intake.shopify_intake import BarcodeLookup, ShopifyReport
 
 BATCH = 100
 

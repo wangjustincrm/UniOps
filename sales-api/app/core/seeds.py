@@ -19,7 +19,7 @@ class SalesSeeds:
         import app.models  # noqa: F401 — every record type declared
         for t in record_types_of():
             yield SeedItem("record_type", t.key, {"label": t.label, "read": t.read, "write": t.write, "parent": t.parent})
-        from app.services.settings import SETTINGS
+        from app.services.config.settings import SETTINGS
         for s in SETTINGS.declared:
             yield SeedItem("setting", s.key, {"default": s.default, "description": s.description})
 

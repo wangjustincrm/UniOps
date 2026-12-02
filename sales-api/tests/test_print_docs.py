@@ -3,8 +3,8 @@ import io
 import zipfile
 from datetime import date
 
-from app.services.invoice_views import InvoiceService
-from app.services.order_views import OrderService
+from app.services.invoicing.invoice_views import InvoiceService
+from app.services.orders.order_views import OrderService
 from tests.test_invoicing import confirm, p4_edi, p6, shipped_850  # noqa: F401 — fixtures
 from tests.test_orders import OP, env  # noqa: F401 — a fixture
 from tests.test_transfers import create, p7  # noqa: F401 — a fixture
@@ -28,7 +28,7 @@ async def test_the_po_the_invoice_and_the_packet_of_an_order(p6):  # noqa: F811
 
 
 async def test_the_transfer_order_prints(p7):  # noqa: F811
-    from app.services.transfer_views import TransferService
+    from app.services.inventory.transfer_views import TransferService
     x = await create(p7)
     async with p7.factory(OP) as u:
         name, pdf = await TransferService(u).pdf(x.id)
@@ -40,7 +40,7 @@ async def test_the_transfer_order_s_created_date_is_the_toronto_day(p7):  # noqa
     from datetime import datetime, timezone
 
     from app.models.transfers import Transfer
-    from app.services.print_docs import transfer_pdf
+    from app.services.invoicing.print_docs import transfer_pdf
     from tests.test_order_ref import pdf_text
     x = await create(p7)
     async with p7.factory(OP) as u:
@@ -76,7 +76,7 @@ async def test_the_documents_read_as_the_templates_do_and_fit_the_page(p6):  # n
 
 
 def test_a_long_order_breaks_over_pages_and_counts_them():
-    from app.services import pdf_layout as L
+    from app.services.invoicing import pdf_layout as L
     from tests.test_order_ref import pdf_text
     company = L.Company("Seller", ["1 Road"], logo=b"not an image")  # a bad logo prints without it
     rows = [[f"ITEM{i}", ("Description", "UPC 1"), "1", "EA", "1.00", "1,000.00"] for i in range(120)]
@@ -99,7 +99,7 @@ async def test_the_bill_to_and_the_notes_are_masked_in_every_pdf_for_whom_may_no
     from app.models.invoices import Invoice
     from app.models.orders import Order
     from app.platform.actors import SYSTEM_ACTOR
-    from app.services import print_docs
+    from app.services.invoicing import print_docs
     from tests.test_order_ref import pdf_text
     o = await shipped_850(p6, "PO-M")
     await p6.inv.advance()

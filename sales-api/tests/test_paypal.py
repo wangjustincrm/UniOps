@@ -16,9 +16,9 @@ from app.models.config import Connection
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import InvalidInput
 from app.platform.query import QuerySpec, parse_filter
-from app.services.intake import ConnectionSnapshot
-from app.services.payment_list import PaymentRowRepository
-from app.services.paypal_intake import PayPalIntake
+from app.services.intake.intake import ConnectionSnapshot
+from app.services.payments.payment_list import PaymentRowRepository
+from app.services.intake.paypal_intake import PayPalIntake
 from tests.test_orders import OP, env, shopify_order  # noqa: F401 — env is a fixture
 
 SECRET = "s3cretPayPalSecret"
@@ -289,7 +289,7 @@ async def test_a_refused_secret_latches_and_a_window_too_large_is_read_in_halves
 async def test_each_transfer_to_the_bank_is_a_settlement_with_its_period_and_the_rest_is_in_the_balance(env):  # noqa: F811
     """Option A (user 2026-11-19): transfers T0400 close their period; a hold and its release and a deposit from the bank
     are in the notes; the transfer's difference from the period's net is the carried balance, not forced to zero."""
-    from app.services.settlement_list import SettlementRowRepository, SettlementRowService
+    from app.services.payments.settlement_list import SettlementRowRepository, SettlementRowService
     tx = lambda id, **kw: {"id": id, "kind": "sale", "status": "success", "currency": "CAD", "test": False, "gateway": "paypal",  # noqa: E731
                            "processed_at": "2026-10-02T10:00:00-04:00", **kw}
     env.shop.orders = [shopify_order(1, 9301), shopify_order(2, 9302), shopify_order(3, 9303)]

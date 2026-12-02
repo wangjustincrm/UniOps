@@ -10,12 +10,12 @@ from app.models.orders import Order, OrderLine
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION, Stale
 from app.platform.errors import BusinessError
-from app.services.invoice_views import InvoiceService
+from app.services.invoicing.invoice_views import InvoiceService
 from app.schemas.invoices import ReturnIn
 from app.schemas.orders import ReturnedIn, ReturnedLineIn
-from app.services.order_views import OrderService
+from app.services.orders.order_views import OrderService
 from app.platform.bulk_actions import ActionIn, run_action
-from app.services.order_actions import ORDER_ACTIONS
+from app.services.orders.order_actions import ORDER_ACTIONS
 from tests.sending import says, twice
 from tests.test_invoicing import OP, inv_status, order_version, p6, shipped_850, tasks  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture

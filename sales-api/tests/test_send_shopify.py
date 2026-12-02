@@ -12,11 +12,11 @@ from app.platform.authorization import PermissionDenied
 from app.platform.bulk_actions import ActionIn, run_action
 from app.platform.commands import Stale
 from app.platform.errors import BusinessError, InvalidInput
-from app.services.order_actions import ORDER_ACTIONS
-from app.services.order_views import OrderService
-from app.services.outbound import FULFILL_AT_997
-from app.services.settings import SETTINGS, SHADOW_MODE
-from app.services.shipments import CLOSE, CLOSE_AT_997, FULFILL
+from app.services.orders.order_actions import ORDER_ACTIONS
+from app.services.orders.order_views import OrderService
+from app.services.outbound.outbound import FULFILL_AT_997
+from app.services.config.settings import SETTINGS, SHADOW_MODE
+from app.services.outbound.shipments import CLOSE, CLOSE_AT_997, FULFILL
 from tests import acting
 from tests.sending import STATE_IDS, STATES, crash, put_row, rows, said, says, set_row, twice, way_out
 from tests.test_orders import OP, env  # noqa: F401 — a fixture

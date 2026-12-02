@@ -11,7 +11,7 @@ from app.platform.crud_router import resource_router
 from app.platform.routes import Router
 from app.runtime import Runtime, get_runtime
 from app.schemas.transfers import AmendIn, ResolveIn, TransferDetail, TransferIn
-from app.services.transfer_views import TransferService
+from app.services.inventory.transfer_views import TransferService
 
 UoW = Annotated[Any, Depends(get_uow)]
 Rt = Annotated[Runtime, Depends(get_runtime)]

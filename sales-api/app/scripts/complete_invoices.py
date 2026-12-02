@@ -27,9 +27,9 @@ from app.models.orders import Order
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.commands import ANY_VERSION
 from app.scripts.base import ScriptArgs, script_main
-from app.services import oplog
-from app.services.invoicing import Invoicing
-from app.services.problems import task_service
+from app.services.system import oplog
+from app.services.invoicing.invoicing import Invoicing
+from app.services.system.problems import task_service
 
 LINE = re.compile(r"^\s*(\S+)\s+(\d{4})[/-](\d{2})[/-](\d{2})\s*$")
 

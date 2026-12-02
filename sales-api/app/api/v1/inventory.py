@@ -12,8 +12,8 @@ from app.platform.files import read_upload
 from app.platform.routes import Router
 from app.schemas.stock import (AdjustIn, CountCompareRow, CountUpdateIn, StockCountLineRead,
                                StockCountRead, StockMoveRead)
-from app.services.stock import StockItemService, StockLotService, StockMoveService
-from app.services.stock_counts import MAX_BYTES, StockCountService
+from app.services.inventory.stock import StockItemService, StockLotService, StockMoveService
+from app.services.inventory.stock_counts import MAX_BYTES, StockCountService
 
 UoW = Annotated[Any, Depends(get_uow)]
 

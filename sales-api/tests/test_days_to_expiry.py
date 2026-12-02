@@ -11,8 +11,8 @@ from app.models.lots import LotRow
 from app.models.stock import RADIANT, StockItem, StockLot, StockMove
 from app.platform.clock import FixedClock, business_date_sql
 from app.platform.query import Filter, QuerySpec
-from app.services.lots import LotService
-from app.services.stock import EXPIRING_DAYS, StockLotService
+from app.services.inventory.lots import LotService
+from app.services.inventory.stock import EXPIRING_DAYS, StockLotService
 from tests.test_invoicing import p6, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import OP, env  # noqa: F401 — a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture

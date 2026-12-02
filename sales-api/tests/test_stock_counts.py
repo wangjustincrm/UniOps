@@ -11,8 +11,8 @@ from app.domain.radiant_stock import StockFileError, parse_stock_file
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.errors import BusinessError
 from app.platform.query import QuerySpec
-from app.services.stock import StockItemService, StockLotService, StockMoveService, sync
-from app.services.stock_counts import StockCountService
+from app.services.inventory.stock import StockItemService, StockLotService, StockMoveService, sync
+from app.services.inventory.stock_counts import StockCountService
 from tests import acting
 from tests.domain.test_transfers_edi import real_944
 from app.domain.status import Fulfillment as F
@@ -251,7 +251,7 @@ async def test_a_lot_s_picked_pallets_are_in_process_until_the_945(p6):  # noqa:
 
 def test_a_945_moment_is_its_arrival_within_its_ship_day():
     from app.platform.clock import business_zone
-    from app.services.stock import ship_moment
+    from app.services.inventory.stock import ship_moment
     TORONTO = business_zone()
     day = date(2026, 11, 13)
     same_day = datetime(2026, 11, 13, 23, 39, tzinfo=timezone.utc)          # 18:39 Toronto

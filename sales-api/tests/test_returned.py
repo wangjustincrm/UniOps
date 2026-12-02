@@ -6,7 +6,7 @@ import pytest
 from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
 from app.schemas.orders import ReturnedIn, ReturnedLineIn
-from app.services.order_views import OrderService
+from app.services.orders.order_views import OrderService
 from tests.test_invoicing import OP, confirm, p6, send, shipped_850  # noqa: F401 — p6 is a fixture
 from tests.test_orders import env  # noqa: F401 — a fixture
 from tests.test_outbound import edi as p4_edi  # noqa: F401 — a fixture
