@@ -85,7 +85,9 @@ class AuditScope:
     def add_exception(self, text: str, code: str | None = None) -> None:
         if code and not self.log.error_code:
             self.log.error_code = code
-        self.log.exceptions.append(text)
+        from app.platform.sensitive import mask  # sensitive → errors → auditing: imported when used
+        # A database error can quote a row (a unique violation on a customer's email): its emails and phones masked.
+        self.log.exceptions.append(mask("free_text", text))
 
     def entity_changed(self, n: int = 1) -> None:
         self.log.entity_changes += n

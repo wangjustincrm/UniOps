@@ -103,3 +103,29 @@ def test_a_stored_value_with_a_bullet_is_masked_all_the_same(kind, stored, maske
 def test_a_seven_digit_local_number_in_free_text_stays_as_written_dates_too():
     # documented: a phone in words has 10 digits at least (else dates and amounts would be masked)
     assert mask("free_text", "call 555-1234 on 2026-11-20") == "call 555-1234 on 2026-11-20"
+
+
+@pytest.mark.parametrize(("text", "masked"), [
+    ("Ph4165551234", "Ph••• ••• 1234"),                     # a letter may touch it
+    ("4165551234ext 12", "••• ••• 1234ext 12"),
+    ("416/555/0177", "••• ••• 0177"),                       # slashes
+    ("416–555–0177 or 416—555—0177", "••• ••• 0177 or ••• ••• 0177"),  # en / em dashes
+    ("2026-11-20 416-555-0177", "2026-11-20 ••• ••• 0177"),  # a date beside it stays, the phone does not
+    ("from 2026/11/20 – 2026/12/01", "from 2026/11/20 – 2026/12/01"),  # dates (and a range of them) are no phone
+    ("12/01/2026", "12/01/2026"),
+])
+def test_free_text_finds_phones_with_any_separator_and_never_a_date(text, masked):
+    assert mask("free_text", text) == masked
+
+
+def test_a_written_bullet_is_text_and_only_a_mask_the_stored_value_did_not_have_is_refused():
+    listed = "• side door\n• after 5 pm"
+    assert restore(Person, {"notes": listed}) == {"notes": listed}  # a new record: bullets are text
+    stored = SimpleNamespace(notes="• side door, call 416-555-0177", nick="J•", email="jane@x.com", phone=None, address=None)
+    assert restore(Person, {"notes": "• side door, call 416-555-0177"}, stored)["notes"] == stored.notes  # saved back as is
+    assert restore(Person, {"notes": "• side door, call ••• ••• 0177!"}, stored)["notes"] == "• side door, call 416-555-0177!"
+    assert restore(Person, {"nick": "J•"}, stored) == {"nick": "J•"} and restore(Person, {"nick": "K•x"}, stored) == {"nick": "K•x"}
+    with pytest.raises(InvalidInput):
+        restore(Person, {"notes": "• side door, call ••• ••• 9999"}, stored)  # a mask it never had
+    with pytest.raises(InvalidInput):
+        restore(Person, {"notes": "write to j•••@x•••.com"})  # nothing stored: a mask can only be refused

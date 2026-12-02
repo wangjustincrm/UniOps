@@ -36,7 +36,12 @@ BULLET = "•"
 FREE_TEXT_PHONE_DIGITS = 10
 ADDRESS_KEPT = frozenset({"city", "province", "province_code", "country", "country_code"})
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PHONE = re.compile(r"(?<!\w)\+?\d[\d\s().-]{5,}\d(?!\w)")
+# A phone in words: digits with spaces, dots, dashes (en / em too), slashes or brackets between; a letter may touch it
+# ("Ph4165551234", "4165551234ext"). At least FREE_TEXT_PHONE_DIGITS digits, and never a date (DATE: kept as written).
+PHONE = re.compile(r"(?<!\d)\+?\d[\d\s().\-/\u2013\u2014]{5,}\d(?!\d)")
+DATE = re.compile(r"(?<!\d)(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)")
+# A mask inside free text (an email's or a phone's): what a write may not bring unless the stored text had it there.
+MASK_IN_TEXT = re.compile(r"[^\s@•]?•{3}@[^\s@•]?•{3}(?:\.[^\s@•.]+)?|•{3} •{3} \d{4}")
 # The exact shape of each kind's mask: only such a value is left as it is (masking is idempotent, nothing else).
 MASKED = {
     "phone": re.compile(r"•{3}(?: •{3} \d{4})?"),
@@ -104,10 +109,20 @@ def _address(v: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _phone_spans(v: str) -> list[tuple[int, int]]:
+    """Where the phones are in free text: runs of FREE_TEXT_PHONE_DIGITS digits or more, dates set aside first (their
+    digits read as letters, so a run stops at them and "2026-11-20 416-555-0177" still finds the phone)."""
+    shielded = DATE.sub(lambda m: re.sub(r"\d", "D", m.group(0)), v)
+    return [m.span() for m in PHONE.finditer(shielded) if len(re.sub(r"\D", "", m.group(0))) >= FREE_TEXT_PHONE_DIGITS]
+
+
 def _free_text(v: str) -> str:
     v = EMAIL.sub(lambda m: _email(m.group(0)), v)
-    # A phone number in words has 10 digits at least (a date, an amount or a PO number has fewer, or no separators).
-    return PHONE.sub(lambda m: _phone(m.group(0)) if len(re.sub(r"\D", "", m.group(0))) >= FREE_TEXT_PHONE_DIGITS else m.group(0), v)
+    out, at = [], 0
+    for start, end in _phone_spans(v):
+        out += [v[at:start], _phone(v[start:end])]
+        at = end
+    return "".join(out) + v[at:]
 
 
 def mask(kind: str, value: Any) -> Any:
@@ -191,31 +206,48 @@ def meta_of(model: type | None) -> list[dict[str, str]]:
 
 
 # ── writes ───────────────────────────────────────────────────────────────────
+def _address_kind(key: str) -> str:
+    return "zip" if key == "zip" else "phone" if key == "phone" else "text"
+
+
+def _looks_masked(kind: str, value: str) -> bool:
+    """Whether `value` has the very shape a mask of `kind` has (a write that brings one back is checked)."""
+    pattern = MASKED.get(kind)
+    return bool(pattern and pattern.fullmatch(value))
+
+
 def _restore_one(kind: str, path: str, incoming: Any, stored: Any) -> Any:
     if kind == "address" and isinstance(incoming, dict):
         stored_d = stored if isinstance(stored, dict) else {}
         out = dict(incoming)
         for k, x in incoming.items():
-            if isinstance(x, str) and BULLET in x:
+            if isinstance(x, str) and BULLET in x and x != stored_d.get(k):
                 if isinstance(stored_d.get(k), str) and mask("address", {k: stored_d[k]})[k] == x:
                     out[k] = stored_d[k]
+                elif not _looks_masked(_address_kind(k), x):
+                    continue  # a bullet typed in (a list, a name): taken as written
                 else:
                     raise InvalidInput("sensitive.masked_value", f"{path}.{k} is masked: type it again, or leave it as it was",
                                        {"field": f"{path}.{k}"})
         return out
-    if not isinstance(incoming, str) or BULLET not in incoming:
+    if not isinstance(incoming, str) or BULLET not in incoming or incoming == stored:
         return incoming
-    if kind == "free_text" and isinstance(stored, str):
-        # Each masked piece of the stored text, given back where the incoming text kept it as it was.
+    if kind == "free_text":
+        # Each masked piece of the stored text, given back where the incoming text kept it as it was; then any mask
+        # still in it (one the stored text did not have there) is refused. Other bullets (a list) are text.
         out = incoming
-        for m in list(EMAIL.finditer(stored)) + list(PHONE.finditer(stored)):
-            masked = mask("free_text", m.group(0))
-            if masked != m.group(0) and masked in out:
-                out = out.replace(masked, m.group(0), 1)
-        if BULLET not in out:
+        if isinstance(stored, str):
+            pieces = [m.group(0) for m in EMAIL.finditer(stored)] + [stored[a:b] for a, b in _phone_spans(stored)]
+            for piece in pieces:
+                masked = mask("free_text", piece)
+                if masked != piece and masked in out:
+                    out = out.replace(masked, piece, 1)
+        if not any(m.group(0) not in (stored or "") for m in MASK_IN_TEXT.finditer(out)):
             return out
     elif isinstance(stored, str) and mask(kind, stored) == incoming:
         return stored
+    elif not _looks_masked(kind, incoming):
+        return incoming  # a bullet typed in, not a mask's shape: taken as written
     raise InvalidInput("sensitive.masked_value", f"{path} is masked: type it again, or leave it as it was", {"field": path})
 
 

@@ -6,7 +6,10 @@ from app.models.payment_list import INFO_ISSUES, ISSUES, KINDS, MATCHES, METHODS
 from app.platform.record_types import Ref
 from app.platform.repository import Repository
 from app.platform.resource import Resource
+from app.platform.authorization import may
+from app.platform.sensitive import mask
 from app.platform.services import ReadOnlyService
+from app.services.operations import CUSTOMER_READ
 from app.platform.views import Preset
 from app.schemas.payment_list import PaymentRowRead
 
@@ -75,3 +78,26 @@ class PaymentRowService(ReadOnlyService[PaymentRow, PaymentRowRead]):
     read_schema = PaymentRowRead
     read_permission = READ
     resource = Resource(path="/payments", tags=("payments",))
+
+    # The customer column is the bill-to's name when the order has one: the buyer's, masked to whom may not read
+    # customers (user 2026-12-02, as the PDFs' bill-to); a ship-to name stays as it is. Search still matches it whole.
+    _whole_names = True
+
+    async def _names_whole(self) -> bool:
+        self._whole_names = await may(self.uow, CUSTOMER_READ)
+        return self._whole_names
+
+    async def enrich(self, rows: list[PaymentRowRead], entities: list[PaymentRow]) -> None:
+        await super().enrich(rows, entities)
+        if not await self._names_whole():
+            for r, e in zip(rows, entities):
+                if e.customer_from_bill and r.customer:
+                    r.customer = mask("text", r.customer)
+
+    async def _authorize_export(self) -> None:  # every export passes here first: whose names it may write whole
+        await super()._authorize_export()
+        await self._names_whole()
+
+    def csv_value(self, entity: PaymentRow, column: str):
+        v = super().csv_value(entity, column)
+        return mask("text", v) if column == "customer" and v and entity.customer_from_bill and not self._whole_names else v

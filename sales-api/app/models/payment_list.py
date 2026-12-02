@@ -26,7 +26,7 @@ sales_order_payments and sales_orders, nothing stored.
 """
 from __future__ import annotations
 
-from sqlalchemy import Date, DateTime, Integer, Numeric, String, case, cast, func, literal, null, or_, select, union_all
+from sqlalchemy import Date, DateTime, Integer, Numeric, String, case, cast, false, func, literal, null, or_, select, union_all
 from sqlalchemy.orm import aliased
 
 from app.db.base import Base
@@ -95,6 +95,11 @@ def _customer(o):
     return func.coalesce(func.nullif(o.bill_to["name"].astext, ""), func.nullif(o.ship_to["name"].astext, ""))
 
 
+def _from_bill(o):
+    """Whether the customer column is the bill-to's name (the buyer's: masked to whom may not read customers)."""
+    return func.nullif(o.bill_to["name"].astext, "").is_not(None)
+
+
 _P, _O, _T, _S = OrderPayment, Order, GatewayTransaction, GatewaySettlement
 _cancelled = _O.source_cancelled_at.is_not(None)
 _at = func.coalesce(_P.processed_at, _P.created_at)
@@ -139,7 +144,7 @@ _money_back = _ok_refund & ~_voided
 _PAYMENTS = (
     select(
         _P.id.label("id"), _P.id.label("payment_row_id"), _O.id.label("order_id"), _O.source_reference.label("order_ref"),
-        _customer(_O).label("customer"), _method(_P.gateway).label("method"), _P.gateway.label("gateway"),
+        _customer(_O).label("customer"), _from_bill(_O).label("customer_from_bill"), _method(_P.gateway).label("method"), _P.gateway.label("gateway"),
         _P.kind.label("kind"), _P.status.label("status"), _P.amount.label("amount"), func.coalesce(_P.currency, _O.currency).label("currency"),
         case((_money_in, _P.amount), else_=0).label("sales_amount"),
         case((_money_back, _P.amount), else_=0).label("refund_amount"),
@@ -173,7 +178,7 @@ _PAYMENTS = (
 _NO_PAYMENT = (
     select(
         (-_O.id).label("id"), cast(null(), Integer).label("payment_row_id"), _O.id.label("order_id"), _O.source_reference.label("order_ref"),
-        _customer(_O).label("customer"), cast(null(), String).label("method"), cast(null(), String).label("gateway"),
+        _customer(_O).label("customer"), _from_bill(_O).label("customer_from_bill"), cast(null(), String).label("method"), cast(null(), String).label("gateway"),
         literal("none").label("kind"), cast(null(), String).label("status"), cast(literal(0), Numeric(14, 2)).label("amount"),
         _O.currency.label("currency"), cast(literal(0), Numeric(14, 2)).label("sales_amount"),
         cast(literal(0), Numeric(14, 2)).label("refund_amount"), cast(literal(0), Numeric(14, 2)).label("net_amount"),
@@ -196,6 +201,7 @@ _GATEWAY_ONLY = (
     select(
         (-(_T.id + GATEWAY_ROW_OFFSET)).label("id"), cast(null(), Integer).label("payment_row_id"),
         cast(null(), Integer).label("order_id"), cast(null(), String).label("order_ref"), cast(null(), String).label("customer"),
+        false().label("customer_from_bill"),
         case(*((_T.gateway == k, v) for k, v in LABELS.items()), else_=_T.gateway).label("method"),
         cast(null(), String).label("gateway"), _T.kind.label("kind"),
         literal("success").label("status"), _T.amount.label("amount"), _T.currency.label("currency"),

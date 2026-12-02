@@ -88,3 +88,41 @@ def test_a_long_order_breaks_over_pages_and_counts_them():
     n = body.count(b"Page ")
     assert n >= 3 and f"Page {n} of {n}".encode() in body and b"ITEM119" in body
     assert L.money(__import__("decimal").Decimal("42182.4")) == "42,182.40" and L.qty(__import__("decimal").Decimal("1200.000")) == "1,200"
+
+
+async def test_the_bill_to_and_the_notes_are_masked_in_every_pdf_for_whom_may_not_read_customers(p6):  # noqa: F811
+    """User 2026-12-02: a reader without sales.customer.read gets the PO, invoice and packing list with the bill-to
+    masked as an address (city / province / country / postal start kept) and the PO notes' emails and phones masked;
+    a holder (and the customer's own email) gets them whole. The ship-to stays as it is."""
+    import sqlalchemy as sa
+
+    from app.models.invoices import Invoice
+    from app.models.orders import Order
+    from app.platform.actors import SYSTEM_ACTOR
+    from app.services import print_docs
+    from tests.test_order_ref import pdf_text
+    o = await shipped_850(p6, "PO-M")
+    await p6.inv.advance()
+    await confirm(p6, o.id, when=date(2026, 11, 5))
+    async with p6.factory(SYSTEM_ACTOR) as u:
+        row = await u.session.get(Order, o.id)
+        row.bill_to = {"name": "Sentinel Billname", "address1": "77 Secretive Rd", "city": "Ottawa", "province": "ON",
+                       "zip": "K1A 0B1", "country": "CA"}
+        row.notes = "call 416-555-0177 or bill.sentinel@example.test"
+        await u.commit()
+    async with p6.factory(SYSTEM_ACTOR) as u:
+        s = u.session
+        order = await s.get(Order, o.id)
+        inv = (await s.execute(sa.select(Invoice).where(Invoice.order_id == o.id))).scalar_one()
+        pdfs = {
+            whole: {"po": pdf_text(await print_docs.po_pdf(s, order, whole=whole)).decode("latin-1"),
+                    "invoice": pdf_text(await print_docs.invoice_pdf(s, inv, order, whole=whole)).decode("latin-1"),
+                    "packing": pdf_text(await print_docs.shipped_pdf(s, order, None, whole=whole)).decode("latin-1")}
+            for whole in (False, True)}
+    for name, text in pdfs[False].items():
+        assert "Sentinel" not in text and "Secretive" not in text and "0B1" not in text, name
+        assert "Ottawa" in text and "K1A" in text, name  # the place kept
+    assert "416-555-0177" not in pdfs[False]["po"] and "bill.sentinel" not in pdfs[False]["po"]
+    for name, text in pdfs[True].items():
+        assert "Sentinel Billname" in text and "77 Secretive Rd" in text, name
+    assert "416-555-0177" in pdfs[True]["po"]

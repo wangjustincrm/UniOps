@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, field_serializer
 
-from app.platform.sensitive import mask_change, mask_parameters
+from app.platform.sensitive import mask, mask_change, mask_parameters
 
 
 class AuditLogRead(BaseModel):
@@ -76,3 +76,8 @@ class AuditLogDetail(AuditLogRead):
     extra: Any = None
     actions: list[AuditLogActionRead] = []
     changes: list[EntityChangeRead] = []
+
+    @field_serializer("exceptions", when_used="json")
+    def _masked_exceptions(self, text: str | None) -> str | None:
+        """Emails and phones a stored error quotes, masked (old rows too)."""
+        return mask("free_text", text) if text else text

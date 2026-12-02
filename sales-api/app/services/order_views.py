@@ -731,15 +731,14 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
     @requires(READ)
     async def po_pdf(self, order_id: int) -> tuple[str, bytes]:
         o = await self.repo.get(order_id)
-        return await print_docs.file_name(self.uow.session, print_docs.PO, o), await print_docs.po_pdf(self.uow.session, o)
+        return await print_docs.file_name(self.uow.session, print_docs.PO, o), await print_docs.po_pdf(self.uow.session, o, whole=await may(self.uow, CUSTOMER_READ))
 
     @requires(READ)
     async def packet(self, order_id: int) -> tuple[str, bytes]:
         """The order's audit packet: every stored file and the PDFs (FR-OB-55)."""
         o = await self.repo.get(order_id)
-        from app.services.operations import PERSONAL_DOCUMENT_KINDS
-        withheld = frozenset() if await may(self.uow, CUSTOMER_READ) else PERSONAL_DOCUMENT_KINDS
-        return f"Order-{o.ref or o.order_number}.zip", await print_docs.packet(self.uow.session, o, withheld=withheld)
+        return f"Order-{o.ref or o.order_number}.zip", await print_docs.packet(self.uow.session, o,
+                                                                               whole=await may(self.uow, CUSTOMER_READ))
 
     @requires(READ)  # it carries the customer's name and address (found by the coverage test, 2026-11-10)
     async def packing_list(self, order_id: int, shipment_id: int) -> tuple[str, bytes]:
@@ -751,7 +750,7 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
         sh = (await s.execute(select(Shipment).where(Shipment.id == shipment_id, Shipment.order_id == order_id))).scalar_one_or_none()
         if sh is None:
             raise NotFound("Shipment", shipment_id)
-        pdf = await print_docs.shipment_pdf(s, o, sh)
+        pdf = await print_docs.shipment_pdf(s, o, sh, whole=await may(self.uow, CUSTOMER_READ))
         return await print_docs.file_name(s, print_docs.PACKING_LIST, o, await print_docs.shipment_part(s, o, sh.id)), pdf
 
     @requires(OPERATE)

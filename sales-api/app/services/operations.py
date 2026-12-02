@@ -18,6 +18,7 @@ from app.domain.documents import (
     SYSTEMS,
 )
 from app.domain.intake import classify
+from app.domain.x12 import X12Error, mask_contacts
 from app.domain.status import INBOUND_FILE, Ack, InboundFile, OutboundFile
 from app.domain.status import Invoice as Inv
 from app.models.documents import Document, DocumentLink, LogEntry, Run
@@ -33,6 +34,7 @@ from app.platform.errors import BusinessError
 from app.platform.query import FilterRule
 from app.platform.record_types import Ref
 from app.platform.repository import Repository
+from app.platform.sensitive import mask
 from app.platform.resource import RecordFile, Resource
 from app.platform.services import ReadOnlyService, Service
 from app.platform.views import Preset
@@ -111,6 +113,24 @@ def no_order_reason(d: Document) -> str:
 # for whom may read customers (user 2026-12-02). 940 / EDI files stay with sales.read: operations need them.
 CUSTOMER_READ = "sales.customer.read"
 PERSONAL_DOCUMENT_KINDS = frozenset({"SHOPIFY_ORDER_JSON"})
+# Files whose buyer contact (PER email / phone) is masked when shown to whom may not read customers (user 2026-12-02:
+# "mask on display"); the stored bytes, and what the warehouse got, stay whole. Zoho's replayed 940s are the same kind.
+MASKED_ON_DISPLAY = frozenset({"940_EDI"})
+MASKED_PREFIX = "masked-"
+
+
+def shown_content(kind: str | None, content: bytes, whole: bool) -> tuple[bytes | None, bool]:
+    """A stored file's bytes as this caller may have them: (bytes, masked); None when withheld altogether."""
+    if whole:
+        return content, False
+    if kind in PERSONAL_DOCUMENT_KINDS:
+        return None, False
+    if kind in MASKED_ON_DISPLAY:
+        try:
+            return mask_contacts(content, lambda v: mask("email", v), lambda v: mask("phone", v)), True
+        except X12Error:
+            return None, False  # not readable as X12: nothing can be masked in it, so nothing is given
+    return content, False
 
 
 def _document_actions():
@@ -161,6 +181,7 @@ class DocumentService(ReadOnlyService[Document, DocumentRead]):
         doc = await self.repo.get(id)
         if doc.kind in PERSONAL_DOCUMENT_KINDS:
             await authorize(self.uow, CUSTOMER_READ)  # 403, and the refusal heard as any other
+        whole = doc.kind not in MASKED_ON_DISPLAY or await may(self.uow, CUSTOMER_READ)
         content = (await self.uow.session.execute(select(Document.content).where(Document.id == id))).scalar_one()
         if content is None:
             original = (await self.uow.session.execute(select(Document.id).where(
@@ -168,7 +189,12 @@ class DocumentService(ReadOnlyService[Document, DocumentRead]):
             raise BusinessError("document.no_content",
                                 f"document {id} keeps no bytes of its own ({doc.processing_status})",
                                 {"original_id": original}, status_code=404)
-        return doc.remote_name or f"document-{id}", content
+        name = doc.remote_name or f"document-{id}"
+        shown, masked = shown_content(doc.kind, bytes(content), whole)
+        if shown is None:
+            raise BusinessError("document.not_maskable", "this file cannot be shown with its contact masked",
+                                {"permission": CUSTOMER_READ}, status_code=403)
+        return (MASKED_PREFIX + name if masked else name), shown  # a masked copy says so in its name
 
 
 class RunRepository(Repository[Run]):

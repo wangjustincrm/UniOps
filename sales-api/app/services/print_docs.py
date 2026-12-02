@@ -23,6 +23,7 @@ from app.models.invoices import Invoice, InvoiceLine
 from app.models.orders import Order, OrderLine
 from app.models.shipments import Shipment, ShipmentRow
 from app.models.transfers import Receipt, ReceiptRow, Transfer, TransferLine
+from app.platform.sensitive import mask
 from app.platform.clock import clock
 from app.services import pdf_layout as L
 from app.services.carriers import carriers_by_scac
@@ -43,6 +44,17 @@ def _address(label: str, a: dict | None) -> Card:
     place = ", ".join(x for x in (a.get("city"), " ".join(filter(None, (a.get("province"), a.get("zip")))), a.get("country")) if x)
     return Card(label, a.get("name"), [x for x in (a.get("address1"), a.get("address2"), place) if x],
                 [f"Location: {a['gln']}"] if a.get("gln") else [])
+
+
+def _bill_to(order: Order, whole: bool) -> dict | None:
+    """The Bill to block: whole for whom may read customers (and for the customer's own email), else masked as an
+    address (city / province / country / the postal code's start kept; user 2026-12-02). The ship-to stays as is."""
+    a = order.bill_to or order.ship_to
+    return a if whole or not a else mask("address", a)
+
+
+def _notes(order: Order, whole: bool) -> str | None:
+    return order.notes if whole or not order.notes else mask("free_text", order.notes)
 
 
 async def _partner(s, order: Order) -> str | None:
@@ -110,13 +122,15 @@ async def _order_lines(s, order: Order) -> list[OrderLine]:
 
 # ── Purchase order ──────────────────────────────────────────────────────────
 
-async def po_pdf(s, order: Order) -> bytes:
-    """The customer's order as received: buyer, ship-to, us as the vendor, the lines at the PO price."""
+async def po_pdf(s, order: Order, *, whole: bool = True) -> bytes:
+    """The customer's order as received: buyer, ship-to, us as the vendor, the lines at the PO price. `whole`: False
+    masks the buyer's bill-to and the notes (a reader without the Customers permission)."""
     company, t = await _company(), L.PO
     lines = await _order_lines(s, order)
     names = await _names(s, [ln.item_code for ln in lines])
     po = _po_number(order)
-    bill = _address("Bill to", order.bill_to or order.ship_to)
+    bill = _address("Bill to", _bill_to(order, whole))
+    notes = _notes(order, whole)
     rows = [[ln.item_code or (ln.source or {}).get("buyer_part") or "",
              _described((ln.source or {}).get("description") or names.get(ln.item_code or ""), ln.source),
              L.qty(ln.ordered_qty), ln.order_unit or "EA", L.money(ln.unit_price),
@@ -139,15 +153,15 @@ async def po_pdf(s, order: Order) -> bytes:
         L.items([Col("Item", 1.2), Col("Description", 3.6), Col("Qty", 0.8, "RIGHT"), Col("UOM", 0.7, "CENTER"),
                  Col("Unit price", 1.0, "RIGHT"), Col("Amount", 1.15, "RIGHT", strong=True)], rows, t),
         L.gap(5),
-        L.closing("Purchase Order Notes", [f"Please reference PO-{po} on all documents.", *([order.notes] if order.notes else [])], box, t),
+        L.closing("Purchase Order Notes", [f"Please reference PO-{po} on all documents.", *([notes] if notes else [])], box, t),
     ]
     return L.build(story, company=company, title=f"Purchase order PO-{po}", theme=t)
 
 
 # ── Invoice ─────────────────────────────────────────────────────────────────
 
-async def invoice_pdf(s, inv: Invoice, order: Order) -> bytes:
-    """What is billed: the delivered quantity (shipped − returned) at the invoice price."""
+async def invoice_pdf(s, inv: Invoice, order: Order, *, whole: bool = True) -> bytes:
+    """What is billed: the delivered quantity (shipped − returned) at the invoice price. `whole`: as po_pdf."""
     company, t = await _company(), L.INVOICE
     lines = list((await s.execute(select(InvoiceLine).where(InvoiceLine.invoice_id == inv.id).order_by(InvoiceLine.line_no))).scalars())
     by_id = {ln.id: ln for ln in await _order_lines(s, order)}
@@ -174,7 +188,7 @@ async def invoice_pdf(s, inv: Invoice, order: Order) -> bytes:
         L.header(company, t, "Invoice", inv.invoice_number, [
             ("Balance due", f"{L.money(inv.total)} {currency}"), ("Invoice date", L.day(inv.invoice_date))]),
         L.gap(4), L.section("Customer & Invoice Details", "Billing, shipping and invoice information", t), L.gap(2.5),
-        L.cards([_address("Bill to", order.bill_to or order.ship_to), _address("Ship to", order.ship_to),
+        L.cards([_address("Bill to", _bill_to(order, whole)), _address("Ship to", order.ship_to),
                  Card("Invoice details", partner, facts=[
                      ("Invoice date", L.day(inv.invoice_date)), ("Customer PO", order.source_order_number),
                      ("Order", f"{order.ref} (internal no. {order.order_number})"), ("Delivery no.", inv.delivery_number)])], t),
@@ -190,7 +204,7 @@ async def invoice_pdf(s, inv: Invoice, order: Order) -> bytes:
 # ── Packing list ────────────────────────────────────────────────────────────
 
 async def _packing(s, order: Order, ships: list[Shipment], when: date | None, delivery_number: str | None,
-                   warning: str | None = None) -> bytes:
+                   warning: str | None = None, *, whole: bool = True) -> bytes:
     """The order's shipped goods: per item ordered vs shipped, then per pallet and lot."""
     company, t = await _company(), L.PACKING
     ids = [x.id for x in ships]
@@ -256,7 +270,7 @@ async def _packing(s, order: Order, ships: list[Shipment], when: date | None, de
         story += [L.gap(3), L.note(warning, t)]
     story += [
         L.gap(4), L.section("Customer & Shipping Details", "Billing, delivery and packing information", t), L.gap(2.5),
-        L.cards([_address("Bill to", order.bill_to or order.ship_to), _address("Ship to", (ships[0].ship_to if len(ships) == 1 and ships[0].ship_to else None) or order.ship_to),
+        L.cards([_address("Bill to", _bill_to(order, whole)), _address("Ship to", (ships[0].ship_to if len(ships) == 1 and ships[0].ship_to else None) or order.ship_to),
                  Card("Shipment details", partner, facts=[
                      ("Order", f"{order.ref} (internal no. {order.order_number})"), ("Carrier", ", ".join(carrier_names) or None), ("BOL", ", ".join(x.bol for x in ships if x.bol) or None),
                      ("Tracking", ", ".join(tracking) or None), ("Delivery no.", delivery_number)])], t),
@@ -271,17 +285,17 @@ async def _packing(s, order: Order, ships: list[Shipment], when: date | None, de
     return L.build(story, company=company, title=f"Packing list {number}", theme=t)
 
 
-async def shipped_pdf(s, order: Order, when: date | None, delivery_number: str | None = None) -> bytes:
+async def shipped_pdf(s, order: Order, when: date | None, delivery_number: str | None = None, *, whole: bool = True) -> bytes:
     """Everything the order's applied 945s shipped (the invoice email's packing list)."""
     ships = list((await s.execute(select(Shipment).where(Shipment.order_id == order.id, Shipment.applied.is_(True))
                                   .order_by(Shipment.id))).scalars())
-    return await _packing(s, order, ships, when, delivery_number)
+    return await _packing(s, order, ships, when, delivery_number, whole=whole)
 
 
-async def shipment_pdf(s, order: Order, sh: Shipment) -> bytes:
+async def shipment_pdf(s, order: Order, sh: Shipment, *, whole: bool = True) -> bytes:
     """One shipment (a 945 set) as packed. Any 945 kept: a second one, not applied, says so."""
     warning = None if sh.applied or sh.shadow else "A second 945 for this order: kept, not applied."
-    return await _packing(s, order, [sh], sh.ship_date, None, warning)
+    return await _packing(s, order, [sh], sh.ship_date, None, warning, whole=whole)
 
 
 # ── Transfer order ──────────────────────────────────────────────────────────
@@ -475,27 +489,33 @@ def _safe(name: str, *, empty: str = "file") -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_") or empty
 
 
-async def packet(s, order: Order, *, withheld: frozenset[str] = frozenset()) -> bytes:
-    """Everything kept for the order in one zip: its stored files as received or sent, and the PDFs. A stored file of a
-    `withheld` kind (personal data the caller may not read) is named in WITHHELD.txt, its bytes left out."""
+async def packet(s, order: Order, *, whole: bool = True) -> bytes:
+    """Everything kept for the order in one zip: its stored files as received or sent, and the PDFs. Not `whole` (a
+    reader without the Customers permission): each file as that reader may have it (operations.shown_content: a
+    Shopify page left out and named in WITHHELD.txt, a 940's contact masked in a "masked-" copy), the PDFs' bill-to
+    and notes masked."""
+    from app.services.operations import MASKED_PREFIX, shown_content  # operations imports the PDFs' callers
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         docs = (await s.execute(select(Document).join(DocumentLink, DocumentLink.document_id == Document.id).where(
             DocumentLink.entity_type == "order", DocumentLink.entity_id == order.id).order_by(Document.id))).scalars().all()
-        held = [d for d in docs if d.kind in withheld]
+        held = []
+        for d in docs:
+            content = (await s.execute(select(Document.content).where(Document.id == d.id))).scalar_one()
+            if content is None:
+                continue
+            shown, masked = shown_content(d.kind, bytes(content), whole)
+            if shown is None:
+                held.append(d)
+                continue
+            z.writestr(f"files/{MASKED_PREFIX if masked else ''}{d.id}-{_safe(d.remote_name or d.kind)}", shown)
         if held:
             z.writestr("files/WITHHELD.txt", "Left out (needs the Customers permission):\n"
                        + "".join(f"{d.id} {d.kind} {d.remote_name or ''}\n" for d in held))
-        for d in docs:
-            if d.kind in withheld:
-                continue
-            content = (await s.execute(select(Document.content).where(Document.id == d.id))).scalar_one()
-            if content is not None:
-                z.writestr(f"files/{d.id}-{_safe(d.remote_name or d.kind)}", bytes(content))
-        z.writestr(await file_name(s, PO, order), await po_pdf(s, order))
+        z.writestr(await file_name(s, PO, order), await po_pdf(s, order, whole=whole))
         inv = (await s.execute(select(Invoice).where(Invoice.order_id == order.id))).scalar_one_or_none()
         if inv is not None:
-            z.writestr(await file_name(s, INVOICE, order), await invoice_pdf(s, inv, order))
+            z.writestr(await file_name(s, INVOICE, order), await invoice_pdf(s, inv, order, whole=whole))
         if (await s.execute(select(Shipment.id).where(Shipment.order_id == order.id, Shipment.applied.is_(True)).limit(1))).first():
-            z.writestr(await file_name(s, PACKING_LIST, order), await shipped_pdf(s, order, None))
+            z.writestr(await file_name(s, PACKING_LIST, order), await shipped_pdf(s, order, None, whole=whole))
     return buf.getvalue()

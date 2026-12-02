@@ -13,8 +13,9 @@ from app.models.config import ItemUnit
 from app.models.invoices import DeliveryConfirmation, Invoice, InvoiceLine
 from app.models.orders import Order, OrderLine
 from app.services import print_docs
+from app.services.operations import CUSTOMER_READ
 from app.services.record_files import TIMELINES, timeline_of
-from app.platform.authorization import authorize, requires
+from app.platform.authorization import authorize, may, requires
 from app.platform.commands import ANY_VERSION
 from app.platform.query import FilterRule
 from app.platform.record_types import Ref
@@ -102,7 +103,7 @@ class InvoiceService(ReadOnlyService[Invoice, InvoiceRead]):
     async def pdf(self, invoice_id: int) -> tuple[str, bytes]:
         inv = await self.repo.get(invoice_id)
         order = await self.uow.session.get(Order, inv.order_id)
-        return await print_docs.file_name(self.uow.session, print_docs.INVOICE, order), await print_docs.invoice_pdf(self.uow.session, inv, order)
+        return await print_docs.file_name(self.uow.session, print_docs.INVOICE, order), await print_docs.invoice_pdf(self.uow.session, inv, order, whole=await may(self.uow, CUSTOMER_READ))
 
     async def enrich(self, items: list[InvoiceRead], entities) -> None:
         """The order's number, partner, PO and invoice status."""

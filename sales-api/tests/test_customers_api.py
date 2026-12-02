@@ -452,3 +452,108 @@ async def test_an_action_s_parameters_keep_the_body_with_its_sensitive_paths_mas
     assert all(PHONE not in json.dumps(c, ensure_ascii=False) for c in d.json()["changes"])
     ch = await shop.get("/api/v1/entity-changes", params={"filter": "entity:eq:sales_orders", "page_size": 200}, headers=CFG)
     assert ch.status_code == 200 and ch.json()["items"] and PHONE not in ch.text
+
+
+def _940(email: str, phone: str) -> bytes:
+    isa = "*".join(["ISA", "00", " " * 10, "00", " " * 10, "ZZ", "CRM".ljust(15), "ZZ", "RADIANT".ljust(15),
+                    "261029", "1200", "U", "00401", "000000777", "0", "P", ">"])
+    body = (f"GS*OW*CRM*RADIANT*20261029*1200*777*X*004010~ST*940*0001~W05*N*9401~N1*ST*Test Buyer~"
+            f"PER*CN*Test Buyer*EM*{email}*TE*{phone}~SE*5*0001~GE*1*777~IEA*1*000000777~")
+    return (isa + "~\r\n" + body).encode()
+
+
+async def test_a_940_s_contact_is_masked_on_display_for_sales_read_and_whole_for_a_holder(shop):
+    """User 2026-12-02 ("mask on display"): the stored 940 and what the warehouse got stay whole; a reader without the
+    Customers permission downloads it (raw, and in the order's packet) with the PER email and phone masked."""
+    import hashlib
+    import io
+    import zipfile
+
+    from app.models.documents import Document, DocumentLink
+    oid = (await shop.get(ORDERS, params={"filter": "source_order_number:eq:9401"}, headers=READER)).json()["items"][0]["id"]
+    data = _940(EMAIL, PHONE)
+    async with shop.env.factory.session_factory() as s:
+        doc = Document(direction="OUT", origin="UNIOPS", system="RADIANT", kind="940_EDI", remote_name="9401.940",
+                       sha256=hashlib.sha256(data).hexdigest(), content=data, size=len(data), created_by_name="SYSTEM")
+        s.add(doc)
+        await s.flush()
+        did = doc.id
+        s.add(DocumentLink(document_id=did, entity_type="order", entity_id=oid))
+        await s.commit()
+    r = await shop.get(f"/api/v1/documents/{did}/raw", headers=READER)
+    assert r.status_code == 200 and EMAIL not in r.text and PHONE not in r.text
+    assert f"EM*{M_EMAIL}*TE*{M_PHONE}~" in r.content.decode("utf-8") and "masked-9401.940" in r.headers["content-disposition"]
+    assert r.content.replace(M_EMAIL.encode(), EMAIL.encode()).replace(M_PHONE.encode(), PHONE.encode()) == data  # nothing else touched
+    r = await shop.get(f"/api/v1/documents/{did}/raw", headers=HOLDER)
+    assert r.status_code == 200 and r.content == data and "masked" not in r.headers["content-disposition"]
+    async with shop.env.factory.session_factory() as s:
+        assert (await s.execute(sa.select(Document.content).where(Document.id == did))).scalar_one() == data  # stored whole
+
+    def files(resp) -> dict[str, bytes]:
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+            return {n: z.read(n) for n in z.namelist() if n.startswith("files/")}
+    mine = files(await shop.get(f"{ORDERS}/{oid}/packet.zip", headers=READER))
+    [(name, body)] = [(n, b) for n, b in mine.items() if n.endswith("9401.940")]
+    assert name.startswith("files/masked-") and EMAIL.encode() not in body and PHONE.encode() not in body
+    theirs = files(await shop.get(f"{ORDERS}/{oid}/packet.zip", headers=HOLDER))
+    assert [b for n, b in theirs.items() if n.endswith("9401.940")] == [data]
+
+
+async def test_the_po_pdf_route_masks_the_bill_to_for_sales_read_and_not_for_a_holder(shop):
+    from tests.test_order_ref import pdf_text
+    oid = (await shop.get(ORDERS, params={"filter": "source_order_number:eq:9401"}, headers=READER)).json()["items"][0]["id"]
+    await _set(shop, "9401", bill_to={"name": "Sentinel Billname", "address1": "77 Secretive Rd", "city": "Ottawa", "zip": "K1A 0B1"})
+    mine = pdf_text((await shop.get(f"{ORDERS}/{oid}/po.pdf", headers=READER)).content).decode("latin-1")
+    theirs = pdf_text((await shop.get(f"{ORDERS}/{oid}/po.pdf", headers=HOLDER)).content).decode("latin-1")
+    assert "Sentinel" not in mine and "Secretive" not in mine and "Ottawa" in mine
+    assert "Sentinel Billname" in theirs and "77 Secretive Rd" in theirs
+
+
+async def test_the_payments_customer_is_masked_when_it_is_the_bill_to_s_name_and_kept_when_the_ship_to_s(shop):
+    await _set(shop, "9401", bill_to={"name": "Sentinel Billname", "city": "Ottawa"})
+    await _set(shop, "9402", bill_to=None)  # its customer column: the ship-to's name
+
+    async def rows(headers) -> dict[str, str]:
+        items = (await shop.get("/api/v1/payments", params={"page_size": 200}, headers=headers)).json()["items"]
+        return {i["order_ref"]: i["customer"] for i in items if i["order_ref"]}
+    mine, theirs = await rows(READER), await rows(HOLDER)
+    ref1 = next(k for k in theirs if k.endswith("9401"))
+    ref2 = next(k for k in theirs if k.endswith("9402"))
+    assert (theirs[ref1], mine[ref1]) == ("Sentinel Billname", mask("text", "Sentinel Billname"))
+    assert mine[ref2] == theirs[ref2] == "Test Buyer"  # a ship-to name stays visible
+    # search still matches the whole name server-side; the export is masked for sales.read
+    found = (await shop.get("/api/v1/payments", params={"search": "Sentinel"}, headers=READER)).json()["items"]
+    assert found and all(i["customer"] == mask("text", "Sentinel Billname") for i in found)
+    for params in ({}, {"columns": "order_ref,customer"}):
+        csv = await shop.get("/api/v1/payments/export.csv", params=params, headers=READER)
+        assert csv.status_code == 200 and "Sentinel Billname" not in csv.text and "Test Buyer" in csv.text, params
+        assert "Sentinel Billname" in (await shop.get("/api/v1/payments/export.csv", params=params, headers=HOLDER)).text
+
+
+async def test_a_note_with_bullets_saves_and_only_a_mask_it_did_not_have_is_refused(shop):
+    listed = "Deliver:\n• side door\n• after 5 pm"
+    r = await shop.post(f"{ORDERS}/manual", json={**MANUAL, "notes": listed}, headers=OPERATOR)
+    assert r.status_code in (200, 201), r.text
+    o = r.json()
+    r = await shop.put(f"{ORDERS}/manual/{o['id']}", params={"version": o["version"]}, json={**MANUAL, "notes": listed},
+                       headers=OPERATOR)  # saved back unchanged
+    assert r.status_code == 200, r.text
+    o = r.json()
+    r = await shop.put(f"{ORDERS}/manual/{o['id']}", params={"version": o["version"]},
+                       json={**MANUAL, "notes": listed + "\ncall ••• ••• 9999"}, headers=OPERATOR)  # a made-up phone mask
+    assert r.status_code == 422 and r.json()["error"]["code"] == "sensitive.masked_value"
+    r = await shop.post(f"{ORDERS}/manual", json={**MANUAL, "notes": "write to j•••@x•••.com"}, headers=OPERATOR)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "sensitive.masked_value"  # a new note: no mask to bring
+
+
+def test_a_stored_error_quoting_an_email_or_phone_keeps_them_masked():
+    from app.platform.auditing.scope import AuditScope
+    from app.schemas.audit_logs import AuditLogDetail
+    err = f'duplicate key value violates unique constraint "uq_sales_customers_email" DETAIL: Key (email)=({EMAIL}) {PHONE}'
+    scope = AuditScope.__new__(AuditScope)
+    scope.log = type("Log", (), {"exceptions": [], "error_code": None})()
+    AuditScope.add_exception(scope, err)
+    assert EMAIL not in scope.log.exceptions[0] and M_EMAIL in scope.log.exceptions[0] and M_PHONE in scope.log.exceptions[0]
+    assert "uq_sales_customers_email" in scope.log.exceptions[0]  # the rest of the message kept
+    shown = AuditLogDetail._masked_exceptions(AuditLogDetail.model_construct(exceptions=err), err)  # an old row, written whole
+    assert EMAIL not in shown and PHONE not in shown and M_EMAIL in shown

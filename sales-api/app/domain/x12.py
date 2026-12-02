@@ -108,3 +108,29 @@ def segments(data: bytes | str) -> list[list[str]]:
 def control(value: object) -> str:
     """A control number for matching: digits, leading zeros dropped (A.2)."""
     return str(int(str(value).strip())) if str(value).strip().isdigit() else str(value).strip()
+
+
+# PER (administrative contact): qualifier / value pairs from PER03 on; EM an email, TE a phone (the 940's contact).
+PER_EMAIL, PER_PHONE = "EM", "TE"
+
+
+def mask_contacts(data: bytes, mask_email, mask_phone) -> bytes:
+    """The interchange with each PER segment's email (EM) and phone (TE) values replaced by `mask_email(value)` /
+    `mask_phone(value)`; every other byte as it was (separators, terminators, line breaks, a byte order mark).
+    For display only: the stored file and what was sent stay whole."""
+    text = data.decode("utf-8", "surrogateescape")
+    sep = separators(text)
+    out = []
+    for seg in text.split(sep.segment):
+        lead = len(seg) - len(seg.lstrip("\r\n ﻿"))
+        head, body = seg[:lead], seg[lead:]
+        el = body.split(sep.element)
+        if el and el[0] == "PER":
+            for i in range(3, len(el) - 1, 2):
+                if el[i] == PER_EMAIL and el[i + 1]:
+                    el[i + 1] = mask_email(el[i + 1])
+                elif el[i] == PER_PHONE and el[i + 1]:
+                    el[i + 1] = mask_phone(el[i + 1])
+            body = sep.element.join(el)
+        out.append(head + body)
+    return sep.segment.join(out).encode("utf-8", "surrogateescape")
