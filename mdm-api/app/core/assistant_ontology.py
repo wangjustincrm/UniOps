@@ -5,6 +5,10 @@ app/ontology/mdm.yaml. Access is `mrp.report.view` alone — the key mdm-api's o
 BOM endpoints require — with no row filter. Which BOM version is "the" recipe is
 a default_filter in the YAML (is_default, from NC's hbdefault), not a scope, so
 questions about versions can still see them all.
+
+`employee` (Staff) is gated on `employee.view` instead — the key the Staff
+pages require (EMPLOYEES.md: employee data only for users who hold it) — also
+with no row filter, and declares only the columns chosen for the assistant.
 """
 from pathlib import Path
 
@@ -19,7 +23,8 @@ ONTOLOGY_FILES = (_ONTOLOGY_DIR / "mdm.yaml",)
 
 
 async def scope_permission_only(q: Select, scope: dict, db: AsyncSession) -> Select:
-    """No row filter: the entity's permission key is the whole decision."""
+    """No row filter: the entity's permission key is the whole decision.
+    Used by material, bom, bom_line (mrp.report.view) and employee (employee.view)."""
     return q
 
 

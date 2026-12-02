@@ -112,7 +112,9 @@ entities:
       amount: {fn: sum, field: amount, label: "Total requested amount", currency: currency, zh: "PR 金额合计"}
       count: {fn: count, field: "*", label: "Number of PRs", zh: "PR 数"}
       avg_amount: {fn: avg, field: amount, label: "Average PR amount", currency: currency, zh: "PR 平均金额"}
+      median_amount: {fn: median, field: amount, label: "Median PR amount (the middle one)", currency: currency, zh: "PR 金额中位数"}
       avg_days_to_approve: {fn: avg, field: days_to_approve, label: "Average days from submission to approval", zh: "从提交到批准的平均天数"}
+      median_days_to_approve: {fn: median, field: days_to_approve, label: "Median days from submission to approval", zh: "从提交到批准天数的中位数"}
     links:
       orders:
         target: purchase_order
@@ -295,6 +297,24 @@ entities:
         label: "Whether any payment application pays this PO (any status, as the
           Create Payment Application task counts). \"No PA yet\" is has_pa =
           false"
+      # Added 2026-12-02 (PRD draft AST-063): day counts by the database, not the model.
+      days_past_delivery:
+        short: "Days past delivery"
+        zh: "逾期未到货天数"
+        kind: int
+        label: "Days past the expected delivery date of a PO still waiting for
+          goods (issued or partially received), plant time; empty otherwise.
+          \"Overdue deliveries\", \"超过交期没到货\" use days_past_delivery gt 0"
+      delivery_vs_required_days:
+        short: "Delivery vs needed, days"
+        zh: "交期比需要日期晚几天"
+        kind: int
+        label: "Expected delivery date minus the date the source PR needed the
+          goods by: positive = later than needed, negative = earlier. Empty
+          without either date"
+      first_received_on: {kind: date, label: "Plant date of the first goods receipt that counts (collected, confirmed or with a discrepancy)", short: "First received", zh: "第一次收货日期"}
+      last_received_on: {kind: date, label: "Plant date of the latest goods receipt that counts; for a fully received PO, the day it was received in full", short: "Last received", zh: "最近一次收货日期"}
+      pr_to_po_days: {kind: int, label: "Days from the source PR's final approval to this PO's creation (plant dates); empty without a source PR. \"How long from PR approval to PO\" averages this", short: "PR to PO, days", zh: "PR 批准到下 PO 天数"}
       is_prepaid: {kind: bool, label: "Prepaid order", short: "Prepaid"}
       source: {kind: text, label: "Origin system (NC mirror or created here)", enumerate: true, short: "Origin", zh: "来源系统"}
       created_at: {kind: datetime, label: "Created at", short: "Created"}
@@ -303,9 +323,12 @@ entities:
       subtotal: {fn: sum, field: subtotal, label: "Total ordered amount before tax", currency: currency, zh: "PO 税前总额"}
       count: {fn: count, field: "*", label: "Number of POs", zh: "PO 数"}
       avg_amount: {fn: avg, field: total, label: "Average PO value", currency: currency, zh: "PO 平均金额"}
+      median_amount: {fn: median, field: total, label: "Median PO value (the middle one)", currency: currency, zh: "PO 金额中位数"}
       # ISS-0054: "how many vendors have orders" is a distinct count, not the
       # number of order rows.
       vendor_count: {fn: count_distinct, field: vendor_name, label: "Number of different vendors on these POs", zh: "供应商数"}
+      avg_pr_to_po_days: {fn: avg, field: pr_to_po_days, label: "Average days from PR approval to PO", zh: "PR 批准到下 PO 平均天数"}
+      median_pr_to_po_days: {fn: median, field: pr_to_po_days, label: "Median days from PR approval to PO", zh: "PR 批准到下 PO 天数的中位数"}
     links:
       originating_pr:
         target: purchase_request
@@ -399,12 +422,20 @@ entities:
         label: "Percent of the ordered quantity still to receive, 0-100. Use
           for share-of-order rules: \"at least 10% still outstanding\" is
           outstanding_pct gte 10"
+      outstanding_value:
+        short: "Value still to receive"
+        zh: "未到货金额"
+        kind: money
+        label: "Value still to arrive on the line: outstanding quantity (never
+          below zero) x unit price, in the PO's currency, before tax. \"How much
+          is still to arrive\", \"未到货金额\" sum this"
       sample: {kind: text, label: "Sample required", short: "Sample"}
       planned_arrival_date: {kind: date, label: "Planned arrival (NC orders only)", short: "Planned arrival", zh: "计划到货日期"}
     metrics:
       count: {fn: count, field: "*", label: "Lines", zh: "PO 行数"}
       qty: {fn: sum, field: qty, label: "Quantity", zh: "数量合计"}
       value: {fn: sum, field: line_total, label: "Line value", currency: order.currency, zh: "PO 行金额合计"}
+      outstanding: {fn: sum, field: outstanding_value, label: "Value still to receive", currency: order.currency, zh: "未到货金额合计"}
     links:
       order:
         target: purchase_order
@@ -586,6 +617,28 @@ entities:
         label: "Days past the due date (plant time) of an overdue invoice — empty
           when it is not overdue (paid, or not yet due). \"逾期多少天\", \"how many
           days overdue\", \"overdue by more than 30 days\" use this field"
+      # Added 2026-12-02 (PRD draft AST-064): paying and fees, by the database.
+      paid_on: {kind: date, label: "Date the invoice was paid: the payment date of the processed PA that holds it; empty until paid", short: "Paid on", zh: "付款日期"}
+      days_to_pay:
+        short: "Days to pay"
+        zh: "付款天数"
+        kind: int
+        label: "Days from the invoice date to the date it was paid; empty until
+          paid. \"How long do we take to pay\", \"多久付款\" average this"
+      paid_vs_due_days:
+        short: "Paid vs due, days"
+        zh: "付款比到期日早晚天数"
+        kind: int
+        label: "Payment date minus due date: positive = paid late, negative =
+          paid early; empty until paid"
+      fee_type:
+        short: "Fee type"
+        zh: "费用类型"
+        kind: enum
+        label: "For a PO fee invoice (a forwarder's or broker's bill linked to a
+          raw-material PO): freight, customs or other; empty for every other
+          invoice. Courier invoices are billed_against = freight instead"
+        values: [freight, customs, other]
       po_number: {kind: text, doc_number: PO, label: "PO number this invoice bills against", short: "PO"}
       gr_number:
         short: "GR Number"
@@ -660,6 +713,11 @@ entities:
       pre_tax: {fn: sum, field: amount, label: "Total invoiced before tax", currency: currency, zh: "发票税前总额"}
       count: {fn: count, field: "*", label: "Number of invoices", zh: "发票数"}
       avg_total: {fn: avg, field: total_amount, label: "Average invoice value", currency: currency, zh: "发票平均金额"}
+      median_total: {fn: median, field: total_amount, label: "Median invoice value (the middle one)", currency: currency, zh: "发票金额中位数"}
+      avg_days_to_pay: {fn: avg, field: days_to_pay, label: "Average days from invoice date to payment", zh: "平均付款天数"}
+      median_days_to_pay: {fn: median, field: days_to_pay, label: "Median days from invoice date to payment", zh: "付款天数的中位数"}
+      avg_paid_vs_due: {fn: avg, field: paid_vs_due_days, label: "Avg days paid past due date (minus = early)", zh: "平均比到期日晚付天数"}
+      median_paid_vs_due: {fn: median, field: paid_vs_due_days, label: "Median days paid past due date (minus = early)", zh: "比到期日晚付天数的中位数"}
     links:
       allocations:
         target: invoice_allocation
@@ -758,6 +816,7 @@ entities:
       amount: {fn: sum, field: payment_amount, label: "Total requested for payment", currency: currency, zh: "PA 金额合计"}
       count: {fn: count, field: "*", label: "Number of payment applications", zh: "PA 数"}
       avg_amount: {fn: avg, field: payment_amount, label: "Average payment value", currency: currency, zh: "PA 平均金额"}
+      median_amount: {fn: median, field: payment_amount, label: "Median payment value (the middle one)", currency: currency, zh: "PA 金额中位数"}
     links:
       order:
         target: purchase_order
@@ -854,6 +913,12 @@ entities:
         kind: money
         label: "NTE still available (not_to_exceed - consumed_amount). Empty
           when there is no ceiling, which means unlimited, not none left"
+      used_pct:
+        short: "Used, %"
+        zh: "额度使用率"
+        kind: money
+        label: "Share of the Not to Exceed used, percent rounded half up to one
+          decimal. Empty when there is no ceiling"
       currency: {kind: text, label: "Currency", enumerate: true}
       budget_code: {kind: text, label: "Budget account the agreement is charged to", short: "Budget Code"}
       created_at: {kind: datetime, label: "Created at", short: "Created"}
@@ -1108,6 +1173,13 @@ entities:
       period_label: {kind: text, label: "The period, as YYYY-MM (e.g. 2026-10)", short: "Period", zh: "账期"}
       expected_date: {kind: date, scheduled: true, label: "Date the period's invoice is expected", short: "Expected date", zh: "预计日期"}
       expected_amount: {kind: money, label: "Amount expected for the period", short: "Expected amount", zh: "预计金额"}
+      invoiced_amount: {kind: money, label: "Pre-tax amount of the invoice that settled the period; empty while none is linked", short: "Invoiced amount", zh: "实际发票金额"}
+      amount_difference:
+        short: "Invoiced minus expected"
+        zh: "发票与预计金额差额"
+        kind: money
+        label: "Invoice (pre-tax) minus the period's expected amount: positive =
+          billed more than expected. Empty while no invoice is linked"
       status:
         short: "Status"
         kind: enum

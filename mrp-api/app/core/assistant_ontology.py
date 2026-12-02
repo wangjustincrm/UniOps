@@ -15,6 +15,14 @@ from sqlalchemy.sql import Select
 
 from uniops_assistant_query.ontology import _TABLE_MODELS, Entity, build, install
 
+from app.models.mps import MrpMpsLine
+from app.models.purchase import MrpPurchaseLine
+from app.models.wms_inventory import WmsInventoryLot
+
+# The entities in mrp.yaml that name a class (`model:`) rather than a table —
+# the ones carrying computed fields (hybrid properties on the class).
+MODELS = {m.__name__: m for m in (MrpMpsLine, MrpPurchaseLine, WmsInventoryLot)}
+
 _ONTOLOGY_DIR = Path(__file__).resolve().parent.parent / "ontology"
 OWN_FILES = ("mrp.yaml",)
 ONTOLOGY_FILES = (_ONTOLOGY_DIR / "mrp.yaml",)
@@ -27,8 +35,7 @@ def _latest(table: str, where: str = "", order: str = "created_at DESC"):
 async def scope_mps_in_force(q: Select, scope: dict, db: AsyncSession) -> Select:
     """Only the plan in force: is_default, the marker the MPS and purchase
     screens select on (mps.py _default_run, purchase.py)."""
-    model = _TABLE_MODELS["mrp_mps_lines"]
-    return q.where(model.run_id.in_(
+    return q.where(MrpMpsLine.run_id.in_(
         _latest("mrp_mps_runs", "WHERE is_default IS TRUE")))
 
 
@@ -43,8 +50,7 @@ async def scope_forecast_current(q: Select, scope: dict, db: AsyncSession) -> Se
 
 async def scope_purchase_latest_run(q: Select, scope: dict, db: AsyncSession) -> Select:
     """Only the newest purchase-suggestion run (no status, no is_default)."""
-    model = _TABLE_MODELS["mrp_purchase_lines"]
-    return q.where(model.run_id.in_(_latest("mrp_purchase_runs")))
+    return q.where(MrpPurchaseLine.run_id.in_(_latest("mrp_purchase_runs")))
 
 
 async def scope_permission_only(q: Select, scope: dict, db: AsyncSession) -> Select:
@@ -61,7 +67,7 @@ SCOPES = {
 
 
 def load() -> dict[str, Entity]:
-    return build(ONTOLOGY_FILES, {}, SCOPES)
+    return build(ONTOLOGY_FILES, MODELS, SCOPES)
 
 
 REGISTRY = install(load())

@@ -666,3 +666,78 @@ async def _tax_codes(c: Caller):
         codes = await mdm.get_tax_codes()
     return {"codes": [{k: x.get(k) for k in ("code", "name", "tax_type", "province", "rate")}
                       for x in codes or [] if x.get("active", True)]}
+
+
+@serves("po_progress", remote=True)
+async def _po_progress(c: Caller, number: Number):
+    """A PO's received, invoiced and paid parts, each as far as the caller may see
+    it (AST-063)."""
+    from app.services import po_match_view
+
+    return await po_match_view.progress(c.db, c.scope, number)
+
+
+@serves("oa_policy", scoped=False, remote=True)
+async def _oa_policy(c: Caller):
+    """OA's Expense Config (meal caps, mileage rate, most km per claim) as the claim
+    forms read it — the same figures for every signed-in user (AST-067). In the
+    built-in Assistant read here; through the service, OA answers it itself."""
+    from app.services import rule_facts
+
+    return await rule_facts.oa_policy(c.db)
+
+
+# ── Custom forms (OA CFM-003; PRD draft AST-OI-12, Cassie 2026-12-02) ────────
+# expense-api's table, read as SQL in the same database (task_notify_policy does
+# the same); not in epms-api's own test schema, hence the existence check. Through
+# the service, OA answers both itself with the same shape.
+
+async def _active_custom_forms(db) -> list[dict]:
+    if not (await db.execute(sa.text(
+            "SELECT to_regclass('custom_form_definitions') IS NOT NULL"))).scalar():
+        return []
+    rows = await db.execute(sa.text(
+        "SELECT code, name, description FROM custom_form_definitions "
+        "WHERE is_active ORDER BY name"))
+    return [dict(r._mapping) for r in rows]
+
+
+@serves("custom_forms", scoped=False, remote=True)
+async def _custom_forms(c: Caller):
+    """The active custom forms, as every employee sees them (OA.md §6.1)."""
+    return {"forms": await _active_custom_forms(c.db)}
+
+
+@serves("custom_form_process", scoped=False, remote=True)
+async def _custom_form_process(c: Caller, code: Annotated[str, Field(max_length=20)]):
+    """One active custom form's chain: its own, or the default Custom Form chain
+    the engine runs for it — the engine says which (own_chain)."""
+    from app.services import approval_client
+
+    form = next((f for f in await _active_custom_forms(c.db)
+                 if (f["code"] or "").lower() == code.strip().lower()), None)
+    if form is None:
+        return {"found": False, "code": code}
+    key = f"cfm_{form['code'].lower()}"
+    steps, available, own, why = [], True, None, "unreachable"
+    try:
+        status, body = await approval_client.forward("GET", f"/workflows/{key}", c.token)
+        if status >= 400:
+            available = False
+            why = "refused" if status < 500 else "unreachable"
+        elif isinstance(body, dict):
+            steps, own = body.get("steps") or [], body.get("own_chain")
+    except Exception:  # noqa: BLE001 — as guide_view.process_steps: unread, said so
+        available = False
+    from app.services.guide_view import role_label
+
+    return {
+        "found": True, "code": form["code"], "name": form["name"], "label": form["name"],
+        "doc_type": key, "own_chain": own,
+        "steps": [{"index": n, "role": s.get("role"),
+                   "label": s.get("label") or role_label(s.get("role") or ""),
+                   "conditional": bool(s.get("conditional")), "condition": s.get("condition")}
+                  for n, s in enumerate(steps, start=1)],
+        "steps_available": available,
+        **({} if available else {"steps_unavailable": why}),
+    }

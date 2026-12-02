@@ -52,7 +52,9 @@ async def policy(db_session):
 
 def test_exactly_these_are_served_and_none_needs_a_scope():
     assert {n: (f.remote, f.scoped) for n, f in assistant_answers.ANSWERS.served.items()} == {
-        "rule_book": (True, False), "rules": (True, False), "rules_filled": (True, False), "process": (True, False)}
+        "rule_book": (True, False), "rules": (True, False), "rules_filled": (True, False), "process": (True, False),
+        # AST-067 (OA calculations) and AST-OI-12 (custom forms), Cassie 2026-12-02.
+        "oa_policy": (True, False), "custom_forms": (True, False), "custom_form_process": (True, False)}
 
 
 def test_off_by_default():
@@ -69,7 +71,7 @@ async def test_needs_an_access_token(client, enabled):
         assert (await c.post(URL + "rule_book", json={})).status_code == 401
 
 
-@pytest.mark.parametrize("name", ["nope", "_rules", "oa_policy", "rule_values", "rule_says", "__class__"])
+@pytest.mark.parametrize("name", ["nope", "_rules", "_oa_policy", "rule_values", "rule_says", "__class__"])
 async def test_nothing_else_is_there(admin_client, enabled, name):
     assert (await admin_client.post(URL + name, json={})).status_code == 404
 
@@ -225,3 +227,56 @@ async def test_an_epms_without_the_chinese_words_leaves_the_english(requester_cl
     (got,), missing = (await requester_client.post(
         URL + "rules_filled", json={"ids": ["oa_task_emails"]})).json()
     assert missing == [] and "sends sent at once" in got["answer"] and "answer_zh" not in got
+
+
+# ── Custom forms (OA CFM-003; PRD draft AST-OI-12, Cassie 2026-12-02) ────────
+
+@pytest.fixture
+async def forms(db_session):
+    from app.models.custom_form import CustomFormDefinition
+    db_session.add_all([
+        CustomFormDefinition(code="TRAINING", name="Training Request", field_schema=[]),
+        CustomFormDefinition(code="OLDFORM", name="Old Form", field_schema=[], is_active=False)])
+    await db_session.commit()
+    yield
+    await db_session.execute(delete(CustomFormDefinition).where(
+        CustomFormDefinition.code.in_(["TRAINING", "OLDFORM"])))
+    await db_session.commit()
+
+
+async def test_only_active_custom_forms_are_listed(requester_client, enabled, forms):
+    r = await requester_client.post(URL + "custom_forms", json={})
+    assert r.status_code == 200, r.text
+    names = [f["name"] for f in r.json()["forms"]]
+    assert "Training Request" in names and "Old Form" not in names
+
+
+async def test_a_form_with_its_own_chain(requester_client, enabled, forms, engine):
+    engine[1]["next"] = httpx.Response(200, json={"doc_type": "cfm_training", "own_chain": True, "steps": [
+        {"role": "finance_manager", "label": "Finance Manager"}]})
+    r = await requester_client.post(URL + "custom_form_process", json={"code": "training"})
+    body = r.json()
+    assert body["found"] is True and body["name"] == "Training Request" and body["own_chain"] is True
+    assert [s["label"] for s in body["steps"]] == ["Finance Manager"]
+    assert engine[0][0][0] == f"{settings.approval_engine_url}/workflows/cfm_training"
+
+
+async def test_a_form_without_one_says_the_default_runs(requester_client, enabled, forms, engine):
+    engine[1]["next"] = httpx.Response(200, json={"doc_type": "cfm_training", "own_chain": False, "steps": [
+        {"role": "dept_manager", "label": "Department Manager"}]})
+    body = (await requester_client.post(URL + "custom_form_process", json={"code": "TRAINING"})).json()
+    assert body["own_chain"] is False and body["steps_available"] is True
+
+
+@pytest.mark.parametrize("code", ["OLDFORM", "NOPE"])
+async def test_an_inactive_or_unknown_form_is_not_found_and_the_engine_is_not_asked(
+        requester_client, enabled, forms, engine, code):
+    body = (await requester_client.post(URL + "custom_form_process", json={"code": code})).json()
+    assert body == {"found": False, "code": code}
+    assert engine[0] == []
+
+
+async def test_a_form_chain_that_cannot_be_read_is_said_to_be(requester_client, enabled, forms, engine):
+    engine[1]["next"] = httpx.Response(503)
+    body = (await requester_client.post(URL + "custom_form_process", json={"code": "TRAINING"})).json()
+    assert body["steps_available"] is False and body["steps_unavailable"] == "unreachable"

@@ -97,3 +97,31 @@ async def test_tokens_and_other_modules(client, seed_posted_jv_two_cc):
         r = await client.post(f"{BASE}/query", headers=_h("finance_manager"),
                               json={"entity": entity, "select": ["code"]})
         assert r.status_code == 422 and "not finance data" in r.json()["detail"], entity
+
+
+# ── credit share, by the database (PRD draft AST-064, 2026-12-02) ─────────────
+
+async def test_credit_share_of_a_payment(client, db_session):
+    from datetime import date
+    from decimal import Decimal
+
+    from app.models.payment import PaymentRecord
+
+    number = f"PA-CS-{uuid.uuid4().hex[:6]}"
+    db_session.add_all([
+        PaymentRecord(doc_kind="pa", doc_id=uuid.uuid4(), doc_number=number, pa_number=number,
+                      vendor_name="Acme", payment_date=date(2026, 11, 3), payment_method="eft",
+                      amount=Decimal("90.50"), credit_applied=Decimal("9.50"), currency="CAD",
+                      recorded_by=uuid.uuid4(), status="completed"),
+        PaymentRecord(doc_kind="pa", doc_id=uuid.uuid4(), doc_number=number + "Z", pa_number=number + "Z",
+                      vendor_name="Acme", payment_date=date(2026, 11, 3), payment_method="eft",
+                      amount=Decimal("0"), credit_applied=Decimal("0"), currency="CAD",
+                      recorded_by=uuid.uuid4(), status="completed")])
+    await db_session.flush()
+    r = await client.post(f"{BASE}/query", headers=_h("finance_manager"), json={
+        "entity": "payment_record", "select": ["pa_number", "credit_share_pct"],
+        "where": [{"field": "pa_number", "op": "in", "value": [number, number + "Z"]}]})
+    assert r.status_code == 200, r.text
+    got = {x["pa_number"]: x["credit_share_pct"] for x in r.json()["rows"]}
+    assert Decimal(str(got[number])) == Decimal("9.5")          # 9.50 ÷ 100.00
+    assert got[number + "Z"] is None                           # nothing settled, no share

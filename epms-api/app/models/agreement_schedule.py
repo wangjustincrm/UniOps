@@ -71,3 +71,29 @@ class AgreementPaymentSchedule(UUIDPrimaryKey, TimestampMixin, Base):
         from app.models.user import User
         return (select(User.full_name).where(User.id == cls.accepted_by)
                 .correlate_except(User).scalar_subquery())
+
+    # The pre-tax amount of the invoice that settled the period, and that minus
+    # the expected (pre-tax, AGR-003) amount: positive = billed more than
+    # expected. Empty while no invoice is linked. By the database, not the
+    # Assistant's model (PRD draft AST-063, 2026-12-02).
+    @hybrid_property
+    def invoiced_amount(self) -> Decimal | None:
+        return None
+
+    @invoiced_amount.inplace.expression
+    @classmethod
+    def _invoiced_amount_expression(cls):
+        from app.models.invoice import Invoice
+        return (select(Invoice.amount).where(Invoice.id == cls.invoice_id)
+                .correlate_except(Invoice).scalar_subquery())
+
+    @hybrid_property
+    def amount_difference(self) -> Decimal | None:
+        return None
+
+    @amount_difference.inplace.expression
+    @classmethod
+    def _amount_difference_expression(cls):
+        from app.models.invoice import Invoice
+        return (select(Invoice.amount - cls.expected_amount).where(Invoice.id == cls.invoice_id)
+                .correlate_except(Invoice).scalar_subquery())

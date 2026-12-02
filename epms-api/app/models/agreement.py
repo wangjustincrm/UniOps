@@ -124,6 +124,25 @@ class PurchaseAgreement(UUIDPrimaryKey, TimestampMixin, Base):
     def _remaining_amount_expression(cls):
         return cls.not_to_exceed - cls.consumed_amount
 
+    # Share of the ceiling used, percent rounded half up to one decimal (the
+    # database's round() on numeric rounds half away from zero); NULL with no
+    # ceiling or a ceiling of 0 (PRD draft AST-063, 2026-12-02).
+    @hybrid_property
+    def used_pct(self) -> Decimal | None:
+        if not self.not_to_exceed:
+            return None
+        from decimal import ROUND_HALF_UP
+        return ((self.consumed_amount or Decimal("0")) * 100 / self.not_to_exceed).quantize(
+            Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+    @used_pct.inplace.expression
+    @classmethod
+    def _used_pct_expression(cls):
+        from sqlalchemy import case, func
+        return case((cls.not_to_exceed > 0,
+                     func.round(func.coalesce(cls.consumed_amount, 0) * 100 / cls.not_to_exceed, 1)),
+                    else_=None)
+
     # Days from today (plant-local) to valid_to; negative once it has passed.
     # Grace days are NOT included — valid_to is the date on the agreement.
     @hybrid_property

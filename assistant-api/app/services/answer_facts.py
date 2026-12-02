@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import logging
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.core import doc_numbers
 from app.core.display_dates import text_date, text_datetime
@@ -492,7 +492,7 @@ async def _agreement_ceiling(port, message, query, result) -> None:
 async def agreement_ceiling_facts(port, numbers: list[str]) -> list[dict]:
     return await _rows(port, {
         "entity": "purchase_agreement",
-        "select": ["number", "not_to_exceed", "consumed_amount", "remaining_amount", "currency"],
+        "select": ["number", "not_to_exceed", "consumed_amount", "remaining_amount", "used_pct", "currency"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
 
 
@@ -507,10 +507,13 @@ def agreement_ceiling_sentences(rows: list[dict]) -> tuple[list[str], list[str]]
             zh.append(f"{r['number']} 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制"
                       f"（目前已使用 {cur} {used}，税前）。")
         else:
+            pct = r.get("used_pct")
+            share_en = f", {pct}% used" if pct is not None else ""
+            share_zh = f"，使用率 {pct}%" if pct is not None else ""
             en.append(f"{r['number']}: Not to Exceed {cur} {_money(r['not_to_exceed'])}, consumed "
-                      f"{cur} {used}, remaining {cur} {_money(r.get('remaining_amount'))} (before tax).")
+                      f"{cur} {used}, remaining {cur} {_money(r.get('remaining_amount'))} (before tax){share_en}.")
             zh.append(f"{r['number']}：Not to Exceed 上限 {cur} {_money(r['not_to_exceed'])}，已使用 "
-                      f"{cur} {used}，剩余 {cur} {_money(r.get('remaining_amount'))}（税前）。")
+                      f"{cur} {used}，剩余 {cur} {_money(r.get('remaining_amount'))}（税前）{share_zh}。")
     return en, zh
 
 
@@ -689,13 +692,28 @@ def _shares(port, message, query, result) -> None:
         facts.append({"group": name, **({split: cur} if split else {}), "share_pct": str(pct)})
     if not facts:
         return
+    # The groups listed, together, per currency (AST-066): "the top 10 vendors are
+    # 63.2% of the spend".
+    together_en, together_zh, together_pcts = [], [], []
+    for cur in dict.fromkeys(row.get(split) if split else None for row in rows[:_SHARES_SAID]):
+        shown = [row for row in rows[:_SHARES_SAID] if (row.get(split) if split else None) == cur]
+        total = (by_cur.get(cur) or {}).get(metric)
+        part = sum((calc.number(row.get(metric)) for row in shown), Decimal(0))
+        pct = calc.percent(part, total)
+        if pct is None or len(shown) < 2:
+            continue
+        unit = f"{cur} " if cur and not is_count else ""
+        together_en.append(f"the {len(shown)} listed together {pct}% ({unit}{fmt(part)} ÷ {unit}{fmt(total)})")
+        together_zh.append(f"以上 {len(shown)} 项合计 {pct}%（{unit}{fmt(part)} ÷ {unit}{fmt(total)}）")
+        together_pcts.append(pct)
     label, label_zh = _metric_words(entity, metric)
     more_en = f" (first {_SHARES_SAID} shown)" if len(rows) > _SHARES_SAID else ""
     more_zh = f"（只列前 {_SHARES_SAID} 项）" if len(rows) > _SHARES_SAID else ""
-    _say(result, "shares", f"Share of the total {label}{more_en}: " + "; ".join(en) + ".",
-         f"占{label_zh}总额的比例{more_zh}：" + "；".join(zh) + "。")
+    _say(result, "shares", f"Share of the total {label}{more_en}: " + "; ".join(en + together_en) + ".",
+         f"占{label_zh}总额的比例{more_zh}：" + "；".join(zh + together_zh) + "。")
     _from_code(result, "shares", facts)
-    _overrule(result, "shares", _other_percents(f["share_pct"] for f in facts), first=False)
+    _overrule(result, "shares", _other_percents([*(f["share_pct"] for f in facts), *together_pcts]),
+              first=False)
 
 
 def _another_year(*periods: dict) -> list[str]:
@@ -1789,12 +1807,37 @@ def budget_balance_sentences(result: dict, message: str) -> tuple[str, str, list
     else:
         en += f" Used = ({m(c)} + {m(a)}) ÷ {m(b)} = {used}%."
         zh += f"使用率 = （{m(c)} + {m(a)}）÷ {m(b)} = {used}%。"
-    extra = extra_amount(message)
+    spend = spend_amount(message)
+    extra = None if spend is not None else extra_amount(message)
     if extra is not None:
         after = available + extra
         en += f" With another {cur} {m(extra)}: {m(available)} + {m(extra)} = {m(after)} available."
         zh += f"如再追加 {cur} {m(extra)}：可用 = {m(available)} + {m(extra)} = {m(after)}。"
+    if spend is not None:
+        # "这个科目再报 500 会不会超" (AST-067): spending takes it off what is left.
+        after = available - spend
+        en += f" Spending {cur} {m(spend)} more: {m(available)} − {m(spend)} = {m(after)}" + (
+            f", over the budget by {cur} {m(-after)}." if after < 0 else ", still within the budget.")
+        zh += f"如再花 {cur} {m(spend)}：{m(available)} − {m(spend)} = {m(after)}" + (
+            f"，会超出预算 {cur} {m(-after)}。" if after < 0 else "，不会超出预算。")
     return en, zh, [str(used)] if used is not None else []
+
+
+# Spending against a budget account (AST-067): "再报 500", "还要花 1 万", "spend another 800".
+# Not _SPEND: that name is the spend-on-orders words above (ISS-0101 rewrite).
+_SPEND_MORE = re.compile(
+    r"(?:再|还要|还得|另外|又)\s*(?:报销?|花|用|买|付|支出)\s*(?:CAD\s*|\$\s*)?(\d[\d,]*(?:\.\d+)?)\s*(万|千|k)?"
+    r"|\b(?:spend|claim|pay)\s+(?:another|a further|\$|CAD\s*)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?", re.I)
+
+
+def spend_amount(message: str) -> Decimal | None:
+    m = _SPEND_MORE.search(message or "")
+    if not m:
+        return None
+    figure, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+    value = calc.number(figure.replace(",", ""))
+    value *= {"万": 10000, "千": 1000, "k": 1000, "thousand": 1000}.get((unit or "").lower(), 1)
+    return value if value > 0 else None
 
 
 def with_budget_sentences(text: str, english: str, chinese: str, message: str, percents) -> str:
@@ -2108,6 +2151,809 @@ async def tax_estimate(port, message: str) -> dict | None:
 def _tax_reply(en: str, zh: str, chinese: bool, codes_used: int = 0) -> dict:
     out = {"answer": zh if chinese else en, "kind": "tax_estimate", "query": None,
            "sources": {"entity": "tax codes (master data)", "row_count": codes_used, "complete": True}}
+    if not chinese:
+        out["_fixed_text"] = True
+    return out
+
+
+# ── PO progress: received, invoiced, paid (AST-063) ──────────────────────────
+#
+# "这张 PO 收了多少、开票多少、付了多少？": each part worked out by code
+# (po_match_view.progress), as a share of the PO, with the figures used. A part the
+# asker may not see is said to be not shown — never guessed (ISS-0289's lesson).
+
+_ASKS_PROGRESS = re.compile(
+    r"进度|执行|收了多少|收货多少|到了多少|开票多少|开了多少|付了多少|付款多少|付了几|还差多少|"
+    r"progress|how much (?:has been |was |is )?(?:received|invoiced|billed|paid)|"
+    r"(?:received|invoiced|paid) so far", re.I)
+
+
+async def po_progress_facts(port, numbers: list[str]) -> list[dict]:
+    views = [await port.ask("po_progress", number=n) for n in numbers]
+    return [v for v in views if v]
+
+
+def po_progress_sentences(v: dict) -> tuple[str, str]:
+    cur, n = v["currency"] or "CAD", v["po_number"]
+    lines, received = calc.number(v["lines_value"]), calc.number(v["received_value"])
+    en = [f"{n} ({cur}, pre-tax {calc.money(v['po_pre_tax'])}, total {calc.money(v['po_total'])}):"]
+    zh = [f"{n}（{cur}，税前 {calc.money(v['po_pre_tax'])}，含税 {calc.money(v['po_total'])}）："]
+    pct = calc.percent(received, lines)
+    tail = f" ({pct}%)" if pct is not None else ""
+    en.append(f"received {calc.money(received)} of {calc.money(lines)} ordered{tail};")
+    zh.append(f"已收货 {calc.money(received)} / 订购 {calc.money(lines)}{tail.replace(' (', '（').replace(')', '）')}；")
+    inv = v.get("invoiced")
+    if inv is None:
+        en.append("invoices: not shown — you cannot view invoices;")
+        zh.append("发票：你没有查看发票的权限，不显示；")
+    else:
+        pct = calc.percent(inv["pre_tax"], v["po_pre_tax"])
+        tail = f" ({pct}% of the PO pre-tax)" if pct is not None else ""
+        en.append(f"invoiced {calc.money(inv['pre_tax'])} pre-tax on {inv['invoices']} invoice(s){tail};")
+        zh.append(f"已开票税前 {calc.money(inv['pre_tax'])}，共 {inv['invoices']} 张"
+                  + (f"（占 PO 税前的 {pct}%）" if pct is not None else "") + "；")
+    pay = v.get("payments")
+    if pay is None:
+        en.append("payments: not shown — you cannot view payment applications.")
+        zh.append("付款：你没有查看付款申请的权限，不显示。")
+    else:
+        total = calc.number(pay["paid_total"])
+        pct = calc.percent(total, v["po_total"])
+        own = ", ".join(p["pa_number"] for p in pay["paid_for_this_po"])
+        en.append(f"paid {calc.money(total)}" + (f" ({pct}% of the PO total)" if pct is not None else "")
+                  + (f" on {own}" if own else "") + ".")
+        zh.append(f"已付款 {calc.money(total)}" + (f"（占 PO 含税的 {pct}%）" if pct is not None else "")
+                  + (f"，付款申请 {own}" if own else "") + "。")
+        shared = pay["paid_with_other_pos"]
+        if shared:
+            names = ", ".join(f"{p['pa_number']} ({p['currency']} {calc.money(p['amount'])})" for p in shared)
+            en.append(f"Also paid with other POs, not counted above because the amount is not split per PO: {names}.")
+            zh.append(f"另外，{'、'.join(p['pa_number'] for p in shared)} 同时付了其他 PO，"
+                      "系统没有按 PO 拆分金额，所以没有计入上面的已付款。")
+    return " ".join(en), "".join(zh)
+
+
+async def _po_progress(port, message, query, result) -> None:
+    if not _ASKS_PROGRESS.search(message or "") or result.get("entity") not in _PO_FIELDS:
+        return
+    if not _about_one_document(message, query):
+        return
+    numbers = await _numbers(port, query, result, _PO_FIELDS[result["entity"]])
+    if not numbers or len(numbers) > 2:
+        return
+    views = await po_progress_facts(port, numbers)
+    if not views:
+        return
+    said = [po_progress_sentences(v) for v in views]
+    _say(result, "po_progress", " ".join(s[0] for s in said), "".join(s[1] for s in said))
+    _from_code(result, "po_progress", views)
+    allowed = [p for v in views for p in _progress_percents(v)]
+    _overrule(result, "po_progress", _other_percents(allowed))
+
+
+def _progress_percents(v: dict) -> list:
+    out = [calc.percent(v["received_value"], v["lines_value"])]
+    if v.get("invoiced"):
+        out.append(calc.percent(v["invoiced"]["pre_tax"], v["po_pre_tax"]))
+    if v.get("payments"):
+        out.append(calc.percent(v["payments"]["paid_total"], v["po_total"]))
+    return [p for p in out if p is not None]
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _po_progress)
+
+
+# ── Supplier on-time delivery (AST-063, decided by Cassie 2026-12-02) ────────
+#
+# On time = the PO received in full no later than its expected delivery date
+# (the latest counted receipt). A PO past its date and not yet received in full is
+# late. POs not yet due are not judged; POs with no expected date are left out and
+# counted apart. Physical goods only: Service POs (type 4) are left out. Late and
+# partly received POs are listed with their dates and what is still missing.
+
+_ASKS_ON_TIME = re.compile(r"准时|按时|及时|延迟交货|迟交|晚交|交货率|on[- ]?time|late deliver|delivery performance", re.I)
+_DONE = ("fully_received", "closed")
+_OPEN = ("issued", "partially_received")
+_LATE_SHOWN = 10
+_MOST_POS = 100      # = the engine's MAX_ROWS_DETAIL
+
+
+async def _on_time(port, message, query, result) -> None:
+    if not _ASKS_ON_TIME.search(message or "") or result.get("entity") != "purchase_order":
+        return
+    from datetime import date as _date
+
+    keep = [c for c in query.get("where") or [] if c.get("field") not in ("status", "type")]
+    asked = {k: query[k] for k in ("period",) if query.get(k)}
+    rows = await _rows(port, {"entity": "purchase_order", **asked,
+                              "where": [*keep, {"field": "type", "op": "ne", "value": 4},
+                                        {"field": "status", "op": "in", "value": [*_DONE, *_OPEN]}],
+                              "select": ["number", "vendor_name", "status", "expected_delivery",
+                                         "first_received_on", "last_received_on", "days_past_delivery"],
+                              "limit": _MOST_POS})
+    if not rows:
+        return
+    today = plant_today()
+
+    def day(v):
+        return _date.fromisoformat(str(v)[:10]) if v else None
+    on_time, late, undated, not_due = [], [], 0, 0
+    for r in rows:
+        due, last = day(r.get("expected_delivery")), day(r.get("last_received_on"))
+        if due is None:
+            undated += 1
+        elif r["status"] in _DONE and last is not None:
+            (on_time if last <= due else late).append({**r, "late_days": max((last - due).days, 0)})
+        elif r["status"] in _OPEN and due < today:
+            late.append({**r, "late_days": (today - due).days, "still_open": True})
+        else:
+            not_due += 1
+    judged = len(on_time) + len(late)
+    if not judged:
+        return
+    rate = calc.percent(len(on_time), judged)
+    avg_late = (sum(Decimal(x["late_days"]) for x in late) / len(late)).quantize(
+        Decimal("0.1"), rounding=ROUND_HALF_UP) if late else None
+    missing = await _missing_by_po(port, [x["number"] for x in late[:_LATE_SHOWN] if x.get("still_open")])
+    en = [f"On time: {len(on_time)} of {judged} POs ({len(on_time)} ÷ {judged} = {rate}%) were received in full "
+          f"by their expected delivery date."]
+    zh = [f"准时交货：{judged} 张 PO 中 {len(on_time)} 张按预计交期收齐（{len(on_time)} ÷ {judged} = {rate}%）。"]
+    if late:
+        en.append(f"Late: {len(late)}, on average {avg_late} days late.")
+        zh.append(f"晚交：{len(late)} 张，平均晚 {avg_late} 天。")
+    if undated or not_due:
+        en.append(f"Not counted: {undated} with no expected date, {not_due} not yet due.")
+        zh.append(f"未计入：{undated} 张没有预计交期，{not_due} 张还没到交期。")
+    if len(rows) >= _MOST_POS:
+        en.append(f"Only the first {_MOST_POS} POs were read; ask for a shorter period or one vendor.")
+        zh.append(f"只读了前 {_MOST_POS} 张 PO，请缩短期间或指定供应商。")
+    for x in late[:_LATE_SHOWN]:
+        f_, l_ = text_date(x.get("first_received_on")) or "—", text_date(x.get("last_received_on")) or "—"
+        due = text_date(x["expected_delivery"])
+        if x.get("still_open"):
+            m = missing.get(x["number"])
+            short = (f"; still missing {(m['currency'] + ' ') if m['currency'] else ''}{calc.money(m['outstanding'])}"
+                     f" ({m['received_pct']}% received)") if m else ""
+            short_zh = (f"；还缺 {(m['currency'] + ' ') if m['currency'] else ''}{calc.money(m['outstanding'])}"
+                        f"（已收 {m['received_pct']}%）") if m else ""
+            en.append(f"{x['number']} ({x['vendor_name']}): due {due}, first received {f_}, latest {l_}, "
+                      f"not yet received in full, {x['late_days']} days past due{short}.")
+            zh.append(f"{x['number']}（{x['vendor_name']}）：预计交期 {due}，第一次收货 {f_}，最近一次 {l_}，"
+                      f"还没收齐，已过交期 {x['late_days']} 天{short_zh}。")
+        else:
+            en.append(f"{x['number']} ({x['vendor_name']}): due {due}, first received {f_}, received in full "
+                      f"{l_}, {x['late_days']} days late.")
+            zh.append(f"{x['number']}（{x['vendor_name']}）：预计交期 {due}，第一次收货 {f_}，{l_} 收齐，"
+                      f"晚了 {x['late_days']} 天。")
+    if len(late) > _LATE_SHOWN:
+        en.append(f"(first {_LATE_SHOWN} of {len(late)} late POs shown)")
+        zh.append(f"（晚交的 {len(late)} 张里只列前 {_LATE_SHOWN} 张）")
+    _say(result, "on_time", " ".join(en), "".join(zh))
+    _from_code(result, "on_time", {"on_time": len(on_time), "late": len(late), "rate_pct": str(rate),
+                                   "avg_days_late": str(avg_late) if avg_late is not None else None})
+    _overrule(result, "on_time", _other_percents([rate]))
+
+
+async def _missing_by_po(port, numbers: list[str]) -> dict:
+    """Per PO: the value still to receive and the share received, by the database."""
+    if not numbers:
+        return {}
+    got = await _rows(port, {"entity": "po_line", "metrics": ["value", "outstanding"],
+                             "group_by": ["order.number"],
+                             "where": [{"field": "order.number", "op": "in", "value": numbers}]})
+    out = {}
+    for r in got:
+        value, left = calc.number(r.get("value")), calc.number(r.get("outstanding"))
+        pct = calc.percent(value - left, value)
+        out[r.get("order.number")] = {"outstanding": str(left),
+                                      "currency": r.get("order.currency") or r.get("currency") or "",
+                                      "received_pct": str(pct) if pct is not None else "—"}
+    return out
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _on_time)
+
+
+# ── Invoice aging (AST-064, decided by Cassie 2026-12-02: EPMS invoices) ─────
+#
+# Overdue invoices (the Invoices page's Overdue filter) by days past due:
+# 1–30, 31–60, 61–90, over 90; count and total per currency. A partly paid
+# invoice is counted at its full total: EPMS keeps no paid amount on it.
+
+_ASKS_AGING = re.compile(r"账龄|逾期.{0,8}(分段|分一下|按天|多久|多长时间|几天)|aging|ageing|"
+                         r"overdue.{0,20}(bucket|by days|how long|age)", re.I)
+_BUCKETS = ((1, 30, "1–30"), (31, 60, "31–60"), (61, 90, "61–90"), (91, None, "90+"))
+
+
+async def _aging(port, message, query, result) -> None:
+    if not _ASKS_AGING.search(message or "") or result.get("entity") != "invoice":
+        return
+    keep = [c for c in query.get("where") or [] if c.get("field") not in ("overdue", "days_overdue", "status")]
+    per: dict[str, list] = {}
+    for lo, hi, name in _BUCKETS:
+        where = [*keep, {"field": "overdue", "op": "eq", "value": True},
+                 {"field": "days_overdue", "op": "gte", "value": lo}]
+        if hi is not None:
+            where.append({"field": "days_overdue", "op": "lte", "value": hi})
+        for r in await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": where}):
+            cur = r.get("currency") or ""
+            per.setdefault(cur, []).append((name, int(r.get("count") or 0), calc.number(r.get("total"))))
+    if not per:
+        return
+    en, zh = ["Overdue invoices by days past due (counted by the system; a partly paid invoice at its full total):"], \
+        ["逾期发票按逾期天数分段（系统统计；部分付款的发票按全额计）："]
+    for cur, buckets in sorted(per.items()):
+        got = {n: (c, t) for n, c, t in buckets}
+        parts_en, parts_zh, n_all, t_all = [], [], 0, Decimal(0)
+        for _lo, _hi, name in _BUCKETS:
+            c, t = got.get(name, (0, Decimal(0)))
+            n_all, t_all = n_all + c, t_all + t
+            parts_en.append(f"{name} days: {c}, {cur} {calc.money(t)}")
+            parts_zh.append(f"{name} 天：{c} 张，{cur} {calc.money(t)}")
+        en.append(f"{cur}: " + "; ".join(parts_en) + f"; in all {n_all}, {cur} {calc.money(t_all)}.")
+        zh.append(f"{cur}：" + "；".join(parts_zh) + f"；合计 {n_all} 张，{cur} {calc.money(t_all)}。")
+    _say(result, "aging", " ".join(en), "".join(zh))
+    _from_code(result, "aging", {cur: [{"bucket": n, "count": c, "total": str(t)} for n, c, t in b]
+                                 for cur, b in per.items()})
+    _overrule(result, "aging", _other_percents([]))
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _aging)
+
+
+# ── Freight totals (AST-064, decided by Cassie 2026-12-02: totals, no share) ──
+#
+# Two kinds, listed apart and never added together: courier invoices (EPMS →
+# Freight, paid by Freight PA) and PO fee invoices of type freight (forwarders'
+# bills linked to raw-material POs). Customs and other PO fees apart again.
+
+_ASKS_FREIGHT = re.compile(r"运费|快递费|物流费|清关|freight|shipping cost|courier|customs", re.I)
+_ASKS_TOTAL = re.compile(r"多少|合计|一共|总共|总额|总计|花了|how much|total|sum|spent", re.I)
+
+
+async def _freight(port, message, query, result) -> None:
+    if not (_ASKS_FREIGHT.search(message or "") and _ASKS_TOTAL.search(message or "")):
+        return
+    if result.get("entity") != "invoice":
+        return
+    keep = [c for c in query.get("where") or [] if c.get("field") not in ("billed_against", "fee_type")]
+    period = {"period": query["period"]} if query.get("period") else {}
+    courier = await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], **period,
+                                 "where": [*keep, {"field": "billed_against", "op": "eq", "value": "freight"}]})
+    fees = await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "group_by": ["fee_type"], **period,
+                              "where": [*keep, {"field": "fee_type", "op": "in",
+                                                "value": ["freight", "customs", "other"]}]})
+    words = {"freight": ("PO freight invoices", "PO 运费发票"), "customs": ("customs clearance", "清关费"),
+             "other": ("other PO fees", "其他 PO 费用")}
+    en, zh = [], []
+    for r in courier:
+        en.append(f"Courier freight: {r.get('count')} invoices, {r.get('currency') or ''} {calc.money(r.get('total'))}")
+        zh.append(f"快递运费：{r.get('count')} 张，{r.get('currency') or ''} {calc.money(r.get('total'))}")
+    for r in sorted(fees, key=lambda x: (["freight", "customs", "other"].index(x.get("fee_type")), str(x.get("currency")))):
+        e, z = words[r.get("fee_type")]
+        en.append(f"{e}: {r.get('count')} invoices, {r.get('currency') or ''} {calc.money(r.get('total'))}")
+        zh.append(f"{z}：{r.get('count')} 张，{r.get('currency') or ''} {calc.money(r.get('total'))}")
+    if not en:
+        return
+    _say(result, "freight", "Freight, including tax, kept apart by kind (not added together): " + "; ".join(en) + ".",
+         "运费（含税），按种类分开列，不相加：" + "；".join(zh) + "。")
+    _from_code(result, "freight", {"courier": courier, "po_fees": fees})
+    _overrule(result, "freight", _other_percents([]))
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _freight)
+
+
+# ── Budget used against time, and the variance ranking (AST-064) ─────────────
+#
+# From the budget service's own figures (budget_variance): actual to date against
+# the annual plan and against the plan to date, beside the share of the year gone
+# (through_month ÷ 12). The plan to date is the service's, so a seasonal plan is
+# compared with its own months, not with an even twelfth.
+
+_ASKS_RANKING = re.compile(r"排名|排行|最超|超得最多|超支最多|最省|结余最多|哪个成本中心|哪几个|"
+                           r"rank|top|most over|biggest|which cost cent", re.I)
+_RANKED = 5
+
+
+def budget_execution_sentences(result: dict, message: str) -> tuple[str, str, list] | None:
+    t = result.get("totals") or {}
+    if not t or t.get("annual_plan") is None:
+        return None
+    m = int(result.get("through_month") or 12)
+    cur = result.get("currency") or "CAD"
+    annual, to_date, actual = (calc.number(t.get(k)) for k in ("annual_plan", "plan_to_date", "actual_to_date"))
+    used, of_plan, time_gone = calc.percent(actual, annual), calc.percent(actual, to_date), calc.percent(m, 12)
+    en = [f"FY{result.get('fiscal_year')}, months 1–{m} ({cur}): actual {calc.money(actual)} = "
+          + (f"{used}% of the annual plan {calc.money(annual)}" if used is not None else "no annual plan")
+          + (f", {of_plan}% of the plan to date {calc.money(to_date)}" if of_plan is not None else "")
+          + f"; {m} of 12 months = {time_gone}% of the year."]
+    zh = [f"{result.get('fiscal_year')} 财年 1–{m} 月（{cur}）：实际 {calc.money(actual)}，"
+          + (f"占全年预算 {calc.money(annual)} 的 {used}%" if used is not None else "没有全年预算")
+          + (f"，占到目前为止计划 {calc.money(to_date)} 的 {of_plan}%" if of_plan is not None else "")
+          + f"；时间过去 {m} ÷ 12 = {time_gone}%。"]
+    pcts = [p for p in (used, of_plan, time_gone) if p is not None]
+    if _ASKS_RANKING.search(message or ""):
+        rows = [r for r in result.get("rows") or [] if r.get("variance_pct_vs_plan_to_date") is not None]
+        rows.sort(key=lambda r: calc.number(r["variance_pct_vs_plan_to_date"]))
+        over = [r for r in rows if calc.number(r["variance_pct_vs_plan_to_date"]) < 0][:_RANKED]
+        under = [r for r in reversed(rows) if calc.number(r["variance_pct_vs_plan_to_date"]) > 0][:_RANKED]
+
+        def name(r):
+            return r.get("cost_center_code") or r.get("cost_center_name") or "—"
+        if over:
+            en.append("Most over the plan to date: " + "; ".join(
+                f"{name(r)} {calc.money(r['actual_to_date'])} against {calc.money(r['plan_to_date'])} "
+                f"({r['variance_pct_vs_plan_to_date']}%)" for r in over) + ".")
+            zh.append("超出到目前计划最多：" + "；".join(
+                f"{name(r)} 实际 {calc.money(r['actual_to_date'])}，计划 {calc.money(r['plan_to_date'])}"
+                f"（{r['variance_pct_vs_plan_to_date']}%）" for r in over) + "。")
+        if under:
+            en.append("Most under: " + "; ".join(
+                f"{name(r)} {calc.money(r['actual_to_date'])} against {calc.money(r['plan_to_date'])} "
+                f"(+{r['variance_pct_vs_plan_to_date']}%)" for r in under) + ".")
+            zh.append("结余最多：" + "；".join(
+                f"{name(r)} 实际 {calc.money(r['actual_to_date'])}，计划 {calc.money(r['plan_to_date'])}"
+                f"（+{r['variance_pct_vs_plan_to_date']}%）" for r in under) + "。")
+        pcts += [r["variance_pct_vs_plan_to_date"] for r in over + under]
+    return " ".join(en), "".join(zh), pcts
+
+
+# ── What is still owed, and what falls due (AST-064; Cassie 2026-12-02: EPMS invoices)
+#
+# From EPMS's own invoices — the Invoices page's list, complete and current (Finance's
+# AP copy can lag). Unpaid = neither paid nor cancelled. A partly paid invoice (an
+# invoice on a paid prepayment PA) is listed apart at its full total: EPMS records no
+# paid amount on it.
+
+_ASKS_OWED = re.compile(r"欠|应付|未付|没付|还要付|unpaid|owe|outstanding balance|still to pay|payable", re.I)
+_ASKS_COMING_DUE = re.compile(r"(下周|下个月|下月|未来|接下来|近期|即将|马上).{0,8}(到期|要付)|"
+                              r"(due|payable).{0,20}(next|coming|upcoming)|(next|coming|upcoming).{0,20}due", re.I)
+_UNPAID = ["unmatched", "match_review", "matched", "exception"]
+_WEEKS = 4
+
+
+def _sums(rows) -> dict:
+    return {r.get("currency") or "": (int(r.get("count") or 0), calc.number(r.get("total"))) for r in rows}
+
+
+async def _owed(port, message, query, result) -> None:
+    if result.get("entity") != "invoice":
+        return
+    coming = bool(_ASKS_COMING_DUE.search(message or ""))
+    if not coming and not _ASKS_OWED.search(message or ""):
+        return
+    keep = [c for c in query.get("where") or []
+            if c.get("field") not in ("status", "overdue", "due_date", "days_overdue")]
+    en, zh = [], []
+    if coming:
+        today = plant_today()
+        from datetime import timedelta
+        late = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": [
+            *keep, {"field": "status", "op": "in", "value": _UNPAID}, {"field": "overdue", "op": "eq", "value": True}]}))
+        weeks = []
+        for w in range(_WEEKS):
+            frm, to = today + timedelta(days=7 * w), today + timedelta(days=7 * w + 6)
+            got = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": [
+                *keep, {"field": "status", "op": "in", "value": _UNPAID},
+                {"field": "due_date", "op": "between", "value": [frm.isoformat(), to.isoformat()]}]}))
+            weeks.append((frm, to, got))
+        for cur in sorted({c for _, _, g in weeks for c in g} | set(late)):
+            parts_en = [f"{text_date(f.isoformat())} – {text_date(t.isoformat())}: {g.get(cur, (0, 0))[0]}, "
+                        f"{cur} {calc.money(g.get(cur, (0, 0))[1])}" for f, t, g in weeks]
+            parts_zh = [f"{text_date(f.isoformat())} – {text_date(t.isoformat())}：{g.get(cur, (0, 0))[0]} 张，"
+                        f"{cur} {calc.money(g.get(cur, (0, 0))[1])}" for f, t, g in weeks]
+            lc, lt = late.get(cur, (0, Decimal(0)))
+            en.append(f"Unpaid invoices falling due ({cur}), week by week: " + "; ".join(parts_en)
+                      + f". Already overdue: {lc}, {cur} {calc.money(lt)}.")
+            zh.append(f"未付发票按到期日分周（{cur}）：" + "；".join(parts_zh)
+                      + f"。已经逾期的：{lc} 张，{cur} {calc.money(lt)}。")
+    else:
+        unpaid = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": [
+            *keep, {"field": "status", "op": "in", "value": _UNPAID}]}))
+        part = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": [
+            *keep, {"field": "status", "op": "eq", "value": "partially_paid"}]}))
+        for cur in sorted(set(unpaid) | set(part)):
+            c, t = unpaid.get(cur, (0, Decimal(0)))
+            pc, pt = part.get(cur, (0, Decimal(0)))
+            en.append(f"Unpaid ({cur}): {c} invoices, {cur} {calc.money(t)} including tax."
+                      + (f" Also {pc} partly paid (on a paid prepayment), {cur} {calc.money(pt)} at full total — "
+                         "the part already paid is not recorded on the invoice." if pc else ""))
+            zh.append(f"未付（{cur}）：{c} 张，含税 {cur} {calc.money(t)}。"
+                      + (f"另有部分付款（预付款已付）的 {pc} 张，按发票全额 {cur} {calc.money(pt)}，"
+                         "已付的部分发票上没有记录。" if pc else ""))
+    if not en:
+        return
+    _say(result, "owed", " ".join(en), "".join(zh))
+    _overrule(result, "owed", _other_percents([]))
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _owed)
+
+
+# ── MRP: how long the stock lasts, what to order now, stock age (AST-065) ────
+#
+# How long the stock lasts (Cassie 2026-12-02, option A: down the plan week by
+# week): the MRP run has already taken the planned weekly need off the stock and
+# raised a purchase suggestion for each week that falls short, so the first such
+# week of a material is where its stock runs out. Read from the latest run, never
+# worked out again here. Said as "by the current MRP plan".
+
+_ASKS_COVER = re.compile(r"够用|能撑|撑多久|撑几周|用到什么时候|还能用几|多久会缺|什么时候缺|"
+                         r"how long .{0,20}last|weeks? of (stock|supply)|run out|cover", re.I)
+_ASKS_ORDER_NOW = re.compile(r"该下单|要下单|需要下单|什么时候下单|下单日期|过了下单|来不及|"
+                             r"order (now|today|this week)|order date|should (we|i) order|overdue order", re.I)
+_ASKS_STOCK_AGE = re.compile(r"库龄|放了多久|存放.{0,4}(多久|多长)|stock age|ageing stock|aging stock|"
+                             r"how long .{0,10}(in stock|stored)", re.I)
+_MRP_ENTITIES = ("wms_inventory_lot", "mrp_purchase_suggestion", "mrp_mps_line", "mrp_forecast_line")
+_ORDER_SOON_DAYS = 7
+_SHOWN = 10
+
+
+def _material(query: dict) -> str | None:
+    for c in query.get("where") or []:
+        if c.get("field") == "material_code" and c.get("op") == "eq" and isinstance(c.get("value"), str):
+            return c["value"]
+    return None
+
+
+async def _read_or_none(port, query: dict) -> list[dict] | None:
+    """The rows, or None when they cannot be read: refused (a field this Assistant's
+    copy of mrp.yaml lacks — the computed MRP fields are mrp-api's, AST-065) or not
+    the caller's to see. Never "no rows", which the MRP sentences would take for
+    "nothing short" or "nothing to order"."""
+    try:
+        out = await port.query(query)
+    except assistant_port.QueryRejected:
+        return None
+    return None if out.get("denied") else out.get("rows") or []
+
+
+async def _stock_cover(port, message, query, result) -> None:
+    if not _ASKS_COVER.search(message or "") or result.get("entity") not in _MRP_ENTITIES:
+        return
+    code = _material(query)
+    if not code:
+        return
+    stock = await _read_or_none(port, {"entity": "wms_inventory_lot", "metrics": ["available"], "group_by": ["uom"],
+                                       "where": [{"field": "material_code", "op": "eq", "value": code}]})
+    short = await _read_or_none(port, {"entity": "mrp_purchase_suggestion",
+                                       "select": ["need_week", "net_qty", "gross_qty"],
+                                       "where": [{"field": "material_code", "op": "eq", "value": code},
+                                                 {"field": "net_qty", "op": "gt", "value": 0}],
+                                       "order_by": {"field": "need_week"}, "limit": 1})
+    if stock is None or short is None:
+        return
+    have_parts = [f"{calc.quantity(r.get('available'))} {r.get('uom') or ''}".strip() for r in stock]
+    have, have_en = "；".join(have_parts) or "0", "; ".join(have_parts) or "0"
+    if short:
+        week = str(short[0]["need_week"])[:10]
+        en = (f"{code}: available {have_en} (as the Inventory page counts it). By the current MRP plan the stock "
+              f"covers the planned need up to the week of {text_date(week)}; that week it is short "
+              f"{calc.quantity(short[0]['net_qty'])} (planned need that week {calc.quantity(short[0]['gross_qty'])}).")
+        zh = (f"{code}：可用 {have}（和 Inventory 页面的算法一样）。按目前的 MRP 计划，库存能满足到 "
+              f"{text_date(week)} 那一周之前；那一周开始缺 {calc.quantity(short[0]['net_qty'])}"
+              f"（那周计划需求 {calc.quantity(short[0]['gross_qty'])}）。")
+    else:
+        en = (f"{code}: available {have_en}. The current MRP plan has no week in which it falls short, so the stock "
+              f"covers the plan's whole horizon (or the material has no planned need).")
+        zh = (f"{code}：可用 {have}。目前的 MRP 计划里没有哪一周会缺，库存能满足整个计划期"
+              f"（或者计划里没有这个物料的需求）。")
+    en += " This follows the MRP plan: if the plan changes, so does the answer."
+    zh += "这是按 MRP 计划算的，计划变了结果也会变。"
+    _say(result, "stock_cover", en, zh)
+    _overrule(result, "stock_cover", _other_percents([]))
+
+
+def _order_line(r: dict, zh: bool) -> str:
+    d = int(r.get("days_to_order_date") or 0)
+    if zh:
+        when = f"已过下单日期 {-d} 天" if d < 0 else ("今天" if d == 0 else f"还有 {d} 天")
+        return (f"{r['material_code']}（{r.get('partner_code') or '无供应商'}）下单日期 {text_date(r['order_date'])}，"
+                f"{when}，建议量 {calc.quantity(r['suggested_qty'])}")
+    when = f"{-d} days past the order date" if d < 0 else ("today" if d == 0 else f"in {d} days")
+    return (f"{r['material_code']} ({r.get('partner_code') or 'no supplier'}) order by "
+            f"{text_date(r['order_date'])}, {when}, suggested {calc.quantity(r['suggested_qty'])}")
+
+
+async def _order_now(port, message, query, result) -> None:
+    if not _ASKS_ORDER_NOW.search(message or "") or result.get("entity") not in _MRP_ENTITIES:
+        return
+    keep = [c for c in query.get("where") or [] if c.get("field") in ("material_code", "partner_code")]
+    rows = await _read_or_none(port, {"entity": "mrp_purchase_suggestion",
+                                      "select": ["material_code", "partner_code", "need_week", "order_date",
+                                                 "days_to_order_date", "suggested_qty"],
+                                      "where": [*keep, {"field": "days_to_order_date", "op": "lte",
+                                                        "value": _ORDER_SOON_DAYS}],
+                                      "order_by": {"field": "order_date"}, "limit": 100})
+    if rows is None:
+        return
+    if not rows:
+        en = f"No purchase suggestion of the current MRP run has to be ordered within {_ORDER_SOON_DAYS} days."
+        zh = f"目前 MRP 结果里没有 {_ORDER_SOON_DAYS} 天内需要下单的采购建议。"
+    else:
+        late = sum(1 for r in rows if int(r.get("days_to_order_date") or 0) < 0)
+        more_en = f" (first {_SHOWN} of {len(rows)})" if len(rows) > _SHOWN else ""
+        more_zh = f"（共 {len(rows)} 条，只列前 {_SHOWN} 条）" if len(rows) > _SHOWN else ""
+        en = (f"Order date passed: {late}; due within {_ORDER_SOON_DAYS} days: {len(rows) - late}. "
+              + "; ".join(_order_line(r, False) for r in rows[:_SHOWN]) + "." + more_en)
+        zh = (f"已过下单日期 {late} 条，{_ORDER_SOON_DAYS} 天内要下单 {len(rows) - late} 条。"
+              + "；".join(_order_line(r, True) for r in rows[:_SHOWN]) + "。" + more_zh)
+    _say(result, "order_now", en, zh)
+
+
+_STOCK_AGE = ((0, 30, "0–30"), (31, 90, "31–90"), (91, 180, "91–180"), (181, None, "180+"))
+
+
+async def _stock_age(port, message, query, result) -> None:
+    if not _ASKS_STOCK_AGE.search(message or "") or result.get("entity") not in _MRP_ENTITIES:
+        return
+    keep = [c for c in query.get("where") or [] if c.get("field") in ("material_code", "warehouse_id")]
+    per: dict = {}
+    for lo, hi, name in _STOCK_AGE:
+        where = [*keep, {"field": "days_in_stock", "op": "gte", "value": lo}]
+        if hi is not None:
+            where.append({"field": "days_in_stock", "op": "lte", "value": hi})
+        rows = await _read_or_none(port, {"entity": "wms_inventory_lot", "metrics": ["count", "qty"],
+                                          "group_by": ["uom"], "where": where})
+        if rows is None:
+            return
+        for r in rows:
+            per.setdefault(r.get("uom") or "", {})[name] = (int(r.get("count") or 0), r.get("qty"))
+    if not per:
+        return
+    en, zh = ["Stock by days since inbound:"], ["库存按入库天数分段："]
+    for uom, got in sorted(per.items()):
+        cells = [(n, got.get(n, (0, 0))) for _a, _b, n in _STOCK_AGE]
+        en.append(f"{uom}: " + "; ".join(f"{n} days {c} lots, {calc.quantity(q)}" for n, (c, q) in cells) + ".")
+        zh.append(f"{uom}：" + "；".join(f"{n} 天 {c} 批，{calc.quantity(q)}" for n, (c, q) in cells) + "。")
+    _say(result, "stock_age", " ".join(en), "".join(zh))
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _stock_cover, _order_now, _stock_age)
+
+
+# ── Batch 4: trends, shares so far, prices, receipt discrepancies (AST-066) ──
+
+_ASKS_DISCREPANCY = re.compile(r"差异率|差异比例|有问题的比例|损坏率|破损率|收货问题|"
+                               r"discrepancy rate|damage rate|how often .{0,20}(damaged|short|discrepan)", re.I)
+
+
+async def _receipt_discrepancy(port, message, query, result) -> None:
+    """Receipt lines marked discrepancy or damaged (the line's condition, as on the
+    receipt) out of all receipt lines asked about."""
+    if not _ASKS_DISCREPANCY.search(message or "") or result.get("entity") not in ("gr_line", "goods_receipt"):
+        return
+    entity = result["entity"]
+    keep = [c for c in query.get("where") or [] if c.get("field") not in ("condition", "lines.condition")]
+    period = {"period": query["period"]} if query.get("period") else {}
+    cond = "condition" if entity == "gr_line" else "lines.condition"
+    if entity != "gr_line":
+        return          # counted on lines: a receipt can hold good and damaged lines
+    every = await _rows(port, {"entity": "gr_line", "metrics": ["count"], **period, "where": keep})
+    bad = await _rows(port, {"entity": "gr_line", "metrics": ["count"], "group_by": [cond], **period,
+                             "where": [*keep, {"field": cond, "op": "in", "value": ["discrepancy", "damaged"]}]})
+    total = sum(int(r.get("count") or 0) for r in every)
+    if not total:
+        return
+    by = {r.get(cond): int(r.get("count") or 0) for r in bad}
+    n = sum(by.values())
+    pct = calc.percent(n, total)
+    _say(result, "receipt_discrepancy",
+         f"Receipt lines marked on arrival: {by.get('discrepancy', 0)} with a discrepancy and {by.get('damaged', 0)} "
+         f"damaged, {n} of {total} lines ({n} ÷ {total} = {pct}%).",
+         f"收货时标记的问题行：差异 {by.get('discrepancy', 0)} 行，损坏 {by.get('damaged', 0)} 行，"
+         f"共 {total} 行中的 {n} 行（{n} ÷ {total} = {pct}%）。")
+    _overrule(result, "receipt_discrepancy", _other_percents([pct]))
+
+
+# Month after month: the change from each month to the next, by code, for a total
+# grouped by month (created_at:month and the like), per currency.
+
+_ASKS_TREND = re.compile(r"趋势|环比|每月|每个月|逐月|按月|月度|变化|trend|month over month|monthly|by month|each month", re.I)
+_TREND_SHOWN = 12
+
+
+def _trend(port, message, query, result) -> None:
+    grain = next((g for g in query.get("group_by") or [] if str(g).endswith(":month")), None)
+    if not grain or not _ASKS_TREND.search(message or "") or result.get("comparison") \
+            or result.get("period_comparison"):
+        return
+    entity = REGISTRY.get(result.get("entity") or "")
+    metrics = [k for k in query.get("metrics") or []
+               if entity and k in entity.metrics and entity.metrics[k].fn in ("sum", "count")]
+    if not metrics or [g for g in query.get("group_by") or [] if g not in (grain, result.get("currency_split"))]:
+        return
+    metric, split = metrics[0], result.get("currency_split")
+    count = entity.metrics[metric].fn == "count"
+    fmt = calc.quantity if count else calc.money
+    series: dict = {}
+    for r in result.get("rows") or []:
+        series.setdefault(r.get(split) if split else "", []).append((str(r.get(grain))[:7], r.get(metric)))
+    en, zh, pcts = [], [], []
+    label, label_zh = _metric_words(entity, metric)
+    for cur, points in sorted(series.items(), key=lambda kv: str(kv[0])):
+        points.sort()
+        points = points[-_TREND_SHOWN:]
+        unit = f"{cur} " if cur and not count else ""
+        e, z = [f"{points[0][0]} {unit}{fmt(points[0][1])}"], [f"{points[0][0]} {unit}{fmt(points[0][1])}"]
+        for (_m0, v0), (m1, v1) in zip(points, points[1:]):
+            c = calc.change(v1, v0)
+            p = f", {calc.signed(c['change_pct'], c['change_pct'])}%" if c["change_pct"] is not None else ""
+            pz = f"，{calc.signed(c['change_pct'], c['change_pct'])}%" if c["change_pct"] is not None else ""
+            e.append(f"{m1} {unit}{fmt(v1)} ({calc.signed(fmt(c['change']), c['change'])}{p})")
+            z.append(f"{m1} {unit}{fmt(v1)}（{calc.signed(fmt(c['change']), c['change'])}{pz}）")
+            if c["change_pct"] is not None:
+                pcts.append(c["change_pct"])
+        en.append(f"{label}{f' ({cur})' if cur else ''}, month by month with the change from the month before: "
+                  + "; ".join(e) + ".")
+        zh.append(f"{label_zh}{f'（{cur}）' if cur else ''}按月及比上月的变化：" + "；".join(z) + "。")
+    if not en:
+        return
+    _say(result, "trend", " ".join(en), "".join(zh))
+    _overrule(result, "trend", _other_percents(pcts), first=False)
+
+
+# A material's purchase price, order after order: each change and its percent, and
+# the average, lowest and highest, from the PO lines the asker may see.
+
+_ASKS_PRICE = re.compile(r"单价|价格|价钱|price", re.I)
+_ASKS_PRICE_CHANGE = re.compile(r"变化|涨|降|波动|历史|走势|最近几次|每次|change|history|trend|went up|went down|rise|drop", re.I)
+_PRICES = 20
+
+
+async def _price_change(port, message, query, result) -> None:
+    if not (_ASKS_PRICE.search(message or "") and _ASKS_PRICE_CHANGE.search(message or "")):
+        return
+    if result.get("entity") != "po_line":
+        return
+    material = next((c.get("value") for c in query.get("where") or []
+                     if c.get("field") in ("material_id", "supplier_item_id") and c.get("op") == "eq"), None)
+    if not material:
+        return
+    field = next(c.get("field") for c in query["where"] if c.get("value") == material)
+    rows = await _rows(port, {"entity": "po_line",
+                              "select": ["order.number", "order.created_at", "unit_price", "unit", "order.currency"],
+                              "where": [{"field": field, "op": "eq", "value": material}],
+                              "order_by": {"field": "order.created_at", "desc": True}, "limit": _PRICES})
+    rows = [r for r in rows if r.get("unit_price") is not None][::-1]
+    if len(rows) < 2:
+        return
+    by_cur: dict = {}
+    for r in rows:
+        by_cur.setdefault((r.get("order.currency") or "", r.get("unit") or ""), []).append(r)
+    en, zh, pcts = [], [], []
+    for (cur, unit), rs in by_cur.items():
+        prices = [calc.number(r["unit_price"]) for r in rs]
+        e, z = [], []
+        for prev, r in zip(rs, rs[1:]):
+            c = calc.change(r["unit_price"], prev["unit_price"])
+            p = f" ({calc.signed(c['change_pct'], c['change_pct'])}%)" if c["change_pct"] is not None else ""
+            e.append(f"{r['order.number']} {text_date(str(r['order.created_at'])[:10])} {cur} {r['unit_price']}{p}")
+            z.append(f"{r['order.number']}（{text_date(str(r['order.created_at'])[:10])}）{cur} {r['unit_price']}"
+                     + (f"（{calc.signed(c['change_pct'], c['change_pct'])}%）" if c["change_pct"] is not None else ""))
+            if c["change_pct"] is not None:
+                pcts.append(c["change_pct"])
+        avg = (sum(prices) / len(prices)).quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP)
+        first = rs[0]
+        en.append(f"{material}, price per {unit or 'unit'} in {cur} over {len(rs)} PO lines: first "
+                  f"{first['order.number']} {cur} {first['unit_price']}; then " + "; ".join(e)
+                  + f". Average {cur} {avg:f}, lowest {cur} {min(prices):f}, highest {cur} {max(prices):f}.")
+        zh.append(f"{material} 每{unit or '单位'}单价（{cur}，共 {len(rs)} 行 PO）：最早 {first['order.number']} "
+                  f"{cur} {first['unit_price']}；之后 " + "；".join(z)
+                  + f"。平均 {cur} {avg:f}，最低 {cur} {min(prices):f}，最高 {cur} {max(prices):f}。")
+    _say(result, "price_change", " ".join(en), "".join(zh))
+    _overrule(result, "price_change", _other_percents(pcts), first=False)
+
+
+_PLAIN = (*_PLAIN, _trend)
+_SUPPLEMENTS = (*_SUPPLEMENTS, _receipt_discrepancy, _price_change)
+
+
+# ── OA: mileage and meal caps from the Expense Config (AST-067) ──────────────
+#
+# Worked out by code from OA's own Expense Config (oa_policy — the figures the claim
+# forms use), never from remembered defaults. Mileage: km × the policy rate, a round
+# trip counted twice, a warning past the most km per claim (it does not block,
+# OA MIL). Meals and incidentals: caps apply per line (OA TRV-004); several days of
+# caps added together are only that — OA has no per-day total (OI-04); a line over
+# its cap is flagged, not blocked (TRV-005). Decided by Cassie 2026-12-02.
+
+_KM = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(?:公里|千米|km|kilomet)", re.I)
+_ROUND_TRIP = re.compile(r"来回|往返|往返程|round[- ]trip|there and back|return trip", re.I)
+_ASKS_CLAIM = re.compile(r"报|能报|可以报|报销|claim|reimburs|how much|多少", re.I)
+_MEALS = (("breakfast", re.compile(r"早餐|早饭|breakfast", re.I), "早餐", "Breakfast"),
+          ("lunch", re.compile(r"午餐|午饭|中饭|lunch", re.I), "午餐", "Lunch"),
+          ("dinner", re.compile(r"晚餐|晚饭|dinner|supper", re.I), "晚餐", "Dinner"),
+          ("incidental", re.compile(r"杂费|incidental", re.I), "杂费", "Incidental"))
+_ASKS_MEAL = re.compile(r"餐|饭|饭费|伙食|meal|per diem|杂费|incidental|breakfast|lunch|dinner", re.I)
+_DAYS = re.compile(r"(\d+)\s*(?:天|日|days?)", re.I)
+# A meal question is a calculation only when it asks for a limit or names an amount:
+# "餐费需要收据吗" stays a rule question for OA's own answer.
+_ASKS_CAP = re.compile(r"上限|限额|最多|最高|能报多少|可以报多少|报多少|超|标准|limit|cap|max|how much|allowance", re.I)
+_MONEY_IN = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:块|元|加币|刀|cad|\$|dollars?)?(?![\d%])", re.I)
+
+
+async def oa_estimate(port, message: str) -> dict | None:
+    """A reply for a mileage or a meal-cap question worked out by code; None for any
+    other question (or when the Expense Config cannot be read — then the usual OA
+    answer says the rule without figures)."""
+    text = message or ""
+    km = _KM.search(text)
+    meal = bool(_ASKS_MEAL.search(text)) and not km and bool(
+        _ASKS_CAP.search(text) or _MONEY_IN.search(_DAYS.sub(" ", text)))
+    if not (km and _ASKS_CLAIM.search(text)) and not meal:
+        return None
+    try:
+        p = await port.ask("oa_policy")
+    except Exception:  # noqa: BLE001 — no figures is said by the usual OA answer
+        log.info("answer_facts | oa_policy could not be read", exc_info=True)
+        return None
+    chinese = reply_language.detect(message) == "Chinese (Simplified)"
+    if km:
+        return _mileage(text, km, p, chinese)
+    return _meals(text, p, chinese)
+
+
+def _mileage(text: str, km, p: dict, chinese: bool) -> dict:
+    one_way = calc.number(km.group(1).replace(",", ""))
+    trips = 2 if _ROUND_TRIP.search(text) else 1
+    total_km = one_way * trips
+    rate = calc.number(p["rate"])
+    amount = (total_km * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    most = calc.number(str(p.get("max_km") or "0").replace(",", ""))
+    km_en = (f"{calc.quantity(one_way)} km × 2 (round trip) = {calc.quantity(total_km)} km" if trips == 2
+             else f"{calc.quantity(total_km)} km")
+    km_zh = (f"{calc.quantity(one_way)} 公里 × 2（来回）= {calc.quantity(total_km)} 公里" if trips == 2
+             else f"{calc.quantity(total_km)} 公里")
+    en = (f"Mileage claim: {km_en} × CAD {p['rate']}/km (the policy rate in Expense Config) = "
+          f"CAD {calc.money(amount)}.")
+    zh = (f"里程报销：{km_zh} × 每公里 CAD {p['rate']}（Expense Config 里的政策费率）= CAD {calc.money(amount)}。")
+    if most and total_km > most:
+        en += (f" That is more than the {p['max_km']} km a claim may carry by policy: the form shows a warning "
+               f"but does not stop the submission.")
+        zh += f"超过了政策规定的单次最多 {p['max_km']} 公里：表单会提示，但不会阻止提交。"
+    return _oa_reply(en, zh, chinese)
+
+
+def _meals(text: str, p: dict, chinese: bool) -> dict:
+    named = [(k, zh_, en_) for k, rx, zh_, en_ in _MEALS if rx.search(text)]
+    amounts = [calc.number(m.group(1)) for m in _MONEY_IN.finditer(_DAYS.sub(" ", text))]
+    days = _DAYS.search(text)
+    caps_en = "; ".join(f"{en_} CAD {p[k]}" for k, _rx, _z, en_ in _MEALS)
+    caps_zh = "；".join(f"{zh_} CAD {p[k]}" for k, _rx, zh_, _e in _MEALS)
+    if len(named) == 1 and amounts:
+        k, zh_, en_ = named[0]
+        spent, cap = amounts[0], calc.number(p[k])
+        if spent > cap:
+            over = spent - cap
+            en = (f"{en_} CAD {calc.money(spent)} is over its cap of CAD {p[k]} by CAD {calc.money(over)} "
+                  f"({calc.money(spent)} − {p[k]}). The line can still be claimed: it is flagged Over limit and "
+                  f"the claim marked over budget, not blocked.")
+            zh = (f"{zh_} CAD {calc.money(spent)} 超过上限 CAD {p[k]}，超出 CAD {calc.money(over)}"
+                  f"（{calc.money(spent)} − {p[k]}）。仍然可以报：这一行会标\"超限\"，报销单标为超预算，但不会被阻止。")
+        else:
+            en = f"{en_} CAD {calc.money(spent)} is within its cap of CAD {p[k]}."
+            zh = f"{zh_} CAD {calc.money(spent)} 没有超过上限 CAD {p[k]}。"
+        return _oa_reply(en, zh, chinese)
+    en = f"Meal and incidental caps per line (Expense Config): {caps_en}."
+    zh = f"餐费和杂费每一行的上限（Expense Config）：{caps_zh}。"
+    if days:
+        n = int(days.group(1))
+        keys = [k for k, *_ in named] or [k for k, *_ in _MEALS]
+        per_day = sum((calc.number(p[k]) for k in keys), Decimal(0))
+        total = per_day * n
+        parts = " + ".join(p[k] for k in keys)
+        en += (f" Over {n} days at most: ({parts}) × {n} = CAD {calc.money(total)} — the caps added together; "
+               f"OA checks each line, not a total per day.")
+        zh += (f"{n} 天最多：（{parts}）× {n} = CAD {calc.money(total)}。这只是把每项上限加起来，"
+               f"OA 是逐行检查上限的，没有每天合计的限制。")
+    return _oa_reply(en, zh, chinese)
+
+
+def _oa_reply(en: str, zh: str, chinese: bool) -> dict:
+    out = {"answer": zh if chinese else en, "kind": "oa_estimate", "query": None,
+           "sources": {"entity": "OA Expense Config", "row_count": 1, "complete": True}}
     if not chinese:
         out["_fixed_text"] = True
     return out

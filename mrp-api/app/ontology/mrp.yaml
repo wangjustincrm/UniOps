@@ -6,6 +6,13 @@
 # run-selection scopes below moved with it, unchanged, to
 # app/core/assistant_ontology.py.
 #
+# Three entities name their mrp-api ORM class (`model:`) instead, since
+# 2026-12-02: their computed fields (available_qty, days_to_expiry, ...) are
+# hybrid properties on that class, counted by the database with the plant's
+# "today" bound into the query (PRD draft AST-055 — arithmetic is the
+# server's, never the Assistant model's). A `table:` entity can only carry
+# fixed SQL, which cannot know the plant's date.
+#
 # ── Who can see this ─────────────────────────────────────────────────────────
 # Everything here gates on `mrp.report.view`: erp_pa_officer, finance_manager,
 # gm, opm, procurement_manager, system_admin. As with finance, there is no row
@@ -59,7 +66,7 @@ entities:
       qty: {fn: sum, field: qty, label: "Quantity"}
 
   mrp_mps_line:
-    table: mrp_mps_lines
+    model: MrpMpsLine
     label: "MPS line — planned production of one material in one month"
     perm_key: mrp.report.view
     scope: mps_in_force
@@ -74,6 +81,15 @@ entities:
       demand_month: {kind: text, label: "Demand month"}
       qty: {kind: money, label: "Planned quantity"}
       demand_forecast: {kind: money, label: "Forecast demand"}
+      # Added 2026-12-02 (PRD draft AST-055): counted by the database, not by the model.
+      plan_vs_forecast_qty:
+        short: "Plan vs forecast"
+        zh: "计划与预测差异"
+        kind: money
+        label: "Planned quantity minus forecast demand (qty - demand_forecast)
+          for this line: positive = plans more than forecast, negative = less.
+          Empty when either is empty. \"计划比预测多/少多少\", \"plan vs
+          forecast\" use this field"
       opening_stock: {kind: money, label: "Opening stock"}
       carry_in_qty: {kind: money, label: "Carried in from earlier"}
       surplus_qty: {kind: money, label: "Surplus"}
@@ -97,7 +113,7 @@ entities:
       forecast: {fn: sum, field: demand_forecast, label: "Forecast demand"}
 
   mrp_purchase_suggestion:
-    table: mrp_purchase_lines
+    model: MrpPurchaseLine
     label: "Purchase suggestion — what MRP says to buy, and by when"
     perm_key: mrp.report.view
     scope: purchase_latest_run
@@ -116,11 +132,29 @@ entities:
       # quietly drops; ask about the flags rather than about a period when the
       # question is "what is not ready to order".
       order_date: {kind: date, label: "Order by"}
+      # Added 2026-12-02 (PRD draft AST-055): counted by the database, not by the model.
+      days_to_order_date:
+        short: "Days to order date"
+        zh: "距下单日天数"
+        kind: int
+        label: "Days from today (plant time) until order_date; negative = the
+          order date has passed. \"还有几天要下单\", \"order within 7 days\" is
+          days_to_order_date between 0 and 7"
       gross_qty: {kind: money, label: "Gross requirement"}
       available_qty: {kind: money, label: "Available"}
       net_qty: {kind: money, label: "Net requirement"}
       suggested_qty: {kind: money, label: "Suggested order quantity"}
-      raised_to_moq: {kind: money, label: "Raised to minimum order quantity"}
+      raised_to_moq: {kind: money, label: "Quantity added only to reach the minimum order quantity (MOQ minus net requirement, as the purchase engine stores it). \"因为起订量多买了多少\", \"extra because of the MOQ\" use this field", short: "Raised to MOQ", zh: "因起订量多买的数量"}
+      # Added 2026-12-02 (PRD draft AST-055): counted by the database, not by the model.
+      extra_over_net_qty:
+        short: "Extra over net requirement"
+        zh: "超出净需求数量"
+        kind: money
+        label: "Suggested order quantity minus net requirement when the
+          suggestion is larger, else 0; empty if either is empty. It is what is
+          bought beyond the need because of the minimum order quantity AND the
+          rounding up to the order multiple together — raised_to_moq is the MOQ
+          part alone. \"比净需求多买了多少\", \"extra over the need\" use this field"
       lead_time_days: {kind: int, label: "Lead time (days)"}
       # Three reasons a suggestion cannot simply be acted on.
       supplier_missing: {kind: bool, label: "No supplier on file"}
@@ -134,7 +168,7 @@ entities:
       net: {fn: sum, field: net_qty, label: "Net requirement"}
 
   wms_inventory_lot:
-    table: wms_inventory_lots
+    model: WmsInventoryLot
     label: "Inventory lot — one batch of material in the warehouse"
     perm_key: mrp.report.view
     scope: permission_only
@@ -149,6 +183,16 @@ entities:
       qty: {kind: money, label: "Quantity"}
       qty_allocated: {kind: money, label: "Allocated"}
       qty_onhold: {kind: money, label: "On hold"}
+      # Added 2026-12-02 (PRD draft AST-055): counted by the database, not by the model.
+      available_qty:
+        short: "Available quantity"
+        zh: "可用数量"
+        kind: money
+        label: "Available quantity, exactly as the Inventory page counts it:
+          on hand minus on hold for a lot whose status is available; 0 for
+          any other lot. Allocated is not subtracted (the page does not
+          either; qty_allocated gives it). \"可用库存\", \"available stock\"
+          sum this"
       uom: {kind: text, label: "Unit"}
       # wms_status is the warehouse system's own word for it; mapped_status is
       # what MRP made of that. Plan questions mean the mapped one.
@@ -157,6 +201,21 @@ entities:
       production_date: {kind: date, label: "Produced"}
       expiry_date: {kind: date, label: "Expires"}
       inbound_date: {kind: date, label: "Received"}
+      # Added 2026-12-02 (PRD draft AST-055): counted by the database, not by the model.
+      days_to_expiry:
+        short: "Days to expiry"
+        zh: "距过期天数"
+        kind: int
+        label: "Days from today (plant time) until expiry_date; negative once
+          expired, empty when the lot has no expiry date. \"Expires within 30
+          days\" is days_to_expiry between 0 and 30"
+      days_in_stock:
+        short: "Days in stock"
+        zh: "库龄天数"
+        kind: int
+        label: "Days since the lot was received (today, plant time, minus
+          inbound_date); empty when there is no inbound date. \"库龄\",
+          \"in stock more than 90 days\" use this field"
       supplier_code: {kind: text, label: "Supplier code"}
       supplier_batch: {kind: text, label: "Supplier batch"}
       created_at: {kind: datetime, label: "Row created"}
@@ -164,3 +223,4 @@ entities:
       count: {fn: count, field: "*", label: "Lots"}
       qty: {fn: sum, field: qty, label: "Quantity"}
       allocated: {fn: sum, field: qty_allocated, label: "Allocated"}
+      available: {fn: sum, field: available_qty, label: "Available (as the Inventory page counts it)", zh: "可用数量合计"}

@@ -74,7 +74,11 @@ _ANSWERED_BY = {"plan": "mrp", "producible": "mrp",
                 # Exchange rates for a CAD conversion (AST-055), Finance's own lookup.
                 "fx_rates": "finance",
                 # Only OA's guide fills cards itself (oa_guide).
-                "rules_filled": "oa"}
+                "rules_filled": "oa",
+                # OA's Expense Config for the OA calculations (AST-067).
+                "oa_policy": "oa",
+                # The active custom forms and one form's own chain (AST-OI-12).
+                "custom_forms": "oa", "custom_form_process": "oa"}
 # Approval chains OA tells itself (EPMS the others: both from the approval engine).
 _OA_PROCESSES = ("exp", "mil", "trv", "tra", "cfm")
 # Rule areas another module than EPMS states.

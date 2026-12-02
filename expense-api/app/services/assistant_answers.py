@@ -8,9 +8,10 @@ Any signed-in user can ask these over HTTP.
 """
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
+from pydantic import Field
 from sqlalchemy import select
 from uniops_assistant_query.answers import Answers, Caller, Ids
 from uniops_assistant_query.rules import RuleSet
@@ -110,6 +111,68 @@ async def _process(c: Caller, doc_type: Literal["exp", "mil", "trv", "tra", "cfm
         available = False
     return {
         "doc_type": doc_type, "label": _PROCESSES[doc_type],
+        "steps": [{"index": n, "role": s.get("role"),
+                   "label": s.get("label") or (s.get("role") or "").replace("_", " ").title(),
+                   "conditional": bool(s.get("conditional")), "condition": s.get("condition")}
+                  for n, s in enumerate(steps, start=1)],
+        "steps_available": available,
+        **({} if available else {"steps_unavailable": why}),
+    }
+
+
+@serves("oa_policy", scoped=False, remote=True)
+async def _oa_policy(c: Caller):
+    """The Expense Config as the claim forms read it — meal caps, mileage rate, most
+    km per claim — for the Assistant's OA calculations (AST-067). The same figures
+    for every signed-in user."""
+    return await oa_policy(c.db)
+
+
+# ── Custom forms (OA.md §6, CFM-003; PRD draft AST-OI-12, Cassie 2026-12-02) ──
+
+async def _active_forms(db):
+    from app.models.custom_form import CustomFormDefinition
+    rows = await db.execute(select(CustomFormDefinition)
+                            .where(CustomFormDefinition.is_active.is_(True))
+                            .order_by(CustomFormDefinition.name))
+    return list(rows.scalars())
+
+
+@serves("custom_forms", scoped=False, remote=True)
+async def _custom_forms(c: Caller):
+    """The active custom forms — what every employee sees under Custom Forms
+    (inactive ones are hidden from employees, OA.md §6.1, so never listed here)."""
+    return {"forms": [{"code": f.code, "name": f.name, "description": f.description}
+                      for f in await _active_forms(c.db)]}
+
+
+@serves("custom_form_process", scoped=False, remote=True)
+async def _custom_form_process(c: Caller, code: Annotated[str, Field(max_length=20)]):
+    """The chain the engine runs for one active custom form: its own chain when it
+    has one, else the default Custom Form chain — the engine says which (own_chain).
+    A code that is not an active form answers found: False, nothing else."""
+    form = next((f for f in await _active_forms(c.db) if f.code.lower() == code.strip().lower()),
+                None)
+    if form is None:
+        return {"found": False, "code": code}
+    from app.api.v1.expenses import _action_key
+    key = _action_key(f"CFM_{form.code}")
+    steps, available, own, why = [], True, None, "unreachable"
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            r = await client.get(f"{settings.approval_engine_url}/workflows/{key}",
+                                 headers={"Authorization": f"Bearer {c.token}"})
+        if r.status_code >= 400:
+            available = False
+            why = "refused" if r.status_code < 500 else "unreachable"
+        else:
+            body = r.json()
+            steps, own = body.get("steps") or [], body.get("own_chain")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        available = False
+    return {
+        "found": True, "code": form.code, "name": form.name, "label": form.name, "doc_type": key,
+        "own_chain": own,
         "steps": [{"index": n, "role": s.get("role"),
                    "label": s.get("label") or (s.get("role") or "").replace("_", " ").title(),
                    "conditional": bool(s.get("conditional")), "condition": s.get("condition")}

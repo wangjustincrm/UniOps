@@ -11,8 +11,11 @@ DDL lives in `alembic/versions/mrp13_purchase_suggestions.py`.
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import (
+    Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, and_, case, cast, literal,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
@@ -68,3 +71,37 @@ class MrpPurchaseLine(Base, UUIDPrimaryKey, TimestampMixin):
     # purchase requisitions, so wiring PRs needs no data migration.
     status: Mapped[str] = mapped_column(String(20), default="pending",
                                         server_default="pending")
+
+    # ── For the Assistant's ontology (app/ontology/mrp.yaml) ──────────────────
+    # Counted by the database, never by the Assistant's model (PRD draft
+    # AST-055). Query-side only; no column, no migration.
+
+    # How much more is suggested than is needed: suggested_qty - net_qty when
+    # the suggestion is larger (raised to the MOQ and/or rounded up to the order
+    # multiple, see services/purchase_engine.py), else 0; empty if either is.
+    @hybrid_property
+    def extra_over_net_qty(self):
+        if self.suggested_qty is None or self.net_qty is None:
+            return None
+        return max(self.suggested_qty - self.net_qty, 0)
+
+    @extra_over_net_qty.inplace.expression
+    @classmethod
+    def _extra_over_net_qty_expression(cls):
+        both = and_(cls.suggested_qty.isnot(None), cls.net_qty.isnot(None))
+        return case((and_(both, cls.suggested_qty > cls.net_qty),
+                     cls.suggested_qty - cls.net_qty),
+                    (both, literal(0, Numeric(18, 3))), else_=None)
+
+    # Days from today (plant time, bound when the query is built) until
+    # order_date; negative once the order date has passed.
+    @hybrid_property
+    def days_to_order_date(self) -> int | None:
+        from app.core.plant_time import plant_today as local_today
+        return (self.order_date - local_today()).days if self.order_date else None
+
+    @days_to_order_date.inplace.expression
+    @classmethod
+    def _days_to_order_date_expression(cls):
+        from app.core.plant_time import plant_today as local_today
+        return cls.order_date - cast(literal(local_today()), Date)

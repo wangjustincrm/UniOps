@@ -25,6 +25,12 @@ REMOTE = {
     "unmatch", "vendor_names", "workflow",
     # No arguments; master data's tax codes read with the asker's own token (AST-062).
     "tax_codes",
+    # A PO number; each part checked against what the caller may see (AST-063).
+    "po_progress",
+    # No arguments; OA's Expense Config, the same for every user (AST-067).
+    "oa_policy",
+    # Active custom forms, and one form's chain; the same for every user (AST-OI-12).
+    "custom_forms", "custom_form_process",
 }
 # Never over HTTP: they write or show another person's data, or belong to another
 # module (step 3.7).

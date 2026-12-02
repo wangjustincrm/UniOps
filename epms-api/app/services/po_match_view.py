@@ -121,3 +121,57 @@ async def compare(db, scope: dict, po_number: str) -> dict | None:
         "goods_receipts_hidden": bool(receipts) and not receipts_seen,
         "three_way_matched": three_way,
     }
+
+
+# ── PO progress: received, invoiced, paid (PRD draft AST-063, 2026-12-02) ─────
+#
+# "这张 PO 收了多少、开票多少、付了多少？" Each part only as far as the asker may
+# see it, as on its own pages: the received quantities are on the PO's lines (the
+# PO page shows them); invoices need View Invoices; payments are the PAs the asker
+# may see. A PA that also pays other POs is listed but not added in: nothing
+# records which part of it is for this PO.
+
+_PAID_PA = ("processed", "paid")
+
+
+async def progress(db, scope: dict, po_number: str) -> dict | None:
+    """None when the PO is not there or not this caller's to see."""
+    from app.core.access_scope import is_pa_visible
+    from app.core.ontology import epms_owned_pa
+    from app.crud.pa_links import pa_ids_for_po, po_ids_of_pa
+    from app.models.pa import PaymentApplication
+
+    po = (await db.execute(select(PurchaseOrder).where(
+        PurchaseOrder.number == po_number))).scalar_one_or_none()
+    if po is None or not await is_po_visible(db, po.id, scope):
+        return None
+    lines = (await db.execute(select(PoLineItem).where(PoLineItem.po_id == po.id))).scalars().all()
+    ordered = sum((Decimal(l.line_total or 0) for l in lines), Decimal(0))
+    received = sum((min(Decimal(l.received_qty or 0), Decimal(l.qty or 0)) * Decimal(l.unit_price or 0)
+                    for l in lines), Decimal(0)).quantize(Decimal("0.01"))
+    out = {"po_number": po.number, "currency": po.currency, "status": po.status,
+           "po_pre_tax": str(Decimal(po.subtotal or 0)), "po_total": str(Decimal(po.total or 0)),
+           "lines_value": str(ordered), "received_value": str(received),
+           "invoiced": None, "payments": None}
+
+    matched = await compare(db, scope, po_number)
+    if matched is not None:
+        out["invoiced"] = {"pre_tax": matched["invoiced_pre_tax"], "total": matched["invoiced_total"],
+                           "invoices": len(matched["invoices"])}
+
+    perms = scope.get("perms") or {}
+    if not perms or perms.get("view_pa", False):
+        pas = (await db.execute(select(PaymentApplication).where(
+            PaymentApplication.id.in_(pa_ids_for_po(po.id)), epms_owned_pa())
+            .order_by(PaymentApplication.pa_number))).scalars().all()
+        own, shared = [], []
+        for pa in pas:
+            if pa.status not in _PAID_PA or not await is_pa_visible(db, pa, scope):
+                continue
+            others = (await db.execute(po_ids_of_pa(pa.id))).scalars().all()
+            row = {"pa_number": pa.pa_number, "amount": str(Decimal(pa.payment_amount or 0)),
+                   "currency": pa.currency}
+            (shared if len(set(others) - {po.id}) else own).append(row)
+        out["payments"] = {"paid_for_this_po": own, "paid_with_other_pos": shared,
+                           "paid_total": str(sum((Decimal(p["amount"]) for p in own), Decimal(0)))}
+    return out

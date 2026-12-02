@@ -146,7 +146,8 @@ _SENTENCE = re.compile(r"(?<=[。！？!?；;\n])|(?<=\.)(?=\s)")
 CHAIN_NOTE = (
     "Steps that do not apply are skipped, and so is a step only the claimant holds.",
     "不适用的步骤会跳过；只有申请人本人持有的步骤也会跳过。")
-# OA.md CFM-003. cfm_<code> chains are not read: the forms' codes are OA data.
+# OA.md CFM-003. Said when the active forms could not be read; when they can,
+# own_chains_note names the forms with a chain of their own (AST-OI-12).
 CUSTOM_FORM_NOTE = (
     "A custom form with an approval workflow of its own uses that one instead "
     "(Portal → Admin → Approval Workflows).",
@@ -400,10 +401,107 @@ def chain_text(process: dict, chinese: bool = False) -> str:
             f"{label} approval chain, as configured now: " + "; ".join(said) + ".")
 
 
-def chain_notes(processes: list[dict]) -> list[tuple[str, str]]:
+def chain_notes(processes: list[dict],
+                custom_form_note: tuple[str, str] | None = CUSTOM_FORM_NOTE) -> list[tuple[str, str]]:
     """The one sentence after the chains that could be read, and the custom
     forms' when one of them is theirs."""
     read = [p for p in processes if p.get("steps_available") and p.get("steps")]
     if not read:
         return []
-    return [CHAIN_NOTE] + ([CUSTOM_FORM_NOTE] if any(p.get("doc_type") == "cfm" for p in read) else [])
+    return [CHAIN_NOTE] + ([custom_form_note] if custom_form_note and any(p.get("doc_type") == "cfm" for p in read) else [])
+
+
+# ── Custom forms by name (OA CFM-003; PRD draft AST-OI-12, Cassie 2026-12-02) ─
+# Which forms exist, and whether one has an approval chain of its own, is OA's
+# data (custom_forms / custom_form_process): never a remembered list.
+
+WHERE_CHAINS_ARE_SET = ("Approval chains are set in Portal → Admin → Approval Workflows.",
+                        "审批流程在 Portal → Admin → Approval Workflows 里设置。")
+_LIST_WORDS = re.compile(
+    r"(有哪些|哪些|几个|多少个|列出|列一下)(启用的|可用的|能用的)?(自定义表单|自定义表格)|"
+    r"(自定义表单|自定义表格)(有哪些|都有什么|有什么|一共有|有几个|清单|列表)|"
+    r"\b(list|which|what)\b.{0,25}\bcustom[- ]forms\b|\ball (the )?custom[- ]forms\b|"
+    r"\bcustom[- ]forms\b.{0,15}\b(are there|do we have|exist|available)\b", re.I)
+# Custom forms whose chains are looked up one by one under a chain answer. More
+# are named, and the reader is asked to name one.
+MAX_FORMS_CHECKED = 8
+
+
+def asks_form_list(message: str) -> bool:
+    """"有哪些自定义表单？" — the forms, not a chain or a rule."""
+    text = message or ""
+    return bool(_CUSTOM_FORM.search(text) and _LIST_WORDS.search(text)
+                and not _PROCESS_WORDS.search(text))
+
+
+def named_forms(message: str, forms: list[dict]) -> list[dict]:
+    """The active forms the message names, by name or by code."""
+    text = (message or "").lower()
+    out = []
+    for f in forms:
+        name, code = (f.get("name") or "").strip().lower(), (f.get("code") or "").strip()
+        by_name = len(name) >= 3 and name in text
+        by_code = bool(code) and re.search(
+            rf"(?<![A-Za-z0-9]){re.escape(code)}(?![A-Za-z0-9])", message or "", re.I)
+        if by_name or by_code:
+            out.append(f)
+    return out
+
+
+def form_list_text(forms: list[dict]) -> tuple[str, str]:
+    if not forms:
+        return ("There are no active custom forms in OA at the moment.",
+                "OA 里目前没有启用的自定义表单。")
+    names = [f["name"] for f in forms]
+    return (f"OA has {len(names)} active custom form{'s' if len(names) != 1 else ''}: "
+            + "; ".join(names) + ". You find them under Custom Forms in OA; ask me about "
+            "one by its name to see its approval chain.",
+            f"OA 里现在启用的自定义表单共 {len(names)} 个：" + "；".join(names)
+            + "。在 OA 的 Custom Forms 里可以找到；问我某个表单的名字，可以告诉您它的审批流程。")
+
+
+def form_chain_note(process: dict) -> tuple[str, str] | None:
+    """Under one named form's chain: its own, or the default Custom Form chain."""
+    name = process.get("name") or process.get("label") or ""
+    if not process.get("steps_available"):
+        return None
+    if process.get("own_chain") is True:
+        return (f"{name} has an approval chain of its own (Portal → Admin → Approval Workflows).",
+                f"{name} 有自己单独设置的审批流程（在 Portal → Admin → Approval Workflows 里查看）。")
+    if process.get("own_chain") is False:
+        return (f"{name} has no approval chain of its own, so it runs the default Custom Form chain.",
+                f"{name} 没有单独设置审批流程，所以走自定义表单的默认流程。")
+    return None
+
+
+def own_chains_note(checked: list[dict], unchecked: int) -> tuple[str, str]:
+    """Under the default Custom Form chain: which active forms run their own."""
+    where = WHERE_CHAINS_ARE_SET
+    if not checked and not unchecked:
+        none_en, none_zh = form_list_text([])
+        return f"{none_en} {where[0]}", none_zh + where[1]
+    own = [p["name"] for p in checked if p.get("own_chain") is True]
+    unread = [p["name"] for p in checked if p.get("own_chain") is None]
+    en = ("These custom forms have an approval chain of their own: " + "; ".join(own) + "."
+          if own else "No active custom form has an approval chain of its own; all run this one."
+          if not unread and not unchecked else "")
+    zh = ("这些自定义表单有自己单独的审批流程：" + "；".join(own) + "。"
+          if own else "目前启用的自定义表单都没有单独设置审批流程，都走这条默认流程。"
+          if not unread and not unchecked else "")
+    if own and not unread and not unchecked:
+        en += " The others run this one."
+        zh += "其他的走这条默认流程。"
+    if unread:
+        en += (" " if en else "") + "Whether these have their own could not be read: " + "; ".join(unread) + "."
+        zh += "这些表单是否有自己的流程没能读到：" + "；".join(unread) + "。"
+    if unchecked:
+        en += (" " if en else "") + (f"{unchecked} more custom form(s) were not checked; ask me about one "
+                                     "by its name to see its chain.")
+        zh += f"还有 {unchecked} 个自定义表单没有逐个查看；问我具体表单名可以告诉您它的流程。"
+    # Where a chain is seen and set, said every time (ISS-0284).
+    return f"{en} {where[0]}", zh + where[1]
+
+
+def named_types(message: str) -> list[str]:
+    """The OA claim types the message names itself (no defaults)."""
+    return [key for key, rx in _TYPE_WORDS if rx.search(message or "")]

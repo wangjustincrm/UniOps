@@ -66,6 +66,9 @@ _OPS_BY_KIND: dict[str, frozenset[str]] = {
 
 _AGG_FN = {"sum": func.sum, "count": func.count, "avg": func.avg,
            "min": func.min, "max": func.max,
+           # The middle value (PRD draft AST-066 #29, Cassie 2026-12-02): given beside the
+           # mean, as a few very slow documents pull the mean up. Exact (percentile_cont).
+           "median": lambda col: sa.cast(func.percentile_cont(0.5).within_group(col), sa.Numeric),
            # "How many vendors have orders": counting order rows gave 7,067 and
            # grouping then counting groups gave 593 (ISS-0054).
            "count_distinct": lambda col: func.count(sa.distinct(col))}
@@ -980,7 +983,7 @@ async def _execute(db: AsyncSession, request: dict, scope: dict,
     currency_split = next(
         (entity.metrics[k].currency for k in metrics
          if k in entity.metrics and entity.metrics[k].currency
-         and entity.metrics[k].fn in ("sum", "avg", "min", "max")), None)
+         and entity.metrics[k].fn in ("sum", "avg", "median", "min", "max")), None)
     if currency_split and currency_split not in group_by:
         group_by.append(currency_split)
 

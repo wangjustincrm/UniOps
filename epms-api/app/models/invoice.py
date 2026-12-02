@@ -208,6 +208,52 @@ class Invoice(UUIDPrimaryKey, TimestampMixin, Base):
         return case((and_(cls.due_date < today, cls.status != "paid"),
                      cast(literal(today), Date) - cls.due_date), else_=None)
 
+    # ── Paying and fees, for the Assistant (PRD draft AST-064, 2026-12-02) ─────
+    # The date the invoice was paid: the payment date of the processed PA that
+    # holds it (PaymentApplication.paid_on, the date Finance entered).
+    @hybrid_property
+    def paid_on(self) -> date | None:
+        return None
+
+    @paid_on.inplace.expression
+    @classmethod
+    def _paid_on_expression(cls):
+        return _paid_day(cls)
+
+    # Days from the invoice date to that payment, and the payment against the
+    # due date (negative = paid early). Empty until paid.
+    @hybrid_property
+    def days_to_pay(self) -> int | None:
+        return None
+
+    @days_to_pay.inplace.expression
+    @classmethod
+    def _days_to_pay_expression(cls):
+        return _paid_day(cls) - cls.invoice_date
+
+    @hybrid_property
+    def paid_vs_due_days(self) -> int | None:
+        return None
+
+    @paid_vs_due_days.inplace.expression
+    @classmethod
+    def _paid_vs_due_days_expression(cls):
+        return _paid_day(cls) - cls.due_date
+
+    # A PO fee invoice's type (freight, customs, other) from its PO fee links;
+    # empty for every other invoice.
+    @hybrid_property
+    def fee_type(self) -> str | None:
+        return None
+
+    @fee_type.inplace.expression
+    @classmethod
+    def _fee_type_expression(cls):
+        from sqlalchemy import select
+        from app.models.invoice_fee_link import InvoiceFeeLink
+        return (select(func.max(InvoiceFeeLink.fee_type)).where(InvoiceFeeLink.invoice_id == cls.id)
+                .correlate_except(InvoiceFeeLink).scalar_subquery())
+
     # ── For the Assistant's ontology (ISS-0013) ───────────────────────────────
     # "Which invoices are matched but not received?" was answered with every
     # invoice lacking a GR number — agreement invoices included, which never
@@ -315,3 +361,14 @@ class Invoice(UUIDPrimaryKey, TimestampMixin, Base):
             else_=cls.PAID_STATUS_DEFAULT)
         return case((cls._live_pa(PaymentApplication.status) == "processed",
                      cls.status == expected), else_=None)
+
+
+def _paid_day(inv_cls):
+    """The paid_on of the processed / paid PA that holds this invoice (the earliest
+    if more than one)."""
+    from sqlalchemy import select
+    from app.models.pa import PaymentApplication
+    holds = PaymentApplication.invoice_ids.op("@>")(func.jsonb_build_array(cast(inv_cls.id, String)))
+    return (select(func.min(PaymentApplication.paid_on))
+            .where(holds, PaymentApplication.status.in_(("processed", "paid")))
+            .correlate_except(PaymentApplication).scalar_subquery())

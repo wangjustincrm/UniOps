@@ -339,6 +339,15 @@ entities:
       payment_method: {kind: text, label: "Payment method", enumerate: true}
       amount: {kind: money, label: "Amount paid (net of vendor credits)"}
       credit_applied: {kind: money, label: "Vendor credits netted off this payment"}
+      # Added 2026-12-02 (PRD draft AST-064): by the database, not the model.
+      credit_share_pct:
+        short: "Credit share, %"
+        zh: "贷项抵扣比例"
+        kind: money
+        label: "Share of the amount settled that vendor credits covered:
+          credit_applied ÷ (amount + credit_applied) × 100, one decimal. Empty
+          when nothing was settled"
+        expr: "CASE WHEN COALESCE(payment_records.amount, 0) + COALESCE(payment_records.credit_applied, 0) > 0 THEN ROUND(COALESCE(payment_records.credit_applied, 0) * 100 / (COALESCE(payment_records.amount, 0) + COALESCE(payment_records.credit_applied, 0)), 1) END"
       currency: {kind: text, label: "Currency", enumerate: true}
       status: {kind: text, label: "Status", enumerate: true}
     metrics:

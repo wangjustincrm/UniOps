@@ -506,6 +506,10 @@ async def _chat(body: ChatRequest, port, user: dict,
     # An OA question is answered from OA's rules, decided here and not by the
     # planner — which answered them from the PR / PA rules or refused them as
     # "not EPMS" (ISS-0213). Before the schema: OA needs no EPMS access.
+    # "来回 120 公里能报多少", "晚饭 60 能报吗": worked out from OA's Expense Config by
+    # code (AST-067), before the OA rules; any other OA question goes on to them.
+    if (oa := await answer_facts.oa_estimate(port, body.message)) is not None:
+        return oa
     if oa_guide.is_oa_question(body.message, app):
         return await _answer_oa(port, body, user)
     # "1,000 加税是多少" / "PR-… 含税多少": worked out at the master-data rate by code (AST-062).
@@ -918,7 +922,28 @@ def _query_to_run(planned: dict, message: str, exchanges: list[ChatTurn]) -> tup
     query = _period_from_the_words(query, message, exchanges)
     query = answer_facts.with_year_on_year(message, query)
     query = answer_facts.with_two_periods(message, query)
+    query = _median_beside_mean(query)
     return answer_facts.with_receivable_orders_only(query)
+
+
+def _median_beside_mean(query: dict) -> dict:
+    """An average is given with the median of the same field beside it (PRD draft
+    AST-066 #29, Cassie 2026-12-02): a few very slow or very large documents pull
+    the mean up, and the middle one says what is usual."""
+    entity = REGISTRY.get(str(query.get("entity") or ""))
+    metrics = list(query.get("metrics") or [])
+    if entity is None or not metrics:
+        return query
+    added = []
+    for key in metrics:
+        mean = entity.metrics.get(key)
+        if mean is None or mean.fn != "avg":
+            continue
+        median = next((name for name, m in entity.metrics.items()
+                       if m.fn == "median" and m.field == mean.field), None)
+        if median and median not in metrics and median not in added:
+            added.append(median)
+    return {**query, "metrics": metrics + added} if added else query
 
 
 def _question_before(exchanges: list[ChatTurn]) -> str | None:
@@ -1911,14 +1936,22 @@ async def _answer_budget_variance(port, body, planned, actor) -> dict:
         }
 
     payload = {"question": body.message, "kind": "budget_variance", **result}
+    worked = answer_facts.budget_execution_sentences(result, body.message)
+    if worked:
+        payload["from_code"] = {"budget_execution": worked[0]}
     try:
         told = await assistant_llm.narrate_guide(body.message, payload)
     except assistant_llm.LlmUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     await assistant_llm.record_usage(port, actor, "narrate_guide", told.get("usage") or {})
-    # Only the budget service's own percentages (AST-055): one the narrator worked out goes.
-    text = rule_verdicts.without_sentences(
-        told["text"], answer_facts._other_percents(_percent_values(result)))
+    # Only the budget service's own percentages and the code's (AST-055, AST-064):
+    # one the narrator worked out goes; the code's sentence comes first.
+    if worked:
+        text = answer_facts.with_budget_sentences(
+            told["text"], worked[0], worked[1], body.message, [*_percent_values(result), *worked[2]])
+    else:
+        text = rule_verdicts.without_sentences(
+            told["text"], answer_facts._other_percents(_percent_values(result)))
 
     return {
         "answer": text, "kind": "budget_variance", "query": None,
@@ -2086,6 +2119,13 @@ async def _answer_oa(port, body, user) -> dict:
     said: list[tuple[str, str | None]] = []
     if nums:
         said.append(oa_guide.not_readable(nums))
+    if oa_guide.asks_form_list(message):
+        # "有哪些自定义表单？" — OA's active forms (AST-OI-12).
+        forms = await _custom_forms(port)
+        if forms is not None:
+            return {**_oa_said(message, [*said, oa_guide.form_list_text(forms)]),
+                    "kind": "rules", "query": None, "custom_forms": forms,
+                    "sources": {"custom_forms": len(forms), "areas": ["OA"], "complete": True}}
     if chains := oa_guide.process_types(message):
         return await _answer_oa_chains(port, body, chains, before=said)
     ids = oa_guide.pick(message)
@@ -2126,10 +2166,30 @@ async def _answer_oa_chains(port, body, doc_types: list[str],
     engine's general rules are not given here: "a requester who is also the
     first approver must still approve" and "the submitter can recall" are
     EPMS's, and were said of OA (ISS-0213)."""
-    processes = [await port.ask("process", doc_type=dt) for dt in doc_types]
+    # A custom form named by its name or code: that form's own chain, or the
+    # default one it runs, as the engine says (OA CFM-003; AST-OI-12).
+    forms = await _custom_forms(port)
+    named = oa_guide.named_forms(body.message, forms or [])[:oa_guide.MAX_FORMS_CHECKED]
+    if named:
+        types_named = oa_guide.named_types(body.message)
+        doc_types = [dt for dt in doc_types if dt in types_named and dt != "cfm"]
+    form_chains = [p for f in named
+                   if (p := await port.ask("custom_form_process", code=f["code"])).get("found")]
+    processes = [await port.ask("process", doc_type=dt) for dt in doc_types] + form_chains
+    custom_form_note = oa_guide.CUSTOM_FORM_NOTE
+    if "cfm" in doc_types and forms is not None:
+        # Under the default chain: which active forms run one of their own.
+        checked = [await port.ask("custom_form_process", code=f["code"])
+                   for f in forms[:oa_guide.MAX_FORMS_CHECKED]]
+        custom_form_note = oa_guide.own_chains_note(
+            [p for p in checked if p.get("found")], max(len(forms) - oa_guide.MAX_FORMS_CHECKED, 0))
     picked = await oa_guide.cards(port, oa_guide.pick_beside_a_chain(body.message))
-    chains = [(oa_guide.chain_text(p), oa_guide.chain_text(p, chinese=True)) for p in processes]
-    said = [*before, *chains, *oa_guide.chain_notes(processes),
+    chains = []
+    for p in processes:
+        chains.append((oa_guide.chain_text(p), oa_guide.chain_text(p, chinese=True)))
+        if p in form_chains and (note := oa_guide.form_chain_note(p)):
+            chains.append(note)
+    said = [*before, *chains, *oa_guide.chain_notes(processes, custom_form_note),
             *((c["answer"], c["answer_zh"]) for c in picked)]
     return {**_oa_said(body.message, said), "kind": "process", "query": None,
             "process": processes[0] if len(processes) == 1 else processes,
@@ -2534,3 +2594,11 @@ async def _answer_parts(body: ChatRequest, port, user: dict, planned: dict,
         "not_looked_up": rest,
         "query": None, "sources": None,
     }
+
+
+async def _custom_forms(port) -> list[dict] | None:
+    """OA's active custom forms, or None when OA cannot say (AST-OI-12)."""
+    try:
+        return (await port.ask("custom_forms")).get("forms") or []
+    except Exception:  # noqa: BLE001 — unread is said as the general note, never guessed
+        return None

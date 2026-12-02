@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import CurrentUser
@@ -14,10 +16,13 @@ router = APIRouter(prefix="/workflows", tags=["workflows"])
 _DOC_TYPES = ("pr", "po", "pa", "vms_visit", "posign")
 # What the per-type read-out can describe: every document type the engine runs
 # a chain for. Wider than _DOC_TYPES, which the single-step lookup below keeps.
-# cfm: the custom forms' default chain (OA.md 7.1, ISS-0284). A form's own
-# cfm_<code> chain is not read out: which codes exist is OA's to say.
+# cfm: the custom forms' default chain (OA.md 7.1, ISS-0284). A form's own chain,
+# cfm_<code>, is read out too (OA CFM-003; PRD draft AST-OI-12, 2026-12-02): which
+# codes exist is OA's to say, and the engine falls back to cfm for a form without
+# one, exactly as when it runs a claim of that form.
 _READ_OUT_TYPES = ("pr", "po", "posign", "agr", "pa", "pa_frt", "pa_dir", "exp", "mil",
                    "trv", "tra", "cfm", "budget_plan", "vms_visit")
+_CUSTOM_FORM_CHAIN = re.compile(r"cfm_[a-z0-9_]{1,40}")
 
 
 @router.get("", response_model=AllWorkflowDefs)
@@ -64,7 +69,7 @@ async def get_workflow_for_doc(doc_type: str, db: AsyncSession = Depends(get_db)
     engine's (PORTAL.md §14 PO-37), so the Assistant described a chain that
     does not run and could not describe agreements or OA claims at all.
     """
-    if doc_type not in _READ_OUT_TYPES:
+    if doc_type not in _READ_OUT_TYPES and not _CUSTOM_FORM_CHAIN.fullmatch(doc_type):
         raise HTTPException(status_code=400, detail=f"doc_type must be one of {_READ_OUT_TYPES}")
     steps = await _get_workflow(db, doc_type)
     # Mark the steps that do not always run. The stored definition has no such
@@ -102,9 +107,14 @@ async def get_workflow_for_doc(doc_type: str, db: AsyncSession = Depends(get_db)
                   "over-budget step it is still waiting on. Set in Finance → Budget "
                   "Config → Over-Budget Approval Mode."),
         )
+    own_chain = None
+    if _CUSTOM_FORM_CHAIN.fullmatch(doc_type):
+        # The same test _get_workflow makes before it falls back to cfm.
+        cfg = await _get_config(db)
+        own_chain = bool(cfg and (cfg.workflow_defs or {}).get(doc_type))
     return WorkflowDef(doc_type=doc_type,
                        steps=[WorkflowNodeDef(**n) for n in annotated],
-                       over_budget=over_budget)
+                       over_budget=over_budget, own_chain=own_chain)
 
 
 @router.get("/{doc_type}/steps/{step_idx}", response_model=WorkflowNodeDef)

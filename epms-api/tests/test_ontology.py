@@ -57,7 +57,7 @@ def test_the_baseline_fragment_loads(tmp_path):
     (GOOD.replace("date_field: created_at", "date_field: not_a_field"),
      "is not a declared field"),
     (GOOD.replace("field: total", "field: undeclared"), "is not declared"),
-    (GOOD.replace("fn: sum", "fn: median"), "unknown fn"),
+    (GOOD.replace("fn: sum", "fn: mode"), "unknown fn"),   # median is known since AST-066 #29
     (GOOD.replace('number: {kind: text, label: "PO number"}',
                   'number: {kind: rainbow, label: "PO number"}'), "unknown kind"),
     (GOOD.replace("version: 1", "version: 99"), "unsupported version"),
@@ -214,6 +214,10 @@ def test_every_entity_gates_on_a_permission_that_exists_in_the_matrix():
         # invoice_upload, which also opens the carrier list.
         "epms.freight.register", "epms.freight.manage", "epms.freight.admin",
         "invoice_upload",
+        # employee (Staff, 2026-12-02, AST-OI-20): the key Staff's own pages check
+        # (mdm-api api/v1/staff.py ViewDep; identity 0024 grants it to system_admin,
+        # 0025 to the HR role). Staff is personal data: not open to every user.
+        "employee.view",
     }
     for entity in REGISTRY.values():
         for key in entity.perm_key:

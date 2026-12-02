@@ -106,3 +106,26 @@ async def test_unknown_type_is_still_refused(engine_db_session):
     await _config(engine_db_session)
     async with _client() as c:
         assert (await c.get(f"{BASE}/workflows/nonsense")).status_code == 400
+        # A custom form chain key is a lower-case code, nothing else.
+        assert (await c.get(f"{BASE}/workflows/cfm_Bad-Code")).status_code == 400
+
+
+async def test_a_custom_form_with_its_own_chain_is_read_out_as_its_own(engine_db_session):
+    """OA CFM-003 / AST-OI-12: a custom form may have its own chain."""
+    own = [{"id": "fm", "role": "finance_manager", "label": "Finance Manager"}]
+    await _config(engine_db_session, workflow_defs={"cfm_training": own})
+    async with _client() as c:
+        body = (await c.get(f"{BASE}/workflows/cfm_training")).json()
+    assert [s["label"] for s in body["steps"]] == ["Finance Manager"]
+    assert body["own_chain"] is True and body["doc_type"] == "cfm_training"
+
+
+async def test_a_custom_form_without_one_runs_the_default_custom_form_chain(engine_db_session):
+    await _config(engine_db_session)
+    async with _client() as c:
+        body = (await c.get(f"{BASE}/workflows/cfm_training")).json()
+        default = (await c.get(f"{BASE}/workflows/cfm")).json()
+    assert body["own_chain"] is False
+    assert [s["id"] for s in body["steps"]] == [s["id"] for s in default["steps"]]
+    # Other chains do not carry the flag.
+    assert default["own_chain"] is None
