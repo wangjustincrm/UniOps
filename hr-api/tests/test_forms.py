@@ -74,9 +74,15 @@ def test_kpi_and_goal_rows_are_cleaned_so_scoring_and_the_pdf_never_fail():
     good = [{"name": "Recruitment", "target": "4 hires", "weight": "60", "actual": "5", "rating": 4},
             {"name": "Training", "weight": 40.0, "rating": 3}]
     junk = ["not a row", {"name": "x" * 100000, "weight": "abc", "rating": 99, "evil": {"a": 1}},
-            {"name": ["list"], "weight": True}, {"name": "Neg", "weight": -5}, {"name": "Inf", "weight": "Infinity"}]
-    raw = {"ratings": dict(zip(items, [3] * 6)), "kpis": good + junk + [{"name": f"r{i}"} for i in range(50)],
-           "goals": [{"goal": "g" * 100000, "measure": 5, "target_date": "2027-06-30" * 10, "x": 1}] * 20}
+            {"name": ["list"], "weight": True}, {"name": "Neg", "weight": "Infinity"}]
+    import pytest
+    from fastapi import HTTPException
+    raw = {"ratings": dict(zip(items, [3] * 6)), "kpis": good + junk,
+           "goals": [{"goal": "g" * 100000, "measure": 5, "target_date": "2027-06-30" * 10, "x": 1}] * 3}
+    for too_many in ({"kpis": good + junk + [{"name": "sixth"}]}, {"goals": raw["goals"] * 2}):
+        with pytest.raises(HTTPException) as e:                                     # refused, not cut
+            reviews.clean_answers(d, raw | too_many)
+        assert e.value.status_code == 422 and "at most" in e.value.detail
     out = reviews.clean_answers(d, raw)
     assert out["kpis"][:2] == [
         {"name": "Recruitment", "target": "4 hires", "weight": 60, "actual": "5", "rating": 4},
@@ -85,6 +91,7 @@ def test_kpi_and_goal_rows_are_cleaned_so_scoring_and_the_pdf_never_fail():
     assert out["kpis"][2] == {"name": "x" * 200, "target": "", "weight": None, "actual": "", "rating": None}
     assert out["kpis"][3]["name"] == "" and out["kpis"][3]["weight"] is None
     assert out["kpis"][4]["weight"] is None
+    assert reviews.clean_answers(d, {"kpis": [{"name": "Neg", "weight": -5}]})["kpis"][0]["weight"] is None
     assert out["goals"][0] == {"goal": "g" * 500, "measure": "5", "target_date": "2027-06-30" * 2}
     builtin.missing(d, out)                                                         # no exception
     assert builtin.score(d, reviews.clean_answers(d, {"ratings": raw["ratings"], "kpis": good}))["results"] == 3.6

@@ -257,15 +257,18 @@ def _weight(value) -> int | float | None:
     return int(w) if w == w.to_integral_value() else float(w)
 
 
-def _max_rows(definition: dict, kind: str, default: int) -> int:
-    """How many rows the form's section of this kind has (0: the form has none)."""
+def _table(definition: dict, answers: dict, kind: str, default: int) -> list[dict]:
+    """The rows of the form's KPI or goal table. A form without that table
+    stores none; more rows than the form has is refused, not cut (422)."""
     section = next((s for s in definition["sections"] if s["type"] == kind), None)
-    return int(section.get("max_items", default)) if section else 0
-
-
-def _table(answers: dict, key: str, limit: int) -> list[dict]:
-    rows = answers.get(key)
-    return [r for r in rows if isinstance(r, dict)][:limit] if isinstance(rows, list) else []
+    rows = answers.get(kind)
+    if section is None or not isinstance(rows, list):
+        return []
+    rows = [r for r in rows if isinstance(r, dict)]
+    limit = int(section.get("max_items", default))
+    if len(rows) > limit:
+        raise invalid(f"{section['title']} has at most {limit} lines")
+    return rows
 
 
 def clean_answers(definition: dict, answers: dict) -> dict:
@@ -285,11 +288,11 @@ def clean_answers(definition: dict, answers: dict) -> dict:
         out["kpis"] = [{"name": _text(k.get("name"), 200), "target": _text(k.get("target"), 500),
                         "weight": _weight(k.get("weight")), "actual": _text(k.get("actual"), 500),
                         "rating": k.get("rating") if k.get("rating") in values else None}
-                       for k in _table(out, "kpis", _max_rows(definition, "kpis", 5))]
+                       for k in _table(definition, out, "kpis", 5)]
     if "goals" in out:
         out["goals"] = [{"goal": _text(g.get("goal"), 500), "measure": _text(g.get("measure"), 500),
                          "target_date": _text(g.get("target_date"), 20)}
-                        for g in _table(out, "goals", _max_rows(definition, "goals", 3))]
+                        for g in _table(definition, out, "goals", 3)]
     return out
 
 
