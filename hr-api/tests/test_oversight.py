@@ -291,6 +291,34 @@ async def test_a_step_stuck_on_an_inactive_reviewer_shows_in_overdue(as_user, pe
     assert (await reminders.run(world.db))["overdue_reviews"] == 0
 
 
+async def test_the_hr_list_reads_sign_ins_once_not_per_row(as_user, people, world):
+    """The users table is read the same number of times for 1 review as for 3."""
+    from sqlalchemy import event
+    hr = await as_user(people["hr"])
+    for who in ("op", "exec", "other"):
+        r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people[who]["employee_id"]),
+                                                           "start_date": "2026-11-02", "reason": "new_hire",
+                                                           "reviewer_employee_id": str(people["sup"]["employee_id"])})
+        assert r.status_code == 201, r.text
+    await world.run("update users set is_active=false where id=:i", i=people["sup"]["id"])
+    seen = []
+    engine = world.db.bind.sync_engine if hasattr(world.db.bind, "sync_engine") else world.db.bind
+
+    def count(conn, cursor, statement, *args):
+        if "FROM users" in statement:
+            seen.append(statement)
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        one = (await hr.get(f"{P}/reviews?search=000030")).json()["items"]
+        n_one, seen[:] = len(seen), []
+        three = (await hr.get(f"{P}/reviews")).json()["items"]
+        n_three = len(seen)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert len(one) == 1 and len(three) == 3 and n_one == n_three and n_one >= 2   # the listener saw the reads
+    assert all(i["reviewer_inactive"] and not i["paper"] for i in three)
+
+
 async def test_team_marks_what_i_review_and_what_is_my_department(as_user, people):
     hr, gm = await as_user(people["hr"]), await as_user(people["gm"])
     await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["sup"]["employee_id"]),

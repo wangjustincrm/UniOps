@@ -250,6 +250,7 @@ async def _list(db, *, cycle_id, type_, stage, department_id, form, reviewer, ov
         q = q.where(or_(HrReview.employee_name.ilike(like), HrReview.employee_number.ilike(like), HrReview.number.ilike(like)))
     rows = (await db.execute(q.order_by(HrReview.employee_name))).all()
     today = _today()
+    active_reviewers, linked = await reviews.sign_ins(db, [review for review, _ in rows])
     out = []
     for review, code in rows:
         rounds = await reviews.rounds_of(db, review)
@@ -257,9 +258,11 @@ async def _list(db, *, cycle_id, type_, stage, department_id, form, reviewer, ov
         rnd = next((r for r in rounds if r.stage not in ("closed", "withdrawn", "waiting")), None)
         row["form"] = code
         row["overdue_days"] = (today - rnd.due_date).days if review.status == "open" and rnd and rnd.due_date < today else 0
-        row["paper"] = await reviews.employee_user_id(db, review) is None
+        employee_user = linked.get(review.employee_number)
+        row["paper"] = employee_user is None
         row["last_activity"] = review.updated_at
-        row["reviewer_inactive"] = await reviews.reviewer_inactive(db, review, rounds)
+        row["reviewer_inactive"] = reviews.stuck_on_reviewer(
+            review, rounds, review.reviewer_user_id in active_reviewers, employee_user)
         if stage and row["stage"] != stage:
             continue
         # Overdue (PR-TRK-03) also lists what is stuck on an inactive reviewer (PR-ORG-06).

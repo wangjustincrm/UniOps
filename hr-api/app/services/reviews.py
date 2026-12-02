@@ -101,17 +101,44 @@ async def employee_user_id(db: AsyncSession, review: HrReview):
     return user.id if user else None
 
 
-async def reviewer_inactive(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound] | None = None) -> bool:
+def stuck_on_reviewer(review: HrReview, rounds: list[HrReviewRound], reviewer_active: bool, employee_user) -> bool:
     """A step waits on a reviewer whose UniOps sign-in is no longer active, so
     nobody can do it. PR-ORG-06: HR reassigns it or takes it over, with a
     reason. The system does not reassign by itself; it shows HR (Overdue)."""
+    if review.status != "open" or review.entered_by_hr or review.reviewer_user_id is None or reviewer_active:
+        return False
+    return tasks.waits_on_reviewer(review, rounds, employee_user)
+
+
+async def reviewer_inactive(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound] | None = None) -> bool:
+    """stuck_on_reviewer() for one review."""
     if review.status != "open" or review.entered_by_hr or review.reviewer_user_id is None:
         return False
     user = await db.get(User, review.reviewer_user_id)
     if user is not None and user.is_active:
         return False
     rounds = rounds if rounds is not None else await rounds_of(db, review)
-    return tasks.waits_on_reviewer(review, rounds, await employee_user_id(db, review))
+    return stuck_on_reviewer(review, rounds, False, await employee_user_id(db, review))
+
+
+async def sign_ins(db: AsyncSession, reviews_: list[HrReview]) -> tuple[set[uuid.UUID], dict[str, uuid.UUID]]:
+    """For a list of reviews, in two queries: the reviewers whose sign-in is
+    active, and each employee number's single active linked sign-in (the rule
+    of org.active_user_for)."""
+    reviewer_ids = {r.reviewer_user_id for r in reviews_ if r.reviewer_user_id}
+    active: set[uuid.UUID] = set()
+    if reviewer_ids:
+        active = set((await db.execute(select(User.id).where(
+            User.id.in_(reviewer_ids), User.is_active.is_(True)))).scalars())
+    numbers = {r.employee_number for r in reviews_ if r.employee_number}
+    linked: dict[str, uuid.UUID] = {}
+    if numbers:
+        found: dict[str, list[uuid.UUID]] = {}
+        for code, uid in (await db.execute(select(User.erp_person_code, User.id).where(
+                User.erp_person_code.in_(numbers), User.is_active.is_(True)))).all():
+            found.setdefault(code, []).append(uid)
+        linked = {code: ids[0] for code, ids in found.items() if len(ids) == 1}
+    return active, linked
 
 
 async def stuck_on_inactive_reviewers(db: AsyncSession) -> set[uuid.UUID]:
