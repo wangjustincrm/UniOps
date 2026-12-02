@@ -251,11 +251,14 @@ async def _semi_annual(db, v: Viewer, review: HrReview, a: access.Access) -> dic
     own = access.access_for(v, prev)
     if own.any:
         seen_as = own
+        logged = access.logged_view(own)
     elif a.full and prev.status in access.CLOSED:
-        seen_as = a
+        # Seen only through the annual: not the semi-annual's own employee,
+        # supervisor or department manager, so the view is logged (PR-PRV-03).
+        seen_as, logged = a, True
     else:
         return None
-    if access.logged_view(seen_as):
+    if logged:
         await reviews.log_view(db, prev, v, within=review.number)
     rounds = await reviews.rounds_of(db, prev)
     d = views.detail(prev, rounds, await reviews.form_of(db, prev), seen_as, [], [], [])

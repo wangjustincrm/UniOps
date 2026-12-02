@@ -224,6 +224,42 @@ async def test_annual_shows_the_semi_annual_of_the_same_year(as_user, people, wo
     assert "Vic Viewer" in await views_of(s["id"])
 
 
+async def test_a_new_supervisor_reading_the_semi_annual_through_the_annual_is_logged(as_user, people, world):
+    """PR-PRV-03 exempts only the semi-annual's own employee, supervisor and
+    department manager. A new supervisor who sees it through the annual is logged."""
+    from app.models.performance import HrReviewEvent
+    hr, sup, op, gm = [await as_user(people[w]) for w in ("hr", "sup", "op", "gm")]
+    nina = await world.employee("000011", "Nina New", "Production Supervisor", parent=people["gm"])
+    pop = {"include_ids": [str(people["op"]["employee_id"])], "department_ids": [str(uuid.uuid4())]}
+    semi = await make(hr, population=pop)
+    await hr.post(f"{P}/cycles/{semi}/launch")
+    [s] = (await hr.get(f"{P}/reviews?cycle_id={semi}")).json()["items"]
+    answers = {"ratings": {k: 4 for k in ("safety", "continuous_improvement", "initiative", "technical_skill")},
+               "comments": {"strengths": "Great", "growth": "More"}}
+    await sup.put(f"{P}/reviews/{s['id']}/rounds/1/answers", json={"answers": answers})
+    assert (await sup.post(f"{P}/reviews/{s['id']}/rounds/1/submit")).status_code == 200
+    await sup.post(f"{P}/reviews/{s['id']}/rounds/1/share", json={"meeting_date": "2027-07-20", "mode": "system"})
+    assert (await op.post(f"{P}/reviews/{s['id']}/rounds/1/acknowledge", json={})).status_code == 200
+    annual = await make(hr, name="2027 Annual", type="annual", period_start="2027-01-01", period_end="2027-12-31",
+                        assessment_due="2028-01-15", share_due="2028-01-31", ack_due="2028-02-15", population=pop)
+    await hr.post(f"{P}/cycles/{annual}/launch")
+    [a] = (await hr.get(f"{P}/reviews?cycle_id={annual}")).json()["items"]
+    r = await hr.post(f"{P}/reviews/{a['id']}/reviewer", json={"reviewer_employee_id": str(nina["employee_id"]),
+                                                                "reason": "Sam moved"})
+    assert r.status_code == 200
+
+    async def viewers():
+        await world.db.flush()
+        return list((await world.db.execute(sa.select(HrReviewEvent.actor_name).where(
+            HrReviewEvent.review_id == uuid.UUID(s["id"]), HrReviewEvent.action == "viewed"))).scalars())
+    d = (await gm.get(f"{P}/reviews/{a['id']}")).json()                          # the semi-annual's own dept manager
+    assert d["semi_annual"]["number"] == s["number"] and "Gina Manager" not in await viewers()
+    nn = await as_user(nina)
+    d = (await nn.get(f"{P}/reviews/{a['id']}")).json()
+    assert d["my_roles"] == ["reviewer"] and d["semi_annual"]["rounds"][0]["answers"]["ratings"]["safety"] == 4
+    assert "Nina New" in await viewers()
+
+
 async def test_review_list_filters_and_export(as_user, people):
     hr = await as_user(people["hr"])
     cid = await make(hr, population={"pay_types": ["hourly"]})
