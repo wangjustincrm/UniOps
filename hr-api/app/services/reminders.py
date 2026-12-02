@@ -75,22 +75,31 @@ async def overdue_reviews(db: AsyncSession, today: date) -> set[uuid.UUID]:
     return set(rows)
 
 
+def overdue_title(late: set, stuck: set) -> str:
+    """Each count says what it counts: late reviews, and reviews waiting on a
+    reviewer whose sign-in is inactive (late or not). One review can be both."""
+    if late and stuck:
+        return f"Overdue performance reviews: {len(late)}; waiting on an inactive reviewer: {len(stuck)}"
+    if stuck:
+        return f"Performance reviews waiting on an inactive reviewer: {len(stuck)}"
+    return f"Overdue performance reviews: {len(late)}"
+
+
 async def sync_overdue_task(db: AsyncSession, today: date) -> int:
-    """HR's one task "Overdue performance reviews: n" while there are any. It
-    also counts reviews stuck on a reviewer whose sign-in is inactive (PR-ORG-06),
-    overdue or not, so HR sees them before they are late."""
+    """HR's one task while any review is overdue, or stuck on a reviewer whose
+    sign-in is inactive (PR-ORG-06), so HR sees those before they are late.
+    Returns how many reviews it is about."""
     from app.services.reviews import stuck_on_inactive_reviewers
     stuck = await stuck_on_inactive_reviewers(db)
-    n = len(await overdue_reviews(db, today) | stuck)
+    late = await overdue_reviews(db, today)
+    n = len(late | stuck)
     task = (await db.execute(select(Task).where(
         Task.document_type == OVERDUE_DOC_TYPE, Task.is_completed.is_(False)))).scalars().first()
     if n == 0:
         if task is not None:
             task.is_completed, task.completed_at = True, datetime.now(timezone.utc)
         return 0
-    title = f"Overdue performance reviews: {n}"
-    if stuck:
-        title += f" ({len(stuck)} with an inactive reviewer)"
+    title = overdue_title(late, stuck)
     if task is None:
         task = Task(type=OVERDUE_TYPE, document_type=OVERDUE_DOC_TYPE, document_id=OVERDUE_DOC_ID,
                     document_number="Overdue reviews", assigned_role=HR_ROLE, assigned_user_id=None,

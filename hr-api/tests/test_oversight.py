@@ -282,7 +282,9 @@ async def test_a_step_stuck_on_an_inactive_reviewer_shows_in_overdue(as_user, pe
     assert (await reminders.run(world.db))["overdue_reviews"] == 1
     hr_task = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue")
                                       .execution_options(populate_existing=True))).scalar_one()
-    assert hr_task.title == "Overdue performance reviews: 1 (1 with an inactive reviewer)"
+    assert hr_task.title == "Performance reviews waiting on an inactive reviewer: 1"     # not late: not "overdue"
+    assert reminders.overdue_title({1, 2}, {2, 3}) == "Overdue performance reviews: 2; waiting on an inactive reviewer: 2"
+    assert reminders.overdue_title({1}, set()) == "Overdue performance reviews: 1"
 
     r = await hr.post(f"{P}/reviews/{rid}/reviewer", json={"reviewer_employee_id": str(people["gm"]["employee_id"]),
                                                             "reason": "Sam left"})
