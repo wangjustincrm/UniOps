@@ -98,6 +98,22 @@ def test_kpi_and_goal_rows_are_cleaned_so_scoring_and_the_pdf_never_fail():
         "ratings": {}, "item_comments": {}, "comments": {}, "overall": None, "kpis": [], "goals": []}
 
 
+def test_signature_dates_are_the_plant_day():
+    """Submitted / acknowledged at 21:00 Toronto (02:00 UTC next day) print the Toronto date."""
+    from datetime import date, datetime, timezone
+    from app.models.performance import HrReview, HrReviewRound
+    from app.services import pdf
+    d = builtin.builtin("salaried")
+    evening = datetime(2027, 7, 21, 1, 0, tzinfo=timezone.utc)                  # 2027-07-20 21:00 EDT
+    review = HrReview(reviewer_name="Sam", employee_name="Ola")
+    rnd = HrReviewRound(seq=1, submitted_at=evening, acknowledged_at=evening, ack_mode="system")
+    table = pdf._signatures(d, review, rnd)[1]
+    text = " ".join(c.getPlainText() for row in table._cellvalues for c in row)
+    assert "submitted 2027-JUL-20" in text and "Acknowledged in UniOps 2027-JUL-20" in text
+    assert "JUL-21" not in text
+    assert pdf._date(date(2027, 7, 20)) == "2027-JUL-20"
+
+
 def test_text_edits_keep_structure_and_keys():
     d = builtin.builtin("salaried")
     out = builtin.apply_text_edits(d, {"title": "New title", "scale": [{"value": 4, "label": "Exceeds"}],

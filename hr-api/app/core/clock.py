@@ -19,4 +19,11 @@ def now() -> datetime:
 
 def today() -> date:
     """The company's calendar day (settings.COMPANY_TIMEZONE, America/Toronto)."""
-    return now().astimezone(ZoneInfo(settings.COMPANY_TIMEZONE)).date()
+    return local_date(now())
+
+
+def local_date(at: datetime) -> date:
+    """The company's calendar day of an instant (a naive value is taken as UTC)."""
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(ZoneInfo(settings.COMPANY_TIMEZONE)).date()

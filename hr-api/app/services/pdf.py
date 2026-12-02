@@ -96,9 +96,9 @@ def _signatures(definition: dict, review: HrReview | None, rnd: HrReviewRound | 
     for who in definition.get("signatures", []):
         signed = ""
         if rnd is not None and who == "employee" and rnd.acknowledged_at and rnd.ack_mode == "system":
-            signed = f"Acknowledged in UniOps {_date(rnd.acknowledged_at.date())}"
+            signed = f"Acknowledged in UniOps {_date(clock.local_date(rnd.acknowledged_at))}"
         if rnd is not None and who in ("supervisor", "manager") and rnd.submitted_at and review:
-            signed = f"{review.reviewer_name} — submitted {_date(rnd.submitted_at.date())}"
+            signed = f"{review.reviewer_name} — submitted {_date(clock.local_date(rnd.submitted_at))}"
         rows.append([_p(names[who] + ":"), _p(signed), _p("Date:")])
     t = Table(rows, colWidths=[52 * mm, 98 * mm, 30 * mm], minRowHeights=[11 * mm] * len(rows))
     t.setStyle(TableStyle([("LINEBELOW", (1, 0), (1, -1), 0.4, colors.black), ("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
