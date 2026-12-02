@@ -235,6 +235,33 @@ async def test_hr_remind_resends_the_review_and_cycle_tasks(as_user, people, wor
     assert [i["id"] for i in overdue] == [rid]
 
 
+async def test_a_step_stuck_on_an_inactive_reviewer_shows_in_overdue(as_user, people, world):
+    """PR-ORG-06: HR reassigns or takes over; nothing is reassigned by itself,
+    but HR sees the review in Overdue and in its overdue task before it is late."""
+    hr = await as_user(people["hr"])
+    start = (clock.today() - timedelta(weeks=1)).isoformat()                      # due in 3 weeks: not overdue
+    rid = (await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
+                                                          "start_date": start, "reason": "new_hire"})).json()["id"]
+    assert (await hr.get(f"{P}/overdue")).json()["items"] == []                   # active reviewer: not listed
+    assert (await reminders.run(world.db))["overdue_reviews"] == 0
+    assert (await hr.get(f"{P}/reviews/{rid}")).json()["reviewer_inactive"] is False
+
+    await world.run("update users set is_active=false where id=:i", i=people["sup"]["id"])
+    [row] = (await hr.get(f"{P}/overdue")).json()["items"]
+    assert row["id"] == rid and row["reviewer_inactive"] is True and row["overdue_days"] == 0
+    assert (await hr.get(f"{P}/reviews/{rid}")).json()["reviewer_inactive"] is True
+    assert (await reminders.run(world.db))["overdue_reviews"] == 1
+    hr_task = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue")
+                                      .execution_options(populate_existing=True))).scalar_one()
+    assert hr_task.title == "Overdue performance reviews: 1 (1 with an inactive reviewer)"
+
+    r = await hr.post(f"{P}/reviews/{rid}/reviewer", json={"reviewer_employee_id": str(people["gm"]["employee_id"]),
+                                                            "reason": "Sam left"})
+    assert r.status_code == 200
+    assert (await hr.get(f"{P}/overdue")).json()["items"] == []
+    assert (await reminders.run(world.db))["overdue_reviews"] == 0
+
+
 async def test_team_marks_what_i_review_and_what_is_my_department(as_user, people):
     hr, gm = await as_user(people["hr"]), await as_user(people["gm"])
     await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["sup"]["employee_id"]),

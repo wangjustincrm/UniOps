@@ -259,9 +259,11 @@ async def _list(db, *, cycle_id, type_, stage, department_id, form, reviewer, ov
         row["overdue_days"] = (today - rnd.due_date).days if review.status == "open" and rnd and rnd.due_date < today else 0
         row["paper"] = await reviews.employee_user_id(db, review) is None
         row["last_activity"] = review.updated_at
+        row["reviewer_inactive"] = await reviews.reviewer_inactive(db, review, rounds)
         if stage and row["stage"] != stage:
             continue
-        if overdue and not row["overdue_days"]:
+        # Overdue (PR-TRK-03) also lists what is stuck on an inactive reviewer (PR-ORG-06).
+        if overdue and not (row["overdue_days"] or row["reviewer_inactive"]):
             continue
         if paper is not None and row["paper"] != paper:
             continue

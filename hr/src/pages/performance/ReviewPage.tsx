@@ -37,6 +37,11 @@ export default function ReviewPage() {
         actions={<HeaderActions r={r} />}
       />
       {r.status === 'withdrawn' && <Alert tone="neutral" className="mb-4">Withdrawn: {r.withdrawn_reason}</Alert>}
+      {r.reviewer_inactive && (
+        <Alert tone="warning" className="mb-4">
+          {r.reviewer_name}'s UniOps sign-in is inactive, so nobody can do their step. Change the reviewer, or choose yourself to take it over.
+        </Alert>
+      )}
       <Card className="mb-4 p-4">
         <DescriptionList columns={4} items={[
           { label: 'Employee', value: `${r.employee_name} (${r.employee_number})` },

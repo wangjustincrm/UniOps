@@ -103,6 +103,8 @@ export interface ReviewDetail extends Omit<ReviewRow, 'rounds'> {
   can_assess: boolean
   /** Whether the employee's history (PR-TRK-08) is open to me. */
   can_view_history: boolean
+  /** HR only: a step waits on a reviewer whose sign-in is inactive (PR-ORG-06). */
+  reviewer_inactive?: boolean
   rounds: RoundDetail[]
   notes: { id: string; author: string; shared: boolean; body: string; created_at: string }[]
   files: { id: string; round_seq: number; file_name: string; size: number; uploaded_at: string }[]
@@ -266,7 +268,7 @@ export interface CycleDetail extends CycleBase {
   dashboard?: Dashboard
 }
 
-export interface HrReviewRow extends ReviewRow { form: string; overdue_days: number; paper: boolean; last_activity: string }
+export interface HrReviewRow extends ReviewRow { form: string; overdue_days: number; paper: boolean; last_activity: string; reviewer_inactive: boolean }
 
 export type CycleInput = Pick<CycleBase, 'name' | 'type' | 'period_start' | 'period_end' | 'assessment_due' | 'share_due' | 'ack_due' | 'population' | 'form_overrides'>
 

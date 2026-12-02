@@ -46,18 +46,22 @@ async def _once(db: AsyncSession, task: Task, kind: str) -> bool:
     return True
 
 
-async def overdue_reviews(db: AsyncSession, today: date) -> int:
+async def overdue_reviews(db: AsyncSession, today: date) -> set[uuid.UUID]:
     """Open reviews whose current step is past its due date."""
     rows = (await db.execute(
         select(HrReview.id).join(HrReviewRound, HrReviewRound.review_id == HrReview.id)
         .where(HrReview.status == "open", HrReviewRound.stage.in_(("assessment", "ready_to_share", "acknowledgement")),
                HrReviewRound.due_date < today).distinct())).scalars().all()
-    return len(rows)
+    return set(rows)
 
 
 async def sync_overdue_task(db: AsyncSession, today: date) -> int:
-    """HR's one task "Overdue performance reviews: n" while there are any."""
-    n = await overdue_reviews(db, today)
+    """HR's one task "Overdue performance reviews: n" while there are any. It
+    also counts reviews stuck on a reviewer whose sign-in is inactive (PR-ORG-06),
+    overdue or not, so HR sees them before they are late."""
+    from app.services.reviews import stuck_on_inactive_reviewers
+    stuck = await stuck_on_inactive_reviewers(db)
+    n = len(await overdue_reviews(db, today) | stuck)
     task = (await db.execute(select(Task).where(
         Task.document_type == OVERDUE_DOC_TYPE, Task.is_completed.is_(False)))).scalars().first()
     if n == 0:
@@ -65,6 +69,8 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
             task.is_completed, task.completed_at = True, datetime.now(timezone.utc)
         return 0
     title = f"Overdue performance reviews: {n}"
+    if stuck:
+        title += f" ({len(stuck)} with an inactive reviewer)"
     if task is None:
         task = Task(type=OVERDUE_TYPE, document_type=OVERDUE_DOC_TYPE, document_id=OVERDUE_DOC_ID,
                     document_number="Overdue reviews", assigned_role=HR_ROLE, assigned_user_id=None,

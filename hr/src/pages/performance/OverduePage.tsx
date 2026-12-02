@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BellRing } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Card, Checkbox, EmptyState, LoadingState, PageHeader, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Alert, Badge, Button, Card, Checkbox, EmptyState, LoadingState, PageHeader, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
 import { FORM_LABEL, type HrReviewRow, oversightApi, useOverdue } from '@/lib/performance'
 import { ReviewStatus } from './components/StageBadge'
 
-/** PR-TRK-03: overdue reviews grouped by the person they wait on, with Remind. */
+/** PR-TRK-03: overdue reviews grouped by the person they wait on, with Remind.
+ *  Also lists reviews stuck on a reviewer whose sign-in is inactive (PR-ORG-06). */
 export default function OverduePage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -34,7 +35,7 @@ export default function OverduePage() {
   const all = (data?.items ?? []).map((r) => r.id)
   return (
     <>
-      <PageHeader title="Overdue" description="Every open review past its due date, by the person it is waiting on. A reminder sends their task e-mail again."
+      <PageHeader title="Overdue" description="Every open review past its due date, or waiting on a reviewer whose sign-in is inactive, by the person it is waiting on. A reminder sends their task e-mail again; for an inactive reviewer, open the review and change the reviewer."
         actions={<>
           <Button variant="secondary" size="md" disabled={!picked.size || remind.isPending} onClick={() => remind.mutate([...picked])}>
             <BellRing className="h-4 w-4" />Remind selected ({picked.size})
@@ -50,7 +51,7 @@ export default function OverduePage() {
           {groups.map(([who, rows]) => (
             <Card key={who} className="overflow-hidden">
               <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-                <Checkbox label={<span className="font-semibold text-fg">{who} <span className="font-normal text-fg-muted">· {rows.length} overdue</span></span>}
+                <Checkbox label={<span className="font-semibold text-fg">{who} <span className="font-normal text-fg-muted">· {rows.length}</span></span>}
                   checked={rows.every((r) => picked.has(r.id))} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
               </div>
               <Table density="compact">
@@ -65,7 +66,10 @@ export default function OverduePage() {
                       <Td>{FORM_LABEL[r.form] ?? r.form}</Td>
                       <Td><ReviewStatus row={r} /></Td>
                       <Td className="whitespace-nowrap">{r.due_date ? formatDate(r.due_date) : '—'}</Td>
-                      <Td align="right" className="font-medium text-danger-fg">{r.overdue_days}</Td>
+                      <Td align="right" className="font-medium text-danger-fg">
+                        {r.overdue_days || null}
+                        {r.reviewer_inactive && <Badge variant="warning" className="ml-2">Reviewer's sign-in inactive</Badge>}
+                      </Td>
                     </Tr>
                   ))}
                 </TBody>

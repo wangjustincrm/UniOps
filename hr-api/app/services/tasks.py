@@ -85,6 +85,12 @@ def desired(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> 
     return out
 
 
+def waits_on_reviewer(review: HrReview, rounds: list[HrReviewRound], employee_user_id) -> bool:
+    """Whether a step of this review is the reviewer's own (a personal task)."""
+    return any(d["role"] == PERSONAL_ROLE and d["user"] == review.reviewer_user_id
+               for d in desired(review, rounds, employee_user_id))
+
+
 def _seq(task: Task) -> int | None:
     """The round a task is about. Kept in notify_vars, not parsed from text, so
     rewording a description never re-creates tasks."""

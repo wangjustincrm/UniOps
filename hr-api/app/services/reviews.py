@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.forms import builtin
-from app.models.external import Employee
+from app.models.external import Employee, User
 from app.models.performance import HrForm, HrReview, HrReviewEvent, HrReviewNote, HrReviewRound
 from app.services import org, tasks
 from app.services.access import Viewer
@@ -79,6 +79,27 @@ def latest_of(history: list[HrReview]) -> HrReview | None:
 async def employee_user_id(db: AsyncSession, review: HrReview):
     user = await org.active_user_for(db, review.employee_number)
     return user.id if user else None
+
+
+async def reviewer_inactive(db: AsyncSession, review: HrReview, rounds: list[HrReviewRound] | None = None) -> bool:
+    """A step waits on a reviewer whose UniOps sign-in is no longer active, so
+    nobody can do it. PR-ORG-06: HR reassigns it or takes it over, with a
+    reason. The system does not reassign by itself; it shows HR (Overdue)."""
+    if review.status != "open" or review.entered_by_hr or review.reviewer_user_id is None:
+        return False
+    user = await db.get(User, review.reviewer_user_id)
+    if user is not None and user.is_active:
+        return False
+    rounds = rounds if rounds is not None else await rounds_of(db, review)
+    return tasks.waits_on_reviewer(review, rounds, await employee_user_id(db, review))
+
+
+async def stuck_on_inactive_reviewers(db: AsyncSession) -> set[uuid.UUID]:
+    inactive = ~select(User.id).where(User.id == HrReview.reviewer_user_id, User.is_active.is_(True)).exists()
+    rows = (await db.execute(select(HrReview).where(
+        HrReview.status == "open", HrReview.entered_by_hr.is_(False), HrReview.reviewer_user_id.is_not(None),
+        inactive))).scalars().all()
+    return {r.id for r in rows if await reviewer_inactive(db, r)}
 
 
 async def refresh_tasks(db: AsyncSession, review: HrReview, *, cycle_too: bool = True) -> None:
