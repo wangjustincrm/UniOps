@@ -3,7 +3,7 @@ import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatDate } from '@/lib/utils'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 
 export default function VendorManagerDashboard() {
   const { data } = useDashboard()
@@ -48,7 +48,7 @@ export default function VendorManagerDashboard() {
           <p className="py-8 text-center text-sm text-fg-muted">No vendors registered yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <Table density="compact">
+            <Table fit>
               <THead>
                 <Tr className="text-left">
                   <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -58,20 +58,20 @@ export default function VendorManagerDashboard() {
                   <SortTh label="Payment Terms" sortKey="payment_terms" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Added" sortKey="created_at" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
-                  <Th></Th>
+                  <Th pin="end"></Th>
                 </Tr>
               </THead>
               <TBody>
                 {recentVendors.map((vendor) => (
-                  <Tr key={vendor.id} className="hover:bg-surface-subtle">
+                  <Tr key={vendor.id} className="group hover:bg-surface-subtle">
                     <Td className="pr-3">
-                      <span className="font-mono text-xs font-semibold text-fg-secondary">{vendor.code}</span>
+                      <span className="font-mono text-xs font-semibold text-fg-secondary whitespace-nowrap">{vendor.code}</span>
                     </Td>
-                    <Td className="pr-3 max-w-[160px] truncate font-medium text-fg">{vendor.name}</Td>
+                    <Td className="pr-3 font-medium text-fg"><ClampText>{vendor.name}</ClampText></Td>
                     <Td className="pr-3 text-fg-muted">{vendor.category}</Td>
                     <Td className="pr-3 text-fg-muted">{vendor.contact_name}</Td>
                     <Td className="pr-3 text-fg-muted">{formatPaymentTerms(vendor.payment_terms)}</Td>
-                    <Td className="pr-3 text-fg-muted">{formatDate(vendor.created_at)}</Td>
+                    <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(vendor.created_at)}</Td>
                     <Td className="pr-3">
                       {vendor.is_active ? (
                         <Badge variant="success">Active</Badge>
@@ -79,7 +79,7 @@ export default function VendorManagerDashboard() {
                         <Badge>Inactive</Badge>
                       )}
                     </Td>
-                    <Td>
+                    <Td pin="end" className="group-hover:bg-surface-subtle">
                       <Link to="/vendors" className="text-xs text-primary-600 hover:underline whitespace-nowrap">View Details →</Link>
                     </Td>
                   </Tr>

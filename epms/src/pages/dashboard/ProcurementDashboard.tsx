@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatAmount } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // Same status words and colours as the Purchase Orders list (ISS-0307: this
 // table showed the raw lowercase status).
@@ -52,7 +52,7 @@ export default function ProcurementDashboard() {
               <p className="py-8 text-center text-sm text-fg-muted">No purchase orders yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <Table density="compact">
+                <Table fit>
                   <THead>
                     <Tr className="text-left">
                       <SortTh label="PO #" sortKey="number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -66,13 +66,13 @@ export default function ProcurementDashboard() {
                     {recentPos.map((po) => (
                       <Tr key={po.id} className="group hover:bg-surface-subtle">
                         <Td className="pr-3">
-                          <Link to={`/po/${po.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                          <Link to={`/po/${po.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                             {po.number}
                           </Link>
                         </Td>
-                        <Td className="pr-3 text-fg-secondary max-w-[140px] truncate">{po.title}</Td>
-                        <Td className="pr-3 text-fg-muted max-w-[120px] truncate">{po.vendor_name}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg">
+                        <Td className="pr-3 text-fg-secondary"><ClampText>{po.title}</ClampText></Td>
+                        <Td className="pr-3 text-fg-muted"><ClampText>{po.vendor_name}</ClampText></Td>
+                        <Td align="right" className="pr-3 font-mono text-fg whitespace-nowrap">
                           {formatAmount(Number(po.total), po.currency)}
                         </Td>
                         <Td><StatusBadge status={po.status as DocumentStatus} /></Td>

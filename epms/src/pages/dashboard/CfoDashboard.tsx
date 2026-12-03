@@ -51,7 +51,7 @@ export default function CfoDashboard() {
               <Link to="/budget" className="text-xs text-primary-600 hover:underline">Full Dashboard →</Link>
             </div>
             <div className="overflow-x-auto">
-              <Table density="compact">
+              <Table fit>
                 <THead>
                   <Tr className="text-left">
                     <SortTh label="Group" sortKey="l1_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -71,10 +71,10 @@ export default function CfoDashboard() {
                     return (
                       <Tr key={row.l1_code} className="hover:bg-surface-subtle">
                         <Td className="pr-3 font-medium text-fg">{row.l1_name}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg-secondary">{formatAmount(Number(row.annual_budget), 'CAD')}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg-secondary">{formatAmount(Number(row.committed), 'CAD')}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg-secondary">{formatAmount(Number(row.actual_spent), 'CAD')}</Td>
-                        <Td className={cn('py-2.5 pr-3 text-right font-mono', available < 0 ? 'text-danger-fg' : 'text-fg-secondary')}>
+                        <Td align="right" className="pr-3 font-mono text-fg-secondary whitespace-nowrap">{formatAmount(Number(row.annual_budget), 'CAD')}</Td>
+                        <Td align="right" className="pr-3 font-mono text-fg-secondary whitespace-nowrap">{formatAmount(Number(row.committed), 'CAD')}</Td>
+                        <Td align="right" className="pr-3 font-mono text-fg-secondary whitespace-nowrap">{formatAmount(Number(row.actual_spent), 'CAD')}</Td>
+                        <Td className={cn('py-2.5 pr-3 text-right font-mono whitespace-nowrap', available < 0 ? 'text-danger-fg' : 'text-fg-secondary')}>
                           {formatAmount(available, 'CAD')}
                         </Td>
                         <Td>

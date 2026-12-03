@@ -5,7 +5,7 @@ import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
   X, FileText, ChevronDown, ChevronUp, ExternalLink, Loader2, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -1486,7 +1486,8 @@ function UnmatchedTab() {
                   <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><SlaBadge uploadedAt={inv.uploaded_at} /></Td>
                   <Td pin="end" className="group-hover:bg-primary-50">
-                    <div className="flex items-center gap-2">
+                    {/* side by side at full width, stacked while the list scrolls sideways */}
+                    <TableActions>
                       {inv.match_route === 'freight' ? (
                         // Courier invoices are matched to shipments on their own
                         // page (PO matching and delete here refuse them); AP can
@@ -1562,7 +1563,7 @@ function UnmatchedTab() {
                           )}
                         </>
                       )}
-                    </div>
+                    </TableActions>
                   </Td>
                 </Tr>
                 {expandedId === inv.id && (

@@ -3,7 +3,7 @@ import { StatCard } from '@/components/dashboard/StatCard'
 import { BudgetOverview } from '@/components/dashboard/BudgetOverview'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
 // Same status words and colours as the Payment Applications list (ISS-0307:
 // this table showed the raw status, "in review").
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
@@ -71,7 +71,7 @@ export default function FinanceManagerDashboard() {
               <p className="py-8 text-center text-sm text-fg-muted">No PAs pending approval.</p>
             ) : (
               <div className="overflow-x-auto">
-                <Table density="compact">
+                <Table fit>
                   <THead>
                     <Tr className="text-left">
                       <SortTh label="PA #" sortKey="pa_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -79,24 +79,24 @@ export default function FinanceManagerDashboard() {
                       <SortTh label="Amount" sortKey="payment_amount" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
-                      <Th></Th>
+                      <Th pin="end"></Th>
                     </Tr>
                   </THead>
                   <TBody>
                     {recentPas.map((pa) => (
-                      <Tr key={pa.id} className="hover:bg-surface-subtle">
+                      <Tr key={pa.id} className="group hover:bg-surface-subtle">
                         <Td className="pr-3">
-                          <Link to={`/pa/${pa.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                          <Link to={`/pa/${pa.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                             {pa.pa_number}
                           </Link>
                         </Td>
-                        <Td className="pr-3 max-w-[150px] truncate text-fg-secondary">{pa.vendor_name}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg">
+                        <Td className="pr-3 text-fg-secondary"><ClampText>{pa.vendor_name}</ClampText></Td>
+                        <Td align="right" className="pr-3 font-mono text-fg whitespace-nowrap">
                           {formatAmount(Number(pa.payment_amount), pa.currency)}
                         </Td>
                         <Td className="pr-3"><StatusBadge status={pa.status as DocumentStatus} /></Td>
-                        <Td className="pr-3 text-fg-muted">{formatDate(pa.created_at)}</Td>
-                        <Td>
+                        <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(pa.created_at)}</Td>
+                        <Td pin="end" className="group-hover:bg-surface-subtle">
                           <Link to={`/pa/${pa.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">
                             Review →
                           </Link>

@@ -8,8 +8,8 @@ export { FormField } from './form-field'
 export { Badge, createStatusBadge, type BadgeTone, type StatusDef } from './badge'
 export { Pagination } from './Pagination'
 export {
-  TableScroll, Table, THead, TBody, TFoot, Tr, Th, Td, TableMessage, thClass, useTableDensity, useTableFit, ClampText,
-  type TableScrollProps, type TableProps, type TrProps, type ThProps, type TdProps, type ClampTextProps,
+  TableScroll, Table, THead, TBody, TFoot, Tr, Th, Td, TableMessage, thClass, useTableDensity, useTableFit, ClampText, TableActions,
+  type TableScrollProps, type TableProps, type TrProps, type ThProps, type TdProps, type ClampTextProps, type TableActionsProps,
   CellButton, type CellButtonProps,
 } from './table'
 export { Modal, Drawer, ConfirmDialog, Overlay, type ModalProps, type DrawerProps, type ConfirmDialogProps } from './overlay'

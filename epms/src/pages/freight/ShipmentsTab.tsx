@@ -17,7 +17,7 @@ import {
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
 import { CostCenterSelect, Modal, ProjectBadge, ShipmentStatusBadge, TH_CLS, daysSince, errorMessage } from './freightUi'
-import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText } from '@uniops/shell'
+import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
@@ -181,7 +181,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                           empty={<span className="text-fg-faint">—</span>} />
                       </Td>
                       <Td align="right" pin="end" className={cn('whitespace-nowrap', stale && 'bg-danger-50')}>
-                        <div className="inline-flex gap-1">
+                        <TableActions align="end" className="gap-1">
                           <Link
                             to={`/freight/shipments/${s.id}`}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-surface-sunken"
@@ -204,7 +204,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                               <Ban className="h-3.5 w-3.5" /> Void
                             </Button>
                           </>)}
-                        </div>
+                        </TableActions>
                       </Td>
                     </Tr>
                   )

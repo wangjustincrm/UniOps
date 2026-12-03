@@ -22,7 +22,9 @@
  * cut to one. Give the actions column pin="end" on its <Th> and <Td>: when a
  * narrower window does scroll, it stays in reach on the right with a thin rule
  * on its left. While the whole table fits, the column is not set apart at all
- * (no rule), so a wide card shows no gap before a line (ISS-0322).
+ * (no rule), so a wide card shows no gap before a line (ISS-0322). Put two or
+ * more buttons of that column in <TableActions>: side by side while the table
+ * fits, one above the other while it scrolls, so the pinned column stays narrow.
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { cn } from '../lib/cn'
@@ -65,7 +67,13 @@ export interface TableProps extends React.TableHTMLAttributes<HTMLTableElement> 
 
 /** True while the box the table scrolls in (its nearest ancestor that scrolls
  *  sideways) is narrower than the table. Marks the table data-overflowing, which
- *  is what draws the rule beside a pinned column. */
+ *  is what draws the rule beside a pinned column and stacks <TableActions>.
+ *
+ *  The width is always measured as the table looks while it fits (buttons side
+ *  by side): stacking makes the table narrower, and judging by that narrower
+ *  table would switch the stacking off again, then on, and so on. The
+ *  attribute is taken off and put back in the same task, so nothing is drawn
+ *  in between. */
 function useOverflowX(ref: React.RefObject<HTMLTableElement | null>, on: boolean) {
   const [over, setOver] = useState(false)
   useEffect(() => {
@@ -75,7 +83,13 @@ function useOverflowX(ref: React.RefObject<HTMLTableElement | null>, on: boolean
     while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowX)) box = box.parentElement
     if (!box) return
     const b = box
-    const check = () => setOver(b.scrollWidth > b.clientWidth + 1)
+    const check = () => {
+      const marked = el.hasAttribute('data-overflowing')
+      if (marked) el.removeAttribute('data-overflowing')
+      const tooWide = b.scrollWidth > b.clientWidth + 1
+      if (marked) el.setAttribute('data-overflowing', 'true')
+      setOver(tooWide)
+    }
     const ro = new ResizeObserver(check)
     ro.observe(b)
     ro.observe(el)
@@ -224,6 +238,33 @@ export const Td = React.forwardRef<HTMLTableCellElement, TdProps>(function Td(
     </td>
   )
 })
+
+export interface TableActionsProps {
+  children: React.ReactNode
+  /** "end" for a right-aligned actions column. */
+  align?: 'start' | 'end'
+  className?: string
+}
+
+/** The buttons of a pinned actions cell (<Td pin="end">). While the whole table
+ *  fits they sit side by side; while the table is too wide and scrolls sideways
+ *  (the thin rule shows) they stack in one column of equal width, so the pinned
+ *  column takes as little of a narrow window as it can. */
+export function TableActions({ children, align = 'start', className }: TableActionsProps) {
+  return (
+    <div
+      data-table-actions=""
+      className={cn(
+        'flex items-center gap-2',
+        align === 'end' && 'justify-end',
+        '[[data-overflowing]_&]:flex-col [[data-overflowing]_&]:items-stretch [[data-overflowing]_&]:gap-1.5',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
+}
 
 /** One full-width row for loading / empty / error states inside TBody. */
 export function TableMessage({ colSpan, children, className }: { colSpan: number; children: React.ReactNode; className?: string }) {

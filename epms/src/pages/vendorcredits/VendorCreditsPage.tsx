@@ -6,7 +6,7 @@ import { useReviewVendorCredit, useVendorCredit, useVendorCredits } from '@/hook
 import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -152,6 +152,7 @@ export function VendorCreditsPage() {
                 <Td align="right" className="font-mono font-semibold">{fmt(c.status === 'void' ? '0' : c.remaining_amount, c.currency)}</Td>
                 <Td className="text-xs text-fg-muted">{c.po_number ?? '—'}</Td>
                 <Td align="right" pin="end" className="whitespace-nowrap bg-canvas" onClick={(e) => e.stopPropagation()}>
+                  <TableActions align="end">
                   {/* A manual credit's evidence is the attached email, so it is
                       reviewed in the drawer where that file can be opened. */}
                   {canManage && c.status === 'pending_review' && c.source === 'manual' && (
@@ -164,7 +165,6 @@ export function VendorCreditsPage() {
                   {canManage && c.status === 'pending_review' && c.source !== 'manual' && (
                     <>
                       <Button variant="success" size="xs"
-                        className="mr-2"
                         disabled={review.isPending}
                         onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
                         Approve
@@ -183,6 +183,7 @@ export function VendorCreditsPage() {
                       Void
                     </Button>
                   )}
+                  </TableActions>
                 </Td>
               </Tr>
             ))}

@@ -47,7 +47,7 @@ export default function SystemAdminDashboard() {
               <p className="py-8 text-center text-sm text-fg-muted">No users found.</p>
             ) : (
               <div className="overflow-x-auto">
-                <Table density="compact">
+                <Table fit>
                   <THead>
                     <Tr className="text-left">
                       <SortTh label="Role" sortKey="role" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -60,7 +60,7 @@ export default function SystemAdminDashboard() {
                         <Td className="pr-3 text-fg-secondary">
                           {roleLabel(role)}
                         </Td>
-                        <Td align="right" className="font-mono font-semibold text-fg">{count}</Td>
+                        <Td align="right" className="font-mono font-semibold text-fg whitespace-nowrap">{count}</Td>
                       </Tr>
                     ))}
                   </TBody>

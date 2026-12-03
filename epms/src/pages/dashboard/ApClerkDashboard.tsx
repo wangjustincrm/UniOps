@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 // Same status words and colours as the Invoices list (InvoiceListPage
@@ -81,7 +81,7 @@ export default function ApClerkDashboard() {
               <p className="py-8 text-center text-sm text-fg-muted">No invoices yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <Table density="compact">
+                <Table fit>
                   <THead>
                     <Tr className="text-left">
                       <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -96,23 +96,23 @@ export default function ApClerkDashboard() {
                     {recentInvoices.map((inv) => (
                       <Tr key={inv.id} className="hover:bg-surface-subtle">
                         <Td className="pr-3">
-                          <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                          <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                             {inv.internal_ref}
                           </Link>
                         </Td>
-                        <Td className="pr-3 max-w-[140px] truncate text-fg-secondary">{inv.vendor_name}</Td>
+                        <Td className="pr-3 text-fg-secondary"><ClampText>{inv.vendor_name}</ClampText></Td>
                         <Td className="pr-3">
                           {inv.po_number ? (
-                            <span className="font-mono text-xs text-fg-secondary">{inv.po_number}</span>
+                            <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">{inv.po_number}</span>
                           ) : (
                             <span className="text-xs text-fg-muted">—</span>
                           )}
                         </Td>
-                        <Td align="right" className="pr-3 font-mono text-fg">
+                        <Td align="right" className="pr-3 font-mono text-fg whitespace-nowrap">
                           {formatAmount(Number(inv.total_amount), inv.currency)}
                         </Td>
                         <Td className="pr-3"><InvoiceStatusBadge status={inv.status} /></Td>
-                        <Td className="text-fg-muted">{formatDate(inv.created_at)}</Td>
+                        <Td className="text-fg-muted whitespace-nowrap">{formatDate(inv.created_at)}</Td>
                       </Tr>
                     ))}
                   </TBody>

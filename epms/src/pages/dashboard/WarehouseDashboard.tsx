@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { displayTimeZone, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
 
 const GR_STATUS_TONE: Record<string, BadgeTone> = {
   pending_ack:        'warning',
@@ -101,7 +101,7 @@ export default function WarehouseDashboard() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <Table density="compact">
+            <Table fit>
               <THead>
                 <Tr className="text-left">
                   <SortTh label="GR #" sortKey="number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -110,14 +110,14 @@ export default function WarehouseDashboard() {
                   <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
-                  <Th></Th>
+                  <Th pin="end"></Th>
                 </Tr>
               </THead>
               <TBody>
                 {recentGrs.map((gr) => (
-                  <Tr key={gr.id} className="hover:bg-surface-subtle">
+                  <Tr key={gr.id} className="group hover:bg-surface-subtle">
                     <Td className="pr-3">
-                      <span className="font-mono text-xs text-fg-secondary">{gr.number}</span>
+                      <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">{gr.number}</span>
                     </Td>
                     <Td className="pr-3">
                       {gr.gr_type === 'physical' ? (
@@ -127,12 +127,12 @@ export default function WarehouseDashboard() {
                       )}
                     </Td>
                     <Td className="pr-3">
-                      <span className="font-mono text-xs text-fg-secondary">{gr.po_number}</span>
+                      <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">{gr.po_number}</span>
                     </Td>
-                    <Td className="pr-3 max-w-[140px] truncate text-fg-muted">{gr.vendor_name}</Td>
+                    <Td className="pr-3 text-fg-muted"><ClampText>{gr.vendor_name}</ClampText></Td>
                     <Td className="pr-3"><GrStatusBadge status={gr.status} /></Td>
-                    <Td className="pr-3 text-fg-muted">{formatDate(gr.created_at)}</Td>
-                    <Td>
+                    <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(gr.created_at)}</Td>
+                    <Td pin="end" className="group-hover:bg-surface-subtle">
                       <Link to={`/gr/${gr.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">View →</Link>
                     </Td>
                   </Tr>
