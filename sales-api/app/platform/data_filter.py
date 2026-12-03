@@ -25,7 +25,9 @@ is `MissingContext.mode`: WARN (runs unrestricted, one warning per call site, co
 Not covered, by design (and stated, never silent):
 - Core statements on a `__table__` (they carry no entity): an explicit allowlist (tests/platform/test_data_filter_guards.py).
 - A many-to-one lazy load answered from the identity map (e.g. `shipment.order` when the order is loaded): no statement
-  runs. Async code rarely lazy-loads; a test shows the behaviour.
+  runs. Async code rarely lazy-loads; a test shows the behaviour. One that does run is filtered: once a policy restricts,
+  a many-to-one to a hidden target loads as None (today the only relationship between record types is Item.units, a
+  one-to-many to its own children).
 - Session.refresh / an expired attribute's load (`is_column_load`): it reloads a row the session already holds.
 
 A child record type (`parent=`) has no rule of its own: it follows its parent. Its criterion is derived — its
@@ -132,10 +134,32 @@ _policy: ScopePolicy = Unrestricted()
 
 
 def use_scope_policy(policy: ScopePolicy) -> ScopePolicy:
-    """Installs the policy; answers the one it replaced (a test puts it back)."""
+    """Installs the policy; answers the one it replaced (a test puts it back). A policy that gives a child record type
+    a rule of its own is refused here, as far as can be known before a statement runs (`_child_rules`); the check on
+    each statement stays as the backstop."""
     global _policy
+    if bad := _child_rules(policy):
+        raise ScopePolicyError(f"policy {policy.name!r} has a rule for {', '.join(bad)}: a child follows its parent and "
+                               "has no rule of its own")
     old, _policy = _policy, policy
     return old
+
+
+def _child_rules(policy: ScopePolicy) -> list[str]:
+    """The child record types the policy gives a rule: those its `types()` names, if it declares them, and those a
+    probe with an unknown person answers. A probe that fails (the policy needs a real person) proves nothing either way."""
+    from app.platform.records import record_types_of
+    children = {rt.key for rt in record_types_of() if rt.parent is not None}
+    declared = getattr(policy, "types", None)
+    bad = set(children & set(declared())) if callable(declared) else set()
+    probe = ScopeContext(None, POLICY, "install check")
+    for key in sorted(children - bad):
+        try:
+            if policy.spec(probe, key) is not None:
+                bad.add(key)
+        except Exception:  # noqa: BLE001, S112 — the policy cannot answer without a person: the statement check decides
+            continue
+    return sorted(bad)
 
 
 def scope_policy() -> ScopePolicy:

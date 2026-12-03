@@ -189,11 +189,11 @@ async def test_a_child_follows_its_parent_in_a_list_a_get_and_a_relationship_loa
         assert (await open_part.awaitable_attrs.item).code == "open"  # the admission half
 
 
-async def test_a_policy_with_a_rule_for_a_child_type_is_refused(uows):
+async def test_a_policy_with_a_rule_for_a_child_type_is_refused_by_the_statement_check_too(uows):
     class ChildRule(Restrictive):
         def spec(self, ctx, record_type):  # noqa: ARG002
             return HIDE if record_type in ("pt.df_item", "pt.df_part") else None
-    old = df.use_scope_policy(ChildRule())
+    old = df.use_scope_policy(ChildRule())  # pt.df_part is in a registry of its own: the install check passes it
     try:
         async with uows(actor_with("pt.read")) as u:
             assert len((await u.session.execute(select(Item))).scalars().all()) == 2  # the root's rule: admitted
@@ -268,6 +268,42 @@ async def test_disabled_needs_a_reason_tells_the_listeners_and_restores(uows, re
         assert told == [("Ann", "scoped", "support case 12")]
     finally:
         df._disabled_listeners.remove(listener)
+
+
+def test_a_policy_with_a_rule_for_a_child_type_is_refused_at_install():
+    import app.core.records  # noqa: F401 — every model's class line has run (the app's record types)
+    before = df.scope_policy()
+
+    class Probed(Restrictive):  # a probe finds it
+        def spec(self, ctx, record_type):  # noqa: ARG002
+            return HIDE if record_type == "sales.item_unit" else None
+
+    class Declared(Restrictive):  # its own declaration names it, though a probe would not find it
+        def types(self):
+            return ["sales.item", "sales.order_line"]
+
+        def spec(self, ctx, record_type):
+            if ctx.actor is None:
+                raise LookupError("needs a person")
+            return HIDE if record_type in self.types() else None
+
+    class RootsOnly(Restrictive):  # the admission half: rules for roots only
+        def types(self):
+            return ["sales.item", "sales.order"]
+
+        def spec(self, ctx, record_type):  # noqa: ARG002
+            return HIDE if record_type in self.types() else None
+
+    with pytest.raises(df.ScopePolicyError, match="sales.item_unit"):
+        df.use_scope_policy(Probed())
+    with pytest.raises(df.ScopePolicyError, match="sales.order_line"):
+        df.use_scope_policy(Declared())
+    assert df.scope_policy() is before  # a refused policy is not installed
+    old = df.use_scope_policy(RootsOnly())
+    try:
+        assert old is before and isinstance(df.scope_policy(), RootsOnly)
+    finally:
+        df.use_scope_policy(old)
 
 
 async def test_disabled_with_no_listener_is_refused(uows, restrictive):
