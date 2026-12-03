@@ -50,7 +50,8 @@ export function CarriersTab() {
         <p className="py-12 text-center text-sm text-fg-muted">No carriers yet. Add UPS, FedEx, Purolator…</p>
       ) : (
         <div className="overflow-x-auto">
-          <Table density="compact">
+          {/* ISS-0322: scrolls sideways only on a narrow window; Edit stays pinned */}
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={TH_CLS} />
@@ -59,7 +60,7 @@ export function CarriersTab() {
                 <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} className={TH_CLS} />
                 <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} className={TH_CLS} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
-                <Th className={TH_CLS} />
+                <Th pin="end" className={TH_CLS} />
               </Tr>
             </THead>
             <TBody>
@@ -73,7 +74,7 @@ export function CarriersTab() {
                   <Td>
                     <span className={c.is_active ? 'text-success-fg' : 'text-fg-muted'}>{c.is_active ? 'Active' : 'Inactive'}</span>
                   </Td>
-                  <Td align="right">
+                  <Td align="right" pin="end">
                     <Button variant="link" onClick={() => setEditing(c)} className="text-xs">
                       <Pencil className="h-3.5 w-3.5" /> Edit
                     </Button>

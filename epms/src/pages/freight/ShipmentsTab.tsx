@@ -17,7 +17,7 @@ import {
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
 import { CostCenterSelect, Modal, ProjectBadge, ShipmentStatusBadge, TH_CLS, daysSince, errorMessage } from './freightUi'
-import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
@@ -118,7 +118,8 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <Table density="compact">
+            {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+            <Table fit>
               <THead>
                 <Tr className="bg-surface-subtle">
                   <SortTh label="Carrier" sortKey="carrier" sort={sort} onSort={onSort} className={TH_CLS} />
@@ -129,7 +130,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                   <SortTh label="Registered" sortKey="created_at" sort={sort} onSort={onSort} className={TH_CLS} />
                   <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
                   <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <Th className={TH_CLS} />
+                  <Th pin="end" className={TH_CLS} />
                 </Tr>
               </THead>
               <TBody>
@@ -169,7 +170,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                           </>
                         )}
                       </Td>
-                      <Td className="text-xs text-fg-secondary">{s.created_by_name ?? '—'}</Td>
+                      <Td className="text-xs text-fg-secondary"><ClampText className="min-w-20 max-w-36">{s.created_by_name ?? '—'}</ClampText></Td>
                       <Td className="text-xs text-fg-muted whitespace-nowrap">
                         {formatDate(s.created_at)}
                         {stale && <div className="text-2xs font-medium text-danger-fg">{age} days, not billed yet</div>}
@@ -179,7 +180,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                         <ShipmentInvoiceLinks invoices={shipmentInvoices(s)}
                           empty={<span className="text-fg-faint">—</span>} />
                       </Td>
-                      <Td align="right" className="whitespace-nowrap ">
+                      <Td align="right" pin="end" className={cn('whitespace-nowrap', stale && 'bg-danger-50')}>
                         <div className="inline-flex gap-1">
                           <Link
                             to={`/freight/shipments/${s.id}`}

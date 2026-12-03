@@ -15,12 +15,12 @@ import type { ApiPart, CreatePartBody, UpdatePartBody } from '@/services/parts'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge } from '@uniops/shell'
+import { FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
   | 'unit_price' | 'unit' | 'status'
-const PART_TH = 'px-4 py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+const PART_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // ─── Part form ────────────────────────────────────────────────────────────────
 
@@ -595,8 +595,9 @@ export default function PartsListPage() {
 
       {/* Table */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
                 <Th className="w-12" />
@@ -608,7 +609,7 @@ export default function PartsListPage() {
                 <SortTh label="Unit Price" sortKey="unit_price" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="UOM" sortKey="unit" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={PART_TH} />
-                <Th className={PART_TH} />
+                <Th pin="end" className={PART_TH} />
               </Tr>
             </THead>
             <TBody>
@@ -627,7 +628,7 @@ export default function PartsListPage() {
                 <Tr
                   key={part.id}
                   className={cn(
-                    'border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
                     i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
                     !part.is_active && 'opacity-60'
                   )}
@@ -642,13 +643,13 @@ export default function PartsListPage() {
                     </Badge>
                   </Td>
                   <Td className="text-fg-muted whitespace-nowrap">{part.category}</Td>
-                  <Td className="text-fg font-medium max-w-52">
-                    <p className="truncate">{part.name}</p>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{part.name}</ClampText>
                     {part.description && (
-                      <p className="text-xs text-fg-muted truncate">{part.description}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={part.description ?? undefined}>{part.description}</p>
                     )}
                   </Td>
-                  <Td className="text-fg-secondary whitespace-nowrap">{part.supplier}</Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-28 max-w-48">{part.supplier}</ClampText></Td>
                   <Td className="font-mono text-xs text-fg-muted">{part.supplier_part_no || '—'}</Td>
                   <Td align="right" className="font-mono text-sm text-fg ">
                     {formatCAD(part.unit_price)}
@@ -660,7 +661,7 @@ export default function PartsListPage() {
                     </Badge>
                   </Td>
                   {canWrite && (
-                  <Td>
+                  <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                     <div className="flex items-center justify-end gap-1">
                       {deleteConfirm === part.id ? (
                         <>
