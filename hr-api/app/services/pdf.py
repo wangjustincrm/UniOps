@@ -79,7 +79,57 @@ def _label(definition, value) -> str:
     return f"{value} – {builtin.scale_label(definition, value)}" if value is not None else ""
 
 
+# A table cell never splits across pages: text taller than a page raised
+# LayoutError (a 500 on the PDF; comments go up to 10,000 characters). Short
+# text keeps the form's table layout as it was. A long comment box becomes one
+# bordered paragraph that flows onto the next pages; a long item comment in a
+# competency table is cut into a few rows that read as one cell.
+_CHUNK = 2400          # "cost" of one piece: characters, plus _LINE per line break
+_LINE = 80
+
+
+def _cost(text: str) -> int:
+    return len(text) + _LINE * (text.count("\n") + 1)
+
+
+def _chunks(text: str | None) -> list[str]:
+    """Pieces of at most _CHUNK cost, cut at a line break, else after a
+    sentence, else at a space."""
+    limit = _CHUNK - _LINE
+    pieces: list[str] = []
+    for para in str(text or "").split("\n"):
+        while len(para) > limit:
+            cut = para.rfind(". ", 0, limit) + 1
+            if cut < limit // 2:
+                cut = para.rfind(" ", 0, limit)
+            if cut < limit // 2:
+                cut = limit
+            pieces.append(para[:cut])
+            para = para[cut:].lstrip(" ")
+        pieces.append(para)
+    out: list[str] = []
+    cost = 0
+    for piece in pieces:
+        c = len(piece) + _LINE
+        if out and cost + c <= _CHUNK:
+            out[-1] += "\n" + piece
+            cost += c
+        else:
+            out.append(piece)
+            cost = c
+    return out or [""]
+
+
+BOXED = ParagraphStyle("boxed", parent=BODY, borderWidth=0.4, borderColor=colors.HexColor("#999999"),
+                       borderPadding=6, leftIndent=9, rightIndent=9, spaceBefore=9, spaceAfter=9)
+
+
 def _box(title: str, text: str | None, prompt: str | None = None) -> list:
+    if text and _cost(text) > _CHUNK:
+        head = [_p(title, H)] + ([_p(prompt, SMALL)] if prompt else [])
+        for p in head:
+            p.keepWithNext = True
+        return head + [_p(text, BOXED)]
     rows = [[_p(title, H)]]
     if prompt:
         rows.append([_p(prompt, SMALL)])
@@ -151,13 +201,21 @@ def _single(review, rnd, definition, blank) -> list:
         if kind == "competencies":
             out.append(_p(s["title"] + (f" — {s['weight']}%" if s.get("weight") else ""), H))
             rows = [[_p("COMPETENCY"), _p("Rating")]]
+            seams: list[int] = []
             for item in s["items"]:
                 rows.append([Paragraph(f"<b>{escape(item['name'])}</b><br/>" + escape(item["description"]).replace("\n", "<br/>"), SMALL),
                              _p(_label(definition, ratings.get(item["key"])))])
                 if s.get("item_comment"):
-                    rows.append([_p("Comments: " + (item_comments.get(item["key"]) or "")), _p("")])
+                    pieces = _chunks(item_comments.get(item["key"]))
+                    for n, piece in enumerate(pieces):
+                        rows.append([_p(("Comments: " if n == 0 else "") + piece), _p("")])
+                        if n:
+                            seams.append(len(rows) - 1)
             t = Table(rows, colWidths=[140 * mm, 40 * mm])
-            t.setStyle(TableStyle(GRID))
+            # A long comment's continuation rows read as one cell: no line above them.
+            t.setStyle(TableStyle(GRID + [s for r in seams for s in (
+                ("LINEABOVE", (0, r), (-1, r), 0.6, colors.white), ("TOPPADDING", (0, r), (-1, r), 0),
+                ("BOTTOMPADDING", (0, r - 1), (-1, r - 1), 0))]))
             out.append(t)
         elif kind == "kpis":
             out.append(_p(f"{s['title']} — {s.get('weight', '')}%", H))

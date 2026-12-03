@@ -121,6 +121,47 @@ def test_signature_dates_are_the_plant_day():
     assert pdf._date(date(2027, 7, 20)) == "2027-JUL-20"
 
 
+def test_the_longest_comments_break_across_pages_in_every_form():
+    """A 10,000-character comment in every comment box (and the employee's
+    comments) and a 5,000-character item comment: the PDF builds, on more than
+    one page, instead of LayoutError (500)."""
+    import re
+    import uuid
+    from datetime import date, datetime, timezone
+    from app.models.performance import HrReview, HrReviewRound
+    from app.services import pdf, reviews
+
+    def words(n, sep=" "):
+        text = ("Careful and reliable on the line, " * (n // 30 + 1))[:n]
+        return text.replace(" ", sep) if sep != " " else text
+
+    for code in ("probation", "manager", "salaried", "weighted"):
+        d = builtin.builtin(code)
+        items = [i["key"] for s in d["sections"] if s["type"] == "competencies" for i in s["items"]]
+        boxes = [s["key"] for s in d["sections"] if s["type"] == "comment"]
+        assert boxes, code
+        for variant in (" ", "\n", ""):                      # prose, one word per line, no spaces at all
+            long_ = words(10000, variant) if variant else "x" * 10000
+            raw = {"ratings": {k: 2 for k in items}, "overall": 2,
+                   "item_comments": {k: (words(5000, variant) if variant else "y" * 5000) for k in items},
+                   "comments": {k: long_ for k in boxes}}
+            answers = reviews.clean_answers(d, raw)
+            assert all(len(v) == 10000 for v in answers["comments"].values())          # nothing cut on the way in
+            assert not items or all(len(v) == 5000 for v in answers["item_comments"].values())
+            review = HrReview(id=uuid.uuid4(), number="PRV-2027-0001", type="annual", employee_name="Ola",
+                              reviewer_name="Sam", job_title="Op", reviewer_title="Sup", hire_date=date(2020, 1, 1),
+                              start_date=date(2027, 1, 1), entered_by_hr=False)
+            at = datetime(2027, 7, 20, 15, 0, tzinfo=timezone.utc)
+            keys = [r["key"] for r in d.get("rounds") or [{"key": None, "label": "2027 Annual"}]]
+            rounds = [HrReviewRound(seq=i + 1, key=k, label=str(k), due_date=date(2027, 7, 15), stage="closed",
+                                    answers=answers, employee_comments=long_, submitted_at=at, acknowledged_at=at,
+                                    ack_mode="system") for i, k in enumerate(keys)]
+            data = pdf.render(review, rounds, d)
+            pages = len(re.findall(rb"/Type /Page[^s]", data))
+            assert data.startswith(b"%PDF") and pages > 1, (code, repr(variant), pages)
+        assert pdf.render(review, rounds, d, blank=True).startswith(b"%PDF")            # the blank form still prints
+
+
 def test_text_edits_keep_structure_and_keys():
     d = builtin.builtin("salaried")
     out = builtin.apply_text_edits(d, {"title": "New title", "scale": [{"value": 4, "label": "Exceeds"}],
