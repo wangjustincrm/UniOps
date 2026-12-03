@@ -162,6 +162,19 @@ def test_the_longest_comments_break_across_pages_in_every_form():
         assert pdf.render(review, rounds, d, blank=True).startswith(b"%PDF")            # the blank form still prints
 
 
+def test_long_comment_pieces_keep_every_character_once():
+    """The cut points neither drop nor repeat text, and a short text is one piece."""
+    from app.services import pdf
+
+    prose = ("Careful and reliable on the line. Keeps the area clean, " * 200)[:10000]
+    for text in (prose, prose.replace(" ", "\n"), "x" * 10000, "a.b " * 2500, "Short note."):
+        pieces = pdf._chunks(text)
+        assert "".join("".join(pieces).split()) == "".join(text.split()), repr(text[:20])
+        assert all(len(p) <= pdf._CHUNK - pdf._LINE for p in pieces)
+    assert pdf._chunks("Short note.") == ["Short note."]
+    assert pdf._chunks("") == [""]
+
+
 def test_text_edits_keep_structure_and_keys():
     d = builtin.builtin("salaried")
     out = builtin.apply_text_edits(d, {"title": "New title", "scale": [{"value": 4, "label": "Exceeds"}],
