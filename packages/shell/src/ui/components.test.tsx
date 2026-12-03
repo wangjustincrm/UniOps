@@ -6,7 +6,7 @@ import { Button } from './button'
 import { ConfirmDialog, Modal } from './overlay'
 import { ClampText, Table, TableScroll, TBody, Td, Th, THead, Tr } from './table'
 import { SortTh } from './sortable'
-import { Select, Switch, Textarea } from './controls'
+import { FileInput, Select, Switch, Textarea } from './controls'
 import { Input } from './input'
 import { Amount } from './data'
 
@@ -353,5 +353,24 @@ describe('Amount', () => {
   it('without a currency stays a bare figure; no amount is "—"', () => {
     const { container } = render(<><Amount value="80" /><Amount value={null} currency="CAD" /></>)
     expect(Array.from(container.querySelectorAll('span')).map((s) => s.textContent)).toEqual(['80.00', '—'])
+  })
+})
+
+describe('FileInput (ISS-0323)', () => {
+  it('is full width when shown', () => {
+    render(<FileInput data-testid="f" />)
+    const cls = screen.getByTestId('f').className.split(/\s+/)
+    expect(cls).toContain('block')
+    expect(cls).toContain('w-full')
+  })
+  it('takes no width when the page hides it with sr-only or hidden', () => {
+    render(<><FileInput data-testid="a" className="sr-only" /><FileInput data-testid="b" className="hidden" /></>)
+    for (const id of ['a', 'b']) {
+      const cls = screen.getByTestId(id).className.split(/\s+/)
+      expect(cls).not.toContain('w-full')
+      expect(cls).not.toContain('block')
+    }
+    expect(screen.getByTestId('a').className.split(/\s+/)).toContain('sr-only')
+    expect(screen.getByTestId('b').className.split(/\s+/)).toContain('hidden')
   })
 })
