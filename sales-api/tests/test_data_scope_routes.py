@@ -118,12 +118,20 @@ def test_the_walk_finds_a_new_one():
         == {"GET /x/{id}", "POST /y/{id}/go"}
 
 
+def root_of(key):
+    from app.platform.records import RECORD_TYPES
+    rt = RECORD_TYPES.get(key) if key in RECORD_TYPES else None
+    while rt is not None and rt.parent is not None:
+        rt = RECORD_TYPES.get(rt.parent)
+    return rt.key if rt is not None else key
+
+
 class HideOne:
-    """Test only: a person sees no record of one type."""
+    """Test only: a person sees no record of one type — a child type through its root (a child has no rule of its own)."""
     name = "test-hide-one"
 
     def __init__(self, key):
-        self.key = key
+        self.key = root_of(key)
 
     def grant(self, actor):  # noqa: ARG002
         return df.POLICY
@@ -134,7 +142,8 @@ class HideOne:
         return None
 
 
-# Calls with a record the env has: method path → (ids, body). GET only where the body would be validated first.
+# Calls with a record (the env's, or one made from its table: tests/scope_rows.py): method path → body. A child type's
+# route (partner codes, DC routing) is the "parent hidden, child requested" case: HideOne hides its root.
 CALLS = {
     "GET /orders/{id}": None, "GET /orders/{id}/po.pdf": None, "GET /orders/{id}/packet.zip": None,
     "GET /config/items/{id}": None, "GET /config/partners/{id}": None, "GET /config/connections/{id}": None,
@@ -142,14 +151,35 @@ CALLS = {
     "POST /config/items/{id}/deactivate": None, "POST /config/partners/{id}/deactivate": None,
     "POST /config/dc-routing/{id}/deactivate": None, "PUT /config/partner-codes/{id}": {},
     "PUT /config/items/{id}": {}, "POST /orders/{id}/filing/automatic": None,
+    "GET /invoices/{id}": None, "GET /transfers/{id}": None, "GET /inventory/counts/{count_id}": None,
+    "POST /trees/places/{id}/reviewed": None, "POST /trees/customer-groups/{id}/reviewed": None,
+    "GET /documents/{id}": None, "POST /orders/shipments/{shipment_id}/shopify-retry": None,
+    "POST /orders/shipments/{shipment_id}/rows/{row_id}/resolve": {"order_line_id": None, "reason": "a sample"},
 }
+# a route with more than one record in its path: each parameter's record type (the first is the route's)
+PARAMS = {"POST /orders/shipments/{shipment_id}/rows/{row_id}/resolve": {"shipment_id": "sales.shipment",
+                                                                          "row_id": "sales.shipment_row"}}
+
+# what a made row needs beyond its required columns for the admitted call to get past "not there"
+PREPARE = {"POST /orders/shipments/{shipment_id}/rows/{row_id}/resolve":
+           "UPDATE sales_shipments SET order_id = (SELECT min(id) FROM sales_orders) WHERE order_id IS NULL"}
+
+
+def params_of(call: str) -> dict[str, str]:
+    return PARAMS.get(call) or {re.search(r"\{([a-z_]+)\}", call).group(1): ROUTES[call][1]}
 
 
 async def _id_of(api, key):  # noqa: F811
+    """The smallest id of the type's table; one is made when it has none."""
     from app.platform.records import RECORD_TYPES
-    table = RECORD_TYPES.get(key).model.__tablename__
+    from tests.scope_rows import one_row
+    table = RECORD_TYPES.get(key).model.__table__
     async with api.env.factory.session_factory() as s:
-        return (await s.execute(sa.text(f"SELECT min(id) FROM {table}"))).scalar_one()  # noqa: S608 — a table name
+        got = (await s.execute(sa.text(f"SELECT min(id) FROM {table.name}"))).scalar_one()  # noqa: S608 — a table name
+        if got is None:
+            got = await one_row(await s.connection(), table)
+            await s.commit()
+        return got
 
 
 def _same_but_the_id(a, b, rid):
@@ -164,17 +194,23 @@ async def test_a_hidden_record_is_the_same_404_as_a_missing_one_and_an_admitted_
     who = {"Authorization": f"Bearer {make_token('everything')}"}
     method, path = call.split(" ", 1)
     key = ROUTES[call][1]
-    rid = await _id_of(api, key)
-    assert rid is not None, f"the env has no {key}"
+    ids = {p: await _id_of(api, k) for p, k in params_of(call).items()}
+    rid = next(iter(ids.values()))
     body = CALLS[call]
+    if call in PREPARE:
+        async with api.env.factory.session_factory() as s:
+            await s.execute(sa.text(PREPARE[call]))
+            await s.commit()
 
-    async def ask(i):
-        url = "/api/v1" + path.replace("{id}", str(i))
-        return await api.request(method, url, headers=who, **({"json": body} if body is not None else {}))
+    async def ask(gone):
+        url = path
+        for p, i in ids.items():
+            url = url.replace("{" + p + "}", str(GONE if gone else i))
+        return await api.request(method, "/api/v1" + url, headers=who, **({"json": body} if body is not None else {}))
 
     old = df.use_scope_policy(HideOne(key))
     try:
-        hidden, gone = await ask(rid), await ask(GONE)
+        hidden, gone = await ask(False), await ask(True)
     finally:
         df.use_scope_policy(old)
     assert hidden.status_code == gone.status_code == 404, (hidden.text, gone.text)
@@ -182,7 +218,7 @@ async def test_a_hidden_record_is_the_same_404_as_a_missing_one_and_an_admitted_
     assert _same_but_the_id(hidden.text, gone.text, rid), (hidden.text, gone.text)
     old = df.use_scope_policy(HideOne("sales.nothing"))  # the admission half: the same policy, hiding another type
     try:
-        admitted = await ask(rid)
+        admitted = await ask(False)
     finally:
         df.use_scope_policy(old)
     assert admitted.status_code != 404, admitted.text

@@ -170,13 +170,37 @@ async def test_the_identity_map_cannot_hand_back_a_hidden_row(uows, restrictive)
         assert await u.session.get(Item, 2) is None  # not held: the load's own statement is filtered
 
 
-async def test_a_parent_reached_from_its_child_is_not_filtered_the_child_follows_it(uows, restrictive):
-    """Stated, not silent (data_filter.py): a many-to-one load from a child is a relationship load; the criteria are
-    those of the statement that loaded the child, which named only the child. A child of a hidden parent is hidden
-    where it is read through its parent (RecordAccess), not here."""
+async def test_a_child_follows_its_parent_in_a_list_a_get_and_a_relationship_load(uows, restrictive, sql):
+    """A child type has no rule of its own: its criterion is its parent's (parent_key among the visible parents' keys)."""
     async with uows(actor_with("pt.read")) as u:
-        part = (await u.session.execute(select(Part).where(Part.id == 20))).scalar_one()
-        assert (await part.awaitable_attrs.item).code == "secret"
+        assert [p.id for p in (await u.session.execute(select(Part).order_by(Part.id))).scalars()] == [10]
+        assert "pt_df_items" in sql[-1] and "secret" not in str(sql[-1])  # the parent's rule, inside the child's SQL
+        assert await u.session.get(Part, 20) is None
+        with df.integrity(u.session, "test: the child and its hidden parent into the identity map"):
+            part = (await u.session.execute(select(Part).where(Part.id == 20))).scalar_one()
+        assert part in u.session  # held …
+        assert await u.session.get(Part, 20) is None  # … and not answered: the session asks the database
+        assert (await u.session.get(Part, 10)).item_id == 1  # the admission half
+    async with uows(actor_with("pt.read")) as u:
+        with df.integrity(u.session, "test: a child of a hidden parent, loaded alone"):
+            part = (await u.session.execute(select(Part).where(Part.id == 20))).scalar_one()
+        assert await part.awaitable_attrs.item is None  # the relationship load carries the criterion
+        open_part = (await u.session.execute(select(Part).where(Part.id == 10))).scalar_one()
+        assert (await open_part.awaitable_attrs.item).code == "open"  # the admission half
+
+
+async def test_a_policy_with_a_rule_for_a_child_type_is_refused(uows):
+    class ChildRule(Restrictive):
+        def spec(self, ctx, record_type):  # noqa: ARG002
+            return HIDE if record_type in ("pt.df_item", "pt.df_part") else None
+    old = df.use_scope_policy(ChildRule())
+    try:
+        async with uows(actor_with("pt.read")) as u:
+            assert len((await u.session.execute(select(Item))).scalars().all()) == 2  # the root's rule: admitted
+            with pytest.raises(df.ScopePolicyError, match="a child follows its parent"):
+                await u.session.execute(select(Part))
+    finally:
+        df.use_scope_policy(old)
 
 
 async def test_with_no_context_a_scoped_statement_warns_once_per_site_and_runs(db_engine, rows, mode, caplog):
@@ -213,8 +237,16 @@ async def test_soft_deleted_rows_are_left_out_of_a_plain_select(clean, session_f
     async with session_factory() as s:
         df.grant_system(s, "test")
         assert [n.title for n in (await s.execute(select(SoftNote))).scalars()] == ["live"]
-        with df.integrity(s, "test: every row"):
-            assert len((await s.execute(select(SoftNote))).scalars().all()) == 2
+        with df.integrity(s, "test: integrity lifts the scoped filter only"):
+            assert [n.title for n in (await s.execute(select(SoftNote))).scalars()] == ["live"]  # soft-deleted: still out
+        async def listener(actor, name, reason):  # noqa: ARG001 — a bypass needs one (the security log, in the app)
+            pass
+        df.on_filter_disabled(listener)
+        try:
+            async with df.disabled(s, "soft_deleted", reason="test: the bin"):  # the admission half: its own bypass
+                assert len((await s.execute(select(SoftNote))).scalars().all()) == 2
+        finally:
+            df._disabled_listeners.remove(listener)
 
 
 async def test_disabled_needs_a_reason_tells_the_listeners_and_restores(uows, restrictive):
@@ -238,7 +270,20 @@ async def test_disabled_needs_a_reason_tells_the_listeners_and_restores(uows, re
         df._disabled_listeners.remove(listener)
 
 
-async def test_integrity_turns_every_filter_off_for_the_block_and_nests(uows, restrictive):
+async def test_disabled_with_no_listener_is_refused(uows, restrictive):
+    saved = list(df._disabled_listeners)
+    df._disabled_listeners.clear()
+    try:
+        async with uows(actor_with("pt.read")) as u:
+            with pytest.raises(RuntimeError, match="no listener"):
+                async with df.disabled(u.session, "scoped", reason="support case 12"):
+                    pass
+            assert len((await u.session.execute(select(Item))).scalars().all()) == 2  # nothing was turned off
+    finally:
+        df._disabled_listeners[:] = saved
+
+
+async def test_integrity_turns_the_scoped_filter_off_for_the_block_and_nests(uows, restrictive):
     async with uows(actor_with("pt.read")) as u:
         with df.integrity(u.session, "outer"):
             with df.integrity(u.session, "inner"):

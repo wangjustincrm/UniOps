@@ -24,16 +24,21 @@ is `MissingContext.mode`: WARN (runs unrestricted, one warning per call site, co
 
 Not covered, by design (and stated, never silent):
 - Core statements on a `__table__` (they carry no entity): an explicit allowlist (tests/platform/test_data_filter_guards.py).
-- A many-to-one lazy load answered from the identity map (e.g. `shipment.order` when the order is loaded): a child
-  follows its parent; the parent's own reads are filtered. Async code rarely lazy-loads; a test shows the behaviour.
-- Session.refresh / an expired attribute's load (`is_column_load`) and relationship loads: the criteria travel with the
-  statement that loaded the object (`propagate_to_loaders`), they are not added a second time.
+- A many-to-one lazy load answered from the identity map (e.g. `shipment.order` when the order is loaded): no statement
+  runs. Async code rarely lazy-loads; a test shows the behaviour.
+- Session.refresh / an expired attribute's load (`is_column_load`): it reloads a row the session already holds.
+
+A child record type (`parent=`) has no rule of its own: it follows its parent. Its criterion is derived — its
+`parent_key` among the parent's visible keys (`parent_key IN (SELECT key FROM parent WHERE <parent's rule>)`, up to the
+root) — so a list of children leaves out those of a hidden parent, and a relationship load (an item's units) carries it
+like any other statement. A policy that answers a rule for a child type is refused (`ScopePolicyError`, fail closed).
 
 Turning a filter off:
 - `disabled(session, name, reason=...)` — a person's bypass (an admin screen): every use is told to the
   `on_filter_disabled` listeners (the security log, written outside the caller's transaction).
 - `integrity(session, reason)` — the platform's own bookkeeping that must see every row whatever the person may see
-  (a tree's path rewrite, a "does this code exist" check): every filter off, not logged; never from api/ (a guard test).
+  (a tree's path rewrite, a "does this code exist" check): `scoped` off (soft-deleted rows stay out), not logged; never
+  from api/ (a guard test). It decides only "is there one": what a person is answered comes from rows they may see.
 """
 from __future__ import annotations
 
@@ -45,7 +50,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from sqlalchemy import event
+from sqlalchemy import event, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapper, ORMExecuteState, Session, with_loader_criteria
 from sqlalchemy.sql import Select, visitors
@@ -54,7 +59,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.platform.actors import Actor
 from app.platform.entities import Deactivatable, SoftDeletable
 from app.platform.errors import BusinessError
-from app.platform.records import record_type_of
+from app.platform.records import RecordType, parent_target, record_type_of
 
 log = logging.getLogger(__name__)
 
@@ -166,6 +171,7 @@ class DataScopeMissing(BusinessError):
 
 
 WARN, REFUSE, ALLOW = "warn", "refuse", "allow"
+SITES_EXACT, SITES_SAMPLE = 1000, 64  # WARN: call sites found for the first 1000 misses, then for one in 64
 
 
 @dataclass
@@ -182,6 +188,8 @@ class MissingContext:
         if self.mode == ALLOW:
             return
         self.count += 1
+        if self.count > SITES_EXACT and self.count % SITES_SAMPLE:
+            return  # the count is exact; past the first SITES_EXACT, one in SITES_SAMPLE is attributed (a stack walk each)
         site = _call_site()
         self.sites[site] += 1
         if self.sites[site] == 1:
@@ -224,10 +232,38 @@ class Filter:
     needs_context: bool = False   # scoped: who is asking matters
 
 
+class ScopePolicyError(TypeError):
+    """The installed policy broke a rule of the filter (a rule for a child type): fail closed."""
+
+
 def _scoped_spec(ctx: ScopeContext | None, cls: type) -> Specification | None:
     if ctx is None or ctx.grant is UNRESTRICTED:
         return None
-    return _policy.spec(ctx, record_type_of(cls).key)
+    return _type_spec(ctx, record_type_of(cls))
+
+
+def _type_spec(ctx: ScopeContext, rt: RecordType) -> Specification | None:
+    """A root's rule is the policy's; a child's is derived from its parent's (its parent_key among the visible parents'
+    keys). Its Python side admits — a row alone cannot tell; a row a filtered statement loaded passed it in SQL, and
+    `DataFilterSession.get` asks the database for a child the identity map holds."""
+    own = _policy.spec(ctx, rt.key)
+    if rt.parent is None:
+        return own
+    if own is not None:
+        raise ScopePolicyError(f"policy {_policy.name!r} has a rule for {rt.key}, a child of {rt.parent}: a child follows "
+                               "its parent and has no rule of its own")
+    parent = rt.model.__record_registry__.get(rt.parent)
+    above = _type_spec(ctx, parent)
+    if above is None:
+        return None
+    target = parent_target(rt, parent)
+    if target is None:
+        raise ScopePolicyError(f"{rt.key}: its parent_key names no key of {parent.key}")
+    key = parent.model.__mapper__.get_property_by_column(parent.model.__table__.c[target]).key
+    pm, pk = parent.model, rt.parent_key
+    return Specification(f"{rt.key} under {above.name}",
+                         lambda c: getattr(c, pk).in_(select(getattr(pm, key)).where(above.where(pm))),
+                         lambda r: True)  # noqa: ARG005
 
 
 NOT_DELETED = Specification("not_deleted", lambda c: c.deleted_at.is_(None), lambda r: r.deleted_at is None)
@@ -245,10 +281,9 @@ def _sync(session: AsyncSession | Session) -> Session:
 
 
 def _active(session: Session) -> list[Filter]:
-    if session.info.get(_INTEGRITY):
-        return []
     off = session.info.get(_OFF) or {}
-    return [f for f in FILTERS.values() if f.on and not off.get(f.name)]
+    integrity_ = bool(session.info.get(_INTEGRITY))
+    return [f for f in FILTERS.values() if f.on and not off.get(f.name) and not (integrity_ and f is SCOPED)]
 
 
 def _needed(session: Session, ctx: ScopeContext | None) -> list[Filter]:
@@ -315,8 +350,14 @@ class DataFilterSession(Session):
 
     def get(self, entity: Any, ident: Any, **kw: Any) -> Any:  # type: ignore[override]
         obj = super().get(entity, ident, **kw)
-        if obj is not None and not admitted(self, obj):
+        if obj is None or not admitted(self, obj):
             return None
+        if _derived(self, type(obj)):  # a child's rule is its parent's: a row cannot tell, a statement does
+            mapper = type(obj).__mapper__
+            pk = mapper.primary_key_from_instance(obj)
+            q = select(literal(1)).select_from(type(obj)).where(*(c == v for c, v in zip(mapper.primary_key, pk, strict=True)))
+            if self.execute(q).first() is None:
+                return None
         return obj
 
 
@@ -324,8 +365,8 @@ class DataFilterSession(Session):
 def _filter_statement(state: ORMExecuteState) -> None:
     if not (state.is_select or state.is_update or state.is_delete):
         return
-    if state.is_column_load or state.is_relationship_load:
-        return  # the criteria came with the statement that loaded the object (propagate_to_loaders)
+    if state.is_column_load:
+        return  # a refresh of a row the session holds (it was loaded through the filter)
     session = state.session
     ctx = session.info.get(CONTEXT)
     filters = _needed(session, ctx)
@@ -359,12 +400,23 @@ def _with_criteria(stmt: Any, options: list[Any]) -> Any:
     option on the outer statement is not applied when an inner select is compiled. A mapper's column_property subquery
     is not a part of the statement (it is the mapper's): a computed fact counts what is under its record — the record
     itself is filtered."""
+    def orm_select(el: Any) -> bool:
+        return el is not stmt and isinstance(el, Select) and el._propagate_attrs.get("compile_state_plugin") == "orm"
+
     def nested(el: Any) -> Any:
-        if el is not stmt and isinstance(el, Select) and el._propagate_attrs.get("compile_state_plugin") == "orm":
-            return _with_criteria(el, options)
-        return None
-    out = visitors.replacement_traverse(stmt, {}, nested)
+        return _with_criteria(el, options) if orm_select(el) else None
+    # traversed only when there is a nested select (a relationship load carries options a traversal cannot copy)
+    out = visitors.replacement_traverse(stmt, {}, nested) if any(orm_select(e) for e in visitors.iterate(stmt)) else stmt
     return out.options(*options) if hasattr(out, "options") else out
+
+
+def _derived(s: Session, cls: type) -> bool:
+    """Whether `cls` is a child record type whose criterion (its parent's) leaves rows out for this session."""
+    rt = record_type_of(cls)
+    if rt is None or rt.parent is None or SCOPED not in _active(s):
+        return False
+    ctx = s.info.get(CONTEXT)
+    return ctx is not None and _scoped_spec(ctx, cls) is not None
 
 
 def admitted(session: AsyncSession | Session, row: Any) -> bool:
@@ -382,6 +434,7 @@ def admitted(session: AsyncSession | Session, row: Any) -> bool:
         if spec is not None and not spec.admits(row):
             return False
     return True
+
 
 
 def spec_for(session: AsyncSession | Session, cls: type) -> Specification | None:
@@ -410,11 +463,14 @@ def on_filter_disabled(listener: DisabledListener) -> DisabledListener:
 @asynccontextmanager
 async def disabled(session: AsyncSession | Session, name: str, *, reason: str):
     """A person's bypass of one filter, for this session, for the block. Told to the listeners first (the security
-    log, in its own transaction: a rollback here keeps the record); a listener that fails stops the bypass."""
+    log, in its own transaction: a rollback here keeps the record); a listener that fails stops the bypass, and with no
+    listener registered the bypass is refused (fail closed)."""
     if name not in FILTERS:
         raise KeyError(name)
     if not reason or not reason.strip():
         raise ValueError("disabling a data filter needs a reason")
+    if not _disabled_listeners:
+        raise RuntimeError("no listener records a data filter's bypass (the security log): refused")
     s = _sync(session)
     ctx = s.info.get(CONTEXT)
     for listener in list(_disabled_listeners):
@@ -429,9 +485,10 @@ async def disabled(session: AsyncSession | Session, name: str, *, reason: str):
 
 @contextmanager
 def integrity(session: AsyncSession | Session, reason: str):
-    """The platform's bookkeeping that must see every row (a tree's paths, a uniqueness check): every filter off for
-    the block. Not a person's bypass, so not logged — and never used from api/ (a guard test). `reason` says why, in
-    the code."""
+    """The platform's bookkeeping that must see every row whatever the person may see (a tree's paths, a uniqueness
+    check): the `scoped` filter off for the block — soft-deleted rows stay out. Not a person's bypass, so not logged,
+    and never used from api/ (a guard test). It answers "is there one"; what the person is answered must come from rows
+    they may see. `reason` says why, in the code."""
     if not reason or not reason.strip():
         raise ValueError("integrity needs a reason")
     s = _sync(session)

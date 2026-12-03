@@ -36,6 +36,9 @@ class Tag:
         return df.POLICY
 
     def spec(self, ctx, record_type):  # noqa: ARG002
+        from app.platform.records import RECORD_TYPES
+        if RECORD_TYPES.get(record_type).parent is not None:
+            return None  # a child follows its parent (a rule of its own is refused)
         return df.Specification("tag", lambda c: literal_column("'df_tag'") == literal_column("'df_tag'"), lambda r: True)
 
 
