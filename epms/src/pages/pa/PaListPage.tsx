@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, FileText, CreditCard, Loader2, Truck, FileInput, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, type BadgeTone, Card, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -204,15 +204,20 @@ export default function PaListPage() {
             </p>
           </div>
         ) : (
-          <Table>
+          // ISS-0322: the card hid whatever did not fit, so on a narrower window
+          // Status and View were cut off with no way to reach them. Same rules as
+          // every wide list: <Table fit>, sideways scroll inside the card, View
+          // pinned on the right, long vendor names on two lines.
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
                 {COLUMNS.map(({ label, key }) => (
                   <SortTh key={key} label={label} sortKey={key} sort={sort} onSort={onSort}
                     align={key === 'payment_amount' ? 'right' : 'left'}
-                    className="px-4 py-3 text-xs font-semibold text-fg-muted whitespace-nowrap" />
+                    className="py-3 text-xs font-semibold text-fg-muted whitespace-nowrap" />
                 ))}
-                <Th />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -220,7 +225,7 @@ export default function PaListPage() {
                 <Tr
                   key={pa.id}
                   onClick={() => navigate(`/pa/${pa.id}`)}
-                  className="bg-surface hover:bg-primary-50/60 cursor-pointer transition-colors"
+                  className="group bg-surface hover:bg-primary-50/60 cursor-pointer transition-colors"
                 >
                   <Td>
                     <span className="font-mono text-xs font-semibold text-primary-700 whitespace-nowrap">{pa.pa_number}</span>
@@ -228,7 +233,7 @@ export default function PaListPage() {
                       <div className="mt-0.5 flex items-center gap-1 text-2xs font-medium text-warning-fg"><AlertTriangle aria-hidden className="h-3 w-3" />Settlement pending</div>
                     )}
                   </Td>
-                  <Td className="font-medium text-fg">{pa.vendor_name}</Td>
+                  <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{pa.vendor_name}</ClampText></Td>
                   <Td><TypeBadge type={pa.pa_type} /></Td>
                   <Td>
                     {/* A payment may settle several POs — list them all rather
@@ -263,7 +268,7 @@ export default function PaListPage() {
                     <PaStatusBadge status={pa.status} />
                     <CurrentStepHint current_step={pa.current_step} />
                   </Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link
                       to={`/pa/${pa.id}`}
                       onClick={(e) => e.stopPropagation()}
@@ -277,6 +282,7 @@ export default function PaListPage() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
 
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />

@@ -5,7 +5,7 @@ import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
   X, FileText, ChevronDown, ChevronUp, ExternalLink, Loader2, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card } from '@uniops/shell'
+import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -1400,7 +1400,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
 // Header-cell classes shared by the four list tabs. Every tab is paged by the
 // API, so sorting is server-side (epms-api crud/invoice.py INVOICE_SORTABLE)
 // and a sort change goes back to page 1.
-const TH = 'px-4 py-3 text-xs font-semibold text-fg-muted whitespace-nowrap'
+const TH = 'py-3 text-xs font-semibold text-fg-muted whitespace-nowrap'
 type InvoiceSortKey =
   | 'internal_ref' | 'vendor_name' | 'vendor_invoice_number' | 'total_amount'
   | 'invoice_date' | 'due_date' | 'uploaded_at' | 'sla' | 'status'
@@ -1451,7 +1451,9 @@ function UnmatchedTab() {
       </div>
 
       <Card className="overflow-hidden">
-        <Table>
+        {/* ISS-0322: scrolls sideways only on a narrow window; Action stays pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit>
           <THead>
             <Tr className="bg-surface-subtle">
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
@@ -1460,15 +1462,15 @@ function UnmatchedTab() {
               <SortTh label="Invoice Date" sortKey="invoice_date" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Upload Date" sortKey="uploaded_at" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="SLA" sortKey="sla" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-              <Th className={`${TH} text-left`}>Action</Th>
+              <Th pin="end" className={`${TH} text-left`}>Action</Th>
             </Tr>
           </THead>
           <TBody>
             {unmatched.map((inv, idx) => (
               <Fragment key={inv.id}>
-                <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
+                <Tr className="group bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td className="font-medium text-fg">
-                    {inv.vendor_name}
+                    <ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText>
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
                   </Td>
                   <Td>
@@ -1483,7 +1485,7 @@ function UnmatchedTab() {
                   <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
                   <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><SlaBadge uploadedAt={inv.uploaded_at} /></Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <div className="flex items-center gap-2">
                       {inv.match_route === 'freight' ? (
                         // Courier invoices are matched to shipments on their own
@@ -1574,6 +1576,7 @@ function UnmatchedTab() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
       {assigningInv && (
@@ -1621,7 +1624,8 @@ function ExceptionsTab() {
       </div>
 
       <Card className="overflow-hidden">
-        <Table>
+        <TableScroll scroll="x" bare>
+        <Table fit>
           <THead>
             <Tr className="bg-surface-subtle">
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
@@ -1631,14 +1635,14 @@ function ExceptionsTab() {
               <SortTh label="Variance" sortKey="variance" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="Variance %" sortKey="variance_pct" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-              <Th className={`${TH} text-left`}>Action</Th>
+              <Th pin="end" className={`${TH} text-left`}>Action</Th>
             </Tr>
           </THead>
           <TBody>
             {exceptions.map((inv, idx) => (
               <>
-                <Tr key={inv.id} className="bg-surface hover:bg-danger-50/30 transition-colors">
-                  <Td className="font-medium text-fg">{inv.vendor_name}</Td>
+                <Tr key={inv.id} className="group bg-surface hover:bg-danger-50/30 transition-colors">
+                  <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText></Td>
                   <Td>
                     <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
@@ -1651,10 +1655,10 @@ function ExceptionsTab() {
                   <Td className="font-mono text-xs text-fg-secondary">
                     {inv.po_total != null ? formatAmount(inv.po_total, inv.currency) : '—'}
                   </Td>
-                  <Td className={cn('px-4 py-3 font-mono text-xs font-semibold', Number(inv.variance ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                  <Td className={cn('font-mono text-xs font-semibold', Number(inv.variance ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
                     {inv.variance != null ? `${Number(inv.variance) > 0 ? '+' : ''}${formatAmount(Number(inv.variance), inv.currency)}` : '—'}
                   </Td>
-                  <Td className={cn('px-4 py-3 text-xs font-semibold', Math.abs(Number(inv.variance_pct) ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
+                  <Td className={cn('text-xs font-semibold', Math.abs(Number(inv.variance_pct) ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
                     {inv.variance_pct != null ? `${Number(inv.variance_pct) > 0 ? '+' : ''}${Number(inv.variance_pct).toFixed(1)}%` : '—'}
                   </Td>
                   <Td>
@@ -1665,7 +1669,7 @@ function ExceptionsTab() {
                       : <span className="text-fg-muted">—</span>
                     }
                   </Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-danger-50">
                     <Button variant="warning-outline" size="xs"
                       onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}
                     >
@@ -1685,6 +1689,7 @@ function ExceptionsTab() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
     </div>
@@ -1794,7 +1799,8 @@ function AllInvoicesTab() {
             <p className="text-sm text-fg-muted">No invoices found</p>
           </div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
                 <SortTh label="Ref" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
@@ -1806,19 +1812,19 @@ function AllInvoicesTab() {
                 <SortTh label="Upload Date" sortKey="uploaded_at" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-                <Th className={`${TH} text-left`} />
+                <Th pin="end" className={`${TH} text-left`} />
               </Tr>
             </THead>
             <TBody>
               {filtered.map((inv) => (
-                <Tr key={inv.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
+                <Tr key={inv.id} className="group bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td>
                     <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                   </Td>
                   <Td className="text-fg-secondary">
-                    {inv.vendor_name}
+                    <ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText>
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
                     {inv.match_route === 'direct' && <DirectRouteBadge className="ml-2" />}
                   </Td>
@@ -1838,7 +1844,7 @@ function AllInvoicesTab() {
                       : <span className="text-fg-faint">—</span>
                     }
                   </Td>
-                  <Td align="right">
+                  <Td align="right" pin="end" className="group-hover:bg-primary-50">
                     {canDelete && inv.match_route !== 'freight' && (inv.status === 'unmatched' || inv.status === 'exception') && (
                       deletingId === inv.id ? (
                         <div className="flex items-center justify-end gap-2">
@@ -1868,6 +1874,7 @@ function AllInvoicesTab() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
@@ -1895,7 +1902,7 @@ interface OaInvoiceItem {
 type OaInvoiceSortKey =
   | 'invoice_number' | 'vendor_name' | 'total_amount' | 'status'
   | 'pa_number' | 'attachment_count' | 'created_at'
-const OA_TH = 'px-4 py-3 text-left text-xs font-medium text-fg-muted'
+const OA_TH = 'py-3 whitespace-nowrap text-left text-xs font-medium text-fg-muted'
 
 function OaInvoicesTab() {
   const { token } = useAuthStore()
@@ -1941,7 +1948,8 @@ function OaInvoicesTab() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No OA invoices found.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Invoice #" sortKey="invoice_number" sort={sort} onSort={onSort} className={OA_TH} />
@@ -1957,7 +1965,7 @@ function OaInvoicesTab() {
               {data.items.map((inv, i) => (
                 <Tr key={inv.id} className={cn('border-b border-line-subtle', i === data.items.length - 1 && 'border-b-0')}>
                   <Td className="font-mono text-xs text-primary-600 whitespace-nowrap">{inv.invoice_number ?? '—'}</Td>
-                  <Td className="text-fg max-w-[180px] truncate">{inv.vendor_name ?? '—'}</Td>
+                  <Td className="text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name ?? '—'}</ClampText></Td>
                   <Td className="font-mono">{formatAmount(inv.total_amount, inv.currency)}</Td>
                   <Td>
                     <Badge size="sm" variant={OA_STATUS[inv.status]?.variant ?? 'neutral'}>
@@ -1976,6 +1984,7 @@ function OaInvoicesTab() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination

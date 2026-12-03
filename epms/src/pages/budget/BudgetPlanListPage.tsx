@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
@@ -141,7 +141,9 @@ export default function BudgetPlanListPage() {
 
       {/* Plans table */}
       <Card className="overflow-hidden">
-        <Table>
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions column stays pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit>
           <THead>
             <Tr>
               <SortTh label="Cost Center" sortKey="cost_center" sort={sort} onSort={onSort} />
@@ -151,7 +153,7 @@ export default function BudgetPlanListPage() {
               <SortTh label="Submitted" sortKey="submitted_at" sort={sort} onSort={onSort} />
               <SortTh label="Approved" sortKey="approved_at" sort={sort} onSort={onSort} />
               <SortTh label="Last Updated" sortKey="updated_at" sort={sort} onSort={onSort} />
-              <Th className="w-24"></Th>
+              <Th pin="end" className="w-24"></Th>
             </Tr>
           </THead>
           <TBody>
@@ -166,7 +168,7 @@ export default function BudgetPlanListPage() {
                 return (
                   <Tr key={p.id}
                     className={cn(
-                      'border-b border-line-subtle cursor-pointer',
+                      'group border-b border-line-subtle cursor-pointer',
                       isSuperseded ? 'bg-surface-subtle/60 text-fg-muted hover:bg-surface-sunken' : 'hover:bg-surface-subtle',
                     )}
                     onClick={() => navigate(`/budget/plans/${p.id}`)}
@@ -194,7 +196,7 @@ export default function BudgetPlanListPage() {
                     <Td>{p.submitted_at ? formatDate(p.submitted_at) : '—'}</Td>
                     <Td>{p.approved_at ? formatDate(p.approved_at) : '—'}</Td>
                     <Td className="text-fg-muted">{formatDate(p.updated_at)}</Td>
-                    <Td className="text-right">
+                    <Td pin="end" className={cn('text-right', isSuperseded && 'bg-surface-subtle group-hover:bg-surface-sunken')}>
                       <div className="flex items-center justify-end gap-3">
                         {p.status === 'draft' && canCreate && (
                           <Button variant="danger-ghost" size="icon-xs"
@@ -222,6 +224,7 @@ export default function BudgetPlanListPage() {
             )}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {confirmDlg.dialog}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Search, Plus, Filter, Copy } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
@@ -229,18 +229,20 @@ export default function PrListPage() {
         </div>
       </div>
 
+      {/* Fits the card at desktop width (ISS-0322): <Table fit>, long names on
+          two lines, View pinned on the right when a narrower window scrolls. */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
                 <Th className="w-10" />
                 {columns.map(([field, label]) => (
                   <SortTh key={field} label={label} sortKey={field} sort={sort} onSort={onSort}
                     align={field === 'amount' ? 'right' : 'left'}
-                    className="px-4 py-3 text-xs font-semibold text-fg-muted" />
+                    className="py-3 text-xs font-semibold text-fg-muted" />
                 ))}
-                <Th />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -249,7 +251,7 @@ export default function PrListPage() {
                 <Tr><Td align="center" colSpan={colCount} className="text-sm text-fg-muted">No purchase requisitions found</Td></Tr>
               )}
               {prs.map((pr) => (
-                <Tr key={pr.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
+                <Tr key={pr.id} className="group bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td>
                     <Checkbox
                      
@@ -266,9 +268,9 @@ export default function PrListPage() {
                     <p className="line-clamp-2 min-w-44 max-w-64 break-words" title={pr.title}>{pr.title}</p>
                   </Td>
                   {!isRequesterOnly && (
-                    <Td className="text-fg-secondary max-w-40 truncate" title={pr.created_by_name ?? undefined}>{pr.created_by_name ?? '—'}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.created_by_name ?? '—'}</ClampText></Td>
                   )}
-                  <Td className="text-fg-secondary max-w-40 truncate">{pr.vendor_name}</Td>
+                  <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.vendor_name}</ClampText></Td>
                   <Td className="amount text-fg">{formatAmount(pr.amount, pr.currency)}</Td>
                   <Td className="text-fg-muted whitespace-nowrap">{TYPE_LABELS[pr.type] ?? `Type ${pr.type}`}</Td>
                   <Td>
@@ -283,7 +285,7 @@ export default function PrListPage() {
                     <CurrentStepHint current_step={pr.current_step} />
                   </Td>
                   <Td className="text-fg-muted whitespace-nowrap">{formatDate(pr.submitted_at ?? '')}</Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link to={`/pr/${pr.id}`}><Button variant="ghost" size="sm">View</Button></Link>
                   </Td>
                 </Tr>

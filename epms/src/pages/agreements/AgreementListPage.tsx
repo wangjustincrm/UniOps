@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Plus, FileText } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
@@ -176,19 +176,20 @@ export default function AgreementListPage() {
 
       {/* Table */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; View stays pinned */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
-                <SortTh label="Number" sortKey="number" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Type" sortKey="agreement_type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Valid From" sortKey="valid_from" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Valid Until" sortKey="valid_to" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Consumed / NTE (pre-tax)" sortKey="consumed_amount" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <Th />
+                <SortTh label="Number" sortKey="number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Type" sortKey="agreement_type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Valid From" sortKey="valid_from" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Valid Until" sortKey="valid_to" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Consumed / NTE (pre-tax)" sortKey="consumed_amount" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -207,7 +208,7 @@ export default function AgreementListPage() {
               {agreements.map((agreement) => (
                 <Tr
                   key={agreement.id}
-                  className="bg-surface hover:bg-primary-50/60 transition-colors"
+                  className="group bg-surface hover:bg-primary-50/60 transition-colors"
                 >
                   <Td>
                     <Link to={`/agreements/${agreement.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900 whitespace-nowrap">
@@ -215,9 +216,9 @@ export default function AgreementListPage() {
                     </Link>
                   </Td>
                   <Td>
-                    <p className="font-medium text-fg">{agreement.title}</p>
+                    <ClampText className="min-w-40 max-w-72 font-medium text-fg">{agreement.title}</ClampText>
                   </Td>
-                  <Td className="text-fg-secondary">{agreement.vendor_name}</Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-36 max-w-56">{agreement.vendor_name}</ClampText></Td>
                   <Td>
                     <span className="text-xs text-fg-muted">{TYPE_LABELS[agreement.agreement_type]}</span>
                   </Td>
@@ -229,7 +230,7 @@ export default function AgreementListPage() {
                   <Td>
                     <StatusBadge status={agreement.status as DocumentStatus} />
                   </Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link to={`/agreements/${agreement.id}`}>
                       <Button variant="ghost" size="sm">View</Button>
                     </Link>

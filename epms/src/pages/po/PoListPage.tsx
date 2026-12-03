@@ -194,28 +194,31 @@ export default function PoListPage() {
       </div>
 
       {/* Table */}
+      {/* Fits the card at desktop width (ISS-0322): <Table fit>, headers and
+          the approval-step hint may wrap, View pinned on the right when a
+          narrower window scrolls. */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
-                <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="Total (CAD)" sortKey="total" sort={sort} onSort={onSort} align="right"
-                  className="px-4 py-3 text-right text-xs font-semibold text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
+                  className="py-3 text-right text-xs font-semibold text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
                 {/* Freight / customs invoices of an NC order against its Incoterms: every
                     raw-material order, a milk order once it has Incoterms; blank otherwise. */}
                 <Th
                     title="Freight & customs invoices against what the PO's Incoterms expect (NC orders; milk orders only once they have Incoterms)">
                   Fees
                 </Th>
-                <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Prepaid" sortKey="is_prepaid" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Exp. Delivery" sortKey="expected_delivery" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <Th />
+                <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Prepaid" sortKey="is_prepaid" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Exp. Delivery" sortKey="expected_delivery" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -234,7 +237,7 @@ export default function PoListPage() {
               {pos.map((po) => (
                 <Tr
                   key={po.id}
-                  className="bg-surface hover:bg-primary-50/60 transition-colors"
+                  className="group bg-surface hover:bg-primary-50/60 transition-colors"
                 >
                   <Td>
                     <Link to={`/po/${po.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900 whitespace-nowrap">
@@ -280,7 +283,7 @@ export default function PoListPage() {
                     )}
                   </Td>
                   <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.expected_delivery ?? '')}</Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link to={`/po/${po.id}`}>
                       <Button variant="ghost" size="sm">View</Button>
                     </Link>

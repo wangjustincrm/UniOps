@@ -4,7 +4,8 @@ import { Badge, createStatusBadge } from './badge'
 import { Card, cardClass } from './card'
 import { Button } from './button'
 import { ConfirmDialog, Modal } from './overlay'
-import { Table, TableScroll, TBody, Td, Th, THead, Tr } from './table'
+import { ClampText, Table, TableScroll, TBody, Td, Th, THead, Tr } from './table'
+import { SortTh } from './sortable'
 import { Select, Switch, Textarea } from './controls'
 import { Input } from './input'
 import { Amount } from './data'
@@ -101,6 +102,71 @@ describe('Table', () => {
     expect(th[1].className).toContain('text-right')
     expect(container.querySelector('tbody tr')!.className).toContain('cursor-pointer')
     expect(container.querySelectorAll('td')[1].className).toContain('tabular-nums')
+  })
+
+  it('fit (ISS-0322): tighter cells, one-line headers, actions column pinned on the right', () => {
+    const { container } = render(
+      <TableScroll scroll="x" bare>
+        <Table fit><THead><Tr><SortTh label="Vendor on Receipt" sortKey="v" sort={null} onSort={() => {}} /><Th pin="end">Actions</Th></Tr></THead>
+          <TBody><Tr onClick={() => {}}><Td><ClampText>ULINE shipping supply specialists</ClampText></Td><Td pin="end">Open</Td></Tr></TBody></Table>
+      </TableScroll>,
+    )
+    expect(container.firstElementChild!.className).toContain('overflow-x-auto')
+    const [sortTh, actionsTh] = Array.from(container.querySelectorAll('th'))
+    expect(sortTh.className).toContain('px-3')
+    expect(sortTh.className).not.toContain('px-4')
+    expect(sortTh.className).toContain('whitespace-nowrap')  // headers stay on one line
+    expect(actionsTh.className).toContain('sticky')
+    expect(actionsTh.className).toContain('right-0')
+    const [cell, pinned] = Array.from(container.querySelectorAll('td'))
+    expect(cell.className).toContain('px-3')
+    expect(pinned.className).toContain('right-0')
+    expect(pinned.className).toContain('bg-surface')
+    expect(container.querySelector('tbody tr')!.getAttribute('data-interactive')).toBe('true')
+    const clamp = cell.querySelector('span')!
+    expect(clamp.className).toContain('line-clamp-2')
+    expect(clamp.getAttribute('title')).toBe('ULINE shipping supply specialists')
+  })
+
+  it('fit (ISS-0322): the rule beside the pinned column shows only while the table is too wide', () => {
+    const RO = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe() { this.cb() } disconnect() {} } as unknown as typeof ResizeObserver
+    const sizes = { scroll: 1200, client: 800 }
+    const sw = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => sizes.scroll)
+    const cw = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => sizes.client)
+    try {
+      // jsdom has no stylesheet, so the scroll box says overflow-x: auto inline
+      const ui = (
+        <div style={{ overflowX: 'auto' }}>
+          <Table fit><THead><Tr><Th>Vendor</Th><Th pin="end">Actions</Th></Tr></THead>
+            <TBody><Tr><Td>ULINE</Td><Td pin="end">Open</Td></Tr></TBody></Table>
+        </div>
+      )
+      const wide = render(ui)
+      expect(wide.container.querySelector('table')!.getAttribute('data-overflowing')).toBe('true')
+      const th = wide.container.querySelectorAll('th')[1]
+      expect(th.className).toContain('[[data-overflowing]_&]:shadow-')   // rule only under data-overflowing
+      expect(th.className).not.toMatch(/(^| )shadow-/)
+      wide.unmount()
+      sizes.scroll = 800
+      const fits = render(ui)
+      expect(fits.container.querySelector('table')!.hasAttribute('data-overflowing')).toBe(false)
+    } finally {
+      sw.mockRestore(); cw.mockRestore(); globalThis.ResizeObserver = RO
+    }
+  })
+
+  it('without fit nothing changes: nowrap headers, usual padding, no pin', () => {
+    const { container } = render(
+      <Table><THead><Tr><SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} /><Th>Actions</Th></Tr></THead>
+        <TBody><Tr><Td>A</Td><Td>Open</Td></Tr></TBody></Table>,
+    )
+    const [sortTh, th] = Array.from(container.querySelectorAll('th'))
+    expect(sortTh.className).toContain('whitespace-nowrap')
+    expect(sortTh.className).toContain('px-4')
+    expect(th.className).not.toContain('sticky')
+    expect(container.querySelectorAll('td')[0].className).toContain('px-4')
+    expect(container.querySelector('tbody tr')!.hasAttribute('data-interactive')).toBe(false)
   })
 })
 

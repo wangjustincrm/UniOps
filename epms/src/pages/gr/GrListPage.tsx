@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, Warehouse, ClipboardList } from 'lucide-react'
-import { ChipGroup, Input, SortTh, TBody, THead, Table, Td, Tr, sortParams, type Sort, useSort, type BadgeTone, Card } from '@uniops/shell'
+import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, type Sort, useSort, type BadgeTone, Card, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -124,7 +124,10 @@ export default function GrListPage() {
             {!isLoading && <p className="text-xs text-fg-muted mt-1">Try adjusting your filters</p>}
           </div>
         ) : (
-          <Table>
+          // ISS-0322: the card hid whatever did not fit; on a narrower window the
+          // table now scrolls sideways inside it. Same rules as every wide list.
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
                 <Th label="GR Number" sortKey="number" sort={sort} onSort={onSort} />
@@ -143,6 +146,7 @@ export default function GrListPage() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
@@ -168,7 +172,7 @@ function Th({
     <SortTh
       label={label} sortKey={sortKey} sort={sort} onSort={onSort} align={align}
       className={cn(
-        'px-4 py-3 text-xs font-semibold text-fg-muted whitespace-nowrap',
+        'py-3 text-xs font-semibold text-fg-muted whitespace-nowrap',
         align === 'right' ? 'text-right' : 'text-left',
       )}
     />
@@ -190,7 +194,7 @@ function GrRow({ gr, idx }: { gr: ApiGr; idx: number }) {
           {gr.po_number}
         </Link>
       </Td>
-      <Td className="text-fg-secondary">{gr.vendor_name}</Td>
+      <Td className="text-fg-secondary"><ClampText className="min-w-36 max-w-56">{gr.vendor_name}</ClampText></Td>
       <Td>
         <Badge variant={gr.gr_type === 'physical' ? 'blue' : 'cat4'}>
           {gr.gr_type === 'physical' ? 'Physical' : 'Service'}
