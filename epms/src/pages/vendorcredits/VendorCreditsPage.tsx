@@ -6,7 +6,7 @@ import { useReviewVendorCredit, useVendorCredit, useVendorCredits } from '@/hook
 import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge } from '@uniops/shell'
+import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableScroll } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -109,18 +109,20 @@ export function VendorCreditsPage() {
       ) : rows.length === 0 ? (
         <p className="mt-6 text-sm text-fg-muted">No credits in this state.</p>
       ) : (
-        <Table className="mt-4">
+        // ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned
+        <TableScroll scroll="x" bare className="mt-4">
+        <Table fit>
           <THead>
             <Tr>
-              <SortTh label="Credit #" sortKey="credit_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Vendor Doc #" sortKey="vendor_credit_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Date" sortKey="credit_date" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Original" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="Applied" sortKey="applied_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="Remaining" sortKey="remaining_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <Th />
+              <SortTh label="Credit #" sortKey="credit_number" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Vendor Doc #" sortKey="vendor_credit_number" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Date" sortKey="credit_date" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Original" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Applied" sortKey="applied_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Remaining" sortKey="remaining_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className="py-2" />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -140,7 +142,7 @@ export function VendorCreditsPage() {
                     </Badge>
                   )}
                 </Td>
-                <Td>{c.vendor_name}</Td>
+                <Td><ClampText className="min-w-36 max-w-56">{c.vendor_name}</ClampText></Td>
                 <Td className="font-mono text-xs">{c.vendor_credit_number}</Td>
                 <Td>{formatDate(c.credit_date)}</Td>
                 <Td align="right" className="font-mono">{fmt(c.total_amount, c.currency)}</Td>
@@ -149,7 +151,7 @@ export function VendorCreditsPage() {
                     reads 0 (ISS-0189). Display only; the stored amount is kept. */}
                 <Td align="right" className="font-mono font-semibold">{fmt(c.status === 'void' ? '0' : c.remaining_amount, c.currency)}</Td>
                 <Td className="text-xs text-fg-muted">{c.po_number ?? '—'}</Td>
-                <Td align="right" onClick={(e) => e.stopPropagation()}>
+                <Td align="right" pin="end" className="whitespace-nowrap bg-canvas" onClick={(e) => e.stopPropagation()}>
                   {/* A manual credit's evidence is the attached email, so it is
                       reviewed in the drawer where that file can be opened. */}
                   {canManage && c.status === 'pending_review' && c.source === 'manual' && (
@@ -186,6 +188,7 @@ export function VendorCreditsPage() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       )}
       {total > 0 && (
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage}

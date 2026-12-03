@@ -16,7 +16,7 @@ import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import type { LinkedPoDefaults } from '@/services/pa'
 import { TH_CLS, cents, errorMessage, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 /** Payment Applications → Create Direct PA (/pa/new?source=direct[&invoice=<id>]).
  *  Pays invoices matched to no PO and no agreement (Match → Direct PA on the
  *  invoice): one or more of one vendor and currency, charged to a department
@@ -191,6 +191,8 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
             )}
           </div>
         ) : (
+          // ISS-0322: on a narrow window the invoice table scrolls sideways (Tax and Total stay reachable) instead of being cut off
+          <TableScroll scroll="x" bare>
           <Table density="compact">
             <THead>
               <Tr className="bg-surface-subtle">
@@ -236,6 +238,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 

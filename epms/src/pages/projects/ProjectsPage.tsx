@@ -10,9 +10,9 @@ import { useProjects, useCreateProject, useUpdateProject } from '@/hooks/useProj
 import type { ApiProject, CreateProjectBody, UpdateProjectBody, ProjectStatus } from '@/services/projects'
 import { useAuthStore } from '@/stores/auth.store'
 import type { UserRole } from '@/types'
-import { Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, type BadgeTone, currencyPrefix } from '@uniops/shell'
+import { Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
 
-const PROJECT_TH = 'px-4 py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+const PROJECT_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -499,8 +499,9 @@ export default function ProjectsPage() {
 
       {/* Table */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
               <Tr className="bg-surface-subtle">
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={PROJECT_TH} />
@@ -511,7 +512,7 @@ export default function ProjectsPage() {
                 <SortTh label="Start" sortKey="start_date" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="End" sortKey="end_date" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={PROJECT_TH} />
-                {canWrite && <Th className={PROJECT_TH} />}
+                {canWrite && <Th pin="end" className={PROJECT_TH} />}
               </Tr>
             </THead>
             <TBody>
@@ -532,7 +533,7 @@ export default function ProjectsPage() {
                 <Tr
                   key={project.id}
                   className={cn(
-                    'border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
                     i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
                     project.status === 'closed' && 'opacity-60'
                   )}
@@ -545,10 +546,10 @@ export default function ProjectsPage() {
                   </Td>
 
                   {/* Name */}
-                  <Td className="text-fg font-medium max-w-52">
-                    <p className="truncate">{project.name}</p>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{project.name}</ClampText>
                     {project.description && (
-                      <p className="text-xs text-fg-muted truncate">{project.description}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={project.description ?? undefined}>{project.description}</p>
                     )}
                   </Td>
 
@@ -586,7 +587,7 @@ export default function ProjectsPage() {
 
                   {/* Actions */}
                   {canWrite && (
-                    <Td>
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                       <div className="flex items-center justify-end gap-1">
                         {deleteConfirm === project.id ? (
                           <>

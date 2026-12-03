@@ -12,7 +12,7 @@ import {
 } from '@/hooks/useFreight'
 import { TH_CLS, cents, errorMessage, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 /** New PA → Freight payment (/pa/new?source=freight[&invoice=<id>]): matched
  *  courier invoices of one carrier, split over cost centres, become one draft
  *  Freight PA. Gated like the API on epms.freight.manage. */
@@ -134,6 +134,8 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
             <p className="text-xs text-fg-muted mt-1">Finalise the matching on a courier invoice first (Invoices page)</p>
           </div>
         ) : (
+          // ISS-0322: on a narrow window the invoice table scrolls sideways (Tax and Total stay reachable) instead of being cut off
+          <TableScroll scroll="x" bare>
           <Table density="compact">
             <THead>
               <Tr className="bg-surface-subtle">
@@ -171,6 +173,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
