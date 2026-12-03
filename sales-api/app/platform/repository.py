@@ -158,8 +158,8 @@ class Repository(Generic[T]):
 
     async def get(self, id: int, *, for_update: bool = False) -> T:
         q = self.base_query().where(self.model.id == id)
-        if for_update:
-            q = q.with_for_update()
+        if for_update:  # the locked row as it is now, not an object the session loaded before the lock
+            q = q.with_for_update().execution_options(populate_existing=True)
         row = (await self.session.execute(q)).scalar_one_or_none()
         # The Python side too: a row the identity map held is the one answered, whatever the statement selected.
         if row is None or not admitted(self.session, row):

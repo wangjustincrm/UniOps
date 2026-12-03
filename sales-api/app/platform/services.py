@@ -260,8 +260,8 @@ class ReadOnlyService(Service, Generic[T, R]):
 
     async def _see(self, id: int, *, for_write: bool = False) -> None:
         """Data scope for a route by id, after its own permission (so its 403 is what it was). A root record's row is
-        filtered by the session itself (data_filter.py: hidden = not found). A child's parents are not — a child is
-        seen through them — so a child record type walks them here (RecordAccess.may_see: the one 404)."""
+        filtered by the session itself (data_filter.py: hidden = not found); so is a child's, through its parent's rule. A
+        child also walks its parents here (RecordAccess.may_see: the one 404, and the record-access hook's say)."""
         rt = record_type_of(self.repo_cls.model)
         if rt is None or rt.parent is None:
             return
@@ -479,9 +479,9 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
 
     async def update(self, id: int, data: U, version: int | None = None) -> R:
         await self._authorize(self.write_permission)
-        await self._see(id, for_write=True)
         self._reason("update")
         entity = await self.repo.get(id, for_update=True)
+        await self._see(id, for_write=True)  # after the lock: the walk reads the row the lock answered
         if isinstance(entity, Versioned):
             check_version(entity, version)
         # exclude_unset: a field sent as null is cleared, an absent field is untouched.
@@ -498,9 +498,9 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
 
     async def deactivate(self, id: int) -> R:
         await self._authorize(self.write_permission)
-        await self._see(id, for_write=True)
         self._reason("deactivate")
         entity = await self.repo.get(id, for_update=True)
+        await self._see(id, for_write=True)  # after the lock: the walk reads the row the lock answered
         if not isinstance(entity, Deactivatable):
             raise TypeError(f"{type(entity).__name__} is not Deactivatable")
         entity.active = False
