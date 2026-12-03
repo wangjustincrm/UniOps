@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { PendingApprovals } from '@/components/dashboard/PendingApprovals'
+import { ReturnRejectDialog, type DashboardDecision } from '@/components/dashboard/ReturnRejectDialog'
 import { BudgetOverview } from '@/components/dashboard/BudgetOverview'
 import { useDashboard } from '@/hooks/useDashboard'
 import type { ApprovalItem } from '@/components/dashboard/PendingApprovals'
@@ -39,38 +41,61 @@ export default function ApproverDashboard() {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   }
 
+  type Decision = { id: string; action: 'approve' | 'return' | 'reject'; comment?: string }
+
   const prActionMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'return' | 'reject' }) =>
-      prService.action(id, { action }),
+    mutationFn: ({ id, action, comment }: Decision) =>
+      prService.action(id, { action, comment }),
     onSuccess: invalidateAll,
   })
 
   const poActionMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'return' | 'reject' }) =>
-      poService.action(id, { action }),
+    mutationFn: ({ id, action, comment }: Decision) =>
+      poService.action(id, { action, comment }),
     onSuccess: invalidateAll,
   })
 
   const paActionMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'return' | 'reject' }) =>
-      paService.action(id, { action }),
+    mutationFn: ({ id, action, comment }: Decision) =>
+      paService.action(id, { action, comment }),
     onSuccess: invalidateAll,
   })
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   const approvals = mapApprovals(data?.pending_approvals)
 
+  const mutationFor = (docType: ApprovalItem['docType']) =>
+    docType === 'PR' ? prActionMutation : docType === 'PO' ? poActionMutation : paActionMutation
+
+  // Return / Reject open the same dialog as the detail page, with a required
+  // reason, instead of acting on the first click (ISS-0177).
+  const [decision, setDecision] = useState<{ item: ApprovalItem; action: DashboardDecision } | null>(null)
+  const [decisionError, setDecisionError] = useState<string | null>(null)
+
   const handleAction = (id: string, action: 'approve' | 'return' | 'reject') => {
     const item = approvals.find((a) => a.id === id)
     if (!item) return
-    if (item.docType === 'PR') {
-      prActionMutation.mutate({ id, action })
-    } else if (item.docType === 'PO') {
-      poActionMutation.mutate({ id, action })
-    } else if (item.docType === 'PA') {
-      paActionMutation.mutate({ id, action })
+    if (action === 'approve') {
+      mutationFor(item.docType).mutate({ id, action })
+      return
     }
+    setDecisionError(null)
+    setDecision({ item, action })
   }
+
+  const confirmDecision = (comment: string) => {
+    if (!decision) return
+    setDecisionError(null)
+    mutationFor(decision.item.docType).mutate(
+      { id: decision.item.id, action: decision.action, comment },
+      {
+        onSuccess: () => setDecision(null),
+        onError: (e: unknown) =>
+          setDecisionError(e instanceof Error ? e.message : 'The action could not be completed.'),
+      },
+    )
+  }
+  const decisionPending = decision ? mutationFor(decision.item.docType).isPending : false
 
   return (
     <div className="flex flex-col gap-6">
@@ -119,6 +144,18 @@ export default function ApproverDashboard() {
           <BudgetOverview groups={data?.budget_overview?.groups} />
         </div>
       </div>
+
+      {decision && (
+        <ReturnRejectDialog
+          action={decision.action}
+          docType={decision.item.docType}
+          number={decision.item.number}
+          onConfirm={confirmDecision}
+          onClose={() => setDecision(null)}
+          isPending={decisionPending}
+          error={decisionError}
+        />
+      )}
     </div>
   )
 }
