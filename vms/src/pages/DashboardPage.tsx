@@ -1,6 +1,6 @@
 /** VMS home dashboard (PRD §6.5.5 / §2.5.2 VMS-AU-016). */
 import { Link } from 'react-router-dom'
-import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, cardClass, buttonVariants } from '@uniops/shell'
+import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, cardClass, buttonVariants } from '@uniops/shell'
 import {
   UserCheck, CalendarCheck, CalendarRange, AlertTriangle, ArrowRight,
   ShieldCheck, FileWarning, MoonStar, Inbox, Plus,
@@ -175,13 +175,14 @@ export default function DashboardPage() {
         </div>
 
         <ShellCard inset className="overflow-hidden">
-          <Table density="compact" className="min-w-full divide-y divide-line">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit className="min-w-full divide-y divide-line">
             <THead>
               <Tr>
-                <SortTh label="Visit" sortKey="visitor" sort={sort} onSort={onSort} className="px-4 py-2.5" />
-                <SortTh label="Planned arrival" sortKey="planned_arrival" sort={sort} onSort={onSort} className="px-4 py-2.5 hidden md:table-cell" />
-                <SortTh label="Area" sortKey="access_area" sort={sort} onSort={onSort} className="px-4 py-2.5" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-2.5" />
+                <SortTh label="Visit" sortKey="visitor" sort={sort} onSort={onSort} className="py-2.5" />
+                <SortTh label="Planned arrival" sortKey="planned_arrival" sort={sort} onSort={onSort} className="py-2.5 hidden md:table-cell" />
+                <SortTh label="Area" sortKey="access_area" sort={sort} onSort={onSort} className="py-2.5" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-2.5" />
               </Tr>
             </THead>
             <TBody className="text-sm">
@@ -199,15 +200,17 @@ export default function DashboardPage() {
                 <Tr key={v.id} className="hover:bg-primary-50/30">
                   <Td>
                     <Link to={`/${v.id}`} className="text-primary-700 hover:underline">
-                      {v.visitor
-                        ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                        : `Visit #${v.id.slice(0, 8)}`}
+                      <ClampText>
+                        {v.visitor
+                          ? `${v.visitor.first_name} ${v.visitor.last_name}`
+                          : `Visit #${v.id.slice(0, 8)}`}
+                      </ClampText>
                     </Link>
                     {v.visitor?.company_name && (
-                      <p className="text-xs text-fg-muted">{v.visitor.company_name}</p>
+                      <ClampText className="text-xs text-fg-muted">{v.visitor.company_name}</ClampText>
                     )}
                   </Td>
-                  <Td className="hidden md:table-cell text-fg-secondary">
+                  <Td className="hidden md:table-cell text-fg-secondary whitespace-nowrap">
                     {formatDateTime(v.planned_arrival)}
                   </Td>
                   <Td>
@@ -220,6 +223,7 @@ export default function DashboardPage() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
           {/* Summary widget, not a list: it shows the first 50 of today's
               visits; the full paged list lives on Today's Visits. */}
           {(todayVisits.data?.total ?? 0) > (todayVisits.data?.items.length ?? 0) && (

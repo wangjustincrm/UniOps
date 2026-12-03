@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Search, Trash2, X } from 'lucide-react'
-import { Button, SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { Button, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -156,15 +156,15 @@ export function OutlooksPanel({
         </p>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <Table density="compact" className="min-w-full">
+          <TableScroll scroll="x" bare>
+            <Table fit density="compact" className="min-w-full">
               <THead>
                 <Tr className="text-left text-2xs font-semibold text-fg-muted">
                   <SortTh label="Version" sortKey="version_no" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Anchor" sortKey="source_anchor_month" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Horizon" sortKey="horizon_months" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="px-2 py-1.5" />
-                  <Th />
+                  <Th pin="end" />
                 </Tr>
               </THead>
               <TBody>
@@ -172,10 +172,10 @@ export function OutlooksPanel({
                   <Tr key={v.id}>
                     <Td className="font-medium text-fg">{v.version_no}</Td>
                     <Td className="text-fg-secondary">{v.source_anchor_month ?? '—'}</Td>
-                    <Td className="text-fg-secondary">{v.horizon_months} mo</Td>
-                    <Td className="text-fg-muted">{formatDateTime(v.created_at)}</Td>
-                    <Td>
-                      <div className="flex items-center justify-end gap-1">
+                    <Td className="whitespace-nowrap text-fg-secondary">{v.horizon_months} mo</Td>
+                    <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(v.created_at)}</Td>
+                    <Td pin="end">
+                      <TableActions align="end" className="gap-1">
                         <Button type="button" size="sm" variant="secondary" onClick={() => onView(v)}>
                           <Eye className="h-3.5 w-3.5" /> View
                         </Button>
@@ -190,13 +190,13 @@ export function OutlooksPanel({
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
-                      </div>
+                      </TableActions>
                     </Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
 
           {/* The pager stays visible on a single page too, because it also
               says WHICH rows these are: "1–10 of 17" is the only thing that

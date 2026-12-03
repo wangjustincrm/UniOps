@@ -8,7 +8,7 @@ import { STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { Button, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card } from '@uniops/shell'
+import { Button, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 
 type TravelSortKey = 'claim_number' | 'employee_name' | 'department_name' | 'travel_destination' | 'submission_date' | 'status'
 
@@ -111,16 +111,17 @@ export default function TravelApplicationsListPage() {
             <p className="mt-1 text-sm text-fg-muted">Click "New Travel Application" to request travel authorization.</p>
           </div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Application #" sortKey="claim_number" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Applicant" sortKey="employee_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Department" sortKey="department_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Destination" sortKey="travel_destination" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Date" sortKey="submission_date" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <Th align="right">Actions</Th>
+                <SortTh label="Application #" sortKey="claim_number" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Applicant" sortKey="employee_name" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Department" sortKey="department_name" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Destination" sortKey="travel_destination" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Date" sortKey="submission_date" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <Th align="right" pin="end">Actions</Th>
               </Tr>
             </THead>
             <TBody>
@@ -130,13 +131,13 @@ export default function TravelApplicationsListPage() {
                   className={cn('border-b border-line-subtle hover:bg-surface-subtle cursor-pointer', i === data.items.length - 1 && 'border-b-0')}
                   onClick={() => navigate(`/travel/${a.id}`)}
                 >
-                  <Td className="font-mono text-xs text-primary-600 font-medium">{a.claim_number}</Td>
-                  <Td className="text-fg-secondary">{a.employee_name}</Td>
-                  <Td className="text-fg-muted">{a.department_name}</Td>
-                  <Td className="text-fg-secondary">{a.travel_destination || '—'}</Td>
-                  <Td className="text-fg-muted">{formatDate(a.submission_date)}</Td>
+                  <Td className="font-mono text-xs text-primary-600 font-medium whitespace-nowrap">{a.claim_number}</Td>
+                  <Td className="text-fg-secondary"><ClampText>{a.employee_name}</ClampText></Td>
+                  <Td className="text-fg-muted"><ClampText>{a.department_name}</ClampText></Td>
+                  <Td className="text-fg-secondary"><ClampText>{a.travel_destination || '—'}</ClampText></Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(a.submission_date)}</Td>
                   <Td><StatusBadge status={a.status} /></Td>
-                  <Td align="right">
+                  <Td align="right" pin="end">
                     {a.can_delete && (
                       <Button variant="danger-ghost" size="icon-sm" aria-label="Remove"
                         // The row itself navigates to the detail page.
@@ -152,6 +153,7 @@ export default function TravelApplicationsListPage() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination

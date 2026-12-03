@@ -12,7 +12,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Checkbox, ClampText, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDateOnly, inventoryApi, isPositiveQty, qty, type MaterialSortKey } from './inventoryApi'
@@ -49,7 +49,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
   }
 
   return (
-    <Table density="compact" className="min-w-full">
+    <Table fit density="compact" className="min-w-full">
       <THead>
         <Tr>
           <Th>PO</Th>
@@ -64,8 +64,10 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
         {lines.map((line, i) => (
           <Tr key={`${line.po_number}-${i}`}>
             <Td className="whitespace-nowrap font-mono">{line.po_number}</Td>
-            <Td className="text-fg-secondary">{line.vendor_name}</Td>
-            <Td align="right" className="font-mono text-fg-muted">
+            <Td className="text-fg-secondary">
+              <ClampText className="min-w-32">{line.vendor_name}</ClampText>
+            </Td>
+            <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">
               {qty(line.ordered)} {line.unit}
             </Td>
             <Td align="right" className="font-mono text-fg-muted">
@@ -189,17 +191,17 @@ export function MaterialsTab({
       )}
 
       <ScrollTable>
-        <Table density="compact" className="min-w-full">
+        <Table fit density="compact" className="min-w-full">
           <THead className={stickyHeadCls}>
             <Tr>
-              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="On hand" sortKey="on_hand" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="On hold" sortKey="on_hold" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Expired" sortKey="expired_qty" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Next expiry" sortKey="next_expiry" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="On order" sortKey="in_transit" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Arriving" sortKey="earliest_arrival" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
+              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="On hand" sortKey="on_hand" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="On hold" sortKey="on_hold" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Expired" sortKey="expired_qty" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Next expiry" sortKey="next_expiry" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="On order" sortKey="in_transit" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Arriving" sortKey="earliest_arrival" sort={sort} onSort={onSort} className="py-2 text-left" />
             </Tr>
           </THead>
           <TBody>
@@ -217,22 +219,25 @@ export function MaterialsTab({
               return [
                 <Tr key={row.material_code}>
                   <Td>
-                    <span className="whitespace-nowrap font-mono text-xs">{row.material_code}</span>
-                    {row.material_name && (
-                      <span className="ml-1.5 text-xs text-fg-muted">{row.material_name}</span>
-                    )}
-                    {row.base_uom && (
-                      <span className="ml-1.5 text-2xs text-fg-muted">{row.base_uom}</span>
-                    )}
+                    <ClampText className="min-w-40"
+                      title={[row.material_code, row.material_name, row.base_uom].filter(Boolean).join(' ')}>
+                      <span className="whitespace-nowrap font-mono text-xs">{row.material_code}</span>
+                      {row.material_name && (
+                        <span className="ml-1.5 text-xs text-fg-muted">{row.material_name}</span>
+                      )}
+                      {row.base_uom && (
+                        <span className="ml-1.5 text-2xs text-fg-muted">{row.base_uom}</span>
+                      )}
+                    </ClampText>
                   </Td>
-                  <Td align="right" className="font-mono">{qty(row.on_hand)}</Td>
-                  <Td align="right" className="font-mono text-success-fg">{qty(row.available)}</Td>
-                  <Td align="right" className="font-mono text-fg-muted">{qty(row.on_hold)}</Td>
-                  <Td className={cn('px-3 py-2 text-right font-mono',
+                  <Td align="right" className="whitespace-nowrap font-mono">{qty(row.on_hand)}</Td>
+                  <Td align="right" className="whitespace-nowrap font-mono text-success-fg">{qty(row.available)}</Td>
+                  <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">{qty(row.on_hold)}</Td>
+                  <Td className={cn('whitespace-nowrap py-2 text-right font-mono',
                     isPositiveQty(row.expired_qty) ? 'text-danger-fg' : 'text-fg-muted')}>
                     {qty(row.expired_qty)}
                   </Td>
-                  <Td className="text-xs">
+                  <Td className="whitespace-nowrap text-xs">
                     {row.next_expiry ? (
                       <span className={cn(
                         row.days_to_next_expiry !== null && row.days_to_next_expiry < 0 && 'text-danger-fg',

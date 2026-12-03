@@ -12,7 +12,7 @@ import { ActionModal } from '@/components/ui/ActionModal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
-import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -776,7 +776,8 @@ export default function ExpenseDetailPage() {
               <span className="text-xs text-fg-muted">Outside Canada ({claim.travel_country}) — no sales tax</span>
             )}
           </div>
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -792,13 +793,13 @@ export default function ExpenseDetailPage() {
               {claim.line_items.map((li) => (
                 <Tr key={li.id}>
                   <Td className="text-xs text-fg-muted font-mono">{li.line_number}</Td>
-                  <Td className="text-xs text-fg-secondary">
+                  <Td className="text-xs text-fg-secondary whitespace-nowrap">
                     {li.period_from
                       ? <>{formatDate(li.period_from)} –<br />{formatDate(li.period_to!)}</>
                       : formatDate(li.expense_date)}
                   </Td>
                   <Td className="text-xs text-fg">
-                    {li.description}
+                    <ClampText>{li.description}</ClampText>
                     {li.period_from && (
                       <div className="text-fg-muted">{li.period_days} days × {formatAmount(li.daily_rate ?? 0, claim.currency)}</div>
                     )}
@@ -809,14 +810,15 @@ export default function ExpenseDetailPage() {
                       <div className="text-fg-muted">Invoice {formatAmount(li.invoice_amount, claim.currency)}</div>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{li.budget_account_code} — {li.budget_account_name}</Td>
-                  <Td align="right" className="text-xs font-mono">{formatAmount(li.total_amount, claim.currency)}</Td>
-                  <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(li.tax_amount, claim.currency)}</Td>
-                  <Td align="right" className="text-xs font-mono font-medium text-primary-700">{formatAmount(li.net_amount, claim.currency)}</Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{`${li.budget_account_code} — ${li.budget_account_name}`}</ClampText></Td>
+                  <Td align="right" className="text-xs font-mono whitespace-nowrap">{formatAmount(li.total_amount, claim.currency)}</Td>
+                  <Td align="right" className="text-xs font-mono text-fg-muted whitespace-nowrap">{formatAmount(li.tax_amount, claim.currency)}</Td>
+                  <Td align="right" className="text-xs font-mono font-medium text-primary-700 whitespace-nowrap">{formatAmount(li.net_amount, claim.currency)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         </Card>
       )}
 
@@ -826,7 +828,8 @@ export default function ExpenseDetailPage() {
           <div className="border-b border-line-subtle px-5 py-3">
             <h2 className="text-sm font-semibold text-fg-secondary">Trip Log</h2>
           </div>
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -842,19 +845,22 @@ export default function ExpenseDetailPage() {
               {claim.trip_items.map((ti) => (
                 <Tr key={ti.id}>
                   <Td className="text-xs text-fg-muted font-mono">{ti.trip_number}</Td>
-                  <Td className="text-xs text-fg-secondary">{formatDate(ti.trip_date)}</Td>
+                  <Td className="text-xs text-fg-secondary whitespace-nowrap">{formatDate(ti.trip_date)}</Td>
                   <Td className="text-xs text-fg">
-                    {ti.from_location} → {ti.to_location}
-                    {ti.is_round_trip && <Badge size="sm" className="ml-1.5">Round trip</Badge>}
+                    <ClampText title={`${ti.from_location} → ${ti.to_location}`}>
+                      {ti.from_location} → {ti.to_location}
+                      {ti.is_round_trip && <Badge size="sm" className="ml-1.5">Round trip</Badge>}
+                    </ClampText>
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{ti.purpose}</Td>
-                  <Td align="right" className="text-xs font-mono">{Number(ti.distance_km).toFixed(1)}{ti.is_round_trip ? ' ×2' : ''}</Td>
-                  <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(Number(ti.rate_per_km), claim.currency, { decimals: 4 })}</Td>
-                  <Td align="right" className="text-xs font-mono font-medium text-primary-700">{formatAmount(ti.amount, claim.currency)}</Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{ti.purpose}</ClampText></Td>
+                  <Td align="right" className="text-xs font-mono whitespace-nowrap">{Number(ti.distance_km).toFixed(1)}{ti.is_round_trip ? ' ×2' : ''}</Td>
+                  <Td align="right" className="text-xs font-mono text-fg-muted whitespace-nowrap">{formatAmount(Number(ti.rate_per_km), claim.currency, { decimals: 4 })}</Td>
+                  <Td align="right" className="text-xs font-mono font-medium text-primary-700 whitespace-nowrap">{formatAmount(ti.amount, claim.currency)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         </Card>
       )}
 

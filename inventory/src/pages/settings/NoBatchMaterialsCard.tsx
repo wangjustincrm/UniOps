@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { formatDate } from '@/lib/utils'
 import type { useToasts } from '@/hooks/useToasts'
@@ -122,7 +122,7 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
   const { rows, sort, onSort } = useSortableRows(q.data, {
     code: (m) => m.material_code, since: (m) => m.since_date, note: (m) => m.note,
   })
-  const th = 'px-3 py-2 font-medium'
+  const th = 'py-2 font-medium'
 
   return (
     <Card>
@@ -151,25 +151,25 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
         {q.isError && <p className="text-sm text-danger-fg">Could not load the list: {(q.error as Error).message}</p>}
         {q.data && items.length === 0 && <p className="text-sm text-fg-muted">No materials on the list.</p>}
         {items.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table fit density="compact">
               <THead>
                 <Tr className="text-left text-xs text-fg-muted">
                   <SortTh label="Material code" sortKey="code" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Since" sortKey="since" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Note" sortKey="note" sort={sort} onSort={onSort} className={th} />
-                  {canAdmin && <Th />}
+                  {canAdmin && <Th pin="end" />}
                 </Tr>
               </THead>
               <TBody>
                 {rows.map((m) => (
                   <Tr key={m.material_code}>
-                    <Td className="font-mono text-xs">{m.material_code}</Td>
-                    <Td className="tabular-nums">{formatDate(m.since_date)}</Td>
-                    <Td className="text-fg-secondary">{m.note || '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{m.material_code}</Td>
+                    <Td className="whitespace-nowrap tabular-nums">{formatDate(m.since_date)}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{m.note || '—'}</ClampText></Td>
                     {canAdmin && (
-                      <Td>
-                        <div className="flex justify-end gap-1">
+                      <Td pin="end">
+                        <TableActions align="end" className="gap-1">
                           <Button
                             size="icon-sm" variant="ghost" aria-label={`Edit ${m.material_code}`}
                             onClick={() => setForm({ editing: m.material_code, code: m.material_code, since: m.since_date, note: m.note ?? '' })}
@@ -183,14 +183,14 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
-                        </div>
+                        </TableActions>
                       </Td>
                     )}
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </CardContent>
       {deleting && (

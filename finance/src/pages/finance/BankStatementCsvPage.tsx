@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, Landmark, Link2, Loader2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -269,8 +269,8 @@ export default function BankStatementCsvPage() {
             </div>
 
             {/* transactions */}
-            <div className="overflow-hidden rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead>
                   <Tr>
                     <SortTh label="Date" sortKey="date" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-28" />
@@ -278,7 +278,7 @@ export default function BankStatementCsvPage() {
                     <SortTh label="Reference" sortKey="reference" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-40" />
                     <SortTh label="Amount" sortKey="amount" sort={txnSort.sort} onSort={txnSort.onSort} align="right" className="px-3 py-2 w-36" />
                     <SortTh label="Status" sortKey="status" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-24" />
-                    <Th className="w-44" />
+                    <Th pin="end" className="w-44" />
                   </Tr>
                 </THead>
                 <TBody>
@@ -294,16 +294,16 @@ export default function BankStatementCsvPage() {
                     const amt = Number(t.amount)
                     return (
                       <Tr key={t.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                        <Td className="font-mono text-xs text-fg-secondary">{formatDate(t.txn_date)}</Td>
-                        <Td>{t.description}</Td>
-                        <Td className="text-xs text-fg-muted">{t.reference || '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(t.txn_date)}</Td>
+                        <Td><ClampText className="min-w-40">{t.description}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-muted">{t.reference || '—'}</Td>
                         <Td className={cn('px-3 py-2 text-right font-mono', amt < 0 ? 'text-danger-fg' : 'text-success-fg')}>
                           {fmtMoney(t.amount, t.currency)}
                         </Td>
                         <Td><StatusPill status={t.status} /></Td>
-                        <Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex justify-end gap-1.5">
+                            <TableActions align="end" className="gap-1.5">
                               {t.status === 'matched' ? (
                                 <Button aria-label="Unmatch" variant="subtle" size="icon-xs" onClick={() => unmatch.mutate(t.id)} title="Unmatch"
                                        >
@@ -325,7 +325,7 @@ export default function BankStatementCsvPage() {
                                     <Ban className="h-4 w-4" /></Button>
                                 </>
                               )}
-                            </div>
+                            </TableActions>
                           )}
                         </Td>
                       </Tr>
@@ -333,7 +333,7 @@ export default function BankStatementCsvPage() {
                   })}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
 
             {/* discrepancy: payments not seen on the bank */}
             {recon && recon.unreconciled_payments.length > 0 && (
@@ -341,8 +341,8 @@ export default function BankStatementCsvPage() {
                 <h3 className="mb-2 text-sm font-semibold text-fg-secondary">
                   Payments not yet seen on any statement ({recon.unreconciled_payments.length})
                 </h3>
-                <div className="overflow-hidden rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead>
                       <Tr>
                         <SortTh label="Date" sortKey="date" sort={unrecSort.sort} onSort={unrecSort.onSort} className="px-3 py-2 w-28" />
@@ -353,14 +353,14 @@ export default function BankStatementCsvPage() {
                     <TBody>
                       {unrecSort.rows.map((p) => (
                         <Tr key={p.payment_record_id}>
-                          <Td className="font-mono text-xs text-fg-secondary">{formatDate(p.payment_date)}</Td>
-                          <Td>{p.doc_number || p.payment_record_id.slice(0, 8)}</Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(p.payment_date)}</Td>
+                          <Td className="whitespace-nowrap">{p.doc_number || p.payment_record_id.slice(0, 8)}</Td>
                           <Td align="right" className="font-mono">{fmtMoney(p.amount, p.currency)}</Td>
                         </Tr>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </div>
             )}
           </>
@@ -619,20 +619,20 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
           No unreconciled {txn.currency} payments to match. Use Exclude if this is a fee or internal transfer.
         </p>
       ) : (
-        <div className="max-h-80 overflow-y-auto rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll bare maxHeight="max-h-80" className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <TBody>
               {sorted.map((c) => {
                 const exact = Math.abs(Number(c.amount) - target) < 0.005
                 return (
                   <Tr key={c.payment_record_id} className="first:border-t-0">
-                    <Td className="font-mono text-xs text-fg-muted">{formatDate(c.payment_date)}</Td>
-                    <Td>{c.doc_number || c.payment_record_id.slice(0, 8)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(c.payment_date)}</Td>
+                    <Td className="whitespace-nowrap">{c.doc_number || c.payment_record_id.slice(0, 8)}</Td>
                     <Td align="right" className="font-mono">
                       {fmtMoney(c.amount, c.currency)}
                       {exact && <Badge variant="success" className="ml-2">exact</Badge>}
                     </Td>
-                    <Td align="right">
+                    <Td align="right" pin="end">
                       <Button variant="secondary" size="md" onClick={() => match(c.payment_record_id)} disabled={!!busy}
                               className={cn('ml-auto')}>
                         {busy === c.payment_record_id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
@@ -644,7 +644,7 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
               })}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
       <p className="mt-3 text-xs text-fg-muted">
         Amount mismatches are allowed (bank fees etc.) — the actor is recorded on the match.

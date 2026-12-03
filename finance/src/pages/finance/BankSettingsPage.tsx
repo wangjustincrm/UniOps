@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CreditCard, Landmark, Loader2, Pencil, Plus } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -105,8 +105,8 @@ export default function BankSettingsPage() {
           )}
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-3 py-2" />
@@ -117,7 +117,7 @@ export default function BankSettingsPage() {
                 <SortTh label="GL Account" sortKey="gl" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
                 <SortTh label="NC bank account" sortKey="nc" sort={sort} onSort={onSort} className="px-3 py-2 w-44" />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-20" />
-                <Th className="w-16" />
+                <Th pin="end" className="w-16" />
               </Tr>
             </THead>
             <TBody>
@@ -130,13 +130,13 @@ export default function BankSettingsPage() {
               )}
               {rows.map((a, i) => (
                 <Tr key={a.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40', !a.is_active && 'opacity-50')}>
-                  <Td className="font-medium text-fg">{a.name}</Td>
-                  <Td className="text-fg-secondary">{a.bank_name}</Td>
+                  <Td className="font-medium text-fg"><ClampText className="min-w-40">{a.name}</ClampText></Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-32">{a.bank_name}</ClampText></Td>
                   <Td><KindBadge kind={a.kind} /></Td>
-                  <Td className="font-mono text-xs text-fg-muted">{a.account_masked ? `…${a.account_masked}` : '—'}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{a.account_masked ? `…${a.account_masked}` : '—'}</Td>
                   <Td className="text-xs text-fg-muted">{a.currency}</Td>
-                  <Td className="font-mono text-xs">{a.ledger_account_code || <span className="text-warning-fg">unmapped</span>}</Td>
-                  <Td className="font-mono text-xs">
+                  <Td className="whitespace-nowrap font-mono text-xs">{a.ledger_account_code || <span className="text-warning-fg">unmapped</span>}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">
                     {a.nc_bank_account_code
                       ? a.nc_bank_account_code
                       : <span className="text-warning-fg" title="Without this the account has no ledger side to reconcile against">not linked</span>}
@@ -146,7 +146,7 @@ export default function BankSettingsPage() {
                       {a.is_active ? 'active' : 'inactive'}
                     </Badge>
                   </Td>
-                  <Td align="right">
+                  <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                     {canManage && (
                       <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => setEditing(a)}>
                         <Pencil className="h-4 w-4" />
@@ -157,7 +157,7 @@ export default function BankSettingsPage() {
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
         <p className="mt-2 text-xs text-fg-muted">
           Credit cards map to a liability GL account (e.g. 2050 Credit Card Payable); bank accounts map to a cash asset (e.g. 1010).
         </p>

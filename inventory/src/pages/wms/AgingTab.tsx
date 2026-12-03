@@ -14,7 +14,7 @@
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ChevronLeft, ChevronRight, Info } from 'lucide-react'
-import { Button, ChoiceCard, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort } from '@uniops/shell'
+import { Button, ChoiceCard, ClampText, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
@@ -175,17 +175,17 @@ export function AgingTab({
       )}
 
       <ScrollTable>
-        <Table density="compact" className="min-w-full">
+        <Table fit density="compact" className="min-w-full">
           <THead className={stickyHeadCls}>
             <Tr>
-              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Lots" sortKey="lots" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Produced" sortKey="production_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Expiry" sortKey="expiry_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Days" sortKey="days_to_expiry" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Quality" sortKey="quality_status" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
+              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Lots" sortKey="lots" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Produced" sortKey="production_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Expiry" sortKey="expiry_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Days" sortKey="days_to_expiry" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Quality" sortKey="quality_status" sort={sort} onSort={onSort} className="py-2 text-left" />
             </Tr>
           </THead>
           <TBody>
@@ -203,17 +203,20 @@ export function AgingTab({
                
               >
                 <Td>
-                  <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
-                  {lot.material_name && (
-                    <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={lot.material_name ? `${lot.material_code} ${lot.material_name}` : lot.material_code}>
+                    <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
+                    {lot.material_name && (
+                      <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
+                    )}
+                  </ClampText>
                 </Td>
                 <Td className="font-mono text-xs">
                   {lot.supplier_batch ?? (
                     <span className="font-sans text-fg-muted">no supplier batch</span>
                   )}
                 </Td>
-                <Td align="right" className="font-mono">
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {qty(lot.qty)}
                   {lot.base_uom && (
                     <span className="ml-1 font-sans text-xs text-fg-muted">{lot.base_uom}</span>
@@ -233,7 +236,7 @@ export function AgingTab({
                   )}
                 </Td>
                 <Td className={cn(
-                  'px-3 py-2 text-right font-mono text-xs',
+                  'py-2 text-right font-mono text-xs',
                   lot.days_to_expiry !== null && lot.days_to_expiry < 0 && 'text-danger-fg',
                   lot.days_to_expiry !== null && lot.days_to_expiry >= 0 && lot.days_to_expiry < 30
                     && 'text-warning-fg',

@@ -5,7 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, Td, Th, Tr, Button, Card } from '@uniops/shell'
+import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, isNegative } from '@/lib/number'
 import { ncApi, type LedgerAccountRow, type LedgerRow, type LedgerSort } from './ncApi'
@@ -16,7 +16,8 @@ import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
 const PAGE_SIZE = 50
 const LINES_PAGE_SIZE = 100
 
-const num = (v: string | null) => cn('px-3 py-2 text-right font-mono text-xs tabular-nums', isNegative(v) && 'text-danger-fg')
+// ISS-0322: no own px — the fit table's cell padding applies
+const num = (v: string | null) => cn('whitespace-nowrap py-2 text-right font-mono text-xs tabular-nums', isNegative(v) && 'text-danger-fg')
 
 function AccountsTable({ accounts, impairment, showAmt }: {
   accounts: LedgerAccountRow[]
@@ -26,7 +27,7 @@ function AccountsTable({ accounts, impairment, showAmt }: {
   const cols = showAmt ? 4 : 3
   return (
     <div className={cn(tableWrapCls, 'sm:max-w-3xl')}>
-      <Table density="compact" className="min-w-full">
+      <Table fit density="compact" className="min-w-full">
         <THead className={thCls}>
           <Tr>
             <Th>Account</Th>
@@ -39,8 +40,8 @@ function AccountsTable({ accounts, impairment, showAmt }: {
           {accounts.length === 0 && <EmptyRow cols={cols}>No inventory account balances on this date.</EmptyRow>}
           {accounts.map((a) => (
             <Tr key={a.account_code}>
-              <Td className="font-mono text-xs">{a.account_code}</Td>
-              <Td className="text-xs text-fg-secondary">{a.account_name ?? '—'}</Td>
+              <Td className="whitespace-nowrap font-mono text-xs">{a.account_code}</Td>
+              <Td className="text-xs text-fg-secondary"><ClampText>{a.account_name ?? '—'}</ClampText></Td>
               <Td className={num(a.qty)}>{formatQty(a.qty)}</Td>
               {showAmt && <Td className={num(a.amount)}>{formatMoney(a.amount)}</Td>}
             </Tr>
@@ -82,8 +83,9 @@ function VoucherLines({ row, date, includeUnposted }: { row: LedgerRow; date: st
   if (q.isError) return <ErrorBox error={q.error} fallback="Could not load the voucher lines." />
   return (
     <div className="flex flex-col gap-1.5">
-      <Card inset className="max-h-96 overflow-auto">
-        <Table density="compact" className="min-w-full">
+      <Card inset>
+        <TableScroll bare maxHeight="max-h-96">
+        <Table fit density="compact" className="min-w-full">
           <THead className={cn(thCls, 'sticky top-0')}>
             <Tr>
               <Th>Year-Period</Th>
@@ -101,8 +103,8 @@ function VoucherLines({ row, date, includeUnposted }: { row: LedgerRow; date: st
             {q.data && q.data.items.length === 0 && <EmptyRow cols={cols}>No voucher lines up to this date.</EmptyRow>}
             {q.data?.items.map((l, i) => (
               <Tr key={i}>
-                <Td className="font-mono">{l.year}-{l.period}</Td>
-                <Td className="font-mono">{l.voucher_num ?? '—'}</Td>
+                <Td className="whitespace-nowrap font-mono">{l.year}-{l.period}</Td>
+                <Td className="whitespace-nowrap font-mono">{l.voucher_num ?? '—'}</Td>
                 <Td className="whitespace-nowrap" title={l.prepared ?? undefined}>
                   {l.prepared ? formatDate(l.prepared.slice(0, 10)) : '—'}
                 </Td>
@@ -112,13 +114,14 @@ function VoucherLines({ row, date, includeUnposted }: { row: LedgerRow; date: st
                     : <span className="text-warning-fg" aria-label="Not posted" title="Not posted yet">—</span>}
                 </Td>
                 <Td className="font-mono">{l.source ?? '—'}</Td>
-                <Td className="max-w-md text-fg-secondary">{l.explanation ?? '—'}</Td>
+                <Td className="max-w-md text-fg-secondary"><ClampText className="min-w-40">{l.explanation ?? '—'}</ClampText></Td>
                 <Td className={num(l.qty)}>{formatQty(l.qty)}</Td>
                 {showAmt && <Td className={num(l.amount)}>{formatMoney(l.amount)}</Td>}
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
       {q.data && q.data.total > LINES_PAGE_SIZE && (
         <Pager page={page} pageSize={LINES_PAGE_SIZE} total={q.data.total} busy={q.isFetching} onPage={setPage} />
@@ -178,7 +181,7 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
 
       {q.isLoading && (
         <div className={cn(tableWrapCls, 'sm:max-w-3xl')}>
-          <Table className="min-w-full"><TBody><LoadingRows cols={3} rows={3} /></TBody></Table>
+          <Table fit className="min-w-full"><TBody><LoadingRows cols={3} rows={3} /></TBody></Table>
         </div>
       )}
       {data && <AccountsTable accounts={data.accounts} impairment={data.impairment} showAmt={showAmt} />}
@@ -188,14 +191,14 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
 
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
-          <Table density="compact" className="min-w-full">
+          <Table fit density="compact" className="min-w-full">
             <THead className={stickyHeadCls}>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
-                <SortTh label="Account" sortKey="account" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-                <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-                <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-                {showAmt && <SortTh label="Amount" sortKey="amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />}
+                <SortTh label="Account" sortKey="account" sort={sort} onSort={onSort} className="py-2 text-left" />
+                <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+                <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="py-2" />
+                {showAmt && <SortTh label="Amount" sortKey="amount" sort={sort} onSort={onSort} align="right" className="py-2" />}
               </Tr>
             </THead>
             <TBody>
@@ -222,15 +225,19 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
                       )}
                     </Td>
                     <Td>
-                      <span className="font-mono text-xs">{r.account_code}</span>
-                      {r.account_name && <span className="ml-1.5 text-xs text-fg-muted">{r.account_name}</span>}
+                      <ClampText className="min-w-32"
+                        title={r.account_name ? `${r.account_code} ${r.account_name}` : r.account_code}>
+                        <span className="whitespace-nowrap font-mono text-xs">{r.account_code}</span>
+                        {r.account_name && <span className="ml-1.5 text-xs text-fg-muted">{r.account_name}</span>}
+                      </ClampText>
                     </Td>
                     <Td>
                       {r.material_code ? (
-                        <>
-                          <span className="font-mono text-xs">{r.material_code}</span>
+                        <ClampText className="min-w-40"
+                          title={r.material_name ? `${r.material_code} ${r.material_name}` : r.material_code}>
+                          <span className="whitespace-nowrap font-mono text-xs">{r.material_code}</span>
                           {r.material_name && <span className="ml-1.5 text-xs text-fg-muted">{r.material_name}</span>}
-                        </>
+                        </ClampText>
                       ) : (
                         <span className="text-xs italic text-fg-muted">
                           {r.material_name != null ? '(no material)' : '(material not in NC mirror)'}

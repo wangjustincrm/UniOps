@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, XCircle } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SortTh, sortParams, useSort, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, displayTimeZone } from '@/lib/utils'
 import { formatDateTimeToronto, formatDuration, formatNumber, relativeAge } from '@/lib/time'
@@ -73,8 +73,8 @@ function CountsTable({ status, name }: { status: NcSyncStatus; name: string }) {
   ])).sort()
   if (tables.length === 0) return null
   return (
-    <div className="overflow-x-auto">
-      <Table density="compact">
+    <TableScroll scroll="x" bare>
+      <Table fit density="compact">
         <THead>
           <Tr className="text-left text-xs text-fg-muted">
             <Th className="pr-4">Mirror table</Th>
@@ -99,7 +99,7 @@ function CountsTable({ status, name }: { status: NcSyncStatus; name: string }) {
           })}
         </TBody>
       </Table>
-    </div>
+    </TableScroll>
   )
 }
 
@@ -114,7 +114,7 @@ function diffOf(mirror: string | null, nc: string | null): string {
   return d == null ? '—' : formatNumber(d, 4)
 }
 
-const issueTh = 'px-3 py-2 font-medium'
+const issueTh = 'py-2 font-medium'
 
 const ISSUES_PAGE_SIZE = 50
 
@@ -150,8 +150,8 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
       <p className="text-xs text-fg-muted">
         By check: {byCheck.map(([k, n]) => `${tieoutCheckLabel(k)} ${n}`).join(' · ')}
       </p>
-      <div className={cn('max-h-96 overflow-auto rounded-lg border border-line', q.isFetching && 'opacity-70')}>
-        <Table density="compact">
+      <TableScroll bare maxHeight="max-h-96" className={cn('rounded-lg border border-line', q.isFetching && 'opacity-70')}>
+        <Table fit density="compact">
           <THead className="sticky top-0">
             <Tr className="text-left text-xs text-fg-muted">
               <SortTh label="Check" sortKey="check" sort={sort} onSort={onSort} className={issueTh} />
@@ -167,15 +167,20 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
               <Tr key={`${i.check}|${i.measure}|${i.key}`}>
                 <Td className="text-xs" title={i.check}>{tieoutCheckLabel(i.check)}</Td>
                 <Td>{i.measure}</Td>
-                <Td title={i.key}>{i.label || i.key}</Td>
-                <Td align="right" className="tabular-nums">{formatNumber(i.mirror_value, 4)}</Td>
-                <Td align="right" className="tabular-nums">{formatNumber(i.nc_value, 4)}</Td>
-                <Td align="right" className="tabular-nums text-danger-fg">{diffOf(i.mirror_value, i.nc_value)}</Td>
+                <Td title={i.key}>
+                  <ClampText className="min-w-40"
+                    title={i.label && i.label !== i.key ? `${i.label} — ${i.key}` : i.key}>
+                    {i.label || i.key}
+                  </ClampText>
+                </Td>
+                <Td align="right" className="whitespace-nowrap tabular-nums">{formatNumber(i.mirror_value, 4)}</Td>
+                <Td align="right" className="whitespace-nowrap tabular-nums">{formatNumber(i.nc_value, 4)}</Td>
+                <Td align="right" className="whitespace-nowrap tabular-nums text-danger-fg">{diffOf(i.mirror_value, i.nc_value)}</Td>
               </Tr>
             ))}
           </TBody>
         </Table>
-      </div>
+      </TableScroll>
       <Pager page={page} pageSize={ISSUES_PAGE_SIZE} total={data.total} busy={q.isFetching} onPage={setPage} />
     </div>
   )

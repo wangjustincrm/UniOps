@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Loader2, UserCheck, Users } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
 import { formatDateTime, timeAgo } from '@/lib/utils'
@@ -82,13 +82,14 @@ export default function ActiveVisitsPage() {
       )}
 
       <Card inset className="mt-6 overflow-hidden">
-        <Table density="compact" className="min-w-full divide-y divide-line">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit className="min-w-full divide-y divide-line">
           <THead>
             <Tr>
-              <SortTh label="Visit" sortKey="visit" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5" />
-              <SortTh label="Area" sortKey="area" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5" />
-              <SortTh label="Checked In" sortKey="checked_in" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5 hidden md:table-cell" />
-              <SortTh label="Duration" sortKey="duration" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5" />
+              <SortTh label="Visit" sortKey="visit" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5" />
+              <SortTh label="Area" sortKey="area" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5" />
+              <SortTh label="Checked In" sortKey="checked_in" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5 hidden md:table-cell" />
+              <SortTh label="Duration" sortKey="duration" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5" />
             </Tr>
           </THead>
           <TBody className="text-sm">
@@ -107,29 +108,32 @@ export default function ActiveVisitsPage() {
                 <Td>
                   <span className="inline-flex items-center gap-1.5">
                     <Link to={`/${v.id}`} className="text-primary-700 hover:underline">
-                      {v.visitor
-                        ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                        : `Visit #${v.id.slice(0, 8)}`}
+                      <ClampText>
+                        {v.visitor
+                          ? `${v.visitor.first_name} ${v.visitor.last_name}`
+                          : `Visit #${v.id.slice(0, 8)}`}
+                      </ClampText>
                     </Link>
                     {isVisitOverdue(v) && <OverdueBadge />}
                   </span>
                   {v.visitor?.company_name && (
-                    <p className="text-xs text-fg-muted">{v.visitor.company_name}</p>
+                    <ClampText className="text-xs text-fg-muted">{v.visitor.company_name}</ClampText>
                   )}
                 </Td>
                 <Td>
                   <AccessAreaBadge area={v.access_area} />
                 </Td>
-                <Td className="hidden md:table-cell text-fg-secondary">
+                <Td className="hidden md:table-cell text-fg-secondary whitespace-nowrap">
                   {formatDateTime(v.actual_arrival)}
                 </Td>
-                <Td className="text-fg-secondary">
+                <Td className="text-fg-secondary whitespace-nowrap">
                   {timeAgo(v.actual_arrival)}
                 </Td>
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
     </div>
   )

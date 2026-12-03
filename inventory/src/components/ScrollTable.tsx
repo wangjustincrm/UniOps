@@ -9,7 +9,10 @@
 //
 // Usage:
 //   <ScrollTable>
-//     <table className="min-w-full text-sm">
+//     <Table fit density="compact" className="min-w-full">
+//
+// The box is also the sideways scroller, inside its own card, which is what a
+// fit table (ISS-0322) needs on a narrow window — so no TableScroll inside it.
 //       <THead className={stickyHeadCls}>…</THead>
 //       …
 //   </ScrollTable>

@@ -11,7 +11,7 @@
  */
 import { useState } from 'react'
 import { Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import {
   useCreateZone, useDeleteZone, useUpdateZone, useUserDirectory, useZones,
   type UserBrief, type Zone,
@@ -50,8 +50,9 @@ export default function ZonesPage() {
         </p>
       )}
 
-      <Card inset className="mt-4 overflow-x-auto">
-        <Table density="compact">
+      <Card inset className="mt-4 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit>
           <THead>
             <Tr>
               <Th>Zone</Th>
@@ -62,7 +63,7 @@ export default function ZonesPage() {
               {/* Fixed width + start-aligned buttons: Edit and Retire / Reactivate sit at
                   the same place on every row whether or not the row also has a Delete
                   button (ISS-0306 point 10). */}
-              <Th className="w-44"><span className="sr-only">Actions</span></Th>
+              <Th pin="end" className="w-44"><span className="sr-only">Actions</span></Th>
             </Tr>
           </THead>
           <TBody>
@@ -72,7 +73,7 @@ export default function ZonesPage() {
             {zones?.map((z) => (
               <Tr key={z.id} className={`border-t border-line-subtle ${z.is_active ? '' : 'text-fg-muted'}`}>
                 <Td>
-                  <p className="font-medium">{z.name}</p>
+                  <ClampText className="font-medium">{z.name}</ClampText>
                   <p className="font-mono text-2xs text-fg-muted">{z.code}</p>
                 </Td>
                 <Td>{z.gmp_grade ? 'Yes' : '—'}</Td>
@@ -95,8 +96,8 @@ export default function ZonesPage() {
                 </Td>
                 <Td className="text-fg-secondary">{z.visit_count}</Td>
                 <Td>{z.is_active ? 'Active' : 'Retired'}</Td>
-                <Td className="w-44">
-                  <div className="flex items-center gap-1 whitespace-nowrap">
+                <Td pin="end" className="w-44">
+                  <TableActions className="gap-1 whitespace-nowrap">
                     <Button variant="subtle" size="icon-xs" onClick={() => setEditing(z)} disabled={busy} title="Edit" aria-label="Edit"
                      >
                       <Pencil className="h-3.5 w-3.5" />
@@ -116,12 +117,13 @@ export default function ZonesPage() {
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     )}
-                  </div>
+                  </TableActions>
                 </Td>
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {editing && (

@@ -336,33 +336,33 @@ export default function ReconciliationPage() {
 
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
-          <Table density="compact" className="min-w-full">
+          <Table fit density="compact" className="min-w-full">
             <THead className={stickyHeadCls}>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
-                <SortTh label="Material" sortKey="material" sort={shownSort} onSort={onColumnSort} className="px-3 py-2 text-left" />
-                <SortTh label="WMS" sortKey="wms" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                <SortTh label="Material" sortKey="material" sort={shownSort} onSort={onColumnSort} className="py-2 text-left" />
+                <SortTh label="WMS" sortKey="wms" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 <SortTh label="NC stock in WMS wh." title="NC stock in the warehouses WMS manages — click to sort"
-                  sortKey="ic_wms_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  sortKey="ic_wms_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 <SortTh label="NC stock elsewhere" title="NC stock in external and production line-side warehouses — click to sort"
-                  sortKey="ic_elsewhere" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  sortKey="ic_elsewhere" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 <SortTh label="NC total" title="All NC warehouses, including transient — click to sort"
-                  sortKey="ic_total" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="IA qty" sortKey="ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="GL qty" sortKey="gl_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  sortKey="ic_total" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="IA qty" sortKey="ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="GL qty" sortKey="gl_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 {/* Difference headers sort by the UNEXPLAINED remainder,
                     largest first on the first click (PRD INV-056). */}
-                <SortTh label="IC−WMS" title="Sort by unexplained IC−WMS" sortKey="ic_wms" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="IA−IC" title="Sort by unexplained IA−IC" sortKey="ia_ic" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="GL−IA qty" title="Sort by unexplained GL−IA quantity" sortKey="gl_ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                {showAmt && <SortTh label="IA amount" sortKey="ia_amount" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />}
-                {showAmt && <SortTh label="GL amount" sortKey="gl_amount" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />}
+                <SortTh label="IC−WMS" title="Sort by unexplained IC−WMS" sortKey="ic_wms" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="IA−IC" title="Sort by unexplained IA−IC" sortKey="ia_ic" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="GL−IA qty" title="Sort by unexplained GL−IA quantity" sortKey="gl_ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                {showAmt && <SortTh label="IA amount" sortKey="ia_amount" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />}
+                {showAmt && <SortTh label="GL amount" sortKey="gl_amount" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />}
                 {showAmt && (
-                  <SortTh label="GL−IA amount" title="Sort by unexplained GL−IA amount" sortKey="gl_ia" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  <SortTh label="GL−IA amount" title="Sort by unexplained GL−IA amount" sortKey="gl_ia" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 )}
-                <SortTh label="Status" sortKey="status" sort={shownSort} onSort={onColumnSort} className="px-3 py-2 text-left" />
+                <SortTh label="Status" sortKey="status" sort={shownSort} onSort={onColumnSort} className="py-2 text-left" />
                 <Th>Causes</Th>
-                <Th aria-label="Trace" />
+                <Th pin="end" aria-label="Trace" />
               </Tr>
             </THead>
             <TBody>

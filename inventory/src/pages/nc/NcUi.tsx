@@ -1,7 +1,7 @@
 // Small pieces the three NC tabs share: error box, loading rows, pager,
 // material cell. (Sortable headers: SortTh from @uniops/shell.)
 import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Skeleton, Td, Tr, Button, cardClass } from '@uniops/shell'
+import { Skeleton, Td, Tr, Button, ClampText, cardClass } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -78,11 +78,12 @@ export function MaterialCell({ code, name, missingLabel = '(material not in NC m
   missingLabel?: string
 }) {
   if (!code) return <span className="text-xs italic text-fg-muted">{name ?? missingLabel}</span>
+  // At most two lines, full "code name" on hover (ISS-0322).
   return (
-    <span className="min-w-0">
-      <span className="font-mono text-xs">{code}</span>
+    <ClampText className="min-w-40" title={name ? `${code} ${name}` : code}>
+      <span className="whitespace-nowrap font-mono text-xs">{code}</span>
       {name && <span className="ml-1.5 text-xs text-fg-muted">{name}</span>}
-    </span>
+    </ClampText>
   )
 }
 

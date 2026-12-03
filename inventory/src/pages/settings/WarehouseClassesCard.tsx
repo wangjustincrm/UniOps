@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, SortTh, useSortableRows, Select, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/time'
 import type { useToasts } from '@/hooks/useToasts'
@@ -51,10 +51,10 @@ function Row({ row, canAdmin, toasts }: {
         {!row.in_nc && <Badge variant="neutral" className="ml-2">Not in NC</Badge>}
       </Td>
       <Td>
-        {row.name ?? '—'}
+        <ClampText className="min-w-32">{row.name ?? '—'}</ClampText>
         {row.costed === false && <Badge variant="warning" className="ml-2">Not costed</Badge>}
       </Td>
-      <Td align="right" className="tabular-nums">{formatNumber(row.on_hand_qty)}</Td>
+      <Td align="right" className="whitespace-nowrap tabular-nums">{formatNumber(row.on_hand_qty)}</Td>
       <Td>
         {canAdmin ? (
           <Select
@@ -76,12 +76,12 @@ function Row({ row, canAdmin, toasts }: {
             onChange={(e) => setNote(e.target.value)}
           />
         ) : (
-          <span className="text-fg-secondary">{row.note || '—'}</span>
+          <ClampText className="min-w-32 text-fg-secondary">{row.note || '—'}</ClampText>
         )}
         {error && <p role="alert" className="mt-1 text-xs text-danger-fg">{error}</p>}
       </Td>
       {canAdmin && (
-        <Td align="right">
+        <Td align="right" pin="end" className={cn(unclassified && 'bg-warning-50')}>
           <Button
             size="sm" variant="secondary"
             disabled={!dirty || cls === 'unclassified' || save.isPending}
@@ -111,7 +111,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
       ? 'Unclassified' : CLASS_LABELS[r.warehouse_class as WarehouseClass] ?? r.warehouse_class),
     note: (r) => r.note,
   })
-  const th = 'px-3 py-2 font-medium'
+  const th = 'py-2 font-medium'
 
   return (
     <Card>
@@ -142,8 +142,8 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
           <p className="text-sm text-fg-muted">No NC warehouses yet — run a sync first.</p>
         )}
         {data && data.items.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table fit density="compact">
               <THead>
                 <Tr className="text-left text-xs text-fg-muted">
                   <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={th} />
@@ -151,7 +151,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
                   <SortTh label="On-hand qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className={th} />
                   <SortTh label="Class" sortKey="cls" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Note" sortKey="note" sort={sort} onSort={onSort} className={th} />
-                  {canAdmin && <Th />}
+                  {canAdmin && <Th pin="end" />}
                 </Tr>
               </THead>
               <TBody>
@@ -165,7 +165,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </CardContent>
     </Card>

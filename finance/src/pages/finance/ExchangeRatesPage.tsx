@@ -5,7 +5,7 @@ import { financeApi } from '@/lib/api'
 import { cn, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card } from '@uniops/shell'
+import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 /**
  * Exchange Rates — Finance's one history of FX rates (finance-api /fx).
  *
@@ -230,8 +230,9 @@ export default function ExchangeRatesPage() {
           </Card>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-32">Date</Th>
@@ -239,7 +240,7 @@ export default function ExchangeRatesPage() {
                 <Th align="right" className="w-36 ">CAD per unit</Th>
                 <Th className="w-40">Source</Th>
                 <Th>Note</Th>
-                <Th className="w-16" />
+                <Th pin="end" className="w-16" />
               </Tr>
             </THead>
             <TBody>
@@ -251,31 +252,31 @@ export default function ExchangeRatesPage() {
               )}
               {!isFetching && rows.map((r, i) => (
                 <Tr key={r.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                  <Td className="font-mono text-xs">{formatDate(r.effective_date)}</Td>
-                  <Td>{r.from_currency} → {r.to_currency}</Td>
-                  <Td align="right" className="font-mono">{Number(r.rate).toFixed(4)}</Td>
+                  <Td className="font-mono text-xs whitespace-nowrap">{formatDate(r.effective_date)}</Td>
+                  <Td className="whitespace-nowrap">{r.from_currency} → {r.to_currency}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{Number(r.rate).toFixed(4)}</Td>
                   <Td>
                     <Badge variant={r.source === 'manual' ? 'warning' : 'blue'}>
                       {r.source === 'manual' ? 'Manual' : 'Bank of Canada'}</Badge>
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{r.note ?? ''}</Td>
-                  <Td align="right">
+                  <Td className="text-xs text-fg-secondary"><ClampText>{r.note ?? ''}</ClampText></Td>
+                  <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     {canManage && (
-                      <span className="flex justify-end gap-2">
+                      <TableActions align="end">
                         <Button aria-label="Set this day by hand" variant="subtle" size="icon-xs" title="Set this day by hand" onClick={() => setEdit({ from_currency: r.from_currency, effective_date: r.effective_date, rate: r.rate, note: r.note ?? '' })}
                                ><Pencil className="h-3.5 w-3.5" /></Button>
                         {r.source === 'manual' && (
                           <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" title="Remove the manual rate" onClick={() => removeOverride(r)}
                                  ><Trash2 className="h-3.5 w-3.5" /></Button>
                         )}
-                      </span>
+                      </TableActions>
                     )}
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
         <div className="flex items-center justify-between text-sm text-fg-muted">
           <span>{total.toLocaleString()} rate{total === 1 ? '' : 's'}</span>
           <div className="flex items-center gap-2">

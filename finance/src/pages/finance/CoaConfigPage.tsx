@@ -19,7 +19,7 @@ import {
   AlertCircle, BookOpenCheck, Check, Download, Loader2, Pencil, Plus,
   RefreshCw, Search, Trash2, Upload, X,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload, financeUpload } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -480,16 +480,17 @@ export default function CoaConfigPage() {
                   <BookOpenCheck className="mx-auto mb-2 h-8 w-8" />No matching accounts.
                 </div>
               ) : (
-                <Table density="compact">
+                <TableScroll scroll="x" bare>
+                <Table density="compact" fit>
                   <THead>
                     <Tr className="bg-surface-subtle">
-                      <SortTh label="Code" sortKey="code" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                      <SortTh label="Name" sortKey="name" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                      <SortTh label="Type" sortKey="type" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                      <SortTh label="Balance" sortKey="balance" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                      <SortTh label="Aux Dimensions" sortKey="aux" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                      <SortTh label="Status" sortKey="status" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
-                      <Th className="w-24" />
+                      <SortTh label="Code" sortKey="code" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Name" sortKey="name" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Type" sortKey="type" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Balance" sortKey="balance" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Aux Dimensions" sortKey="aux" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Status" sortKey="status" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
+                      <Th pin="end" className="w-24" />
                     </Tr>
                   </THead>
                   <TBody>
@@ -498,16 +499,18 @@ export default function CoaConfigPage() {
                           className={cn('border-b border-line-subtle last:border-b-0',
                                         i % 2 === 1 ? 'bg-surface-subtle' : 'bg-surface',
                                         !a.is_active && 'opacity-50')}>
-                        <Td className={cn('px-4 py-2.5', a.parent_code && 'pl-8')}>
+                        <Td className={cn('whitespace-nowrap py-2.5', a.parent_code && 'pl-8')}>
                           <Badge size="sm" className="font-mono">
                             {a.code}
                           </Badge>
                         </Td>
-                        <Td className={cn('px-4 py-2.5 text-fg', !a.is_postable && 'font-semibold')}>
-                          {a.name}
-                          {!a.is_postable && <span className="ml-2 text-2xs font-normal text-fg-muted">header</span>}
+                        <Td className={cn('py-2.5 text-fg', !a.is_postable && 'font-semibold')}>
+                          <ClampText className="min-w-40" title={a.name}>
+                            {a.name}
+                            {!a.is_postable && <span className="ml-2 text-2xs font-normal text-fg-muted">header</span>}
+                          </ClampText>
                         </Td>
-                        <Td className="text-xs text-fg-secondary">{TYPE_LABEL[a.account_type]}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{TYPE_LABEL[a.account_type]}</Td>
                         <Td className="text-xs text-fg-secondary">
                           {a.normal_balance === 'debit' ? 'Dr' : 'Cr'}
                         </Td>
@@ -526,9 +529,9 @@ export default function CoaConfigPage() {
                             {a.is_active ? 'Active' : 'Inactive'}
                           </Badge>
                         </Td>
-                        <Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex items-center justify-end gap-1">
+                            <TableActions align="end" className="gap-1">
                               {deleteConfirm === a.code ? (
                                 <>
                                   <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(a.code); setDeleteConfirm(null) }}
@@ -553,13 +556,14 @@ export default function CoaConfigPage() {
                                   </Button>
                                 </>
                               )}
-                            </div>
+                            </TableActions>
                           )}
                         </Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
+                </TableScroll>
               )}
               <div className="border-t border-line bg-surface-subtle px-4 py-2 text-2xs text-fg-muted">
                 {filtered.length} of {accounts.length} account{accounts.length !== 1 ? 's' : ''}
@@ -623,34 +627,35 @@ function AuxTypesTab({ auxTypes, canManage }: { auxTypes: AuxType[]; canManage: 
           {error && <span className="text-sm text-danger-fg">{error}</span>}
         </div>
       )}
-      <Table density="compact">
+      <TableScroll scroll="x" bare>
+      <Table density="compact" fit>
         <THead>
           <Tr className="bg-surface-subtle">
-            <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-            <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-            <SortTh label="Storage" sortKey="storage" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-            <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-            <SortTh label="Built-in" sortKey="builtin" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-            <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-            <Th />
+            <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Storage" sortKey="storage" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Built-in" sortKey="builtin" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <Th pin="end" />
           </Tr>
         </THead>
         <TBody>
           {rows.map((t, i) => (
             <Tr key={t.id} className={cn('border-b border-line-subtle last:border-0', i % 2 === 1 && 'bg-surface-subtle')}>
-              <Td className="font-mono text-2xs">{t.code}</Td>
-              <Td className="text-fg">{t.name}</Td>
-              <Td className="text-xs text-fg-muted">
+              <Td className="whitespace-nowrap font-mono text-2xs">{t.code}</Td>
+              <Td className="text-fg"><ClampText className="min-w-40">{t.name}</ClampText></Td>
+              <Td className="whitespace-nowrap text-xs text-fg-muted">
                 {t.storage === 'column' ? 'spine column' : 'side table'}
               </Td>
-              <Td className="text-xs text-fg-muted">{t.master_source ?? '—'}</Td>
+              <Td className="whitespace-nowrap text-xs text-fg-muted">{t.master_source ?? '—'}</Td>
               <Td className="text-xs text-fg-muted">{t.builtin ? 'yes' : ''}</Td>
               <Td>
                 <Badge size="sm" variant={t.is_active ? 'success' : 'neutral'}>
                   {t.is_active ? 'Active' : 'Inactive'}
                 </Badge>
               </Td>
-              <Td align="right">
+              <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                 {canManage && !t.builtin && (
                   <Button variant="subtle" size="xs" onClick={() => toggle.mutate(t)}
                          >
@@ -662,6 +667,7 @@ function AuxTypesTab({ auxTypes, canManage }: { auxTypes: AuxType[]; canManage: 
           ))}
         </TBody>
       </Table>
+      </TableScroll>
     </div>
   )
 }

@@ -4,7 +4,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, Td, Th, Tr, Button, Card } from '@uniops/shell'
+import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, formatUnitPrice, isNegative } from '@/lib/number'
 import { ncApi, type CostRow, type CostSort } from './ncApi'
@@ -15,7 +15,8 @@ import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
 const PAGE_SIZE = 50
 const LINES_PAGE_SIZE = 100
 
-const numCls = 'px-3 py-1.5 text-right font-mono tabular-nums'
+// ISS-0322: no own px — the fit table's cell padding applies
+const numCls = 'whitespace-nowrap py-1.5 text-right font-mono tabular-nums'
 
 function Breakdown({ code, date, uom }: { code: string; date: string; uom: string | null }) {
   const q = useQuery({
@@ -27,8 +28,9 @@ function Breakdown({ code, date, uom }: { code: string; date: string; uom: strin
       <h3 className="text-xs font-semibold text-fg-secondary">Quantity by warehouse and batch</h3>
       <p className="text-2xs text-fg-muted">IA costs at material level only — amounts are not split by batch.</p>
       {q.isError ? <ErrorBox error={q.error} fallback="Could not load the breakdown." /> : (
-        <Card inset className="max-h-72 overflow-auto">
-          <Table density="compact" className="min-w-full">
+        <Card inset>
+          <TableScroll bare maxHeight="max-h-72">
+          <Table fit density="compact" className="min-w-full">
             <THead className={thCls}>
               <Tr>
                 <Th>Warehouse</Th>
@@ -50,6 +52,7 @@ function Breakdown({ code, date, uom }: { code: string; date: string; uom: strin
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         </Card>
       )}
     </section>
@@ -70,8 +73,9 @@ function Lines({ code, date }: { code: string; date: string }) {
       <h3 className="text-xs font-semibold text-fg-secondary">Ledger lines</h3>
       {q.isError ? <ErrorBox error={q.error} fallback="Could not load the ledger lines." /> : (
         <>
-          <Card inset className="max-h-96 overflow-auto">
-            <Table density="compact" className="min-w-full">
+          <Card inset>
+            <TableScroll bare maxHeight="max-h-96">
+            <Table fit density="compact" className="min-w-full">
               <THead className={cn(thCls, 'sticky top-0')}>
                 <Tr>
                   <Th>Period</Th>
@@ -106,11 +110,14 @@ function Lines({ code, date }: { code: string; date: string }) {
                       </Td>
                     )}
                     <Td>
-                      <span className="font-mono">{l.trantype_code ?? l.bill_type ?? '—'}</span>
-                      {l.trantype_name && <span className="ml-1.5 text-fg-muted">{l.trantype_name}</span>}
+                      <ClampText className="min-w-32"
+                        title={[l.trantype_code ?? l.bill_type ?? '—', l.trantype_name].filter(Boolean).join(' ')}>
+                        <span className="font-mono">{l.trantype_code ?? l.bill_type ?? '—'}</span>
+                        {l.trantype_name && <span className="ml-1.5 text-fg-muted">{l.trantype_name}</span>}
+                      </ClampText>
                     </Td>
-                    <Td className="font-mono">{l.bill_code ?? '—'}</Td>
-                    <Td className="font-mono">{l.source_code ?? '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono">{l.bill_code ?? '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono">{l.source_code ?? '—'}</Td>
                     <Td className="font-mono">{l.batch ?? '—'}</Td>
                     <Td className="font-mono">{l.warehouse_code ?? '—'}</Td>
                     <Td>
@@ -121,6 +128,7 @@ function Lines({ code, date }: { code: string; date: string }) {
                 ))}
               </TBody>
             </Table>
+            </TableScroll>
           </Card>
           {q.data && q.data.total > LINES_PAGE_SIZE && (
             <Pager page={page} pageSize={LINES_PAGE_SIZE} total={q.data.total} busy={q.isFetching} onPage={setPage} />
@@ -155,16 +163,16 @@ function CostRowView({ r, showAmt, open, onToggle, date, cols }: {
           )}
         </Td>
         <Td><MaterialCell code={code} name={r.material_name} /></Td>
-        <Td className={cn('px-3 py-2 text-right font-mono text-xs tabular-nums', isNegative(r.qty) && 'text-danger-fg')}>
+        <Td className={cn('whitespace-nowrap py-2 text-right font-mono text-xs tabular-nums', isNegative(r.qty) && 'text-danger-fg')}>
           {formatQty(r.qty)}<Uom uom={r.uom} />
         </Td>
         {showAmt && (
-          <Td className={cn('px-3 py-2 text-right font-mono text-xs tabular-nums', isNegative(r.amount) && 'text-danger-fg')}>
+          <Td className={cn('whitespace-nowrap py-2 text-right font-mono text-xs tabular-nums', isNegative(r.amount) && 'text-danger-fg')}>
             {formatMoney(r.amount)}
           </Td>
         )}
         {showAmt && (
-          <Td className={cn('px-3 py-2 text-right font-mono text-xs tabular-nums', isNegative(r.unit_price) && 'text-danger-fg')}>
+          <Td className={cn('whitespace-nowrap py-2 text-right font-mono text-xs tabular-nums', isNegative(r.unit_price) && 'text-danger-fg')}>
             {formatUnitPrice(r.unit_price)}
           </Td>
         )}
@@ -232,15 +240,15 @@ export function CostTab({ date, classCode, search }: { date: string; classCode: 
 
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
-          <Table density="compact" className="min-w-full">
+          <Table fit density="compact" className="min-w-full">
             <THead className={stickyHeadCls}>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
-                <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-                <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-                {showAmt && <SortTh label="Amount" sortKey="amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />}
-                {showAmt && <SortTh label="Unit price" sortKey="unit_price" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />}
-                <SortTh label="Costing" title="Sort by number of uncosted rows" sortKey="uncosted" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
+                <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+                <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="py-2" />
+                {showAmt && <SortTh label="Amount" sortKey="amount" sort={sort} onSort={onSort} align="right" className="py-2" />}
+                {showAmt && <SortTh label="Unit price" sortKey="unit_price" sort={sort} onSort={onSort} align="right" className="py-2" />}
+                <SortTh label="Costing" title="Sort by number of uncosted rows" sortKey="uncosted" sort={sort} onSort={onSort} className="py-2 text-left" />
               </Tr>
             </THead>
             <TBody>

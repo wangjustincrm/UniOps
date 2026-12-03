@@ -7,7 +7,7 @@ import {
   Calendar, Plus, X, Search, Pencil, Trash2, Building2,
   Wallet, Upload, Download,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { canOpenBudgetConfig } from '@/lib/budgetConfigAccess'
 import { epmsApi, mdmApi, budgetApi, budgetUpload, EPMS_URL, encodeSession } from '@/lib/api'
@@ -616,8 +616,8 @@ function OpeningBalanceSection() {
               <span>{openingItems.length} opening row{openingItems.length !== 1 ? 's' : ''} for this scope</span>
               <span className="font-mono font-medium">Total: {formatAmount(openingTotal, 'CAD')}</span>
             </div>
-            <div className="max-h-56 overflow-y-auto">
-              <Table density="compact">
+            <TableScroll bare maxHeight="max-h-56">
+              <Table density="compact" fit>
                 <THead className="sticky top-0">
                   <Tr className="text-fg-muted">
                     <Th>Account</Th>
@@ -629,18 +629,20 @@ function OpeningBalanceSection() {
                   {openingItems.map((r) => (
                     <Tr key={`${r.account_id}-${r.month}`}>
                       <Td>
-                        <span className="font-mono text-fg-muted mr-1">{r.account_code}</span>
-                        <span className="text-fg-secondary">{r.account_name}</span>
+                        <ClampText className="min-w-40" title={`${r.account_code ?? ''} ${r.account_name ?? ''}`.trim()}>
+                          <span className="font-mono text-fg-muted mr-1">{r.account_code}</span>
+                          <span className="text-fg-secondary">{r.account_name}</span>
+                        </ClampText>
                       </Td>
-                      <Td className="text-fg-secondary">{OPENING_MONTHS[r.month - 1] ?? r.month}</Td>
-                      <Td align="right" className="font-mono text-fg-secondary">
+                      <Td className="whitespace-nowrap text-fg-secondary">{OPENING_MONTHS[r.month - 1] ?? r.month}</Td>
+                      <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
                         {formatAmount(Number(r.amount), 'CAD')}
                       </Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
         )}
       </div>
@@ -885,14 +887,15 @@ function CostCentersSection() {
         ) : !filtered.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No cost centers found.</div>
         ) : (
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr className="bg-surface-subtle">
-                <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
-                <Th className="w-24" />
+                <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
+                <Th pin="end" className="w-24" />
               </Tr>
             </THead>
             <TBody>
@@ -903,18 +906,18 @@ function CostCentersSection() {
                     <Td className="font-medium text-fg">
                       <div className="flex items-center gap-2.5">
                         <Building2 className="h-4 w-4 text-primary-600 shrink-0" />
-                        {cc.name}
+                        <ClampText className="min-w-40">{cc.name}</ClampText>
                       </div>
                     </Td>
-                    <Td><Badge size="sm" className="font-mono">{cc.code}</Badge></Td>
-                    <Td className="text-xs text-fg-secondary">{dept ? dept.name : cc.department_name || <span className="text-fg-faint">—</span>}</Td>
+                    <Td className="whitespace-nowrap"><Badge size="sm" className="font-mono">{cc.code}</Badge></Td>
+                    <Td className="text-xs text-fg-secondary">{dept ? <ClampText className="min-w-32">{dept.name}</ClampText> : cc.department_name ? <ClampText className="min-w-32">{cc.department_name}</ClampText> : <span className="text-fg-faint">—</span>}</Td>
                     <Td>
                       <Badge size="sm" variant={cc.is_active ? 'success' : 'neutral'}>
                         {cc.is_active ? 'Active' : 'Inactive'}
                       </Badge>
                     </Td>
-                    <Td>
-                      <div className="flex items-center justify-end gap-1">
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
+                      <TableActions align="end" className="gap-1">
                         {deleteConfirm === cc.id ? (
                           <>
                             <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(cc.id); setDeleteConfirm(null) }} className="text-danger-fg hover:bg-danger-soft"><Check className="h-3.5 w-3.5" /></Button>
@@ -926,13 +929,14 @@ function CostCentersSection() {
                             <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(cc.id); setMode('none') }}><Trash2 className="h-3.5 w-3.5" /></Button>
                           </>
                         )}
-                      </div>
+                      </TableActions>
                     </Td>
                   </Tr>
                 )
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         <div className="border-t border-line bg-surface-subtle px-4 py-2 text-2xs text-fg-muted">
           {filtered.length} of {ccs.length} cost center{ccs.length !== 1 ? 's' : ''}

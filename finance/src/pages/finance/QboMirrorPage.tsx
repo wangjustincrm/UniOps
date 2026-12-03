@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2, Mail, RefreshCw } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { Button, Input, Modal as ShellModal, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 import { qboApi, ENTITY_TABS, type QboBackfillResult, type QboDetail } from '@/services/qboApi'
 import { financeDownload } from '@/lib/api'
 import { cn, formatDate, formatDateTime } from '@/lib/utils'
@@ -447,8 +447,8 @@ function VendorEmailBackfill() {
           {result.updated.length > 0 && (
             <div>
               <h3 className="mb-1 text-sm font-semibold text-fg-secondary">Filled</h3>
-              <div className="overflow-hidden rounded-lg border border-line">
-                <Table density="compact">
+              <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th>Code</Th>
@@ -460,13 +460,13 @@ function VendorEmailBackfill() {
                     {result.updated.map((u) => (
                       <Tr key={u.code}>
                         <Td className="whitespace-nowrap">{u.code}</Td>
-                        <Td>{u.name}</Td>
-                        <Td>{u.email}</Td>
+                        <Td><ClampText>{u.name}</ClampText></Td>
+                        <Td><ClampText>{u.email}</ClampText></Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             </div>
           )}
 

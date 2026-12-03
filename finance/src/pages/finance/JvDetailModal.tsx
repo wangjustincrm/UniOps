@@ -12,7 +12,7 @@ import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
-import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone } from '@uniops/shell'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
 
 // "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
 function money(v: string | null | undefined, ccy?: string | null) {
@@ -157,8 +157,8 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
 
           {err && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
 
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <Th className="w-8">#</Th>
@@ -176,11 +176,13 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                   <Tr key={l.line_no} className={cn('border-t border-line-subtle align-top', i % 2 && 'bg-surface-subtle/40')}>
                     <Td className="font-mono text-xs text-fg-muted">{l.line_no}</Td>
                     <Td>
-                      <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
-                      {l.account_name && <span className="ml-1 text-fg-secondary">{l.account_name}</span>}
+                      <ClampText title={[l.account_code ?? '—', l.account_name].filter(Boolean).join(' ')}>
+                        <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
+                        {l.account_name && <span className="ml-1 text-fg-secondary">{l.account_name}</span>}
+                      </ClampText>
                     </Td>
                     <Td>
-                      {l.summary && <div className="text-fg-secondary">{l.summary}</div>}
+                      {l.summary && <ClampText className="text-fg-secondary">{l.summary}</ClampText>}
                       <div className="mt-0.5 flex flex-wrap gap-1">
                         {/* UniOps' own mapping — only for lines NC gave no
                             auxiliaries (internal vouchers); on NC lines the
@@ -203,22 +205,22 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                           </span>
                         ))}
                     </Td>
-                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_debit, l.currency)}</Td>}
-                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_credit, l.currency)}</Td>}
-                    <Td align="right" className="font-mono">{money(l.local_debit)}</Td>
-                    <Td align="right" className="font-mono">{money(l.local_credit)}</Td>
+                    {multiCurrency && <Td align="right" className="font-mono whitespace-nowrap">{money(l.orig_debit, l.currency)}</Td>}
+                    {multiCurrency && <Td align="right" className="font-mono whitespace-nowrap">{money(l.orig_credit, l.currency)}</Td>}
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_debit)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_credit)}</Td>
                   </Tr>
                 ))}
               </TBody>
               <TFoot>
                 <Tr className="border-t-2 bg-surface-subtle font-semibold">
                   <Td colSpan={multiCurrency ? 6 : 4}>Totals (CAD)</Td>
-                  <Td align="right" className="font-mono">{money(v.total_local_debit)}</Td>
-                  <Td align="right" className="font-mono">{money(v.total_local_credit)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_debit)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_credit)}</Td>
                 </Tr>
               </TFoot>
             </Table>
-          </div>
+          </TableScroll>
 
           {canAct && (
             <div className="mt-4 flex justify-end gap-2 border-t border-line-subtle pt-3">

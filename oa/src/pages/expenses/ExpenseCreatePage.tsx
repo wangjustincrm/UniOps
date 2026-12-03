@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useReplaceTab, Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { useReplaceTab, Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle, Paperclip, X } from 'lucide-react'
@@ -486,8 +486,8 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
         </div>
 
         {wide && (
-        <div className="overflow-x-auto">
-          <Table density="compact">
+        <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -498,7 +498,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
                 <Th align="right" className="w-28">Tax (B)</Th>
                 <Th className="w-32">Tax Code</Th>
                 <Th align="right" className="w-28">Total (A)</Th>
-                <Th className="w-8" />
+                <Th pin="end" className="w-8" />
               </Tr>
             </THead>
             <TBody>
@@ -520,7 +520,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
                     <Td>{f.tax}</Td>
                     <Td>{f.taxCode}</Td>
                     <Td>{f.total}</Td>
-                    <Td>{f.remove}</Td>
+                    <Td pin="end" className={cn(f.isOverBudget && 'bg-warning-50')}>{f.remove}</Td>
                   </Tr>
                 )
               })}
@@ -534,11 +534,11 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
                 <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(grandTax, currency)}</Td>
                 <Td />
                 <Td align="right" className="text-xs font-mono font-semibold">{formatAmount(grandTotal, currency)}</Td>
-                <Td />
+                <Td pin="end" className="bg-surface-subtle" />
               </Tr>
             </TFoot>
           </Table>
-        </div>
+        </TableScroll>
         )}
 
         {/* Phone / tablet: one card per line */}

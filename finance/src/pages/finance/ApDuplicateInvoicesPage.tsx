@@ -23,7 +23,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Loader2, Undo2 } from 'lucide-react'
-import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone } from '@uniops/shell'
+import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -149,7 +149,7 @@ function ReviewDialog({ finding, pending, error, onCancel, onDone }: {
 
 function BillsTable({ bills }: { bills: Bill[] }) {
   return (
-    <Table density="compact">
+    <Table density="compact" fit>
       <THead>
         <Tr className="text-left text-2xs text-fg-muted">
           <Th>NC bill</Th>
@@ -165,14 +165,16 @@ function BillsTable({ bills }: { bills: Bill[] }) {
       <TBody>
         {bills.map((b) => (
           <Tr key={`${b.bill_no}-${b.supplier_code}`}>
-            <Td className="font-mono">{b.bill_no}</Td>
+            <Td className="whitespace-nowrap font-mono">{b.bill_no}</Td>
             <Td>
               <span className={cn(!b.effective && 'font-medium text-danger-fg')}>{b.status_label}</span>
               {b.dismissed && <span className="ml-1 text-fg-muted">(ignored)</span>}
             </Td>
-            <Td className="font-mono">{day(b.bill_date)}</Td>
+            <Td className="whitespace-nowrap font-mono">{day(b.bill_date)}</Td>
             <Td>
-              <span className="font-mono text-fg-muted">{b.supplier_code}</span> {b.supplier_name}
+              <ClampText className="min-w-40" title={`${b.supplier_code ?? ''} ${b.supplier_name ?? ''}`.trim()}>
+                <span className="font-mono text-fg-muted">{b.supplier_code}</span> {b.supplier_name}
+              </ClampText>
             </Td>
             <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
                               Number(b.amount) < 0 && 'text-success-fg')}>{money(b.amount, b.currency)}</Td>
@@ -372,8 +374,8 @@ export default function ApDuplicateInvoicesPage() {
           </div>
         ) : (
           <>
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr className="text-left text-xs text-fg-muted">
                   <Th className="w-6" />
@@ -411,10 +413,12 @@ export default function ApDuplicateInvoicesPage() {
                             </span>
                           )}
                         </Td>
-                        <Td className="font-mono">{f.invoice_no ?? f.invoice_no_norm}</Td>
+                        <Td className="whitespace-nowrap font-mono">{f.invoice_no ?? f.invoice_no_norm}</Td>
                         <Td>
-                          {f.supplier_code && <span className="font-mono text-xs text-fg-muted">{f.supplier_code} </span>}
-                          {suppliers}
+                          <ClampText className="min-w-40" title={`${f.supplier_code ? f.supplier_code + ' ' : ''}${suppliers}`}>
+                            {f.supplier_code && <span className="font-mono text-xs text-fg-muted">{f.supplier_code} </span>}
+                            {suppliers}
+                          </ClampText>
                         </Td>
                         <Td className="font-mono text-xs">{f.currency}</Td>
                         <Td align="right" className="font-mono tabular-nums">{money(f.amount, f.currency)}</Td>
@@ -431,9 +435,10 @@ export default function ApDuplicateInvoicesPage() {
                         <Td onClick={(e) => e.stopPropagation()}>
                           {f.review ? (
                             <div className="flex items-center gap-2 text-xs">
-                              <span className="text-fg-secondary" title={f.review.note ?? ''}>
+                              <ClampText className="min-w-32 max-w-56 text-fg-secondary"
+                                         title={[`${reasonLabel[f.review.reason] ?? f.review.reason} · ${f.review.reviewed_by_name ?? '—'} · ${day(f.review.reviewed_at)}`, f.review.note].filter(Boolean).join('\n')}>
                                 {reasonLabel[f.review.reason] ?? f.review.reason} · {f.review.reviewed_by_name ?? '—'} · {day(f.review.reviewed_at)}
-                              </span>
+                              </ClampText>
                               <Button aria-label="Put back on the list" variant="subtle" size="icon-xs" onClick={() => unreview.mutate(f.key)} disabled={unreview.isPending}
                                       title="Put back on the list"
                                      >
@@ -464,7 +469,7 @@ export default function ApDuplicateInvoicesPage() {
                 })}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
           <ListPager page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPage={setPage} />
           </>
         )}

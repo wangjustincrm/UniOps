@@ -23,7 +23,7 @@ import {
   Pencil,
   X as XIcon,
 } from 'lucide-react'
-import { Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useMyBookingsPaged, useCancelBooking } from '@/services/api'
 import type { BookingOut } from '@/lib/types'
@@ -145,11 +145,11 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
   const isSeries = !!booking.series_id
 
   return (
-    <Tr className="hover:bg-surface-subtle transition-colors">
+    <Tr className="group hover:bg-surface-subtle transition-colors">
       {/* Title + series icon */}
       <Td className="text-sm">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-fg">{booking.title}</span>
+          <ClampText className="font-medium text-fg">{booking.title}</ClampText>
           {isSeries && (
             <span title={booking.rrule ?? 'Recurring meeting'}>
               <Repeat className="h-3.5 w-3.5 text-fg-muted shrink-0" />
@@ -159,8 +159,10 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
       </Td>
       {/* Room */}
       <Td className="text-sm text-fg-secondary">
-        <span className="font-medium">{booking.room_name}</span>
-        <span className="ml-1 text-xs text-fg-muted">({booking.room_code})</span>
+        <ClampText title={`${booking.room_name} (${booking.room_code})`}>
+          <span className="font-medium">{booking.room_name}</span>
+          <span className="ml-1 text-xs text-fg-muted">({booking.room_code})</span>
+        </ClampText>
       </Td>
       {/* Date + time */}
       <Td className="text-sm text-fg-secondary whitespace-nowrap">
@@ -187,9 +189,9 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
         </div>
       </Td>
       {/* Actions */}
-      <Td>
+      <Td pin="end" className="group-hover:bg-surface-subtle">
         {showActions && (
-          <div className="flex items-center gap-1.5">
+          <TableActions align="end" className="gap-1.5">
             {/* Edit — enabled for all bookings including series members (series mode handled in edit page) */}
             <Button variant="outline" size="xs"
               type="button"
@@ -209,7 +211,7 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
               <XIcon className="h-3 w-3" />
               Cancel
             </Button>
-          </div>
+          </TableActions>
         )}
       </Td>
     </Tr>
@@ -366,16 +368,17 @@ export default function MyBookingsPage() {
         )}
 
         {!isLoading && !error && (
-          <Card className="overflow-x-auto">
-            <Table className="text-left">
+          <Card className="overflow-hidden">
+            <TableScroll scroll="x" bare>
+            <Table fit className="text-left">
               <THead>
                 <Tr>
-                  <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Room" sortKey="room" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Date / Time" sortKey="starts_at" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Attendees" sortKey="attendees" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <Th>Actions</Th>
+                  <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Room" sortKey="room" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Date / Time" sortKey="starts_at" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Attendees" sortKey="attendees" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <Th align="right" pin="end">Actions</Th>
                 </Tr>
               </THead>
               <TBody>
@@ -400,6 +403,7 @@ export default function MyBookingsPage() {
                 )}
               </TBody>
             </Table>
+            </TableScroll>
             {total > 0 && (
               <Pagination
                 page={page} pageSize={pageSize} total={total}

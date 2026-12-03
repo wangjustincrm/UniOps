@@ -26,7 +26,7 @@ import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Download, EyeOff, Loader2, Search, Undo2 } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge } from '@uniops/shell'
+import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { invalidateApJudgement } from '@/lib/apJudgement'
@@ -378,19 +378,21 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
               of its invoices — {money(data!.unattributed_clearings.total, currency)} in all.
               Check which bills they settled; nothing here is applied automatically.
             </p>
-            <Table density="compact" className="mt-2 text-2xs">
+            <TableScroll scroll="x" bare className="mt-2">
+            <Table density="compact" fit className="text-2xs">
               <TBody>
                 {data!.unattributed_clearings.lines.map((l) => (
                   <Tr key={l.jv_number + l.amount} className="border-info-line">
-                    <Td className="pr-3 font-mono">{l.jv_number}</Td>
+                    <Td className="pr-3 whitespace-nowrap font-mono">{l.jv_number}</Td>
                     <Td className="pr-3 whitespace-nowrap">{day(l.voucher_date)}</Td>
-                    <Td className="pr-3 text-info-fg">{l.subsystem ?? '—'}</Td>
+                    <Td className="pr-3 whitespace-nowrap text-info-fg">{l.subsystem ?? '—'}</Td>
                     <Td align="right" className="pr-3 font-mono tabular-nums">{money(l.amount, currency)}</Td>
-                    <Td className="text-fg-secondary">{l.summary ?? '—'}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{l.summary ?? '—'}</ClampText></Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
+            </TableScroll>
           </div>
         )}
         <div className="grid gap-5 p-5 lg:grid-cols-2">
@@ -433,8 +435,8 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                 </span>
               )}
             </div>
-            <div className="max-h-[52vh] overflow-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[520px]">
+            <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[520px]">
                 <THead className="sticky top-0">
                   <Tr className="text-2xs text-fg-muted">
                     <Th className="w-7">
@@ -554,7 +556,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                   </TFoot>
                 )}
               </Table>
-            </div>
+            </TableScroll>
           </div>
 
           <div className="min-w-0">
@@ -568,8 +570,8 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                 : <span className="font-medium text-warning-fg">{paysToOpen} of them cleared a bill
                     that is STILL flagged open — paid, but never applied.</span>}
             </p>
-            <div className="max-h-[52vh] overflow-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[440px]">
+            <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[440px]">
                 <THead className="sticky top-0">
                   <Tr className="text-2xs text-fg-muted">
                     <Th>Payment</Th>
@@ -589,11 +591,11 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                                       p.applied_to_bill_no && 'cursor-pointer',
                                       linkedBill && p.applied_to_bill_no === linkedBill
                                         && 'bg-primary-50 ring-2 ring-inset ring-primary-700')}>
-                      <Td className="font-mono">{p.bill_no}</Td>
+                      <Td className="whitespace-nowrap font-mono">{p.bill_no}</Td>
                       {/* NC leaves PAYDATE empty on every payment line in this
                           database, so the document date is the only date there
                           is — say which one it is rather than showing a dash. */}
-                      <Td className="text-fg-secondary">{day(p.pay_date ?? p.doc_date)}</Td>
+                      <Td className="whitespace-nowrap text-fg-secondary">{day(p.pay_date ?? p.doc_date)}</Td>
                       <Td align="right" className="font-mono tabular-nums">{money(p.money_de, currency)}</Td>
                       <Td className="font-mono">
                         {p.applied_to_bill_no ? (
@@ -625,7 +627,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                   </TFoot>
                 )}
               </Table>
-            </div>
+            </TableScroll>
           </div>
         </div>
         </>
@@ -661,8 +663,8 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
               </span>
             </label>
           )}
-          <div className="max-h-[38vh] overflow-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[640px]">
+          <TableScroll bare maxHeight="max-h-[38vh]" className="rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[640px]">
               <THead className="sticky top-0">
                 <Tr className="text-2xs text-fg-muted">
                   <Th>Voucher</Th>
@@ -685,7 +687,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                       className={cn('border-t border-line-subtle',
                                     r.matches_gap && 'bg-primary-50/70',
                                     r.offset_group && 'text-fg-muted')}>
-                    <Td className="font-mono">
+                    <Td className="whitespace-nowrap font-mono">
                       {r.jv_number}
                       {r.offset_group && (
                         <Badge size="sm" className="ml-1.5">
@@ -698,9 +700,9 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                         </Badge>
                       )}
                     </Td>
-                    <Td className="text-fg-secondary">{day(r.voucher_date)}</Td>
-                    <Td className="font-mono text-fg-muted">{r.subsystem ?? '—'}</Td>
-                    <Td className="font-mono text-fg-secondary">
+                    <Td className="whitespace-nowrap text-fg-secondary">{day(r.voucher_date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-fg-muted">{r.subsystem ?? '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono text-fg-secondary">
                       {r.account_code}
                       {/* A voucher in another currency against this gap is
                           worth seeing, not hiding — sometimes it IS the answer. */}
@@ -710,7 +712,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                     </Td>
                     <Td align="right" className="font-mono tabular-nums">{money(r.debit, r.currency ?? currency)}</Td>
                     <Td align="right" className="font-mono tabular-nums">{money(r.credit, r.currency ?? currency)}</Td>
-                    <Td className="text-fg-secondary">{r.summary ?? '—'}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{r.summary ?? '—'}</ClampText></Td>
                   </Tr>
                 ))}
               </TBody>
@@ -745,7 +747,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                 </TFoot>
               )}
             </Table>
-          </div>
+          </TableScroll>
         </div>
       )}
     
@@ -957,8 +959,8 @@ function BillsByDate({ currency }: { currency: string }) {
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className="min-w-[980px]">
+      <TableScroll scroll="x" bare className="rounded-lg border border-line">
+        <Table density="compact" fit className="min-w-[980px]">
           <THead>
             <Tr className="bg-surface-subtle text-xs text-fg-muted">
               <Th className="w-8">
@@ -1024,9 +1026,9 @@ function BillsByDate({ currency }: { currency: string }) {
                   </Td>
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(b.bill_date)}</Td>
                   <Td>
-                    <div className={cn(gone ? 'text-fg-muted' : 'text-fg')}>
+                    <ClampText className={cn('min-w-40', gone ? 'text-fg-muted' : 'text-fg')}>
                       {b.supplier_name ?? '—'}
-                    </div>
+                    </ClampText>
                     <div className="font-mono text-2xs text-fg-muted">{b.supplier_code ?? '—'}</div>
                   </Td>
                   <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={b.invoices} currency={b.currency} /></Td>
@@ -1045,7 +1047,7 @@ function BillsByDate({ currency }: { currency: string }) {
         <ListPager page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
                    onPage={setPage}
                    className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
-      </div>
+      </TableScroll>
 
       {confirming && (
         <DismissDialog
@@ -1288,8 +1290,8 @@ export default function ApLedgerHealthPage() {
         {view === 'bills' ? (
           <BillsByDate currency={currency} />
         ) : view === 'abandoned' ? (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[880px]">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[880px]">
               <THead>
                 <Tr className="bg-surface-subtle text-xs text-fg-muted">
                   <SortTh label="Bill" sortKey="bill_no" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
@@ -1312,10 +1314,10 @@ export default function ApLedgerHealthPage() {
                       : <>No abandoned documents carrying a balance in {currency}.</>}</Td></Tr>
                 ) : abandonedRows.map((r) => (
                   <Tr key={r.bill_no} className="hover:bg-surface-subtle/60">
-                    <Td className="font-mono text-xs">{r.bill_no}</Td>
-                    <Td className="text-xs text-fg-secondary">{day(r.bill_date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{r.bill_no}</Td>
+                    <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.bill_date)}</Td>
                     <Td>
-                      <div className="text-fg">{r.supplier_name ?? '—'}</div>
+                      <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
                       <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                     </Td>
                     <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
@@ -1338,10 +1340,10 @@ export default function ApLedgerHealthPage() {
             <ListPager page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
                        noun="documents" onPage={setAbPage}
                        className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
-          </div>
+          </TableScroll>
         ) : (
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact" className="min-w-[820px]">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit className="min-w-[820px]">
             <THead>
               <Tr className="bg-surface-subtle text-xs text-fg-muted">
                 <SortTh label="Supplier" sortKey="supplier" sort={supSort} onSort={onSupSort} className="px-3 py-2 font-medium text-left" />
@@ -1350,7 +1352,7 @@ export default function ApLedgerHealthPage() {
                 <SortTh label="Subledger open" sortKey="subledger_open" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label={'Billed \u2212 paid'} sortKey="billed_minus_paid" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Gap" sortKey="gap" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
-                <Th></Th>
+                <Th pin="end"></Th>
               </Tr>
             </THead>
             <TBody>
@@ -1370,17 +1372,18 @@ export default function ApLedgerHealthPage() {
                 const cleared = Number(r.open_after_ignored) === 0 && r.ignored_bills > 0
                 return (
                 <Tr key={(r.supplier_code ?? '') + r.currency}
-                    className={cn('border-t border-line-subtle hover:bg-surface-subtle/60',
+                    className={cn('group border-t border-line-subtle hover:bg-surface-subtle/60',
                                   cleared && 'text-fg-muted')}>
                   <Td>
-                    <div className={cn(cleared ? 'text-fg-muted' : 'text-fg')}>
+                    <ClampText className={cn('min-w-40', cleared ? 'text-fg-muted' : 'text-fg')}
+                               title={r.supplier_name ?? '—'}>
                       {r.supplier_name ?? '—'}
                       {cleared && (
                         <Badge size="sm" className="ml-1.5">
                           all ignored
                         </Badge>
                       )}
-                    </div>
+                    </ClampText>
                     <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                     {r.invoice_hits.map((h) => (
                       <div key={h.bill_no} className="mt-0.5 text-2xs text-primary-700">
@@ -1406,7 +1409,7 @@ export default function ApLedgerHealthPage() {
                                     Number(r.gap) === 0 ? 'text-fg-muted' : 'text-warning-fg')}>
                     {money(r.gap, r.currency)}
                   </Td>
-                  <Td>
+                  <Td pin="end" className="whitespace-nowrap group-hover:bg-surface-subtle">
                     {r.supplier_code && (
                       <Button variant="link" onClick={() => setOpen({ code: r.supplier_code!, name: r.supplier_name, gap: r.gap })}
                               className="text-xs">
@@ -1422,7 +1425,7 @@ export default function ApLedgerHealthPage() {
           <ListPager page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
                      noun="suppliers" onPage={setSupPage}
                      className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
-        </div>
+        </TableScroll>
         )}
       </div>
 

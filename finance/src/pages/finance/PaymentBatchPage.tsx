@@ -21,7 +21,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
-import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone } from '@uniops/shell'
+import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -92,8 +92,10 @@ const matchesSearch = (d: Due, term: string) =>
   [d.doc_number, d.vendor_inv_no, ...(d.invoices ?? []).map((i) => i.number)]
     .some((v) => v?.toLowerCase().includes(term))
 
-// Keeps a long list's header in view: the list scrolls in its own box.
-const listBox = 'max-h-[calc(100vh-15rem)] overflow-auto rounded-lg border border-line'
+// Keeps a long list's header in view: the list scrolls in its own box
+// (<TableScroll maxHeight={listBoxHeight}>, ISS-0322).
+const listBoxHeight = 'max-h-[calc(100vh-15rem)]'
+const listBox = 'rounded-lg border border-line'
 const listHead = 'sticky top-0 z-10 bg-surface-subtle text-left text-xs text-fg-muted'
 
 type PageTab = 'due' | 'batches'
@@ -379,8 +381,8 @@ export default function PaymentBatchPage() {
           </div>
         </div>
 
-        <div className={listBox}>
-          <Table density="compact">
+        <TableScroll bare maxHeight={listBoxHeight} className={listBox}>
+          <Table density="compact" fit>
             <THead className={listHead}>
               <Tr>
                 <Th className="w-10">
@@ -442,7 +444,7 @@ export default function PaymentBatchPage() {
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">
                     {d.submitted_at ? formatDate(d.submitted_at) : <span className="text-fg-faint">—</span>}
                   </Td>
-                  <Td>{d.payee}</Td>
+                  <Td><ClampText className="min-w-32">{d.payee}</ClampText></Td>
                   <Td className="font-mono text-xs text-fg-secondary">
                     {d.splittable ? (
                       <span className="font-sans text-fg-muted">{d.invoices!.length} invoices</span>
@@ -466,7 +468,7 @@ export default function PaymentBatchPage() {
                   </Td>
                   <Td className="text-xs"><NcPaidCell d={d} /></Td>
                   <Td className="text-xs text-fg-muted">{dueTypeLabel(d)}</Td>
-                  <Td align="right" className="font-mono">
+                  <Td align="right" className="font-mono whitespace-nowrap">
                     {fmtMoney(d.amount, d.currency)}
                     {owed && (
                       <div className="font-sans text-2xs text-fg-muted">
@@ -494,7 +496,7 @@ export default function PaymentBatchPage() {
                     </Td>
                     <Td><NcInvoiceBadge nc={inv.nc} ccy={d.currency} /></Td>
                     <Td className="text-fg-muted">{inv.paid ? <StatusPill status="paid" /> : 'Invoice'}</Td>
-                    <Td align="right" className="font-mono text-fg-secondary">{fmtMoney(inv.amount, d.currency)}</Td>
+                    <Td align="right" className="font-mono text-fg-secondary whitespace-nowrap">{fmtMoney(inv.amount, d.currency)}</Td>
                   </Tr>
                 ))}
                 </Fragment>
@@ -502,13 +504,13 @@ export default function PaymentBatchPage() {
               })}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
 
         </>)}
 
         {pageTab === 'batches' && (<>
-        <div className={listBox}>
-          <Table density="compact">
+        <TableScroll bare maxHeight={listBoxHeight} className={listBox}>
+          <Table density="compact" fit>
             <THead className={listHead}>
               <Tr>
                 <SortTh label="Batch" sortKey="batch_number" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-44" />
@@ -516,7 +518,7 @@ export default function PaymentBatchPage() {
                 <SortTh label="Status" sortKey="status" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-24" />
                 <SortTh label="Method" sortKey="payment_method" sort={batchSort} onSort={onBatchSort} className="px-3 py-2" />
                 <SortTh label="Total" sortKey="total" sort={batchSort} onSort={onBatchSort} align="right" className="px-3 py-2 w-40" />
-                <Th className="w-24" />
+                <Th pin="end" className="w-24" />
               </Tr>
             </THead>
             <TBody>
@@ -529,15 +531,15 @@ export default function PaymentBatchPage() {
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
                   <Td><StatusPill status={b.status} /></Td>
                   <Td className="text-xs text-fg-muted">{b.payment_method}</Td>
-                  <Td align="right" className="font-mono">{fmtMoney(b.total, b.currency)}</Td>
-                  <Td align="right">
+                  <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(b.total, b.currency)}</Td>
+                  <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     <Button variant="secondary" size="md" onClick={() => setOpenBatch(b.id)}>Open</Button>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
         <ListPager page={batchPage} pageSize={BATCH_PAGE_SIZE} total={batchResp?.total ?? 0}
                    noun="batches" onPage={setBatchPage} />
         </>)}
@@ -766,8 +768,8 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
               {batch.bank_account_id && <span>Bank: {bankLabel(batch.bank_account_id)}</span>}
             </div>
           )}
-          <div className="max-h-80 overflow-y-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll bare maxHeight="max-h-80" className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <Th>Document</Th>
@@ -790,12 +792,12 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                       {ln.doc_kind === 'expense_claim' ? 'Claim' : ln.doc_kind === 'pa_dir' ? 'Direct PA' : 'PA'}
                     </Td>
                     <Td><StatusPill status={ln.status} /></Td>
-                    <Td align="right" className="font-mono">{fmtMoney(ln.amount, batch?.currency)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(ln.amount, batch?.currency)}</Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
 
           {batch?.status === 'draft' && lines.some((ln) => (suggestions[ln.doc_id]?.suggested.length ?? 0) > 0) && (
             <div className="mt-4">

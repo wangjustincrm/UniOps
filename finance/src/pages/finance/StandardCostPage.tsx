@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
 interface Line {
   material_code: string; material_name: string | null; std_usage: number; usage_samples: number
   outliers_dropped: number; usage_min: number | null; usage_max: number | null
@@ -73,7 +73,7 @@ function LineRow({ l, depth }: { l: Line; depth: number }) {
               </Button>
             ) : <span className="inline-block w-3.5" />}
             <Link to={traceLink(l.material_code, `${thisMonth().slice(0, 4)}-01`, thisMonth())} className="font-mono text-primary-700 underline">{l.material_code}</Link>
-            <span className="text-fg-muted">{l.material_name}</span>
+            <ClampText className="text-fg-muted">{l.material_name}</ClampText>
             {l.self_made && <span className="text-2xs text-fg-muted">in-house</span>}
           </span>
         </Td>
@@ -181,8 +181,8 @@ export default function StandardCostPage() {
                 <Download className="h-3.5 w-3.5" /> CSV (opens in Excel)
               </Button>
             </div>
-            <div className="mb-6 overflow-x-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="mb-6 rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead><Tr>
                   <Th>Input</Th>
                   <Th align="right" title="Median of actual consumption per unit of output">Std usage</Th>
@@ -194,13 +194,13 @@ export default function StandardCostPage() {
                 </Tr></THead>
                 <TBody><CardRows c={data.card} depth={0} /></TBody>
               </Table>
-            </div>
+            </TableScroll>
 
             {data.summary.bom_suggestions.length > 0 && (
               <div className="mb-6">
                 <p className="mb-2 text-sm font-semibold text-fg">BOM revisions this implies</p>
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead><Tr>
                       <Th>Component</Th><Th>Finding</Th>
                       <Th align="right">BOM</Th><Th align="right">Actual (median)</Th>
@@ -209,8 +209,8 @@ export default function StandardCostPage() {
                     <TBody>
                       {data.summary.bom_suggestions.map((f) => (
                         <Tr key={f.material_code}>
-                          <Td className="font-mono">{f.material_code}</Td>
-                          <Td>{f.kind}</Td>
+                          <Td className="font-mono whitespace-nowrap">{f.material_code}</Td>
+                          <Td><ClampText>{f.kind}</ClampText></Td>
                           <Td align="right" className="font-mono">{f.bom != null ? num(f.bom, 4) : '—'}</Td>
                           <Td align="right" className="font-mono">{num(f.actual_median, 4)}</Td>
                           <Td align="right" className="font-mono">{f.deviation != null ? `${(f.deviation * 100).toFixed(1)}%` : '—'}</Td>
@@ -218,14 +218,14 @@ export default function StandardCostPage() {
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </div>
             )}
 
             <p className="mb-2 text-sm font-semibold text-fg">2026 replayed against the standard</p>
             <p className="mb-2 text-xs text-fg-muted">Actual − standard = usage + purchased price + in-house input cost + conversion + accounting adjustments. Under standard costing the adjustments column would not reach product cost.</p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead><Tr>
                   {['Month', 'Output', 'Actual / unit', 'Standard / unit', 'Actual − std', 'Usage', 'Purchased price', 'In-house inputs', 'Conversion', 'Adjustments'].map((h, i) => (
                     <Th key={h} className={cn('px-2 py-1.5 font-medium', i === 0 ? 'text-left' : 'text-right')}>{h}</Th>
@@ -248,7 +248,7 @@ export default function StandardCostPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </>
         )}
       </div>

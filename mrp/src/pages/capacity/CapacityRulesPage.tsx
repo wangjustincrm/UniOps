@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { Button, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { Button, ClampText, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { ToastStack } from '@/components/Toast'
@@ -186,7 +186,7 @@ export default function CapacityRulesPage() {
   )
 }
 
-const RULE_TH = 'border-b border-line px-3 py-2 text-left text-2xs font-semibold text-fg-secondary'
+const RULE_TH = 'border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary'
 
 function RulesTable({
   rules, canWrite, onEdit, onDelete,
@@ -214,27 +214,27 @@ function RulesTable({
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
-      <Table density="compact" className="min-w-full">
+    <TableScroll scroll="x" bare className="rounded-lg border border-line">
+      <Table fit density="compact" className="min-w-full">
         <THead>
           <Tr>
             <SortTh label="Scope" sortKey="scope" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Constraint" sortKey="constraint" sort={sort} onSort={onSort} className={RULE_TH} />
-            <SortTh label="Limit" sortKey="limit" sort={sort} onSort={onSort} align="right" className="border-b border-line px-3 py-2 text-2xs font-semibold text-fg-secondary" />
+            <SortTh label="Limit" sortKey="limit" sort={sort} onSort={onSort} align="right" className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
             <SortTh label="Unit" sortKey="uom" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={RULE_TH} />
-            {canWrite && <Th align="right" className="border-b border-line ">Actions</Th>}
+            {canWrite && <Th align="right" pin="end" className="border-b border-line ">Actions</Th>}
           </Tr>
         </THead>
         <TBody>
           {sortedRules.map((rule) => (
             <Tr key={rule.id} className="odd:bg-surface even:bg-surface-subtle/50">
-              <Td className="text-fg">{scopeLabel(rule)}</Td>
+              <Td className="text-fg"><ClampText className="min-w-40">{scopeLabel(rule)}</ClampText></Td>
               <Td className="text-fg-secondary">{CONSTRAINT_TYPE_LABEL[rule.constraint_type]}</Td>
-              <Td align="right" className="font-mono text-xs text-fg">{formatQty(Number(rule.limit_value))}</Td>
+              <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">{formatQty(Number(rule.limit_value))}</Td>
               <Td className="text-xs text-fg-secondary">{rule.uom ?? '—'}</Td>
-              <Td className="text-xs text-fg-secondary">
+              <Td className="whitespace-nowrap text-xs text-fg-secondary">
                 {formatDate(rule.effective_from)} – {rule.effective_to ? formatDate(rule.effective_to) : 'open-ended'}
               </Td>
               <Td>
@@ -243,12 +243,12 @@ function RulesTable({
                 </Badge>
               </Td>
               {canWrite && (
-                <Td align="right">
+                <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">
                   {/* Design spec §6.6 mandates >=44x44px interactive targets.
                       The buttons are h-11 w-11 (44px) so the clickable area
                       itself meets that, even though the glyph inside stays
                       small (h-3.5 w-3.5) to match the table's density. */}
-                  <div className="flex justify-end">
+                  <TableActions align="end" className="gap-0">
                     <Button variant="subtle" size="icon-xs"
                       type="button"
                       onClick={() => onEdit(rule)}
@@ -265,13 +265,13 @@ function RulesTable({
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
-                  </div>
+                  </TableActions>
                 </Td>
               )}
             </Tr>
           ))}
         </TBody>
       </Table>
-    </div>
+    </TableScroll>
   )
 }

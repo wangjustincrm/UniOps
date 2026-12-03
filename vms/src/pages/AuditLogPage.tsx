@@ -5,7 +5,7 @@
  * unauthorized users see a clean message instead of a stack of 403s.
  */
 import { useState } from 'react'
-import { Button, Input, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass } from '@uniops/shell'
+import { Button, ClampText, Input, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass } from '@uniops/shell'
 import {
   Download, FileSearch, Filter, Loader2, AlertCircle, ChevronLeft, ChevronRight,
 } from 'lucide-react'
@@ -219,15 +219,15 @@ export default function AuditLogPage() {
 
       {/* Table */}
       <TableScroll className="mt-4">
-        <Table>
+        <Table fit>
           <THead>
             <Tr>
-              <SortTh label="When" sortKey="timestamp" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Who" sortKey="user_name" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Action" sortKey="action_type" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Entity" sortKey="entity_type" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="IP" sortKey="ip_address" sort={sort} onSort={onSort} className="px-3 py-2.5 hidden lg:table-cell" />
-              <SortTh label="Notes" sortKey="notes" sort={sort} onSort={onSort} className="px-3 py-2.5" />
+              <SortTh label="When" sortKey="timestamp" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Who" sortKey="user_name" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Action" sortKey="action_type" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Entity" sortKey="entity_type" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="IP" sortKey="ip_address" sort={sort} onSort={onSort} className="py-2.5 hidden lg:table-cell" />
+              <SortTh label="Notes" sortKey="notes" sort={sort} onSort={onSort} className="py-2.5" />
             </Tr>
           </THead>
           <TBody>
@@ -247,10 +247,10 @@ export default function AuditLogPage() {
                   {formatDateTime(r.timestamp)}
                 </Td>
                 <Td>
-                  <p className="font-medium text-fg">{r.user_name}</p>
+                  <ClampText className="font-medium text-fg">{r.user_name}</ClampText>
                   <p className="text-2xs font-mono text-fg-muted">{r.user_id.slice(0, 8)}…</p>
                 </Td>
-                <Td className="text-xs font-medium text-fg-secondary">
+                <Td className="text-xs font-medium text-fg-secondary whitespace-nowrap">
                   {r.action_type}
                 </Td>
                 <Td className="text-xs">
@@ -261,7 +261,7 @@ export default function AuditLogPage() {
                   {r.ip_address}
                 </Td>
                 <Td className="text-xs text-fg-secondary">
-                  {r.notes || <span className="text-fg-faint">—</span>}
+                  {r.notes ? <ClampText>{r.notes}</ClampText> : <span className="text-fg-faint">—</span>}
                 </Td>
               </Tr>
             ))}

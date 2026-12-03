@@ -23,7 +23,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CalendarX2, CheckCircle2, Download, Loader2, Scale } from 'lucide-react'
-import { Badge, Button, Checkbox, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows } from '@uniops/shell'
+import { Badge, Button, Checkbox, ClampText, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, sortParams, useSort, useSortableRows } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
@@ -320,8 +320,8 @@ export default function ApReconciliationPage() {
         {loadingSummary && !summary ? (
           <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
         ) : (
-          <div className="mb-5 overflow-x-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[640px]">
+          <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[640px]">
               <THead>
                 <Tr className="bg-surface-subtle text-xs text-fg-muted">
                   <Th>Category</Th>
@@ -359,15 +359,15 @@ export default function ApReconciliationPage() {
                 })}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
 
         {active && (
           <p className="mb-3 max-w-3xl text-xs leading-relaxed text-fg-muted">{active.help}</p>
         )}
 
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact" className="min-w-[900px]">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit className="min-w-[900px]">
             <THead>
               <Tr className="bg-surface-subtle text-xs text-fg-muted">
                 <SortTh label="AP No." sortKey="ap_invoice_number" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
@@ -414,8 +414,8 @@ export default function ApReconciliationPage() {
               ) : items!.items.map((r) => (
                 <Tr key={r.id} className="hover:bg-surface-subtle/60">
                   <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
-                  <Td>{r.vendor_name ?? '—'}</Td>
-                  <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
+                  <Td><ClampText className="min-w-40">{r.vendor_name ?? '—'}</ClampText></Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                   <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.invoice_date)}</Td>
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.due_date)}</Td>
@@ -426,7 +426,7 @@ export default function ApReconciliationPage() {
                   </Td>
                   {category === 'invoice_no_mismatch' ? (
                     <>
-                      <Td className="font-mono text-xs text-warning-fg">
+                      <Td className="whitespace-nowrap font-mono text-xs text-warning-fg">
                         {r.nc_amount_match?.invoice_no ?? '—'}
                       </Td>
                       <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
@@ -460,7 +460,7 @@ export default function ApReconciliationPage() {
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
 
         <div className="mt-3 flex items-center gap-3 text-sm text-fg-muted">
           <span>{(items?.total ?? 0).toLocaleString()} invoices</span>
@@ -507,8 +507,8 @@ export default function ApReconciliationPage() {
                     differ and are excluded — a draft can still be edited.</>
                 )}
               </p>
-              <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-                <Table density="compact" className="min-w-[860px]">
+              <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+                <Table density="compact" fit className="min-w-[860px]">
                   <THead>
                     <Tr className="bg-surface-subtle text-xs text-fg-muted">
                       <SortTh label="AP No." sortKey="ap_invoice_number" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
@@ -530,8 +530,8 @@ export default function ApReconciliationPage() {
                     ) : gapSort.rows.map((r) => (
                       <Tr key={r.id} className="hover:bg-surface-subtle/60">
                         <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
-                        <Td>{r.vendor_name ?? '—'}</Td>
-                        <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
+                        <Td><ClampText className="min-w-40">{r.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                         {/* Every one of these carries a PO — so the money that
                             went missing is money against a purchase order. */}
                         <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{r.po_number ?? '—'}</Td>
@@ -547,7 +547,7 @@ export default function ApReconciliationPage() {
                             <span className="ml-1 text-2xs text-fg-muted">{r.nc_lines} lines</span>
                           )}
                         </Td>
-                        <Td className="text-xs">
+                        <Td className="whitespace-nowrap text-xs">
                           {r.is_credit ? (
                             <Badge size="sm">
                               credit note
@@ -564,7 +564,7 @@ export default function ApReconciliationPage() {
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             </>
           )}
         </div>
@@ -589,8 +589,8 @@ export default function ApReconciliationPage() {
                 so a September invoice read as December moves real money into a month it will
                 never be paid in.
               </p>
-              <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-                <Table density="compact" className="min-w-[720px]">
+              <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+                <Table density="compact" fit className="min-w-[720px]">
                   <THead>
                     <Tr className="bg-surface-subtle text-xs text-fg-muted">
                       <SortTh label="AP No." sortKey="ap_invoice_number" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />
@@ -610,17 +610,17 @@ export default function ApReconciliationPage() {
                     ) : anomalySort.rows.map((r) => (
                       <Tr key={r.id}>
                         <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
-                        <Td>{r.vendor_name ?? '—'}</Td>
-                        <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
+                        <Td><ClampText className="min-w-40">{r.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                         <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
                         <Td className="whitespace-nowrap text-xs text-warning-fg">{day(r.invoice_date)}</Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.due_date)}</Td>
-                        <Td className="text-xs text-fg-muted">{anomalyReason(r.reason)}</Td>
+                        <Td className="text-xs text-fg-muted"><ClampText>{anomalyReason(r.reason)}</ClampText></Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             </>
           )}
         </div>

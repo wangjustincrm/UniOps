@@ -34,7 +34,7 @@ import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Download, HelpCircle, Loader2, Search } from 'lucide-react'
-import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge } from '@uniops/shell'
+import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
@@ -335,8 +335,8 @@ export default function ApCashFlowPage() {
               Cumulative is the answer to &ldquo;how much cash do we need by then&rdquo; — each row
               includes everything above it.
             </p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[420px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[420px]">
                 <THead>
                   <Tr className="bg-surface-subtle text-xs text-fg-muted">
                     <Th>Horizon</Th>
@@ -372,7 +372,7 @@ export default function ApCashFlowPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
 
           <div className="min-w-0">
@@ -383,8 +383,8 @@ export default function ApCashFlowPage() {
               <a href="/finance/ap-ledger-health" className="text-primary-700 hover:underline">
                 AP Subledger Health</a> and anything set aside there stops appearing here.
             </p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[420px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[420px]">
                 <THead>
                   <Tr className="bg-surface-subtle text-xs text-fg-muted">
                     <Th>Age</Th>
@@ -416,7 +416,7 @@ export default function ApCashFlowPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
         </div>
 
@@ -443,8 +443,8 @@ export default function ApCashFlowPage() {
                 every document behind that figure
               </span>
             </h3>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[900px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[900px]">
                 <THead>
                   <Tr className="bg-surface-subtle text-xs text-fg-muted">
                     <SortTh label="AP no." sortKey="bill_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
@@ -472,7 +472,7 @@ export default function ApCashFlowPage() {
                       {searching ? 'No bill matches the search.' : 'Nothing in this bucket.'}</Td></Tr>
                   ) : items!.items.map((r) => (
                     <Tr key={r.doc_key} className="hover:bg-surface-subtle/60">
-                      <Td className="font-mono text-xs">
+                      <Td className="whitespace-nowrap font-mono text-xs">
                         {r.bill_no ?? (
                           <Badge size="sm" className="font-sans">
                             {DOC_KIND_LABEL[r.doc_kind]}
@@ -480,7 +480,7 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td>
-                        <div className="text-fg">{r.supplier_name ?? '—'}</div>
+                        <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
                         <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                       </Td>
                       <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
@@ -520,7 +520,7 @@ export default function ApCashFlowPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
             <ListPager page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
                        noun="bills" onPage={setBillPage} />
           </div>
@@ -562,8 +562,8 @@ export default function ApCashFlowPage() {
                 </>
               )}
             </p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[720px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[720px]">
                 <THead>
                   <Tr className="bg-surface-subtle text-xs text-fg-muted">
                     <SortTh label="Supplier" sortKey="supplier" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
@@ -571,7 +571,7 @@ export default function ApCashFlowPage() {
                     <SortTh label="Bills" sortKey="bills" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />
                     <SortTh label="Open balance" sortKey="amount" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />
                     <SortTh label="Bills dated" sortKey="dated" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
-                    <Th></Th>
+                    <Th pin="end"></Th>
                   </Tr>
                 </THead>
                 <TBody>
@@ -591,7 +591,7 @@ export default function ApCashFlowPage() {
                                       r.supplier_code && 'cursor-pointer hover:bg-surface-subtle/60',
                                       supplier?.code === r.supplier_code && 'bg-primary-50/60')}>
                       <Td>
-                        <div className="text-fg">{r.supplier_name ?? '—'}</div>
+                        <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
                         <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                       </Td>
                       <Td className="text-xs">
@@ -610,14 +610,15 @@ export default function ApCashFlowPage() {
                       <Td className="whitespace-nowrap text-xs text-fg-muted">
                         {day(r.oldest_bill)} – {day(r.newest_bill)}
                       </Td>
-                      <Td className="text-xs font-medium text-primary-700">
+                      <Td pin="end" className={cn('whitespace-nowrap text-xs font-medium text-primary-700',
+                                              supplier?.code === r.supplier_code && 'bg-primary-50')}>
                         {r.supplier_code && 'Show bills'}
                       </Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
         )}
 

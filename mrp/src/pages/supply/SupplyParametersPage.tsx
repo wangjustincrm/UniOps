@@ -14,7 +14,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardPaste, Loader2, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Button, SortTh, useSortableRows, Input, TBody, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Button, ClampText, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ToastStack } from '@/components/Toast'
@@ -244,17 +244,19 @@ export default function SupplyParametersPage() {
         </span>
       </div>
 
-      <Card inset className="overflow-x-auto">
-        <Table density="compact" className="min-w-full">
+      <Card inset>
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
           <THead>
             <Tr>
-              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Lead time" sortKey="lead" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="MOQ" sortKey="moq" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Order multiple" sortKey="multiple" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Primary" sortKey="primary" sort={sort} onSort={onSort} align="center" className="px-3 py-2" />
-              <Th />
+              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Lead time" sortKey="lead" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="MOQ" sortKey="moq" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Order multiple" sortKey="multiple" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Primary" sortKey="primary" sort={sort} onSort={onSort} align="center" className="py-2" />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -271,27 +273,33 @@ export default function SupplyParametersPage() {
             {sortedRows.map((row) => (
               <Tr key={row.id}>
                 <Td className="text-xs">
-                  <span className="font-mono">{row.material_code}</span>
-                  {materialNameByCode.get(row.material_code) && (
-                    <span className="ml-1.5 text-fg-muted">
-                      {materialNameByCode.get(row.material_code)}
-                    </span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={[row.material_code, materialNameByCode.get(row.material_code)].filter(Boolean).join(' ')}>
+                    <span className="whitespace-nowrap font-mono">{row.material_code}</span>
+                    {materialNameByCode.get(row.material_code) && (
+                      <span className="ml-1.5 text-fg-muted">
+                        {materialNameByCode.get(row.material_code)}
+                      </span>
+                    )}
+                  </ClampText>
                 </Td>
                 <Td className="text-xs">
-                  <span className="font-mono">{row.partner_code}</span>
-                  {supplierNames.get(row.partner_code) && (
-                    <span className="ml-1.5 text-fg-muted">
-                      {supplierNames.get(row.partner_code)}
-                    </span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={[row.partner_code, supplierNames.get(row.partner_code)].filter(Boolean).join(' ')}>
+                    <span className="whitespace-nowrap font-mono">{row.partner_code}</span>
+                    {supplierNames.get(row.partner_code) && (
+                      <span className="ml-1.5 text-fg-muted">
+                        {supplierNames.get(row.partner_code)}
+                      </span>
+                    )}
+                  </ClampText>
                 </Td>
-                <Td align="right" className="font-mono">
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {row.lead_time_days === null
                     ? <span className="text-danger-fg">missing</span>
                     : `${row.lead_time_days} d`}
                 </Td>
-                <Td align="right" className="font-mono text-fg-secondary">
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
                   {trimZeros(row.moq)}
                   {row.moq !== null && uomByCode.get(row.material_code) && (
                     <span className="ml-1 text-xs text-fg-muted">
@@ -299,7 +307,7 @@ export default function SupplyParametersPage() {
                     </span>
                   )}
                 </Td>
-                <Td align="right" className="font-mono text-fg-secondary">
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
                   {trimZeros(row.order_multiple)}
                   {row.order_multiple !== null && uomByCode.get(row.material_code) && (
                     <span className="ml-1 text-xs text-fg-muted">
@@ -310,9 +318,9 @@ export default function SupplyParametersPage() {
                 <Td align="center">
                   {row.is_primary && <Star aria-label="Primary supplier" className="mx-auto h-3.5 w-3.5 text-warning-fg" />}
                 </Td>
-                <Td align="right">
+                <Td align="right" pin="end">
                   {canWrite && (
-                    <span className="inline-flex items-center gap-2">
+                    <TableActions align="end">
                       <Button variant="subtle" size="icon-xs" type="button" onClick={() => setDrawer({ row })}
                         aria-label={`Edit ${row.material_code} / ${row.partner_code}`}
                         title="Edit"
@@ -325,13 +333,14 @@ export default function SupplyParametersPage() {
                        >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
-                    </span>
+                    </TableActions>
                   )}
                 </Td>
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {drawer && (

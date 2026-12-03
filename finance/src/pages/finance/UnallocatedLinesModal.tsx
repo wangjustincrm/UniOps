@@ -15,7 +15,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { Button, Modal, SortTh, TBody, TFoot, THead, Table, Td, Tr, sortParams, useSort, Badge } from '@uniops/shell'
+import { Button, Modal, SortTh, TBody, TFoot, THead, Table, Td, Tr, sortParams, useSort, Badge, ClampText } from '@uniops/shell'
 import { ListPager } from '@/components/ListPager'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount } from '@/lib/utils'
@@ -85,8 +85,9 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
         {data ? `${lineCount} lines` : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
       </span>}
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0">
+        {/* Own scroll box (both ways) filling the modal body; header and totals stay locked */}
         <div className="flex-1 overflow-auto">
-          <Table density="compact">
+          <Table density="compact" fit>
             <THead className="sticky top-0 z-10">
               <Tr className="bg-surface-subtle/95 text-xs font-medium text-fg-secondary backdrop-blur">
                 <SortTh label="Voucher" sortKey="voucher" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
@@ -110,7 +111,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
               {rows.map((r, i) => (
                 <Tr key={`${r.jv_id}-${r.line_no}`}
                     className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                  <Td>
+                  <Td className="whitespace-nowrap">
                     <Button variant="link" onClick={() => onOpenJv(r.jv_id)}
                             className="font-mono text-xs">
                       {r.jv_number}
@@ -130,12 +131,12 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
                   <Td className="font-mono text-xs text-fg-secondary">
                     {r.nc_income_expense ?? <span className="text-danger-fg">(none)</span>}
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{whyLabel(r)}</Td>
-                  <Td align="right" className="font-mono tabular-nums">
+                  <Td className="text-xs text-fg-secondary"><ClampText>{whyLabel(r)}</ClampText></Td>
+                  <Td align="right" className="font-mono tabular-nums whitespace-nowrap">
                     {formatAmount(Number(r.debit), 'CAD')}
                   </Td>
-                  <Td className="max-w-md truncate text-xs text-fg-secondary"
-                      title={r.summary ?? undefined}>{r.summary}</Td>
+                  <Td className="max-w-md text-xs text-fg-secondary">
+                    <ClampText title={r.summary ?? undefined}>{r.summary}</ClampText></Td>
                 </Tr>
               ))}
             </TBody>
@@ -145,7 +146,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
                   <Td colSpan={5} className="text-xs">
                     Total of all {lineCount} lines
                   </Td>
-                  <Td align="right" className="font-mono tabular-nums">
+                  <Td align="right" className="font-mono tabular-nums whitespace-nowrap">
                     {formatAmount(total, 'CAD')}
                   </Td>
                   <Td />

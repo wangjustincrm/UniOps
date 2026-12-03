@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
 import { financeApi, financeDownload, mdmApi } from '@/lib/api'
@@ -550,8 +550,9 @@ export default function PaymentsPage() {
           </div>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        {/* ISS-0322: scrolls sideways only on a narrow window */}
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">
@@ -592,15 +593,15 @@ export default function PaymentsPage() {
                   </Td>
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(r.payment_date)}</Td>
                   <Td className="whitespace-nowrap font-mono text-xs">{r.doc_number ?? '—'}</Td>
-                  <Td>{r.payee_name ?? '—'}</Td>
-                  <Td align="right" className="font-mono">{fmtMoney(r.amount, r.currency)}</Td>
+                  <Td><ClampText className="min-w-32">{r.payee_name ?? '—'}</ClampText></Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(r.amount, r.currency)}</Td>
                   {/* Without this the short payment has no explanation inside
                       the app at all — `amount` is already net. Dash rather
                       than "0.00" so a genuinely netted row stands out. */}
-                  <Td align="right" className="font-mono text-xs text-fg-muted">
+                  <Td align="right" className="font-mono text-xs text-fg-muted whitespace-nowrap">
                     {Number(r.credit_applied ?? 0) > 0 ? fmtMoney(r.credit_applied, r.currency) : '—'}
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{r.bank_account_name ?? '—'}</Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{r.bank_account_name ?? '—'}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{r.batch_id ? 'Batch' : 'Single'}</Td>
                   <Td><PaymentStatusBadge status={r.status} /></Td>
                   <Td><RemittanceStatusBadge status={remittanceColumnStatus(r.remittance_status)} /></Td>
@@ -608,7 +609,7 @@ export default function PaymentsPage() {
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
 
         <div className="mt-3 flex items-center justify-between text-xs text-fg-muted">
           <span>{total} payment{total === 1 ? '' : 's'}</span>

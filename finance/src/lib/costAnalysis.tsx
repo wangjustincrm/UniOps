@@ -15,7 +15,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Load
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatDateTime } from '@/lib/utils'
 
-import { TBody, Table, Td, Tr, Button, Badge, Card, cardClass } from '@uniops/shell'
+import { TBody, Table, Td, Tr, Button, Badge, Card, cardClass, ClampText, TableScroll } from '@uniops/shell'
 export interface SyncRun {
   id: string; status: string; started_at: string | null; finished_at: string | null
   counts: Record<string, number> | null; tie_out_ok: boolean | null
@@ -192,17 +192,19 @@ export function traceLink(code: string, from: string, to: string): string {
 
 function EvidenceTable({ rows }: { rows: Evidence[] }) {
   return (
-    <Table density="compact" className="mt-1">
+    <TableScroll scroll="x" bare className="mt-1">
+    <Table density="compact" fit>
       <TBody>
         {rows.map((e, i) => (
           <Tr key={i}>
-            <Td className="w-1/2 pr-3 text-fg-muted">{e.label}</Td>
+            <Td className="w-1/2 pr-3 text-fg-muted"><ClampText>{e.label}</ClampText></Td>
             <Td className="pr-3 font-mono tabular-nums text-fg">{e.value}</Td>
             <Td className="font-mono text-2xs text-fg-muted">{e.ref ?? ''}</Td>
           </Tr>
         ))}
       </TBody>
     </Table>
+    </TableScroll>
   )
 }
 

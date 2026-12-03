@@ -10,7 +10,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { BookOpen, Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 
@@ -55,8 +55,8 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
       {isLoading ? (
         <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
@@ -74,7 +74,7 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
               {rows.map((r, i) => (
                 <Tr key={`${r.jv_id}-${i}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
                   <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(r.voucher_date)}</Td>
-                  <Td>
+                  <Td className="whitespace-nowrap">
                     <Button variant="link" onClick={() => onOpenJv(r.jv_id)}
                             className="font-mono text-xs">
                       {r.jv_number}
@@ -86,16 +86,16 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
                     )}
                   </Td>
                   <Td className="font-mono text-xs text-fg-secondary">
-                    {r.account_code}{r.account_name ? ` · ${r.account_name}` : ''}
+                    <ClampText>{`${r.account_code}${r.account_name ? ` · ${r.account_name}` : ''}`}</ClampText>
                   </Td>
-                  <Td className="text-fg-secondary">{r.summary || '—'}</Td>
+                  <Td className="text-fg-secondary"><ClampText>{r.summary || '—'}</ClampText></Td>
                   <Td align="right" className="font-mono">{money(r.local_debit)}</Td>
                   <Td align="right" className="font-mono">{money(r.local_credit)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
     </ShellModal>
   )

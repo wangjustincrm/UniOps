@@ -16,7 +16,7 @@ import { financeApi } from '@/lib/api'
 import { cn, formatAmount } from '@/lib/utils'
 import type { Scope } from './BudgetActualRollup'
 
-import { TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText } from '@uniops/shell'
 interface Metrics {
   plan_period: string; actual_period: string
   variance_period: string; variance_period_pct: string | null
@@ -119,7 +119,8 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
       </header>
 
       <div ref={bodyRef} className="flex-1 overflow-auto">
-        <Table density="compact" className="min-w-[56rem]">
+        {/* ISS-0322: fit table; this div stays the scroll box (bodyRef, locked header). */}
+        <Table density="compact" fit className="min-w-[56rem]">
           {/* Both rows live in <thead> so they stay pinned together — the
               total is the claim this panel makes (it equals the roll-up row
               that was clicked), so it has to stay on screen while the reader
@@ -181,8 +182,8 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
                               isOpen && 'rotate-90')} />
                           </Button>
                         ) : <span className="w-3.5" />}
-                        <span className="font-mono text-xs text-fg-muted">{a.code}</span>
-                        <span className="text-fg">{a.name}</span>
+                        <span className="whitespace-nowrap font-mono text-xs text-fg-muted">{a.code}</span>
+                        <ClampText className="min-w-32 text-fg">{a.name}</ClampText>
                         {expandable && (
                           <span className="text-xs text-fg-muted">({a.children.length})</span>
                         )}
@@ -194,8 +195,10 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
                     <Tr key={c.cost_center_id}
                         className="bg-surface-subtle/40 text-fg-secondary">
                       <Td className="border-l-2 border-primary-200 pl-9 pr-3">
-                        <span className="font-mono text-xs">{c.cost_center_code}</span>
-                        <span className="ml-1.5 text-xs">{c.cost_center_name}</span>
+                        <ClampText className="min-w-32" title={`${c.cost_center_code ?? ''} ${c.cost_center_name ?? ''}`.trim()}>
+                          <span className="font-mono text-xs">{c.cost_center_code}</span>
+                          <span className="ml-1.5 text-xs">{c.cost_center_name}</span>
+                        </ClampText>
                       </Td>
                       <Cells m={c} small />
                     </Tr>

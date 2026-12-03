@@ -17,7 +17,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { isPositiveQty, qty, type InventorySummaryLine } from './inventoryApi'
 
-import { CellButton, TBody, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { CellButton, TBody, THead, Table, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
 /** Add whole days to a 'YYYY-MM-DD' on a UTC clock — never through the local
  *  timezone, which shifts a date-only value by a day. */
 function shiftIso(iso: string, days: number): string {
@@ -61,8 +61,9 @@ export function InventorySummary({
         </span>
       </div>
 
-      <div className="overflow-x-auto">
-        <Table density="compact" className="min-w-full">
+      {/* ISS-0322: scrolls sideways only on a narrow window, inside the card */}
+      <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
           <THead>
             <Tr className="text-2xs text-fg-muted">
               {/* The unit column only earns its space when there is more than
@@ -147,7 +148,7 @@ export function InventorySummary({
             })}
           </TBody>
         </Table>
-      </div>
+      </TableScroll>
 
       <p className="flex items-start gap-1.5 border-t border-line-subtle px-4 py-2 text-2xs text-fg-muted">
         <Info aria-hidden className="mt-0.5 h-3 w-3 shrink-0 text-fg-muted" />
@@ -184,7 +185,7 @@ function Metric({
   sub?: string
 }) {
   return (
-    <Td align="right">
+    <Td align="right" className="whitespace-nowrap">
       <span className={cn(
         'block text-lg font-semibold tabular-nums',
         tone === 'good' && 'text-success-fg',

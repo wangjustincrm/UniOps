@@ -37,7 +37,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Loader2, Plus } from 'lucide-react'
-import { Button, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Drawer, Badge, Card } from '@uniops/shell'
+import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import {
@@ -283,35 +283,37 @@ export function WeekExceptionsSection({
       ) : exceptions.length === 0 ? (
         <p className="mt-3 text-sm text-fg-muted">No week exceptions yet.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-          <Table density="compact" className="min-w-full">
+        <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+          <Table fit density="compact" className="min-w-full">
             <THead>
               <Tr>
-                <SortTh label="Week" sortKey="week" sort={sort} onSort={onSort} className="border-b border-line px-3 py-2 text-left text-2xs font-semibold text-fg-secondary" />
-                <SortTh label="Constraint" sortKey="constraint" sort={sort} onSort={onSort} className="border-b border-line px-3 py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Week" sortKey="week" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Constraint" sortKey="constraint" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
                 <SortTh label="Value" sortKey="value" sort={sort} onSort={onSort} align="right"
-                  className="border-b border-line px-3 py-2 text-2xs font-semibold text-fg-secondary" />
-                <SortTh label="Reason" sortKey="reason" sort={sort} onSort={onSort} className="border-b border-line px-3 py-2 text-left text-2xs font-semibold text-fg-secondary" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="border-b border-line px-3 py-2 text-left text-2xs font-semibold text-fg-secondary" />
-                {canWrite && <Th align="right" className="border-b border-line ">Actions</Th>}
+                  className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Reason" sortKey="reason" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                {canWrite && <Th align="right" pin="end" className="border-b border-line ">Actions</Th>}
               </Tr>
             </THead>
             <TBody>
               {sortedExceptions.map((row) => (
                 <Tr key={row.id} className="odd:bg-surface even:bg-surface-subtle/50">
-                  <Td className="text-xs text-fg">{formatDate(row.week_start)}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg">{formatDate(row.week_start)}</Td>
                   <Td className="text-fg-secondary">{CONSTRAINT_TYPE_LABEL[row.constraint_type]}</Td>
-                  <Td align="right" className="font-mono text-xs text-fg">
+                  <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">
                     {formatQty(Number(row.limit_value))}{row.uom ? ` ${row.uom}` : ''}
                   </Td>
-                  <Td className="max-w-xs truncate text-xs text-fg-secondary" title={row.reason ?? undefined}>{row.reason ?? '—'}</Td>
+                  <Td className="text-xs text-fg-secondary">
+                    <ClampText className="min-w-40 max-w-xs">{row.reason ?? '—'}</ClampText>
+                  </Td>
                   <Td>
                     <Badge variant={row.is_active ? 'success' : 'neutral'}>
                       {row.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
                   {canWrite && (
-                    <Td align="right">
+                    <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">
                       {row.is_active && (
                         <Button variant="subtle" size="xs"
                           type="button"
@@ -329,7 +331,7 @@ export function WeekExceptionsSection({
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
 
       {formOpen && (

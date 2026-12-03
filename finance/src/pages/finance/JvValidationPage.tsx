@@ -19,7 +19,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Loader2 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, todayISO } from '@/lib/utils'
@@ -191,8 +191,8 @@ export default function JvValidationPage() {
         {loadingSummary && !summary ? (
           <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
         ) : (
-          <div className="mb-5 overflow-hidden rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr className="bg-surface-subtle text-xs text-fg-muted">
                   <Th>Finding</Th>
@@ -223,9 +223,9 @@ export default function JvValidationPage() {
                         {r.label}
                       </Button>
                     </Td>
-                    <Td align="right" className="font-mono">{r.lines.toLocaleString()}</Td>
-                    <Td align="right" className="font-mono">{r.vouchers.toLocaleString()}</Td>
-                    <Td align="right" className="font-mono">{money(r.debit)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{r.lines.toLocaleString()}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{r.vouchers.toLocaleString()}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(r.debit)}</Td>
                     <Td>
                       <Badge variant={r.drops_from_dashboard ? 'danger' : 'warning'}>
                         {r.drops_from_dashboard ? 'Dropped from dashboard' : 'Check placement'}
@@ -243,7 +243,7 @@ export default function JvValidationPage() {
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
 
         {rule && (
@@ -253,8 +253,9 @@ export default function JvValidationPage() {
         )}
 
         <div className="overflow-hidden rounded-lg border border-line">
-          <div className="overflow-x-auto">
-            <Table density="compact">
+          {/* ISS-0322: scrolls sideways only on a narrow window; the Voucher link stays pinned */}
+          <TableScroll scroll="x" bare>
+            <Table density="compact" fit>
               <THead>
                 <Tr className="bg-surface-subtle text-xs text-fg-muted">
                   <SortTh label="Voucher" sortKey="jv_number" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
@@ -264,7 +265,7 @@ export default function JvValidationPage() {
                   <SortTh label="NC / Dept" sortKey="nc_dept" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Income / Expense" sortKey="income_expense" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Finding" sortKey="finding" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
-                  <Th className="w-20"></Th>
+                  <Th pin="end" className="w-20"></Th>
                 </Tr>
               </THead>
               <TBody>
@@ -280,7 +281,7 @@ export default function JvValidationPage() {
                 {(lines?.rows ?? []).map((r, i) => (
                   <Tr key={`${r.jv_id}-${r.line_no}-${r.rule}`}
                       className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                    <Td>
+                    <Td className="whitespace-nowrap">
                       <span className="font-mono text-xs">{r.jv_number}</span>
                       <span className="ml-1 text-xs text-fg-muted">#{r.line_no}</span>
                       <div className="text-xs text-fg-muted">{r.fiscal_period}</div>
@@ -289,7 +290,7 @@ export default function JvValidationPage() {
                       <span className="font-mono text-xs">{r.account_code}</span>
                       <div className="text-xs text-fg-muted">{r.category}</div>
                     </Td>
-                    <Td align="right" className="font-mono">{money(r.debit)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(r.debit)}</Td>
                     <Td>
                       {r.cost_center_code
                         ? <span className="font-mono text-xs">{r.cost_center_code}</span>
@@ -312,15 +313,15 @@ export default function JvValidationPage() {
                           ? <span className="font-mono text-danger-fg">{r.income_expense_text}</span>
                           : <span className="text-danger-fg">(none)</span>}
                     </Td>
-                    <Td className="text-xs text-fg-secondary">{r.label}</Td>
-                    <Td align="right">
+                    <Td className="text-xs text-fg-secondary"><ClampText>{r.label}</ClampText></Td>
+                    <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                       <Button variant="link" size="xs" onClick={() => setJvId(r.jv_id)}>Voucher</Button>
                     </Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
           {lines && lines.total > PAGE && (
             <div className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-xs text-fg-muted">
               <span>{offset + 1}–{Math.min(offset + PAGE, lines.total)} of {lines.total.toLocaleString()}</span>

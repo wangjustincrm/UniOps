@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useReplaceTab, Button, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { useReplaceTab, Button, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle } from 'lucide-react'
@@ -361,8 +361,8 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
             stacked full width (ISS-0255). Both use the same renderTrip()
             controls, so state and handlers are shared. */}
         {wide && (
-        <div className="overflow-x-auto">
-          <Table density="compact">
+        <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -373,7 +373,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
                 <Th align="center" className="w-20">Round Trip</Th>
                 <Th align="right" className="w-24">km</Th>
                 <Th align="right" className="w-28">Amount</Th>
-                <Th className="w-8" />
+                <Th pin="end" className="w-8" />
               </Tr>
             </THead>
             <TBody>
@@ -389,7 +389,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
                     <Td align="center">{f.roundTrip}</Td>
                     <Td>{f.km}</Td>
                     <Td>{f.amount}</Td>
-                    <Td>{f.remove}</Td>
+                    <Td pin="end">{f.remove}</Td>
                   </Tr>
                 )
               })}
@@ -402,11 +402,11 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
                 <Td align="right" className="text-xs font-mono font-semibold text-primary-700">
                   {formatAmount(totalAmount)}
                 </Td>
-                <Td />
+                <Td pin="end" className="bg-surface-subtle" />
               </Tr>
             </TFoot>
           </Table>
-        </div>
+        </TableScroll>
         )}
 
         {/* Phone / tablet: one card per trip */}

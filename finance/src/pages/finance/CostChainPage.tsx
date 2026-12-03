@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, qty, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card } from '@uniops/shell'
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
 interface Node {
   material_code: string; material_name: string | null; period: string; made_in_house: boolean
   qty?: number; amount?: number; unit?: number | null; abnormal?: boolean
@@ -73,8 +73,8 @@ function CompositionSection({ material, period }: { material: string; period: st
         )}
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead><Tr>
               <Th>Component</Th>
               <Th align="right">Per unit</Th>
@@ -98,9 +98,9 @@ function CompositionSection({ material, period }: { material: string; period: st
               </Tr>
             </TBody>
           </Table>
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact">
+        </TableScroll>
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead><Tr>
               <Th>Purchased material (all levels)</Th>
               <Th>Component</Th>
@@ -109,14 +109,18 @@ function CompositionSection({ material, period }: { material: string; period: st
             <TBody>
               {(data.leaves ?? []).slice(0, 12).map((l) => (
                 <Tr key={l.material_code}>
-                  <Td><span className="font-mono">{l.material_code}</span> <span className="text-fg-muted">{l.material_name}</span></Td>
+                  <Td>
+                    <ClampText className="min-w-40" title={`${l.material_code} ${l.material_name ?? ''}`.trim()}>
+                      <span className="font-mono">{l.material_code}</span> <span className="text-fg-muted">{l.material_name}</span>
+                    </ClampText>
+                  </Td>
                   <Td className="text-fg-muted">{l.bucket}</Td>
                   <Td align="right" className="font-mono tabular-nums">{num(l.per_unit_of_product, 4)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       </div>
       <p className="mt-2 text-2xs text-fg-muted">{data.note} Ties out to NC within {num(Math.abs(data.tie_out ?? 0), 2)}.{data.a9 ? ' A9: part of the cost could not be traced (see above).' : ''}</p>
     </div>
@@ -143,12 +147,12 @@ function TreeNode({ n, depth, onPath }: { n: Node; depth: number; onPath: Set<st
               </Button>
             ) : <span className="inline-block w-3.5" />}
             <Link to={traceLink(n.material_code, prevMonth(n.period), n.period)} className="font-mono text-primary-700 underline">{n.material_code}</Link>
-            <span className="text-fg-muted">{n.material_name}</span>
+            {n.material_name && <ClampText className="min-w-32 text-fg-muted">{n.material_name}</ClampText>}
             {n.abnormal && <span className="rounded border border-danger-line bg-surface px-1 text-2xs font-medium text-danger-fg">abnormal</span>}
             {!n.made_in_house && <span className="text-2xs text-fg-muted">purchased</span>}
           </span>
         </Td>
-        <Td className="font-mono text-fg-muted">{n.made_in_house ? n.period : ''}</Td>
+        <Td className="whitespace-nowrap font-mono text-fg-muted">{n.made_in_house ? n.period : ''}</Td>
         <Td align="right" className="font-mono tabular-nums">{c ? qty(c.qty) : ''}</Td>
         <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.amount ?? 0) < 0 && 'text-danger-fg')}>{c ? num(c.amount) : ''}</Td>
         <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.unit ?? 0) < 0 && 'text-danger-fg')}>{c ? num(c.unit, 4) : ''}</Td>
@@ -159,7 +163,7 @@ function TreeNode({ n, depth, onPath }: { n: Node; depth: number; onPath: Set<st
         <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums font-semibold', (n.unit ?? 0) <= 0 && n.unit != null && 'text-danger-fg')}>
           {n.unit != null ? num(n.unit, 4) : ''}
         </Td>
-        <Td align="right" className="font-mono text-fg-muted">{n.previous_unit != null ? `${num(n.previous_unit, 4)} (${n.previous_period})` : ''}</Td>
+        <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">{n.previous_unit != null ? `${num(n.previous_unit, 4)} (${n.previous_period})` : ''}</Td>
         <Td className="text-2xs text-fg-muted">
           {n.breakdown && Object.entries(n.breakdown).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => (
             <span key={k} className={cn('mr-2', v < 0 && 'text-danger-fg')}>{BREAK_LABELS[k]} {num(v, 0)}</span>
@@ -217,8 +221,8 @@ export default function CostChainPage() {
             <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <CompositionSection material={material} period={period} />
             <p className="mb-2 text-sm font-semibold text-fg">The chain, level by level</p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead><Tr>
                   <Th>Material</Th>
                   <Th>Made in</Th>
@@ -232,7 +236,7 @@ export default function CostChainPage() {
                 </Tr></THead>
                 <TBody><TreeNode n={data.tree} depth={0} onPath={onPath} /></TBody>
               </Table>
-            </div>
+            </TableScroll>
             <p className="mt-2 text-2xs text-fg-muted">{data.note}</p>
           </>
         )}

@@ -14,7 +14,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
@@ -95,7 +95,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 }
 
 const th = 'px-2 py-1.5 font-medium'
-const td = 'px-2 py-1.5 text-right font-mono tabular-nums'
+const td = 'px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap'
 const neg = (v: number | null | undefined) => (v ?? 0) < -0.005 ? 'text-danger-fg' : ''
 
 export default function MaterialTracePage() {
@@ -229,8 +229,8 @@ export default function MaterialTracePage() {
 
             <Section title="Month by month"
                      hint="Opening + receipts − issues = closing, rebuilt from every NC ledger line. Closed months are held against NC's month-end balance. Transfers between warehouses (incl. production picking) are shown net — they move stock, they do not consume it.">
-              <div className="overflow-x-auto rounded-lg border border-line">
-                <Table density="compact">
+              <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th className={th}>Month</Th>
@@ -282,7 +282,7 @@ export default function MaterialTracePage() {
                     })}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
               <p className="mt-1 text-2xs text-fg-muted">Issue columns are the value that left; a negative issue adjustment means NC took value off a consumption after the fact.</p>
             </Section>
 
@@ -290,7 +290,7 @@ export default function MaterialTracePage() {
               <Section title="Product cost in NC, split by where each input's value came from"
                        hint="Consumed = issues this cost object took in the month. Settlement adjustment = amount-only adjustments (a provisional price settled differently, after the stock was used). Carried in = cost collected in an earlier month with no output, rolled into this one.">
                 {data.product_cost.map((p) => (
-                  <div key={p.period} className="mb-3 overflow-x-auto rounded-lg border border-line">
+                  <div key={p.period} className="mb-3 overflow-hidden rounded-lg border border-line">
                     <div className="flex flex-wrap gap-4 bg-surface-subtle px-3 py-2 text-xs">
                       <span className="font-mono font-semibold">{p.period}</span>
                       <span>Output {qty(p.qty)}</span>
@@ -302,7 +302,8 @@ export default function MaterialTracePage() {
                         </span>
                       )}
                     </div>
-                    <Table density="compact">
+                    <TableScroll scroll="x" bare>
+                    <Table density="compact" fit>
                       <THead><Tr>
                         <Th className={th}>Input</Th><Th className={th}>Element</Th>
                         <Th className={cn(th, 'text-right')}>Consumed qty</Th>
@@ -314,8 +315,8 @@ export default function MaterialTracePage() {
                       <TBody>
                         {p.inputs.map((i, n) => (
                           <Tr key={n}>
-                            <Td><span className="font-mono">{i.material_code ?? '—'}</span> <span className="text-fg-muted">{i.material_name}</span></Td>
-                            <Td className="text-fg-muted">{i.element_name}</Td>
+                            <Td><ClampText title={[i.material_code ?? '—', i.material_name].filter(Boolean).join(' ')}><span className="font-mono">{i.material_code ?? '—'}</span> <span className="text-fg-muted">{i.material_name}</span></ClampText></Td>
+                            <Td className="text-fg-muted"><ClampText>{i.element_name}</ClampText></Td>
                             <Td className={td}>{qty(i.consumed_qty)}</Td>
                             <Td className={cn(td, neg(i.consumed_amount))}>{num(i.consumed_amount)}</Td>
                             <Td className={cn(td, neg(i.adjustment), Math.abs(i.adjustment) >= 0.01 && 'font-semibold')}>{Math.abs(i.adjustment) >= 0.01 ? num(i.adjustment) : ''}</Td>
@@ -325,6 +326,7 @@ export default function MaterialTracePage() {
                         ))}
                       </TBody>
                     </Table>
+                    </TableScroll>
                   </div>
                 ))}
               </Section>
@@ -333,8 +335,8 @@ export default function MaterialTracePage() {
             {data.settlements.length > 0 && (
               <Section title="Provisional receipts and their settlement"
                        hint="A receipt entered at a provisional price is reversed and re-entered at the settled price. If the stock was already used, the variance cannot stay in inventory and NC pushes it onto a later consumption.">
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead><Tr>
                       <SortTh label="Batch" sortKey="batch" sort={setl.sort} onSort={setl.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Provisional receipt" sortKey="provisional" sort={setl.sort} onSort={setl.onSort} className="px-2 py-1.5 font-medium" />
@@ -347,28 +349,28 @@ export default function MaterialTracePage() {
                     <TBody>
                       {setl.rows.map((s, n) => (
                         <Tr key={n}>
-                          <Td className="font-mono">{s.batch_code ?? '—'}</Td>
-                          <Td className="font-mono">
+                          <Td className="font-mono whitespace-nowrap">{s.batch_code ?? '—'}</Td>
+                          <Td className="font-mono whitespace-nowrap">
                             {s.provisional ? `${s.provisional.bill_code ?? ''} (${s.provisional.period})` : <span className="text-warning-fg">not found</span>}
                           </Td>
                           <Td className={td}>{qty(s.settled.qty)}</Td>
                           <Td className={td}>{num(s.provisional?.unit, 4)}</Td>
-                          <Td className="font-mono">{s.settlement_code} ({s.settlement_period})</Td>
+                          <Td className="font-mono whitespace-nowrap">{s.settlement_code} ({s.settlement_period})</Td>
                           <Td className={td}>{num(s.settled.unit, 4)}</Td>
                           <Td className={cn(td, neg(s.variance), 'font-semibold')}>{num(s.variance)}</Td>
                         </Tr>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </Section>
             )}
 
             {data.out_adjustments.length > 0 && (
               <Section title="Issue adjustments (IA) and where they landed"
                        hint="Value NC moved onto a consumption after the fact — settlement variances, and the month-end tail when quantity reaches zero but value does not.">
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead><Tr>
                       <SortTh label="Month" sortKey="month" sort={adj.sort} onSort={adj.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Adjustment" sortKey="adjustment" sort={adj.sort} onSort={adj.onSort} className="px-2 py-1.5 font-medium" />
@@ -380,25 +382,25 @@ export default function MaterialTracePage() {
                     <TBody>
                       {adj.rows.map((a, n) => (
                         <Tr key={n}>
-                          <Td className="font-mono">{a.period}</Td>
-                          <Td className="font-mono">{a.bill_code}</Td>
+                          <Td className="font-mono whitespace-nowrap">{a.period}</Td>
+                          <Td className="font-mono whitespace-nowrap">{a.bill_code}</Td>
                           <Td className={cn(td, neg(a.amount), Math.abs(a.amount) >= 1000 && 'font-semibold')}>{num(a.amount)}</Td>
-                          <Td className="font-mono">{a.attached_to ?? '—'}</Td>
-                          <Td className="font-mono">{a.mo_code ?? '—'}</Td>
-                          <Td>{a.landed_on.map((l) => `${l.material_code} ${l.material_name ?? ''}`).join('; ') || '—'}</Td>
+                          <Td className="font-mono whitespace-nowrap">{a.attached_to ?? '—'}</Td>
+                          <Td className="font-mono whitespace-nowrap">{a.mo_code ?? '—'}</Td>
+                          <Td><ClampText>{a.landed_on.map((l) => `${l.material_code} ${l.material_name ?? ''}`).join('; ') || '—'}</ClampText></Td>
                         </Tr>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </Section>
             )}
 
             {data.vouchers.length > 0 && (
               <Section title={`Vouchers behind the adjustments — unposted included${data.vouchers_unposted ? ` (${data.vouchers_unposted} unposted)` : ''}`}
                        hint="Every GL voucher NC generated for this material's adjustments and for the issues they sit on, whatever its status. An unposted voucher is not in NC's ledger yet, so a posted-only report would not show it.">
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead><Tr>
                       <SortTh label="Month" sortKey="month" sort={vch.sort} onSort={vch.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Document" sortKey="document" sort={vch.sort} onSort={vch.onSort} className="px-2 py-1.5 font-medium" />
@@ -412,29 +414,29 @@ export default function MaterialTracePage() {
                     <TBody>
                       {vch.rows.map((v, n) => (
                         <Tr key={n}>
-                          <Td className="font-mono">{v.period}</Td>
-                          <Td className="font-mono">{v.bill_code}</Td>
-                          <Td>{v.document}</Td>
+                          <Td className="font-mono whitespace-nowrap">{v.period}</Td>
+                          <Td className="font-mono whitespace-nowrap">{v.bill_code}</Td>
+                          <Td><ClampText>{v.document}</ClampText></Td>
                           <Td className={cn(td, neg(v.document_amount))}>{num(v.document_amount)}</Td>
-                          <Td className="font-mono">{v.voucher?.voucher_no ?? '—'}</Td>
-                          <Td className="font-mono">{v.voucher?.period ?? ''}</Td>
+                          <Td className="font-mono whitespace-nowrap">{v.voucher?.voucher_no ?? '—'}</Td>
+                          <Td className="font-mono whitespace-nowrap">{v.voucher?.period ?? ''}</Td>
                           <Td>
                             {!v.voucher ? <span className="text-fg-muted">No voucher yet</span>
                               : <Badge size="sm" variant={v.voucher.status === 'posted' ? 'outline' : v.voucher.status === 'unposted' ? 'warning' : 'danger'}>{v.voucher.status_label}</Badge>}
                           </Td>
-                          <Td className="text-fg-muted">{v.voucher?.explanation ?? ''}</Td>
+                          <Td className="text-fg-muted"><ClampText>{v.voucher?.explanation ?? ''}</ClampText></Td>
                         </Tr>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </Section>
             )}
 
             {data.consumers.length > 0 && (
               <Section title="Who consumed it" hint="From NC's cost collection, by cost object. Adjustment rows are amount-only value moved onto that cost object.">
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead><Tr>
                       <SortTh label="Month" sortKey="month" sort={cons.sort} onSort={cons.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Cost object" sortKey="object" sort={cons.sort} onSort={cons.onSort} className="px-2 py-1.5 font-medium" />
@@ -446,8 +448,8 @@ export default function MaterialTracePage() {
                     <TBody>
                       {cons.rows.map((c, n) => (
                         <Tr key={n}>
-                          <Td className="font-mono">{c.period}</Td>
-                          <Td><span className="font-mono">{c.cost_object_code}</span> <span className="text-fg-muted">{c.cost_object_name}</span></Td>
+                          <Td className="font-mono whitespace-nowrap">{c.period}</Td>
+                          <Td><ClampText title={[c.cost_object_code, c.cost_object_name].filter(Boolean).join(' ')}><span className="font-mono">{c.cost_object_code}</span> <span className="text-fg-muted">{c.cost_object_name}</span></ClampText></Td>
                           <Td>{c.kind === 'adjustment' ? <span className="text-warning-fg">adjustment</span> : 'consumption'}</Td>
                           <Td className={td}>{c.qty ? qty(c.qty) : ''}</Td>
                           <Td className={cn(td, neg(c.amount))}>{num(c.amount)}</Td>
@@ -456,7 +458,7 @@ export default function MaterialTracePage() {
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </Section>
             )}
 
@@ -467,8 +469,8 @@ export default function MaterialTracePage() {
                 {showLines ? 'Hide' : 'Show'} every line
               </Button>
               {showLines && (
-                <div className="max-h-[480px] overflow-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll bare maxHeight="max-h-[480px]" className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead className="sticky top-0"><Tr>
                       <SortTh label="Month" sortKey="month" sort={lines.sort} onSort={lines.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Date" sortKey="date" sort={lines.sort} onSort={lines.onSort} className="px-2 py-1.5 font-medium" />
@@ -486,23 +488,23 @@ export default function MaterialTracePage() {
                       {lines.rows.map((l, n) => (
                         <Fragment key={n}>
                           <Tr>
-                            <Td className="font-mono">{l.period}</Td>
-                            <Td className="font-mono">{formatDate(l.biz_date)}</Td>
-                            <Td className="font-mono">{l.bill_code}</Td>
-                            <Td>{l.category_label}{l.estimate && <span className="ml-1 text-warning-fg">(provisional)</span>}</Td>
-                            <Td className="text-fg-muted">{l.trantype}</Td>
+                            <Td className="font-mono whitespace-nowrap">{l.period}</Td>
+                            <Td className="font-mono whitespace-nowrap">{formatDate(l.biz_date)}</Td>
+                            <Td className="font-mono whitespace-nowrap">{l.bill_code}</Td>
+                            <Td><ClampText title={`${l.category_label ?? ''}${l.estimate ? ' (provisional)' : ''}`}>{l.category_label}{l.estimate && <span className="ml-1 text-warning-fg">(provisional)</span>}</ClampText></Td>
+                            <Td className="text-fg-muted"><ClampText>{l.trantype}</ClampText></Td>
                             <Td className={td}>{l.qty != null ? `${l.direction === 'out' ? '−' : ''}${qty(l.qty)}` : ''}</Td>
                             <Td className={td}>{num(l.price, 4)}</Td>
                             <Td className={cn(td, neg(l.amount))}>{l.direction === 'out' ? '−' : ''}{num(l.amount)}</Td>
-                            <Td className="font-mono">{l.batch_code}</Td>
-                            <Td className="font-mono">{l.mo_code}</Td>
-                            <Td className="font-mono">{l.src_code}</Td>
+                            <Td className="font-mono whitespace-nowrap">{l.batch_code}</Td>
+                            <Td className="font-mono whitespace-nowrap">{l.mo_code}</Td>
+                            <Td className="font-mono whitespace-nowrap">{l.src_code}</Td>
                           </Tr>
                         </Fragment>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               )}
             </Section>
           </>

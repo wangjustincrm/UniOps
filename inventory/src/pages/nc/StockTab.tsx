@@ -26,7 +26,7 @@ const CLASS_BADGE: Record<string, 'info' | 'neutral' | 'warning' | 'dark'> = {
 
 function QtyCell({ value, uom }: { value: string | null; uom?: string | null }) {
   return (
-    <Td className={cn('px-3 py-2 text-right font-mono text-xs tabular-nums', isNegative(value) && 'text-danger-fg')}>
+    <Td className={cn('whitespace-nowrap py-2 text-right font-mono text-xs tabular-nums', isNegative(value) && 'text-danger-fg')}>
       {formatQty(value)}
       {uom !== undefined && <Uom uom={uom} />}
     </Td>
@@ -61,8 +61,9 @@ function Summary({ rows, residue }: { rows: StockSummaryRow[]; residue: number }
   )
 }
 
-const thL = 'px-3 py-2 text-left'
-const thR = 'px-3 py-2'
+// ISS-0322: no own px — the fit table's header padding lines up with its cells
+const thL = 'py-2 text-left'
+const thR = 'py-2'
 
 function BatchTable({ items, stateAvailable, sort, onSort, loading, emptyText }: {
   items: StockBatchRow[]
@@ -75,7 +76,7 @@ function BatchTable({ items, stateAvailable, sort, onSort, loading, emptyText }:
   const cols = 10
   const dash = <span className="text-fg-faint">—</span>
   return (
-    <Table density="compact" className="min-w-full">
+    <Table fit density="compact" className="min-w-full">
       <THead className={stickyHeadCls}>
         <Tr>
           <SortTh label="Warehouse" sortKey="warehouse" sort={sort} onSort={onSort} className={thL} />
@@ -139,7 +140,7 @@ function MaterialTable({ items, stateAvailable, sort, onSort, loading, emptyText
 }) {
   const cols = stateAvailable ? 8 : 7
   return (
-    <Table density="compact" className="min-w-full">
+    <Table fit density="compact" className="min-w-full">
       <THead className={stickyHeadCls}>
         <Tr>
           <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className={thL} />

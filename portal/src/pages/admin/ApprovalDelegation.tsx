@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { createPortal } from 'react-dom'
 import { AlertCircle, ChevronDown, Loader2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card } from '@uniops/shell'
+import { Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { adminApi, type DelegationCreate, type DelegationOut, type DelegationUpdate } from '@/services/adminApi'
@@ -373,17 +373,18 @@ function ApprovalDelegationBody() {
         />
       )}
 
-      <Card className="overflow-x-auto">
-        <Table density="compact" className="min-w-max">
+      <Card className="overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit>
           <THead>
             <Tr>
-              <SortTh label="Delegator" sortKey="delegator" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Delegate" sortKey="delegate" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="From" sortKey="start_date" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="To" sortKey="end_date" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Note" sortKey="note" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Status" sortKey="status" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <Th />
+              <SortTh label="Delegator" sortKey="delegator" sort={sorted.sort} onSort={sorted.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Delegate" sortKey="delegate" sort={sorted.sort} onSort={sorted.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="From" sortKey="start_date" sort={sorted.sort} onSort={sorted.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="To" sortKey="end_date" sort={sorted.sort} onSort={sorted.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Note" sortKey="note" sort={sorted.sort} onSort={sorted.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Status" sortKey="status" sort={sorted.sort} onSort={sorted.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -404,15 +405,15 @@ function ApprovalDelegationBody() {
                     key={row.id}
                     className={cn('border-b border-line-subtle', i === rows.length - 1 && 'border-b-0')}
                   >
-                    <Td className="text-fg-secondary">{delegatorName}</Td>
-                    <Td className="text-fg-secondary">{delegateName}</Td>
-                    <Td className="text-fg-muted">{formatDate(row.start_date)}</Td>
-                    <Td className="text-fg-muted">{formatDate(row.end_date)}</Td>
-                    <Td className="max-w-xs truncate text-fg-muted">{row.note || '—'}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-32">{delegatorName}</ClampText></Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-32">{delegateName}</ClampText></Td>
+                    <Td className="whitespace-nowrap text-fg-muted">{formatDate(row.start_date)}</Td>
+                    <Td className="whitespace-nowrap text-fg-muted">{formatDate(row.end_date)}</Td>
+                    <Td className="text-fg-muted"><ClampText className="min-w-40">{row.note || '—'}</ClampText></Td>
                     <Td><Badge variant={STATUS_VARIANT[status]}>{status}</Badge></Td>
-                    <Td>
+                    <Td pin="end">
                       {!isRevoked && (
-                        <div className="flex items-center gap-1">
+                        <TableActions className="gap-1">
                           <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>Edit</Button>
                           <Button
                             variant="ghost" size="sm"
@@ -422,7 +423,7 @@ function ApprovalDelegationBody() {
                           >
                             Revoke
                           </Button>
-                        </div>
+                        </TableActions>
                       )}
                     </Td>
                   </Tr>
@@ -431,6 +432,7 @@ function ApprovalDelegationBody() {
             )}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
       {dlg.dialog}
     </div>

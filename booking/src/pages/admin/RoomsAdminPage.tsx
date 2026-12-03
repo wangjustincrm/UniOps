@@ -23,7 +23,7 @@ import {
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -231,8 +231,8 @@ export default function RoomsAdminPage() {
     void refetch()
   }
 
-  const thCls = 'px-4 py-3 text-xs font-semibold text-fg-muted text-left'
-  const tdCls = 'px-4 py-3 text-sm'
+  const thCls = 'py-3 text-xs font-semibold text-fg-muted text-left'
+  const tdCls = 'py-3 text-sm'
 
   return (
     <div className="h-full overflow-y-auto">
@@ -324,8 +324,9 @@ export default function RoomsAdminPage() {
         )}
 
         {!isLoading && !error && (
-          <Card className="overflow-x-auto">
-            <Table className="text-left">
+          <Card className="overflow-hidden">
+            <TableScroll scroll="x" bare>
+            <Table fit className="text-left">
               <THead>
                 <Tr>
                   <SortTh label="Code" sortKey="code" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
@@ -334,7 +335,7 @@ export default function RoomsAdminPage() {
                   <SortTh label="Cap." sortKey="capacity" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Type" sortKey="type" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Status" sortKey="status" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
-                  <Th className={thCls}>Actions</Th>
+                  <Th pin="end" align="right" className="py-3 text-xs font-semibold text-fg-muted">Actions</Th>
                 </Tr>
               </THead>
               <TBody>
@@ -348,12 +349,12 @@ export default function RoomsAdminPage() {
                   sorted.rows.map((room) => (
                     <Tr
                       key={room.id}
-                      className="hover:bg-surface-subtle transition-colors"
+                      className="group hover:bg-surface-subtle transition-colors"
                     >
-                      <Td className={cn(tdCls, 'font-mono text-xs text-fg-secondary')}>{room.code}</Td>
-                      <Td className={cn(tdCls, 'font-medium text-fg')}>{room.name}</Td>
-                      <Td className={cn(tdCls, 'text-fg-muted max-w-[180px] truncate')} title={locationStr(room)}>
-                        {locationStr(room) || '—'}
+                      <Td className={cn(tdCls, 'font-mono text-xs text-fg-secondary whitespace-nowrap')}>{room.code}</Td>
+                      <Td className={cn(tdCls, 'font-medium text-fg')}><ClampText>{room.name}</ClampText></Td>
+                      <Td className={cn(tdCls, 'text-fg-muted max-w-[180px]')}>
+                        <ClampText title={locationStr(room)}>{locationStr(room) || '—'}</ClampText>
                       </Td>
                       <Td className={tdCls}>{room.capacity}</Td>
                       <Td className={tdCls}>
@@ -362,8 +363,8 @@ export default function RoomsAdminPage() {
                       <Td className={tdCls}>
                         <RoomStatusBadge status={room.status} />
                       </Td>
-                      <Td className={tdCls}>
-                        <div className="flex items-center gap-1.5">
+                      <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
+                        <TableActions align="end" className="gap-1.5">
                           <Button variant="outline" size="xs"
                             type="button"
                             onClick={() => setFormTarget(room)}
@@ -380,13 +381,14 @@ export default function RoomsAdminPage() {
                             <ShieldAlert className="h-3 w-3" />
                             Status
                           </Button>
-                        </div>
+                        </TableActions>
                       </Td>
                     </Tr>
                   ))
                 )}
               </TBody>
             </Table>
+            </TableScroll>
           </Card>
         )}
       </div>

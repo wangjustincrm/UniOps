@@ -12,7 +12,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, Download, Loader2, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Card, cardClass } from '@uniops/shell'
+import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
@@ -201,19 +201,21 @@ export default function PurchaseSuggestionsPage() {
         </label>
       )}
 
-      <Card inset className="overflow-x-auto">
-        <Table density="compact" className="min-w-full">
+      <Card inset>
+        {/* ISS-0322: scrolls sideways only on a narrow window */}
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
           <THead>
             <Tr>
-              <SortTh label="Order by" sortKey="order_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Needed" sortKey="need_week" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Gross" sortKey="gross" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Net" sortKey="net" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Suggested" sortKey="suggested" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} align="center" className="px-3 py-2" />
+              <SortTh label="Order by" sortKey="order_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Needed" sortKey="need_week" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Gross" sortKey="gross" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Net" sortKey="net" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Suggested" sortKey="suggested" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} align="center" className="py-2" />
             </Tr>
           </THead>
           <TBody>
@@ -239,7 +241,7 @@ export default function PurchaseSuggestionsPage() {
                       + `${daysAgo(line.order_date)}. Ordered now, it arrives after it is `
                       + `needed in the week of ${formatDate(line.need_week)}.`
                     : `Order by ${formatDate(line.order_date)} to have it for the week of ${formatDate(line.need_week)}.`}>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 whitespace-nowrap">
                     {line.order_date_passed && (
                       // Not aria-hidden: for a screen reader this icon is the
                       // only thing saying the row is late.
@@ -249,8 +251,8 @@ export default function PurchaseSuggestionsPage() {
                     {formatDate(line.order_date)}
                   </span>
                 </Td>
-                <Td className="font-mono text-xs">{line.material_code}</Td>
-                <Td className="text-xs">
+                <Td className="whitespace-nowrap font-mono text-xs">{line.material_code}</Td>
+                <Td className="whitespace-nowrap text-xs">
                   {line.partner_code ?? (
                     <span title="No supplier on record for this material — set one in Supply Parameters"
                       className="text-danger-fg">none</span>
@@ -260,11 +262,11 @@ export default function PurchaseSuggestionsPage() {
                       className="ml-1 text-danger-fg">?</span>
                   )}
                 </Td>
-                <Td align="right" className="font-mono text-xs text-fg-muted">{formatDate(line.need_week)}</Td>
-                <Td align="right" className="font-mono text-fg-secondary">{fmt(line.gross_qty)}</Td>
-                <Td align="right" className="font-mono text-fg-secondary">{fmt(line.available_qty)}</Td>
-                <Td align="right" className="font-mono">{fmt(line.net_qty)}</Td>
-                <Td align="right" className="font-mono font-semibold">
+                <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(line.need_week)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">{fmt(line.gross_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">{fmt(line.available_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono">{fmt(line.net_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono font-semibold">
                   <span title={Number(line.raised_to_moq) > 0
                     ? `Includes ${fmt(line.raised_to_moq)} added to reach the minimum order quantity`
                     : undefined}>
@@ -294,6 +296,7 @@ export default function PurchaseSuggestionsPage() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {run && lines.length > 0 && (

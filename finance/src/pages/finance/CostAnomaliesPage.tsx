@@ -11,7 +11,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows } from '@uniops/shell'
+import { ChoiceCard, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
 import { ChevronDown, ChevronRight, Loader2, Search } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
@@ -106,7 +106,7 @@ function Detail({ a }: { a: Anomaly }) {
           {a.next_month.length === 0 ? (
             <p className="text-fg-muted">Not consumed yet.</p>
           ) : (
-            <Table density="compact" className="mt-1 max-w-2xl">
+            <Table density="compact" fit className="mt-1 max-w-2xl">
               <THead><Tr className="text-left text-fg-muted">
                 <Th className="pr-3">Production order</Th>
                 <Th className="pr-3">Made</Th>
@@ -117,8 +117,8 @@ function Detail({ a }: { a: Anomaly }) {
               <TBody>
                 {a.next_month.map((f, i) => (
                   <Tr key={i}>
-                    <Td className="pr-3 font-mono">{f.mo_code ?? '—'}</Td>
-                    <Td className="pr-3">{f.products.map((p) => `${p.material_code} ${p.material_name ?? ''}`).join('; ') || '—'}</Td>
+                    <Td className="whitespace-nowrap pr-3 font-mono">{f.mo_code ?? '—'}</Td>
+                    <Td className="pr-3"><ClampText>{f.products.map((p) => `${p.material_code} ${p.material_name ?? ''}`).join('; ') || '—'}</ClampText></Td>
                     <Td align="right" className="pr-3 font-mono tabular-nums">{qty(f.qty)}</Td>
                     <Td className={cn('py-1 pr-3 text-right font-mono tabular-nums', (f.amount ?? 0) < 0 && 'text-danger-fg')}>{num(f.amount)}</Td>
                     <Td align="right" className="font-mono tabular-nums">{num(f.unit, 4)}</Td>
@@ -243,8 +243,8 @@ export default function CostAnomaliesPage() {
                 Nothing found for this range.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-line">
-                <Table density="compact">
+              <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
                   <THead>
                     <Tr className="text-left text-xs text-fg-muted">
                       <Th className="w-6" />
@@ -253,7 +253,7 @@ export default function CostAnomaliesPage() {
                       <SortTh label="Month" sortKey="month" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="What happened" sortKey="what" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
-                      <Th />
+                      <Th pin="end" />
                     </Tr>
                   </THead>
                   <TBody>
@@ -267,16 +267,22 @@ export default function CostAnomaliesPage() {
                               {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                             </Td>
                             <Td><SeverityBadge severity={a.severity} /></Td>
-                            <Td className="text-xs"><span className="font-mono text-fg-muted">{a.rule}</span> {a.title}</Td>
+                            <Td className="text-xs">
+                              <ClampText className="min-w-40" title={`${a.rule} ${a.title ?? ''}`.trim()}>
+                                <span className="font-mono text-fg-muted">{a.rule}</span> {a.title}
+                              </ClampText>
+                            </Td>
                             <Td className="whitespace-nowrap font-mono text-xs">
                               {a.period ?? '—'}{a.period_closed === false && <OpenPeriodBadge />}
                             </Td>
                             <Td>
-                              {a.material_code && <span className="font-mono text-xs">{a.material_code}</span>}
-                              <span className="ml-1 text-xs text-fg-muted">{a.material_name}</span>
+                              <ClampText className="min-w-32" title={`${a.material_code ?? ''} ${a.material_name ?? ''}`.trim()}>
+                                {a.material_code && <span className="font-mono text-xs">{a.material_code}</span>}
+                                <span className="ml-1 text-xs text-fg-muted">{a.material_name}</span>
+                              </ClampText>
                             </Td>
-                            <Td className="text-xs">{summary(a)}</Td>
-                            <Td align="right" onClick={(e) => e.stopPropagation()}>
+                            <Td className="text-xs"><ClampText className="min-w-48">{summary(a)}</ClampText></Td>
+                            <Td align="right" pin="end" onClick={(e) => e.stopPropagation()}>
                               {href && (
                                 <Link to={href} onClick={() => retarget(href)}
                                       className="whitespace-nowrap text-xs text-primary-700 underline">
@@ -296,7 +302,7 @@ export default function CostAnomaliesPage() {
                     })}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             )}
           </>
         )}

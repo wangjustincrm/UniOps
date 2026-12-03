@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronLeft, ChevronRight, DatabaseZap, Loader2, Search, Send, SlidersHorizontal, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
@@ -362,8 +362,8 @@ export default function JournalVouchersPage() {
                 09-0276" wrapped onto three lines while Summary had space to
                 spare. Fixed layout makes the w-* classes authoritative and
                 leaves Summary exactly the remainder. */}
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[80rem] table-fixed">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[80rem] table-fixed">
                 <THead>
                   <Tr>
                     {canAct && (
@@ -402,8 +402,9 @@ export default function JournalVouchersPage() {
                       <Td className="font-mono text-xs whitespace-nowrap">{v.voucher_word} · {v.jv_number}</Td>
                       <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{formatDate(v.voucher_date)}</Td>
                       {/* The only column allowed to wrap; break-words so a long
-                          unbroken token cannot push the row wider than its share. */}
-                      <Td className="text-fg-secondary break-words">{v.summary || '—'}</Td>
+                          unbroken token cannot push the row wider than its share.
+                          At most two lines, full text on hover (ISS-0322). */}
+                      <Td className="text-fg-secondary break-words"><ClampText>{v.summary || '—'}</ClampText></Td>
                       {/* Doc number on its own line: "ap_invoice · AP-20260916-0010"
                           on one line needs ~28 mono chars, and the number is the
                           half people scan for. */}
@@ -445,7 +446,7 @@ export default function JournalVouchersPage() {
                           title={v.source_subsystem_label ?? undefined}>
                         {v.source_subsystem ?? '—'}
                       </Td>
-                      <Td align="right" className="font-mono">{money(v.total_local_debit)}</Td>
+                      <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_debit)}</Td>
                       <Td>
                         <JvStatusBadge status={v.status} />
                         {/* Only ever rendered for a non-normal voucher: 41,334 of
@@ -462,7 +463,7 @@ export default function JournalVouchersPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
 
             <div className="mt-3 flex items-center justify-between text-sm text-fg-muted">
               <span>{total.toLocaleString()} voucher{total === 1 ? '' : 's'}</span>

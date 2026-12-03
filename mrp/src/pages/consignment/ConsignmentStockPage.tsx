@@ -16,7 +16,7 @@
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Loader2, Save, CheckCircle2, HelpCircle } from 'lucide-react'
-import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, Td, Tr, cardClass } from '@uniops/shell'
+import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
 import { ToastStack } from '@/components/Toast'
@@ -367,7 +367,7 @@ function expirySourceBadge(source: ConsignmentStock['expiry_source']) {
   return <span className="text-fg-faint">—</span>
 }
 
-const entryTh = 'border-b border-line px-3 py-2 text-left text-2xs font-semibold text-fg-secondary'
+const entryTh = 'border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary'
 
 function ConsignmentEntriesTable({ items, sort, onSort }: {
   items: ConsignmentStock[]
@@ -383,14 +383,14 @@ function ConsignmentEntriesTable({ items, sort, onSort }: {
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
-      <Table density="compact" className="min-w-full">
+    <TableScroll scroll="x" bare className="rounded-lg border border-line">
+      <Table fit density="compact" className="min-w-full">
         <THead>
           <Tr>
             <SortTh label="Product" sortKey="material_code" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Lot No." sortKey="lot_no" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right"
-              className="border-b border-line px-3 py-2 text-2xs font-semibold text-fg-secondary" />
+              className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
             <SortTh label="Count Date" sortKey="count_date" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Expiry Date" sortKey="expiry_date" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Source" sortKey="expiry_source" sort={sort} onSort={onSort} className={entryTh} />
@@ -399,16 +399,16 @@ function ConsignmentEntriesTable({ items, sort, onSort }: {
         <TBody>
           {items.map((row) => (
             <Tr key={row.id} className="odd:bg-surface even:bg-surface-subtle/50">
-              <Td className="font-mono text-xs text-fg">{row.material_code}</Td>
-              <Td className="font-mono text-xs text-fg-secondary">{row.lot_no}</Td>
-              <Td align="right" className="font-mono text-xs text-fg">{formatQty(Number(row.qty))}</Td>
-              <Td className="text-xs text-fg-secondary">{formatDate(row.count_date)}</Td>
-              <Td className="text-xs text-fg-secondary">{row.expiry_date ? formatDate(row.expiry_date) : '—'}</Td>
+              <Td className="whitespace-nowrap font-mono text-xs text-fg">{row.material_code}</Td>
+              <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{row.lot_no}</Td>
+              <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">{formatQty(Number(row.qty))}</Td>
+              <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(row.count_date)}</Td>
+              <Td className="whitespace-nowrap text-xs text-fg-secondary">{row.expiry_date ? formatDate(row.expiry_date) : '—'}</Td>
               <Td>{expirySourceBadge(row.expiry_source)}</Td>
             </Tr>
           ))}
         </TBody>
       </Table>
-    </div>
+    </TableScroll>
   )
 }

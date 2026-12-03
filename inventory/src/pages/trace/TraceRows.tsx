@@ -11,7 +11,7 @@ import {
 } from './traceApi'
 import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
 
-import { TBody, THead, Table, Td, Th, Tr, Button, Card, Badge } from '@uniops/shell'
+import { TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, Badge } from '@uniops/shell'
 const numCls = 'text-right font-mono text-xs tabular-nums whitespace-nowrap'
 
 function qtyTone(v: string | null | undefined): string {
@@ -29,29 +29,30 @@ export function SummaryTable({ t, showHidden }: { t: TraceResponse; showHidden: 
   const lines: TraceSummaryLine[] = t.summary.filter((s) => showHidden || !s.hidden_by_default)
   const hiddenCount = t.summary.length - lines.length
   return (
-    <Card inset className="w-fit max-w-full overflow-x-auto">
-      <Table density="compact">
+    <Card inset className="w-fit max-w-full">
+      <TableScroll scroll="x" bare>
+      <Table fit density="compact">
         <THead className={thCls}>
           <Tr>
             <Th>Category</Th>
-            <Th className={cn('px-3 py-2 text-right', NC_HEAD)}>NC</Th>
-            <Th className={cn('px-3 py-2 text-right', WMS_HEAD)}>WMS</Th>
+            <Th className={cn('py-2 text-right', NC_HEAD)}>NC</Th>
+            <Th className={cn('py-2 text-right', WMS_HEAD)}>WMS</Th>
             <Th align="right">Difference</Th>
           </Tr>
         </THead>
         <TBody>
           <Tr className="bg-surface-subtle/60">
             <Td className="text-xs text-fg-secondary">Opening (before {formatDate(t.start)})</Td>
-            <Td className={cn('px-3 py-1.5', numCls, NC_CELL)}>{formatQty(t.opening.nc)}</Td>
-            <Td className={cn('px-3 py-1.5', numCls, WMS_CELL)}>{formatQty(t.opening.wms)}</Td>
-            <Td className={cn('px-3 py-1.5', numCls, diffTone(openingDiff(t)))}>{formatQty(openingDiff(t))}</Td>
+            <Td className={cn('py-1.5', numCls, NC_CELL)}>{formatQty(t.opening.nc)}</Td>
+            <Td className={cn('py-1.5', numCls, WMS_CELL)}>{formatQty(t.opening.wms)}</Td>
+            <Td className={cn('py-1.5', numCls, diffTone(openingDiff(t)))}>{formatQty(openingDiff(t))}</Td>
           </Tr>
           {lines.map((s) => (
             <Tr key={s.category} className={cn('border-t border-line-subtle', s.hidden_by_default && 'text-fg-muted')}>
               <Td className="text-xs">{s.label}</Td>
-              <Td className={cn('px-3 py-1.5', numCls, NC_CELL, qtyTone(s.nc))}>{signedQty(s.nc)}</Td>
-              <Td className={cn('px-3 py-1.5', numCls, WMS_CELL, qtyTone(s.wms))}>{signedQty(s.wms)}</Td>
-              <Td className={cn('px-3 py-1.5', numCls, diffTone(s.diff))}>{formatQty(s.diff)}</Td>
+              <Td className={cn('py-1.5', numCls, NC_CELL, qtyTone(s.nc))}>{signedQty(s.nc)}</Td>
+              <Td className={cn('py-1.5', numCls, WMS_CELL, qtyTone(s.wms))}>{signedQty(s.wms)}</Td>
+              <Td className={cn('py-1.5', numCls, diffTone(s.diff))}>{formatQty(s.diff)}</Td>
             </Tr>
           ))}
           {lines.length === 0 && (
@@ -61,12 +62,13 @@ export function SummaryTable({ t, showHidden }: { t: TraceResponse; showHidden: 
           )}
           <Tr className="bg-surface-subtle/60 font-medium">
             <Td className="text-xs text-fg-secondary">Closing ({formatDate(t.date)})</Td>
-            <Td className={cn('px-3 py-1.5', numCls, NC_CELL)}>{formatQty(t.closing.nc)}</Td>
-            <Td className={cn('px-3 py-1.5', numCls, WMS_CELL)}>{formatQty(t.closing.wms)}</Td>
-            <Td className={cn('px-3 py-1.5', numCls, diffTone(t.closing.diff))}>{formatQty(t.closing.diff)}</Td>
+            <Td className={cn('py-1.5', numCls, NC_CELL)}>{formatQty(t.closing.nc)}</Td>
+            <Td className={cn('py-1.5', numCls, WMS_CELL)}>{formatQty(t.closing.wms)}</Td>
+            <Td className={cn('py-1.5', numCls, diffTone(t.closing.diff))}>{formatQty(t.closing.diff)}</Td>
           </Tr>
         </TBody>
       </Table>
+      </TableScroll>
       {hiddenCount > 0 && (
         <p className="border-t border-line-subtle px-3 py-1.5 text-2xs text-fg-muted">
           {hiddenCount} internal / state-change {hiddenCount === 1 ? 'category' : 'categories'} hidden
@@ -208,10 +210,10 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
   }
   return (
     <ScrollTable>
-      <Table density="compact" className="min-w-full">
+      <Table fit density="compact" className="min-w-full">
         <THead className={stickyHeadCls}>
           <Tr>
-            <Th className={cn('px-3 py-2 text-left font-medium', NC_HEAD)}><SideHeader label="NC" closing={closing.nc} date={date} /></Th>
+            <Th className={cn('py-2 text-left font-medium', NC_HEAD)}><SideHeader label="NC" closing={closing.nc} date={date} /></Th>
             <Th className="border-x border-line">
               <span className="flex flex-col">
                 <span>Time · category · match</span>
@@ -221,7 +223,7 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
                 </span>
               </span>
             </Th>
-            <Th className={cn('px-3 py-2 text-left font-medium', WMS_HEAD)}><SideHeader label="WMS" closing={closing.wms} date={date} /></Th>
+            <Th className={cn('py-2 text-left font-medium', WMS_HEAD)}><SideHeader label="WMS" closing={closing.wms} date={date} /></Th>
           </Tr>
         </THead>
         <TBody>
@@ -238,10 +240,10 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
                   className={cn('border-t border-line-subtle align-top',
                     rowHidden(r) && 'text-fg-muted',
                     highlight === i && 'outline outline-2 -outline-offset-2 outline-danger-solid')}>
-                  <Td className={cn('px-3 py-1.5', NC_CELL, r.kind === 'nc_only' && 'border-l-4 border-l-danger-400')}>
+                  <Td className={cn('py-1.5', NC_CELL, r.kind === 'nc_only' && 'border-l-4 border-l-danger-400')}>
                     <SideCell lines={r.nc} total={r.nc_qty} kind={r.kind} />
                   </Td>
-                  <Td className={cn('border-x border-line-subtle px-3 py-1.5', r.kind !== 'pair' && 'bg-danger-soft')}>
+                  <Td className={cn('border-x border-line-subtle py-1.5', r.kind !== 'pair' && 'bg-danger-soft')}>
                     <div className="flex items-start gap-1.5">
                       <Button variant="subtle" size="xs" type="button" onClick={() => toggle(i)} aria-expanded={isOpen}
                         aria-label={isOpen ? 'Hide details' : 'Show details'}
@@ -262,7 +264,7 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
                       </div>
                     </div>
                   </Td>
-                  <Td className={cn('px-3 py-1.5', WMS_CELL, r.kind === 'wms_only' && 'border-l-4 border-l-danger-400')}>
+                  <Td className={cn('py-1.5', WMS_CELL, r.kind === 'wms_only' && 'border-l-4 border-l-danger-400')}>
                     <SideCell lines={r.wms} total={r.wms_qty} kind={r.kind} />
                   </Td>
                 </Tr>

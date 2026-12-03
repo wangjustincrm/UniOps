@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Ban } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
@@ -151,30 +151,31 @@ export default function TaxSettingsPage() {
         ) : !data?.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No tax codes yet.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Prov" sortKey="prov" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Rate" sortKey="rate" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="ITC" sortKey="itc" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <Th />
+                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Prov" sortKey="prov" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Rate" sortKey="rate" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="ITC" sortKey="itc" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
               {rows.map((r, i) => (
                 <Tr key={r.id} className={cn('border-b border-line-subtle', i === rows.length - 1 && 'border-b-0')}>
-                  <Td className="font-mono text-xs text-fg-secondary">{r.code}</Td>
-                  <Td className="text-fg">{r.name}</Td>
+                  <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{r.code}</Td>
+                  <Td className="text-fg"><ClampText>{r.name}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{r.tax_type}</Td>
                   <Td className="text-xs text-fg-muted">{r.province ?? '—'}</Td>
                   <Td className="font-mono text-xs text-fg-secondary">{pct(r.rate)}</Td>
                   <Td className="text-xs text-fg-muted">{r.recoverable ? 'Yes' : 'No'}</Td>
-                  <Td className="text-xs text-fg-muted">
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">
                     {formatDate(r.effective_from)}{r.effective_to ? ` → ${formatDate(r.effective_to)}` : ''}
                   </Td>
                   <Td>
@@ -182,18 +183,19 @@ export default function TaxSettingsPage() {
                       {r.active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    {isAdmin && <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    {isAdmin && <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(r)} title="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
                       {r.active && (
                         <Button aria-label="Deactivate" variant="subtle" size="icon-sm" onClick={() => handleDeactivate(r)} title="Deactivate"><Ban className="h-3.5 w-3.5" /></Button>
                       )}
-                    </div>}
+                    </TableActions>}
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 

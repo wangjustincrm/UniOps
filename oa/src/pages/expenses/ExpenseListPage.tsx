@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Button, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -173,15 +173,16 @@ export default function ExpenseListPage() {
             <p className="mt-1 text-sm text-fg-muted">Click "New Claim" to submit a reimbursement.</p>
           </div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Claim #" sortKey="claim_number" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Type" sortKey="claim_type" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Employee" sortKey="employee_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Net Amount" sortKey="net_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-3 font-medium text-fg-muted text-xs" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
-                <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Claim #" sortKey="claim_number" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Type" sortKey="claim_type" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Employee" sortKey="employee_name" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Net Amount" sortKey="net_amount" sort={sort} onSort={onSort} align="right" className="py-3 font-medium text-fg-muted text-xs" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
               </Tr>
             </THead>
             <TBody>
@@ -191,10 +192,10 @@ export default function ExpenseListPage() {
                   className={cn('border-b border-line-subtle hover:bg-surface-subtle cursor-pointer', i === data.items.length - 1 && 'border-b-0')}
                   onClick={() => navigate(`/expenses/${c.id}`)}
                 >
-                  <Td className="font-mono text-xs text-primary-600 font-medium">{c.claim_number}</Td>
+                  <Td className="font-mono text-xs text-primary-600 font-medium whitespace-nowrap">{c.claim_number}</Td>
                   <Td><TypeBadge type={c.claim_type} /></Td>
-                  <Td className="text-fg-secondary">{c.employee_name}</Td>
-                  <Td align="right" className="font-mono text-fg">{formatAmount(c.net_amount, c.currency)}</Td>
+                  <Td className="text-fg-secondary"><ClampText>{c.employee_name}</ClampText></Td>
+                  <Td align="right" className="font-mono text-fg whitespace-nowrap">{formatAmount(c.net_amount, c.currency)}</Td>
                   <Td>
                     <div className="flex items-center gap-1.5">
                       <StatusBadge status={c.status} />
@@ -203,11 +204,12 @@ export default function ExpenseListPage() {
                       )}
                     </div>
                   </Td>
-                  <Td className="text-fg-muted">{formatDate(c.submitted_at ?? c.created_at)}</Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(c.submitted_at ?? c.created_at)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination

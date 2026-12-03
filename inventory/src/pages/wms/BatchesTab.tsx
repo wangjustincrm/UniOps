@@ -18,7 +18,7 @@ import {
   AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin,
   Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, type BadgeTone } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
@@ -30,8 +30,9 @@ import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
 
-const thL = 'px-3 py-2 text-left'
-const thR = 'px-3 py-2'
+// ISS-0322: no own px — the fit table's header padding lines up with its cells
+const thL = 'py-2 text-left'
+const thR = 'py-2'
 
 // `inbound_date` is deliberately NOT a column here any more: a batch's lots
 // arrive on different days, so one date on the summary row describes only part
@@ -112,7 +113,7 @@ function BatchLocations({
   }
 
   return (
-    <Table density="compact" className="min-w-full">
+    <Table fit density="compact" className="min-w-full">
       <THead>
         <Tr>
           <Th>Location</Th>
@@ -140,7 +141,7 @@ function BatchLocations({
             </Td>
             <Td className="text-fg-muted">{row.zone_id ?? '—'}</Td>
             <Td className="whitespace-nowrap font-mono text-fg-muted">{row.trace_id ?? '—'}</Td>
-            <Td align="right" className="font-mono font-medium">
+            <Td align="right" className="whitespace-nowrap font-mono font-medium">
               {qty(row.qty)}
               {uom && <span className="ml-1 font-sans text-fg-muted">{uom}</span>}
             </Td>
@@ -276,7 +277,7 @@ export function BatchesTab({
       )}
 
       <ScrollTable>
-        <Table density="compact" className="min-w-full">
+        <Table fit density="compact" className="min-w-full">
           <THead className={stickyHeadCls}>
             <Tr>
               <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className={thL} />
@@ -314,10 +315,13 @@ export function BatchesTab({
                 lot.aging_bucket === 'expired' && 'bg-danger-50/40',
               )}>
                 <Td>
-                  <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
-                  {lot.material_name && (
-                    <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={lot.material_name ? `${lot.material_code} ${lot.material_name}` : lot.material_code}>
+                    <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
+                    {lot.material_name && (
+                      <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
+                    )}
+                  </ClampText>
                 </Td>
                 <Td className="text-xs">
                   <Button variant="link"
@@ -339,7 +343,7 @@ export function BatchesTab({
                 <Td className="font-mono text-xs text-fg-secondary">
                   {lot.qc_batches || <span className="font-sans text-fg-muted">—</span>}
                 </Td>
-                <Td align="right" className="font-mono">
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {qty(lot.qty)}
                   {lot.base_uom && (
                     <span className="ml-1 font-sans text-xs text-fg-muted">{lot.base_uom}</span>

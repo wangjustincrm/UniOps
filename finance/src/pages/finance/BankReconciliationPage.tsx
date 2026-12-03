@@ -37,7 +37,7 @@ import {
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -552,8 +552,8 @@ export default function BankReconciliationPage() {
                 Periods for this account ({history.length})
               </span>
             </div>
-            <div className="max-h-60 overflow-y-auto">
-              <Table density="compact">
+            <TableScroll bare maxHeight="max-h-60">
+              <Table density="compact" fit>
                 <TBody>
                   {history.map((h, i) => (
                     <Tr key={h.id}
@@ -561,7 +561,7 @@ export default function BankReconciliationPage() {
                         className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle',
                           i % 2 && 'bg-surface-subtle/40',
                           h.id === reconId && 'bg-accent-soft')}>
-                      <Td className="w-56 font-mono text-sm">
+                      <Td className="w-56 whitespace-nowrap font-mono text-sm">
                         {formatDate(h.period_start)} → {formatDate(h.period_end)}
                       </Td>
                       <Td className="w-28">
@@ -589,7 +589,7 @@ export default function BankReconciliationPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </Card>
         )}
 
@@ -848,8 +848,8 @@ export default function BankReconciliationPage() {
                     or import the payment file for this batch and run Match again.
                   </div>
                 ) : (
-                  <div className="max-h-56 overflow-y-auto">
-                    <Table density="compact">
+                  <TableScroll bare maxHeight="max-h-56">
+                    <Table density="compact" fit>
                       <TBody>
                         {candidates.map((c, i) => (
                           <Tr key={c.jv_line_id}
@@ -870,7 +870,7 @@ export default function BankReconciliationPage() {
                               {money(c.amount, periodCcy)}
                             </Td>
                             <Td>
-                              <div className="truncate" title={c.summary ?? ''}>{c.summary || '—'}</div>
+                              <ClampText className="min-w-40" title={c.summary ?? ''}>{c.summary || '—'}</ClampText>
                               <div className="font-mono text-2xs text-fg-muted">{c.jv_number}</div>
                             </Td>
                             <Td className="w-36">
@@ -891,7 +891,7 @@ export default function BankReconciliationPage() {
                         ))}
                       </TBody>
                     </Table>
-                  </div>
+                  </TableScroll>
                 )}
               </Card>
             )}
@@ -911,7 +911,8 @@ export default function BankReconciliationPage() {
                     appear here as they are imported, and the report once it is signed off.
                   </div>
                 ) : (
-                  <Table density="compact">
+                  <TableScroll scroll="x" bare>
+                  <Table density="compact" fit>
                     <TBody>
                       {docs.map((d, i) => (
                         <Tr key={`${d.kind}-${d.storage_key ?? i}`}
@@ -923,7 +924,7 @@ export default function BankReconciliationPage() {
                             </Pill>
                           </Td>
                           <Td>
-                            <div className="truncate" title={d.name}>{d.name}</div>
+                            <ClampText className="min-w-40" title={d.name}>{d.name}</ClampText>
                             <div className="text-xs text-fg-muted">{d.detail}</div>
                           </Td>
                           <Td className="w-40 text-xs text-fg-muted">
@@ -933,7 +934,7 @@ export default function BankReconciliationPage() {
                                 what was once uploaded. */}
                             {d.superseded && <span className="ml-2">superseded</span>}
                           </Td>
-                          <Td align="right" className="w-28 ">
+                          <Td align="right" pin="end" className={cn('w-28 whitespace-nowrap', i % 2 === 1 && 'bg-surface-subtle')}>
                             {d.storage_key ? (
                               <Button variant="link" className="text-xs"
                                       onClick={() => downloadDoc(d)}>
@@ -949,6 +950,7 @@ export default function BankReconciliationPage() {
                       ))}
                     </TBody>
                   </Table>
+                  </TableScroll>
                 )}
               </Card>
             )}
@@ -988,7 +990,7 @@ export default function BankReconciliationPage() {
             <div className="grid gap-3 lg:grid-cols-2">
               <Side title={`Bank statement · ${period.bank_lines.length} lines`}
                     subtitle={s?.bank_account}>
-                <Table density="compact">
+                <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th className="w-10" />
@@ -1033,7 +1035,7 @@ export default function BankReconciliationPage() {
                             Number(b.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
                             {money(b.amount, periodCcy)}
                           </Td>
-                          <Td>{b.description}</Td>
+                          <Td><ClampText className="min-w-40">{b.description}</ClampText></Td>
                           <Td align="right" className="font-mono text-xs tabular-nums text-fg-muted">
                             {b.running_balance ? money(b.running_balance, periodCcy) : ''}
                           </Td>
@@ -1048,7 +1050,7 @@ export default function BankReconciliationPage() {
                     subtitle={foreignCcy
                       ? `Account 100201, expanded by bank account · amounts in ${foreignCcy} (NC original currency), CAD below`
                       : 'Account 100201, expanded by bank account'}>
-                <Table density="compact">
+                <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th className="w-10" />
@@ -1095,7 +1097,7 @@ export default function BankReconciliationPage() {
                             )}
                           </Td>
                           <Td>
-                            <div className="truncate" title={b.summary ?? ''}>{b.summary || '—'}</div>
+                            <ClampText className="min-w-40" title={b.summary ?? ''}>{b.summary || '—'}</ClampText>
                             <div className="font-mono text-2xs text-fg-muted">
                               {b.jv_number}
                               {b.posted === false && (
@@ -1134,7 +1136,7 @@ export default function BankReconciliationPage() {
                           <div className="text-2xs">{money(b.local_amount, 'CAD')}</div>
                         </Td>
                         <Td>
-                          <div className="truncate" title={b.summary ?? ''}>{b.summary || '—'}</div>
+                          <ClampText className="min-w-40" title={b.summary ?? ''}>{b.summary || '—'}</ClampText>
                           <div className="font-mono text-2xs">{b.jv_number}</div>
                         </Td>
                         <Td />
@@ -1179,7 +1181,8 @@ export default function BankReconciliationPage() {
                   </div>
                 </div>
                 {openAdvice === focused.advice_id && (
-                  <Table density="compact">
+                  <TableScroll scroll="x" bare>
+                  <Table density="compact" fit>
                     <THead>
                       <Tr>
                         <Th className="w-10">#</Th>
@@ -1193,8 +1196,10 @@ export default function BankReconciliationPage() {
                         <Tr key={l.id}>
                           <Td className="font-mono text-xs text-fg-muted">{l.seq}</Td>
                           <Td>
-                            {l.payee_name}
-                            {l.payee_code && <span className="ml-2 rounded bg-surface-sunken px-1 font-mono text-2xs text-fg-muted">{l.payee_code}</span>}
+                            <ClampText className="min-w-40" title={l.payee_name ?? undefined}>
+                              {l.payee_name}
+                              {l.payee_code && <span className="ml-2 rounded bg-surface-sunken px-1 font-mono text-2xs text-fg-muted">{l.payee_code}</span>}
+                            </ClampText>
                           </Td>
                           <Td align="right" className="font-mono tabular-nums">{money(l.amount, periodCcy)}</Td>
                           <Td>
@@ -1206,6 +1211,7 @@ export default function BankReconciliationPage() {
                       ))}
                     </TBody>
                   </Table>
+                  </TableScroll>
                 )}
               </Card>
             )}
@@ -1260,7 +1266,7 @@ function Side({ title, subtitle, children }: {
         <div className="text-sm font-semibold text-fg-secondary">{title}</div>
         {subtitle && <div className="text-2xs text-fg-muted">{subtitle}</div>}
       </div>
-      <div className="max-h-[30rem] overflow-auto">{children}</div>
+      <TableScroll bare maxHeight="max-h-[30rem]">{children}</TableScroll>
     </Card>
   )
 }

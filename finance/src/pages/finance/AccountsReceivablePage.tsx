@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check, FileText, HandCoins, Loader2, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone } from '@uniops/shell'
+import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -157,8 +157,8 @@ export default function AccountsReceivablePage() {
               )}
             </div>
 
-            <div className="overflow-hidden rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead>
                   <Tr>
                     <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-40" />
@@ -168,7 +168,7 @@ export default function AccountsReceivablePage() {
                     <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
                     <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
                     <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
-                    <Th className="w-32" />
+                    <Th pin="end" className="w-32" />
                   </Tr>
                 </THead>
                 <TBody>
@@ -184,16 +184,16 @@ export default function AccountsReceivablePage() {
                     const open = inv.status === 'posted' || inv.status === 'partially_paid'
                     return (
                       <Tr key={inv.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                        <Td className="font-mono text-xs">{inv.invoice_number}</Td>
-                        <Td>{inv.customer_name}</Td>
-                        <Td className="text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
-                        <Td className="text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{inv.invoice_number}</Td>
+                        <Td><ClampText className="min-w-40">{inv.customer_name}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
                         <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
                         <Td><StatusPill status={inv.status} /></Td>
-                        <Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex justify-end gap-1.5">
+                            <TableActions align="end" className="gap-1.5">
                               {inv.status === 'draft' && (
                                 <>
                                   <Button aria-label="Post (recognize revenue)" variant="subtle" size="icon-xs" onClick={() => post.mutate(inv.id)} title="Post (recognize revenue)"
@@ -209,7 +209,7 @@ export default function AccountsReceivablePage() {
                                        >
                                   <HandCoins className="h-4 w-4" /></Button>
                               )}
-                            </div>
+                            </TableActions>
                           )}
                         </Td>
                       </Tr>
@@ -217,12 +217,12 @@ export default function AccountsReceivablePage() {
                   })}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
             <ListPager page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPage={setPage} />
           </>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <SortTh label="Customer" sortKey="customer" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2" />
@@ -241,7 +241,7 @@ export default function AccountsReceivablePage() {
                 )}
                 {agingSort.rows.map((r, i) => (
                   <Tr key={`${r.customer_id}-${r.currency}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                    <Td>{r.customer_name}</Td>
+                    <Td><ClampText className="min-w-40">{r.customer_name}</ClampText></Td>
                     <Td className="text-xs text-fg-muted">{r.currency}</Td>
                     <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
                     <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
@@ -253,7 +253,7 @@ export default function AccountsReceivablePage() {
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </div>
 

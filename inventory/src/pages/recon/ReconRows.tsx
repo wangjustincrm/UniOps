@@ -1,15 +1,16 @@
 // Reconciliation table pieces: one material row, its expansion (causes, GL by
 // source, batch groups), and the small GL tables under the main table.
 import { ChevronDown, ChevronRight, Route } from 'lucide-react'
-import { Badge, TBody, THead, Table, Td, Th, Tr, Button, Card } from '@uniops/shell'
+import { Badge, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { absExceeds, addDecimal, formatMoney, formatQty, isNegative, isZero } from '@/lib/number'
 import { MaterialCell, Uom, thCls } from '@/pages/nc/NcUi'
 import { TraceLink } from '@/pages/trace/TraceLink'
 import { SIDE_LABELS, type ReconBatchGroup, type ReconCause, type ReconGlExtra, type ReconRow, type ReconStatus } from './reconApi'
 
-const numCls = 'px-3 py-2 text-right font-mono text-xs tabular-nums whitespace-nowrap'
-const subNumCls = 'px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap'
+// ISS-0322: no own px — the fit table's cell padding applies
+const numCls = 'py-2 text-right font-mono text-xs tabular-nums whitespace-nowrap'
+const subNumCls = 'py-1.5 text-right font-mono tabular-nums whitespace-nowrap'
 
 // Short badge text per cause; the tooltip carries the API's full label.
 const SHORT_LABELS: Record<string, string> = {
@@ -107,8 +108,9 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
       <section className="flex flex-col gap-1.5">
         <h3 className="text-xs font-semibold text-fg-secondary">Causes</h3>
         {r.categories.length === 0 ? <p className="text-xs text-fg-muted">None — no cause rule applied to this material.</p> : (
-          <Card inset className="overflow-x-auto">
-            <Table density="compact" className="min-w-full">
+          <Card inset>
+            <TableScroll scroll="x" bare>
+            <Table fit density="compact" className="min-w-full">
               <THead className={thCls}>
                 <Tr>
                   <Th>Cause</Th>
@@ -120,7 +122,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
               <TBody>
                 {r.categories.map((c, i) => (
                   <Tr key={`${c.code}-${i}`}>
-                    <Td>{c.label}</Td>
+                    <Td><ClampText className="min-w-40">{c.label}</ClampText></Td>
                     <Td className="whitespace-nowrap">{SIDE_LABELS[c.side]}</Td>
                     <Td className={subNumCls}>{formatQty(c.qty)}</Td>
                     {showAmt && <Td className={subNumCls}>{c.amount != null ? formatMoney(c.amount) : '—'}</Td>}
@@ -128,6 +130,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
                 ))}
               </TBody>
             </Table>
+            </TableScroll>
           </Card>
         )}
       </section>
@@ -136,8 +139,9 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
         <section className="flex flex-col gap-1.5">
           <h3 className="text-xs font-semibold text-fg-secondary">GL entries this year not from costing, by source</h3>
           {sources.length === 0 ? <p className="text-xs text-fg-muted">None</p> : (
-            <Card inset className="w-fit overflow-x-auto">
-              <Table density="compact">
+            <Card inset className="w-fit">
+              <TableScroll scroll="x" bare>
+              <Table fit density="compact">
                 <THead className={thCls}>
                   <Tr>
                     <Th>Source</Th>
@@ -147,12 +151,13 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
                 <TBody>
                   {sources.map(([src, v]) => (
                     <Tr key={src}>
-                      <Td className="font-mono">{src}</Td>
+                      <Td className="whitespace-nowrap font-mono">{src}</Td>
                       <Td className={subNumCls}>{formatMoney(v)}</Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
+              </TableScroll>
             </Card>
           )}
         </section>
@@ -172,8 +177,9 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
         ) : r.batches.length === 0 ? (
           <p className="text-xs text-fg-muted">No batch has a balance on this date.</p>
         ) : (
-          <Card inset className="max-h-96 overflow-auto">
-            <Table density="compact" className="min-w-full">
+          <Card inset>
+            <TableScroll bare maxHeight="max-h-96">
+            <Table fit density="compact" className="min-w-full">
               <THead className={cn(thCls, 'sticky top-0')}>
                 <Tr>
                   <Th>Batch</Th>
@@ -186,16 +192,17 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
                   <Th align="right">NC (other wh.)</Th>
                   <Th align="right">IA</Th>
                   <Th align="right">IC−WMS</Th>
-                  <Th aria-label="Trace" />
+                  <Th pin="end" aria-label="Trace" />
                 </Tr>
               </THead>
               <TBody>
                 {r.batches.map((b, i) => (
                   <Tr key={`${b.label}-${i}`}>
-                    <Td className="font-mono">{b.label}</Td>
-                    <Td className="font-mono">{b.nc_batches.join(', ') || '—'}</Td>
-                    <Td className="font-mono">{b.wms_lots.join(', ') || '—'}</Td>
-                    <Td className="font-mono">{b.supplier_batches.join(', ') || '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono">{b.label}</Td>
+                    {/* lists of codes: any length, so two lines and the rest on hover */}
+                    <Td className="font-mono"><ClampText className="min-w-24">{b.nc_batches.join(', ') || '—'}</ClampText></Td>
+                    <Td className="font-mono"><ClampText className="min-w-24">{b.wms_lots.join(', ') || '—'}</ClampText></Td>
+                    <Td className="font-mono"><ClampText className="min-w-24">{b.supplier_batches.join(', ') || '—'}</ClampText></Td>
                     <Td><MatchBadge match={b.match} /></Td>
                     <Td className={subNumCls}>{formatQty(b.wms)}</Td>
                     <Td className={subNumCls}>{formatQty(b.ic_wms)}</Td>
@@ -205,7 +212,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
                       absExceeds(b.diff_ic_wms, tolQty) ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
                       {formatQty(b.diff_ic_wms)}
                     </Td>
-                    <Td>
+                    <Td pin="end">
                       {/* Not for materials on the no-batch list: NC stopped
                           recording them by batch, and the API refuses it. */}
                       {!r.no_batch_since && <BatchTraceLink material={r.material_code} b={b} date={date} />}
@@ -214,6 +221,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
                 ))}
               </TBody>
             </Table>
+            </TableScroll>
           </Card>
         )}
       </section>
@@ -282,7 +290,7 @@ export function ReconRowView({ r, showAmt, tol, date, open, onToggle, onShowBatc
             {r.categories.map((c, i) => <CauseBadge key={`${c.code}-${i}`} c={c} showAmt={showAmt} />)}
           </span>
         </Td>
-        <Td onClick={(e) => e.stopPropagation()}>
+        <Td pin="end" className={cn(open && 'bg-surface-subtle')} onClick={(e) => e.stopPropagation()}>
           <TraceLink material={r.material_code} date={date}
             className="inline-flex items-center gap-1 text-xs font-medium text-primary-700 hover:underline">
             <Route aria-hidden className="h-3.5 w-3.5" />Trace
@@ -319,8 +327,9 @@ export function GlExtraTable({ title, hint, rows, showAmt }: {
       <h2 className="text-sm font-semibold text-fg">{title}</h2>
       <p className="text-2xs text-fg-muted">{hint}</p>
       {rows.length === 0 ? <p className="text-xs text-fg-muted">None</p> : (
-        <Card inset className="w-fit max-w-full overflow-x-auto">
-          <Table density="compact">
+        <Card inset className="w-fit max-w-full">
+          <TableScroll scroll="x" bare>
+          <Table fit density="compact">
             <THead className={thCls}>
               <Tr>
                 <Th>Account</Th>
@@ -332,14 +341,15 @@ export function GlExtraTable({ title, hint, rows, showAmt }: {
             <TBody>
               {rows.map((g) => (
                 <Tr key={g.account_code}>
-                  <Td className="font-mono">{g.account_code}</Td>
-                  <Td>{g.account_name ?? '—'}</Td>
+                  <Td className="whitespace-nowrap font-mono">{g.account_code}</Td>
+                  <Td><ClampText className="min-w-32">{g.account_name ?? '—'}</ClampText></Td>
                   <Td className={subNumCls}>{formatQty(g.qty)}</Td>
                   {showAmt && <Td className={subNumCls}>{formatMoney(g.amount)}</Td>}
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         </Card>
       )}
     </section>

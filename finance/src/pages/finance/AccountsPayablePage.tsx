@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Upload, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone } from '@uniops/shell'
+import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -328,8 +328,10 @@ export default function AccountsPayablePage() {
             )}
             </div>
 
+            {/* ISS-0322: fit table. The wrapper stays overflow-clip (not a sideways
+                scroll box) so the header keeps sticking below the filter bar. */}
             <div className="overflow-clip rounded-lg border border-line">
-              <Table density="compact">
+              <Table density="compact" fit>
                 <THead
                        style={{ top: barH }}>
                   <Tr>
@@ -370,14 +372,14 @@ export default function AccountsPayablePage() {
                           )}
                         </Td>
                         <Td className="whitespace-nowrap font-mono text-xs text-primary-700 underline-offset-2 hover:underline">{inv.ap_invoice_number}</Td>
-                        <Td className="text-xs uppercase text-fg-muted">{inv.source}</Td>
-                        <Td>{inv.vendor_name ?? '—'}</Td>
-                        <Td className="text-xs text-fg-secondary">{inv.vendor_invoice_number ?? '—'}</Td>
+                        <Td className="whitespace-nowrap text-xs uppercase text-fg-muted">{inv.source}</Td>
+                        <Td><ClampText className="min-w-40">{inv.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{inv.vendor_invoice_number ?? '—'}</Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
                         <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
-                        <Td className="font-mono text-xs text-fg-secondary">{inv.gl_code ?? ''}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{inv.gl_code ?? ''}</Td>
                         <Td><StatusPill status={inv.status} /></Td>
                         <Td onClick={(e) => e.stopPropagation()}>
                           <NcDocCell inv={inv} />
@@ -402,8 +404,8 @@ export default function AccountsPayablePage() {
             </div>
           </>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <SortTh label="Vendor" sortKey="vendor" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2" />
@@ -422,7 +424,7 @@ export default function AccountsPayablePage() {
                 )}
                 {agingSort.rows.map((r, i) => (
                   <Tr key={`${r.vendor_id ?? 'none'}-${r.currency}-${i}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                    <Td>{r.vendor_name || '—'}</Td>
+                    <Td><ClampText className="min-w-40">{r.vendor_name || '—'}</ClampText></Td>
                     <Td className="text-xs text-fg-muted">{r.currency}</Td>
                     <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
                     <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
@@ -434,7 +436,7 @@ export default function AccountsPayablePage() {
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </div>
     </PortalChromeLayout>
