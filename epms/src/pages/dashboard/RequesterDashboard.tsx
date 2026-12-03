@@ -57,6 +57,7 @@ function mapTasks(tasks: ApiTask[]): TaskItem[] {
     documentNumber: t.document_number,
     dueDate: t.due_date,
     amount: t.amount,
+    currency: t.currency,
     vendor: t.vendor,
     // Shared resolver — Budget Plan tasks return an absolute Finance handoff URL
     // (the TaskCard detects it and jumps instead of using react-router); create_pa

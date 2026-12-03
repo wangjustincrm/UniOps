@@ -33,6 +33,8 @@ interface EpmsTask {
   document_number: string
   title: string
   amount: number | null
+  // The document's currency (ISS-0315); null for non-EPMS documents.
+  currency?: string | null
   vendor: string | null
   created_at: string
 }
@@ -711,7 +713,9 @@ export default function PortalHome() {
         docNumber: t.document_number,
         dedupKey,
         amount: t.amount,
-        currency: 'CAD',
+        // The EPMS task feed carries each document's currency (ISS-0315);
+        // OA claims and VMS come without one and stay CAD.
+        currency: t.currency ?? 'CAD',
         urgent: t.priority === 'urgent',
         href: selfHref ?? withSession(`${base}${path}`),
         createdAt: t.created_at,

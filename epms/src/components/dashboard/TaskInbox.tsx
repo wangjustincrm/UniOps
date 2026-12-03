@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, Clock, ArrowRight } from 'lucide-react'
-import { cn, formatCAD, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { isRetitledTask, taskCardLabel } from '@/lib/taskTypes'
 import type { TaskItem } from '@/types'
@@ -41,7 +41,7 @@ function TaskCard({ task }: TaskCardProps) {
           <p className="text-xs text-fg-muted truncate">
             {task.documentNumber}
             {task.vendor ? ` · ${task.vendor}` : ''}
-            {task.amount ? ` · ${formatCAD(task.amount)}` : ''}
+            {task.amount ? ` · ${formatAmount(task.amount, task.currency ?? 'CAD')}` : ''}
           </p>
           {/* Credit-note instructions / AP's rejection note (ISS-0230, ISS-0259) */}
           {isRetitledTask(task) && task.description && (

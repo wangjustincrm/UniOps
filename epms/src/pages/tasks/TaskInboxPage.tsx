@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Clock, ArrowRight, Check, Inbox, RefreshCw, Search, ChevronDown, ChevronRight } from 'lucide-react'
-import { cn, formatCAD, formatDate, formatDateTime, isoDateInZone, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime, isoDateInZone, todayISO } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTasks } from '@/hooks/useTasks'
@@ -147,7 +147,7 @@ function FullTaskCard({ task }: FullTaskCardProps) {
           >
             {task.document_number}
             {task.vendor ? ` · ${task.vendor}` : ''}
-            {task.amount ? ` · ${formatCAD(task.amount)}` : ''}
+            {task.amount ? ` · ${formatAmount(task.amount, task.currency ?? 'CAD')}` : ''}
           </p>
 
           {step && (

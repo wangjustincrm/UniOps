@@ -35,7 +35,39 @@ async def list_tasks(
         )).all())
         for t in items:
             t.completed_by_name = names.get(t.completed_by)
+    await _attach_currency(db, items)
     return {"items": items, "total": len(items)}
+
+
+async def _attach_currency(db, items) -> None:
+    """Give each task the currency of its document (ISS-0315).
+
+    A task stores its document's amount but not the currency, so the Task
+    Inbox and Portal Home printed every amount as CAD (a USD PA as CA$).
+    One query per document type in the list. Documents of other services
+    (OA claims, VMS) and tasks without an amount keep None, and the screens
+    show those as before.
+    """
+    from app.models.agreement import PurchaseAgreement
+    from app.models.invoice import Invoice
+    from app.models.pa import PaymentApplication
+    from app.models.po import PurchaseOrder
+    from app.models.pr import PurchaseRequest
+    models = {"pr": PurchaseRequest, "po": PurchaseOrder, "pa": PaymentApplication,
+              "invoice": Invoice, "agr": PurchaseAgreement}
+    wanted: dict[str, set] = {}
+    for t in items:
+        t.currency = None
+        if t.amount is not None and t.document_type in models:
+            wanted.setdefault(t.document_type, set()).add(t.document_id)
+    found: dict = {}
+    for doc_type, ids in wanted.items():
+        model = models[doc_type]
+        rows = (await db.execute(select(model.id, model.currency).where(model.id.in_(ids)))).all()
+        found.update({(doc_type, i): c for i, c in rows})
+    for t in items:
+        if t.document_type in wanted:
+            t.currency = found.get((t.document_type, t.document_id))
 
 
 @router.post("/{task_id}/complete", response_model=TaskResponse)

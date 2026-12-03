@@ -111,6 +111,8 @@ export interface TaskItem {
   dueDate?: string
   daysWaiting?: number
   amount?: number
+  // The document's currency (ISS-0315); missing = CAD.
+  currency?: string | null
   vendor?: string
   href: string
 }
