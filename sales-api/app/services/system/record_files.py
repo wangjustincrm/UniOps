@@ -23,7 +23,8 @@ from app.models.orders import Order, OrderLine
 from app.models.records import AuditRecord
 from app.models.transfers import Transfer, TransferLine
 from app.core.record_refs import DOCUMENT_LINKS
-from app.platform.data_filter import integrity
+from app.platform.clock import utc_now
+from app.platform.data_filter import admitted, integrity
 from app.platform.record_access import RECORD_ACCESS
 from app.platform.record_refs import record_type_for
 from app.platform.records import record_types_of
@@ -212,8 +213,11 @@ class Attachments(Service):
             raise BusinessError("attachment.type", f"this kind of file cannot be attached ({k.kinds})")
         note = (note or "").strip()[:500] or None
         sha = hashlib.sha256(data).hexdigest()
+        # The same content is stored once (a unique index): a file this person may not see is linked again, its stored
+        # row deciding only that it exists — what they are answered is what they sent (below), never its name or note.
         with integrity(self.s, "the same file is kept once, whoever may see the record it came with"):
             doc = (await self.s.execute(select(Document).where(Document.sha256 == sha, Document.content.is_not(None)))).scalar_one_or_none()
+        seen = doc is None or admitted(self.s, doc)
         if doc is None:
             doc = Document(direction="IN", origin="USER", system=None, kind="ATTACHMENT", remote_name=name, size=len(data), sha256=sha,
                            content=data, body_json={"note": note} if note else None,
@@ -223,7 +227,7 @@ class Attachments(Service):
         linked = (await self.s.execute(select(DocumentLink.id).where(DocumentLink.document_id == doc.id, DocumentLink.entity_type == k.entity_type,
                                                                     DocumentLink.entity_id == entity_id))).first()
         if linked:
-            raise BusinessError("attachment.already", f"this file is already on this {k.label} ({doc.remote_name})")
+            raise BusinessError("attachment.already", f"this file is already on this {k.label} ({doc.remote_name if seen else name})")
         new_link = DocumentLink(document_id=doc.id, entity_type=k.entity_type, entity_id=entity_id)
         self.s.add(new_link)
         audit_also(self.s, "create", new_link)  # in the record's Activity (timeline_of)
@@ -232,8 +236,11 @@ class Attachments(Service):
         await oplog.write(self.s, "INFO", "attachment", f"{k.label} {label}: {name} attached by {self.uow.actor.name}" + (f" — {note}" if note else ""),
                           document_id=doc.id, **({"order_id": entity_id} if k.entity_type == "order" else {"transfer_id": entity_id}))
         await self.s.flush()
-        [out] = [d for d in await documents_of(self.s, entity_type, entity_id) if d.id == doc.id]
-        return AttachmentRead(**out.model_dump())
+        out = [d for d in await documents_of(self.s, entity_type, entity_id) if d.id == doc.id] if seen else []
+        if out:
+            return AttachmentRead(**out[0].model_dump())
+        return AttachmentRead(id=doc.id, kind="ATTACHMENT", direction="IN", remote_name=name, created_at=utc_now(),
+                              size=len(data), created_by_name=self.uow.actor.name, note=note)  # what they sent
 
     async def remove(self, entity_type: str, entity_id: int, document_id: int, reason: str) -> None:
         k = kind_of(entity_type)

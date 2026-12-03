@@ -235,8 +235,9 @@ class TreeService(Service):
                 *([m.kind == n.kind] if hasattr(m, "kind") else [])))).scalars().all()
         for sib in siblings:
             if key == self.match_key_for(getattr(sib, "kind", ""), sib.name, None):
-                raise BusinessError("tree.duplicate", f"Another {getattr(n, 'kind', 'node')} under it is already called {sib.name}",
-                                    {"parent_id": n.parent_id, "kind": getattr(n, "kind", None), "name": sib.name}, status_code=409)
+                # The sibling may be one this person may not see: nothing of it is told (its name as stored), whoever asks.
+                raise BusinessError("tree.duplicate", f"A {getattr(n, 'kind', 'node')} with this name already exists here",
+                                    {"parent_id": n.parent_id, "kind": getattr(n, "kind", None)}, status_code=409)
 
     async def update(self, node_id: int, data: NodePatch, version: int | None) -> dict[str, Any]:
         await self._authorize(self.write_permission)

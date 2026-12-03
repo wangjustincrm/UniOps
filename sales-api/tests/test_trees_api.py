@@ -331,7 +331,8 @@ async def test_a_rename_onto_a_sibling_s_name_is_refused_and_onto_a_free_one_adm
     await _add(trees, account, "banner", "Beta")
     r = await _put(trees, a, {"name": " BETA "})
     assert r.status_code == 409 and r.json()["error"]["code"] == "tree.duplicate"
-    assert "already called Beta" in r.json()["error"]["message"]
+    assert "with this name already exists here" in r.json()["error"]["message"]
+    assert "Beta" not in r.text  # nothing of the sibling: it may be one the person may not see
     assert (await _put(trees, a, {"name": "Gamma"})).status_code == 200
     assert (await _add(trees, account, "banner", "Alpha")).status_code == 409  # Alpha's key is still Gamma's: one node
 
