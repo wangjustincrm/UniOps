@@ -238,11 +238,12 @@ def direct_pa_invoice_cond(direct_subq):
 
 async def scope_invoice(q: Select, scope: dict, db: AsyncSession) -> Select:
     po_subq = scope.get("po_subq")
+    from app.core.access_scope import scope_is_requester
     restricted = bool(scope.get("restrict"))
     # These two derivations used to live in the list endpoint. They belong with
     # the conditions they feed, or the assistant and the list would each decide
     # for themselves who counts as an uploader.
-    own_uploads = scope.get("user_id") if (restricted and scope.get("role") == "requester") else None
+    own_uploads = scope.get("user_id") if (restricted and scope_is_requester(scope)) else None
     task_uid = scope.get("user_id") if restricted else None
     if po_subq is None and own_uploads is None and task_uid is None:
         return q  # unrestricted
@@ -334,8 +335,9 @@ async def scope_pa(q: Select, scope: dict, db: AsyncSession) -> Select:
     q = q.where(epms_owned_pa())
 
     po_subq, agr_subq = scope.get("po_subq"), scope.get("agr_subq")
+    from app.core.access_scope import scope_is_requester
     restricted = bool(scope.get("restrict"))
-    created_by = scope.get("user_id") if (restricted and scope.get("role") == "requester") else None
+    created_by = scope.get("user_id") if (restricted and scope_is_requester(scope)) else None
     if po_subq is None and agr_subq is None:
         return q.where(PaymentApplication.created_by == created_by) if created_by else q
     from app.core.access_scope import sees_all_freight_pas

@@ -14,6 +14,7 @@ from app.core.authz import require_permission
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.access_scope import (
     build_scope,
+    scope_is_requester,
     is_agreement_visible,
     is_pr_in_departments,
     _effective_role_codes,
@@ -502,7 +503,7 @@ async def list_pas(
     # Access Control Matrix gate — return empty when view_pa is disabled.
     if not scope["perms"].get("view_pa", False):
         return {"items": [], "total": 0}
-    created_by = scope["user_id"] if scope["restrict"] and scope["role"] == "requester" else (
+    created_by = scope["user_id"] if scope["restrict"] and scope_is_requester(scope) else (  # ISS-0282: primary or additional Requester
         uuid.UUID(user["sub"]) if mine else None
     )
     from app.core.access_scope import sees_all_freight_pas

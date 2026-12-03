@@ -458,6 +458,7 @@ async def get_by_id(db: AsyncSession, invoice_id: uuid.UUID) -> Invoice | None:
 async def is_visible(db: AsyncSession, invoice: Invoice, scope: dict) -> bool:
     """Return True if this invoice falls within the user's access scope."""
     from sqlalchemy import or_
+    from app.core.access_scope import scope_is_requester
     po_ids_subq = scope["po_subq"]
     user_id = scope["user_id"]
     role = scope["role"]
@@ -469,7 +470,7 @@ async def is_visible(db: AsyncSession, invoice: Invoice, scope: dict) -> bool:
         )
         conds.append(Invoice.po_id.in_(po_ids_subq))
         conds.append(Invoice.id.in_(alloc_scope))
-    if role == "requester":
+    if scope_is_requester(scope):  # primary or additional Requester (ISS-0282)
         conds.append(Invoice.uploaded_by == user_id)
     # Task-based visibility: if the user has an open match_invoice task for this
     # invoice, they can see it regardless of department/PO scope. Widened with

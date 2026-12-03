@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep, require_permission
-from app.core.access_scope import build_scope, is_agreement_visible
+from app.core.access_scope import build_scope, is_agreement_visible, scope_is_requester
 from uniops_authz import has_permission
 
 from app.core.ontology import sees_agreement_invoices, sees_freight_invoices
@@ -526,7 +526,7 @@ async def list_invoices(
     # "uploaded_by == me" and hiding everyone else's invoices from a
     # requester-base user who also holds an unrestricted role (e.g. requester +
     # procurement_manager). task_user_id was already gated; own_uploads was not.
-    own_uploads = scope["user_id"] if (scope["role"] == "requester" and scope["restrict"]) else None
+    own_uploads = scope["user_id"] if (scope_is_requester(scope) and scope["restrict"]) else None  # ISS-0282
     task_uid = uuid.UUID(user["sub"]) if scope["restrict"] else None
     po_subq = scope["po_subq"]
     # Listing scoped TO ONE AGREEMENT follows the agreement's own read gate, not

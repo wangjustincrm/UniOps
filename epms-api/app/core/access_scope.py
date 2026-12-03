@@ -531,12 +531,18 @@ async def visible_po_subquery(
     user: dict,
     pr_subq: Optional[Select],
     task_user_ids: set[uuid.UUID] | None = None,
+    codes: set[str] | None = None,
 ) -> Optional[Select]:
     """Return a scalar subquery of visible PO ids, or None (= no filter).
 
     `task_user_ids` lets `build_scope` share one `active_delegator_ids`
     resolution across all three visibility subqueries. Pass None to resolve
     independently.
+
+    `codes` = every role the user holds (primary + additional). The Requester
+    rule (own direct POs) applies when Requester is any of them, as for PRs
+    (ISS-0282, EPMS.md §1.3 multi-role rule: the union of the restricted
+    roles' scopes). Without it only the primary role is looked at.
     """
     role = user.get("role", "")
     user_id = uuid.UUID(user["sub"])
@@ -548,7 +554,7 @@ async def visible_po_subquery(
 
     task_po = await _task_chain_po_ids(db, user_id, task_user_ids)
 
-    if role == "requester":
+    if "requester" in (codes if codes is not None else {role}):
         # POs linked to requester's PRs, POs they created, or POs assigned to them.
         return select(PurchaseOrder.id).where(
             or_(
@@ -902,8 +908,9 @@ async def is_pa_visible(db: AsyncSession, pa, scope: dict) -> bool:
         return False
     if not scope["restrict"]:
         return True  # unrestricted: po_subq/agr_subq are both None together
-    # Requester direct creation: PA created_by themselves is always visible to them.
-    if scope["role"] == "requester" and pa.created_by == scope["user_id"]:
+    # Requester direct creation: PA created_by themselves is always visible to
+    # them — Requester as primary or additional role (ISS-0282).
+    if scope_is_requester(scope) and pa.created_by == scope["user_id"]:
         return True
     # Assigned an open approval task for this PA → always visible (task↔visibility).
     has_task = (await db.execute(
@@ -1011,7 +1018,8 @@ async def build_scope(db: AsyncSession, user: dict) -> dict:
     if not (chain_wide and pr_wide and gr_wide):
         narrow_pr = await visible_pr_subquery(
             db, user, codes=codes & _RESTRICTED_ROLES, task_user_ids=task_user_ids)
-        narrow_po = await visible_po_subquery(db, user, narrow_pr, task_user_ids=task_user_ids)
+        narrow_po = await visible_po_subquery(
+            db, user, narrow_pr, task_user_ids=task_user_ids, codes=codes & _RESTRICTED_ROLES)
     pr_subq = None if pr_wide else narrow_pr
     po_subq = None if chain_wide else narrow_po
     gr_po_subq = None if gr_wide else narrow_po
@@ -1026,9 +1034,22 @@ async def build_scope(db: AsyncSession, user: dict) -> dict:
         "direct_subq": direct_subq,
         "user_id":  user_id,
         "role":     role,
+        # Requester among ANY of the user's roles (primary or additional):
+        # the "own documents" rules (direct POs, uploaded invoices, own PAs)
+        # follow it, like the PR rule does (ISS-0282).
+        "requester": "requester" in codes,
         "restrict": po_subq is not None,
         "perms":    perms,
     }
+
+
+def scope_is_requester(scope: dict) -> bool:
+    """True if the scope's user holds Requester as their primary OR an
+    additional role (ISS-0282). Scopes built without the "requester" key
+    (older callers, hand-made test scopes) fall back to the primary role."""
+    if "requester" in scope:
+        return bool(scope["requester"])
+    return scope.get("role") == "requester"
 
 
 def _scope_allows_view(scope: dict, view_key: str) -> bool:
