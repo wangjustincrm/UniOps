@@ -67,38 +67,67 @@ def _scoped_tables() -> dict[str, str]:
     return out
 
 
-def _computed() -> dict[str, set[str]]:
-    """Each record type's table → the tables its column_property expressions name (its computed facts)."""
-    from sqlalchemy import Table
+def _normal(sql: str) -> str:
+    """The parts of an SQL text that differ between two renderings of one expression: bind numbers, an expanding IN
+    (compiled: one POSTCOMPILE mark; executed: a bind per value), and the numbers of anonymous labels and aliases
+    (sum_1, sales_places_2: numbered in the order a statement meets them)."""
+    sql = re.sub(r"\$\d+", "$?", " ".join(sql.split()))
+    sql = re.sub(r"IN \((?:__\[POSTCOMPILE_\w+\]|\$\?(?:::\w+)?(?:, \$\?(?:::\w+)?)*)\)", "IN ($list)", sql)  # an expanding IN, either way
+    return re.sub(r"\b([a-z][a-z0-9_]*?)_\d+\b", r"\1_?", sql)
+
+
+def _subqueries(sql: str) -> list[str]:
+    """The outermost "(SELECT …)" groups of an SQL text."""
+    out, i = [], 0
+    while (i := sql.find("(SELECT", i)) >= 0:
+        depth = 0
+        for j in range(i, len(sql)):
+            depth += {"(": 1, ")": -1}.get(sql[j], 0)
+            if depth == 0:
+                out.append(sql[i:j + 1])
+                break
+        i = j + 1
+    return out
+
+
+def _computed() -> dict[str, list[str]]:
+    """Each record type's table → the SQL of its computed facts (its column_property subqueries), rendered as the app
+    renders them (the asyncpg dialect, correlated to the record's table)."""
+    from sqlalchemy import select
+    from sqlalchemy.dialects.postgresql.asyncpg import dialect
     from sqlalchemy.orm import ColumnProperty
-    from sqlalchemy.sql import visitors
-    out: dict[str, set[str]] = {}
+    out: dict[str, list[str]] = {}
     for t in record_types_of():
         if t.virtual:
             continue
-        own = t.model.__tablename__
+        own = t.model.__table__
         for prop in t.model.__mapper__.iterate_properties:
             if not isinstance(prop, ColumnProperty):
                 continue
             for expr in prop.columns:
-                if getattr(expr, "table", None) is t.model.__table__:
+                if getattr(expr, "table", None) is own:
                     continue  # a plain column
-                out.setdefault(own, set()).update(
-                    el.name for el in visitors.iterate(expr) if isinstance(el, Table) and el.name != own)
+                sql = str(select(own.c.id, expr).compile(dialect=dialect()))
+                out.setdefault(own.name, []).extend(_normal(q) for q in _subqueries(_normal(sql)))
     return out
 
 
-def _untagged(statements: list[str], tables: dict[str, str], computed: dict[str, set[str]] | None = None) -> list[str]:
+def _untagged(statements: list[str], tables: dict[str, str], computed: dict[str, list[str]] | None = None) -> list[str]:
+    """Each SELECT that names a record type's table without that type's tag. The text of a computed fact of a record
+    the statement tags is left out first — only that text: the same table anywhere else needs its own tag."""
     out = []
-    for sql in statements:
-        if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
+    for raw in statements:
+        if not raw.lstrip().upper().startswith(("SELECT", "WITH")):
             continue
-        named = {t for t in tables if re.search(rf"\b{t}\b", sql)}
-        missing = {t for t in named if tables[t] not in sql}
-        excused = set().union(*[(computed or {}).get(t, set()) for t in named - missing]) if named - missing else set()
-        missing -= excused
+        sql = _normal(raw)
+        outside = re.sub(r" AND '(df_[a-z_.]+)' = '\1'", "", sql)  # a fact on a scoped class carries its tag inside too
+        for owner, want in tables.items():
+            if want in sql and re.search(rf"\b{owner}\b", sql):
+                for fact in sorted((computed or {}).get(owner, []), key=len, reverse=True):  # one inside another: outer first
+                    outside = outside.replace(fact, "(fact)")
+        missing = sorted(t for t, want in tables.items() if re.search(rf"\b{t}\b", outside) and want not in sql)
         if missing:
-            out.append(f"{sorted(missing)}: {sql[:300]}")
+            out.append(f"{missing}: {raw[:300]}")
     return out
 
 
@@ -108,7 +137,7 @@ async def test_every_read_of_a_scoped_table_carries_the_filter(api, monkeypatch,
     monkeypatch.setitem(GRANTS, "everything", ALL)
     who = {"Authorization": f"Bearer {make_token('everything')}"}
     tables, computed = _scoped_tables(), _computed()
-    assert "sales_shipments" in computed["sales_orders"]  # the facts are found (an order's shipment state)
+    assert any("sales_shipments" in f for f in computed["sales_orders"])  # the facts are found (an order's shipments)
     assert {"sales_orders", "sales_items", "sales_order_lines", "sales_item_units"} <= set(tables)
     assert tables["sales_item_units"] == tag("sales.item")  # a child: its root's tag
     seen: list[str] = []
@@ -156,8 +185,31 @@ def test_the_check_finds_an_untagged_read():
                       f"SELECT 1 FROM sales_orders JOIN sales_items ON 1=1 WHERE {tag('sales.item')}"], tables) == [
         "['sales_orders']: SELECT 1 FROM sales_orders",
         f"['sales_orders']: SELECT 1 FROM sales_orders JOIN sales_items ON 1=1 WHERE {tag('sales.item')}"]
-    computed = {"sales_orders": {"sales_items"}}
+    computed = {"sales_orders": ["(SELECT 1 FROM sales_items)"]}
     tables["sales_items"] = tag("sales.item")
     assert _untagged([f"SELECT (SELECT 1 FROM sales_items) FROM sales_orders WHERE {o}",  # a fact of a tagged order
-                      "SELECT (SELECT 1 FROM sales_items) FROM sales_orders"], tables, computed) == [
-        "['sales_items', 'sales_orders']: SELECT (SELECT 1 FROM sales_items) FROM sales_orders"]
+                      "SELECT (SELECT 1 FROM sales_items) FROM sales_orders",
+                      f"SELECT (SELECT 1 FROM sales_items) FROM sales_orders JOIN sales_items ON 1=1 WHERE {o}"],
+                     tables, computed) == [
+        "['sales_items', 'sales_orders']: SELECT (SELECT 1 FROM sales_items) FROM sales_orders",
+        f"['sales_items']: SELECT (SELECT 1 FROM sales_items) FROM sales_orders JOIN sales_items ON 1=1 WHERE {o}"]
+
+
+def test_a_fact_excuses_its_own_text_only_not_a_join_on_the_same_table():
+    """The app's own SQL: an order with its facts (they name sales_shipments) is excused; the same order joined
+    explicitly to the shipments table with no shipment criterion is not."""
+    from sqlalchemy import select
+    from sqlalchemy.dialects.postgresql.asyncpg import dialect
+    from app.models.orders import WITH_FACTS, Order
+    from app.models.shipments import Shipment
+    tables, computed = _scoped_tables(), _computed()
+    o = literal_column("'df_sales.order'") == literal_column("'df_sales.order'")
+
+    def sql(q):
+        return str(q.compile(dialect=dialect()))
+    facts = sql(select(Order).options(WITH_FACTS).where(o))
+    assert "sales_shipments" in facts
+    assert _untagged([facts], tables, computed) == []
+    sh = Shipment.__table__
+    joined = sql(select(Order).options(WITH_FACTS).join(sh, sh.c.order_id == Order.id).where(o))
+    assert [b.split(": ", 1)[0] for b in _untagged([joined], tables, computed)] == ["['sales_shipments']"]
