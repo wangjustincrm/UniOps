@@ -527,16 +527,29 @@ async def remind_po_approver(po_id: uuid.UUID, db: SessionDep, user: CurrentUser
     )
 
 
-@router.get("/{po_id}/events", response_model=list[ApprovalEventResponse])
-async def po_approval_events(po_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
-    po = await po_crud.get_by_id(db, po_id)
-    if po is None:
+async def _require_po_in_scope(db, user: dict, po_id: uuid.UUID) -> None:
+    """404 unless the PO exists and the caller may open it — the same two
+    checks as GET /po/{id} (ISS-0311, EPMS.md §1.3: outside the scope 404,
+    never 403)."""
+    from app.core.access_scope import is_po_visible
+    if await po_crud.get_by_id(db, po_id) is None:
         raise HTTPException(status_code=404, detail="PO not found")
+    if not await is_po_visible(db, po_id, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PO not found")
+
+
+@router.get("/{po_id}/events", response_model=list[ApprovalEventResponse])
+async def po_approval_events(po_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    # The approval history (with its comments) belongs to the PO (ISS-0311).
+    await _require_po_in_scope(db, user, po_id)
     return await po_crud.get_approval_events(db, po_id)
 
 
 @router.get("/{po_id}/workflow-steps")
-async def po_workflow_steps(po_id: uuid.UUID, user: CurrentUserPayload, token: BearerToken):
+async def po_workflow_steps(po_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload,
+                            token: BearerToken):
+    # Checked before asking the approval engine (ISS-0311).
+    await _require_po_in_scope(db, user, po_id)
     try:
         return await approval_client.get_workflow_steps("po", str(po_id), token)
     except LookupError as exc:
