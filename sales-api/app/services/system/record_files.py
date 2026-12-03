@@ -6,7 +6,13 @@ An attachment is a document like the EDI files (kind ATTACHMENT, origin USER, sa
 kept once (same bytes, same document: attached again it is only linked again), linked to its
 record, shown in its Documents tab and viewed in the file viewer. Attaching needs the record's own
 change permission. "Remove" takes it off the record (the link, with a reason, in the log and the
-audit); the document itself is never deleted (FR-OB-05)."""
+audit); the document itself is never deleted (FR-OB-05).
+
+F5.2 — must be resolved before any Document rule: a "ghost link". The same bytes are one document (a unique index), so
+attaching a file whose stored copy the person may not see links that hidden document again (data scope F0.3: the answer
+is built from what they sent). That link cannot be seen in their list, nor removed (remove answers 404). And if a
+Document rule makes documents visible through their links, the new link would show the hidden upload's name and note.
+The fix keeps the name and the note per link (a column on the link), so each person's upload says only what they sent."""
 from __future__ import annotations
 
 import hashlib

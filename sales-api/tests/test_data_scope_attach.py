@@ -1,7 +1,9 @@
 """Attaching a file whose content is already stored (record_files.attach): the same content is kept once (a unique index
 on sha256), so the stored row is found whoever may see it — that look-up decides only "it exists". With a policy that
 hides that document, the person is answered with what they sent (their file's name, its size, their note, their own
-name) and nothing of the stored row; with nothing hidden, the stored row as their list shows it."""
+name) and nothing of the stored row; with nothing hidden, the stored row as their list shows it.
+
+Open for F5.2, before any Document rule: the "ghost link" (record_files.py) — name and note per link."""
 from __future__ import annotations
 
 import sqlalchemy as sa
@@ -35,7 +37,9 @@ async def test_a_duplicate_the_person_may_not_see_is_linked_and_answered_from_wh
         df.use_scope_policy(old)
     assert r.status_code == 201, r.text
     got = r.json()
-    assert got["id"] == stored  # the same stored content, linked (it can be removed by its id)
+    assert got["id"] == stored  # the same stored content, linked again
+    # F5.2, before any Document rule (record_files.py, "ghost link"): this link is not in the person's list and its
+    # remove answers 404; a rule that shows documents through their links would show the hidden upload's name and note.
     assert (got["remote_name"], got["note"], got["size"], got["kind"]) == ("mine.pdf", "my note", len(PDF), "ATTACHMENT")
     assert "secret-contract" not in r.text and "hidden note" not in r.text
 
