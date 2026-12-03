@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Select, TBody, THead, Table, Td, Tr, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Select, TBody, THead, Table, Td, Tr, Card, ClampText, TableScroll } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { StaffShell, useStaffPerm, type Department } from './shared'
 
@@ -53,8 +53,8 @@ export default function StaffDepartmentMap() {
       {error && <p className="mb-3 text-sm text-danger-fg">{error}</p>}
       {notice && <p className="mb-3 text-sm text-primary-700">{notice}</p>}
       <Card className="overflow-hidden">
-        <div className="max-h-[calc(100vh-280px)] overflow-auto">
-          <Table>
+        <TableScroll bare maxHeight="max-h-[calc(100vh-280px)]">
+          <Table fit>
             <THead><Tr>
               <SortTh label="ADP Department" sortKey="adp_department" sort={sort} onSort={onSort} />
               <SortTh label="Employees" sortKey="employees" sort={sort} onSort={onSort} />
@@ -63,7 +63,7 @@ export default function StaffDepartmentMap() {
             <TBody>
               {rows.map((r) => (
                 <Tr key={r.adp_department}>
-                  <Td>{r.adp_department || '(empty)'}</Td>
+                  <Td><ClampText>{r.adp_department || '(empty)'}</ClampText></Td>
                   <Td>{r.employees}</Td>
                   <Td>
                     <Select disabled={!can('employee.edit') || busy}
@@ -80,7 +80,7 @@ export default function StaffDepartmentMap() {
             </TBody>
           </Table>
           {!data?.items.length && <p className="py-8 text-center text-sm text-fg-muted">ADP departments appear here once a roster has been uploaded.</p>}
-        </div>
+        </TableScroll>
       </Card>
     </StaffShell>
   )

@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Search, UserPlus, X } from 'lucide-react'
-import { Button, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 import { epmsApi, mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@/components/ConfirmDialog'
@@ -200,8 +200,8 @@ export default function StaffList() {
       <Card className="overflow-hidden">
         {/* Own scroll box = the locked header row (EMPLOYEES.md EMP-001). 360 px
             leaves room for the page title added above (ISS-0306 point 8). */}
-        <div className="max-h-[calc(100vh-360px)] overflow-auto">
-          <Table>
+        <TableScroll bare maxHeight="max-h-[calc(100vh-360px)]">
+          <Table fit>
             <THead>
               <Tr>
                 {admin && <Th />}
@@ -231,14 +231,19 @@ export default function StaffList() {
                     </Td>
                   )}
                   <Td className="font-mono text-xs">{r.employee_number}</Td>
-                  {/* One line: the column was squeezed to ~84 px and names took 3–4
-                      lines, which also made five rows overflow the box (ISS-0306 point 8). */}
-                  <Td className="whitespace-nowrap"><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${r.id}`}>{r.display_name}</Link></Td>
-                  <Td>{r.work_email ?? '—'}</Td>
-                  <Td>{r.job_title ?? '—'}</Td>
-                  <Td>{r.adp_department ?? '—'}</Td>
+                  {/* The column was once squeezed to ~84 px and names took 3–4 lines
+                      (ISS-0306 point 8): min-w keeps it wide enough, and a long name
+                      now wraps to at most two lines, full name on hover (ISS-0322). */}
+                  <Td><ClampText className="min-w-36 max-w-52" title={r.display_name}><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${r.id}`}>{r.display_name}</Link></ClampText></Td>
+                  {/* This list has 14 columns and may scroll sideways inside its card
+                      (Cassie, 03/12), so the email keeps a readable width instead of
+                      being squeezed to a few letters; break-all only for a very long one. */}
+                  <Td><ClampText className="min-w-44 max-w-56 break-all">{r.work_email ?? '—'}</ClampText></Td>
+                  <Td><ClampText className="min-w-28 max-w-44">{r.job_title ?? '—'}</ClampText></Td>
+                  <Td><ClampText className="min-w-28 max-w-44">{r.adp_department ?? '—'}</ClampText></Td>
                   <Td>
-                    {r.department_name ?? (r.needs_department ? <span className="text-warning-fg">Needs department</span> : '—')}
+                    {r.department_name != null ? <ClampText className="min-w-28 max-w-44">{r.department_name}</ClampText>
+                      : r.needs_department ? <span className="text-warning-fg">Needs department</span> : '—'}
                   </Td>
                   <Td><StatusPill status={r.status} /></Td>
                   <Td>{SOURCE_LABEL[r.source]}</Td>
@@ -289,7 +294,7 @@ export default function StaffList() {
               No employees found. Employees appear here after the first ADP import.
             </div>
           )}
-        </div>
+        </TableScroll>
         <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0}
           onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
       </Card>

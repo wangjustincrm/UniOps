@@ -6,7 +6,7 @@ import { mdmApi, mdmDownload, mdmUpload } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
 import { FIELD_LABEL, StaffShell } from './shared'
 
-import { Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 interface Change { field: string; old: string | null; new: string | null }
 interface Item {
   row?: number; employee_number?: string | null; display_name?: string; work_email?: string | null
@@ -232,35 +232,37 @@ export default function StaffImport() {
 
       <Card as="section" className="mt-6 overflow-hidden">
         <h2 className="px-4 pt-4 text-sm font-semibold text-fg">Import History</h2>
-        <div className="mt-2 max-h-80 overflow-auto">
-          <Table>
+        <TableScroll bare maxHeight="max-h-80" className="mt-2">
+          <Table fit>
             <THead><Tr>
               <Th>Roster date</Th><Th>Applied</Th><Th>File</Th>
               <Th>New</Th><Th>Differs</Th><Th>Conflicts</Th><Th>Errors</Th>
-              <Th>To review</Th><Th />
+              <Th>To review</Th><Th pin="end" />
             </Tr></THead>
             <TBody>
               {history?.items.map((h) => (
                 <Tr key={h.id}>
                   <Td>{formatDate(h.roster_date)}</Td>
                   <Td>{formatDate(h.applied_at)}</Td>
-                  <Td>{h.file_name}</Td>
+                  <Td><ClampText className="min-w-40">{h.file_name}</ClampText></Td>
                   <Td>{h.counts.new ?? 0}</Td>
                   <Td>{h.counts.changed ?? 0}</Td>
                   <Td>{h.counts.conflicts ?? 0}</Td>
                   <Td>{h.counts.errors ?? 0}</Td>
                   <Td>{h.unresolved_missing}</Td>
-                  <Td className="whitespace-nowrap text-right">
-                    <Button variant="link" className="mr-3 text-xs" onClick={() => { setResultId(null); setOpened(h.id) }}>View</Button>
-                    <Button variant="link" className="text-xs"
-                      onClick={() => mdmDownload(`/staff/imports/${h.id}/file`, h.file_name)}><Download className="h-3 w-3" />File</Button>
+                  <Td pin="end" className="whitespace-nowrap text-right">
+                    <TableActions align="end" className="gap-3">
+                      <Button variant="link" className="text-xs" onClick={() => { setResultId(null); setOpened(h.id) }}>View</Button>
+                      <Button variant="link" className="text-xs"
+                        onClick={() => mdmDownload(`/staff/imports/${h.id}/file`, h.file_name)}><Download className="h-3 w-3" />File</Button>
+                    </TableActions>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
           {!history?.items.length && <p className="py-6 text-center text-sm text-fg-muted">No imports yet.</p>}
-        </div>
+        </TableScroll>
       </Card>
     </StaffShell>
   )

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from 'lucide-react'
-import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 import { mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate, cn } from '@/lib/utils'
 import {
@@ -128,8 +128,8 @@ export default function StaffNcTodo() {
             )}
           </div>
           <Card className="overflow-hidden">
-            <div className="max-h-[calc(100vh-340px)] overflow-auto">
-              <Table>
+            <TableScroll bare maxHeight="max-h-[calc(100vh-340px)]">
+              <Table fit>
                 <THead><Tr>
                   {closeable && <Th />}
                   <SortTh label="No." sortKey="employee_number" sort={sort} onSort={onSort} />
@@ -147,18 +147,18 @@ export default function StaffNcTodo() {
                         {t.status === 'open' && <Checkbox aria-label={`Select ${t.display_name}`} checked={picked.has(t.id)} onChange={() => toggle(t.id)} />}
                       </Td>}
                       <Td className="font-mono text-xs">{t.employee_number}</Td>
-                      <Td><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${t.employee_id}`}>{t.display_name}</Link></Td>
+                      <Td><ClampText className="min-w-32" title={t.display_name}><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${t.employee_id}`}>{t.display_name}</Link></ClampText></Td>
                       <Td className="whitespace-nowrap">{TODO_LABEL[t.type] ?? t.type}</Td>
-                      <Td>{targetText(t)}</Td>
+                      <Td><ClampText className="min-w-40">{targetText(t)}</ClampText></Td>
                       <Td className="whitespace-nowrap">{formatDate(t.created_at)}{t.overdue && <span className="ml-1 text-xs font-medium text-warning-fg">overdue</span>}</Td>
                       <Td>{t.status === 'open' ? 'Open' : `Closed (${t.closed_how})`}</Td>
-                      <Td title={t.close_reason ?? undefined}>{t.closed_at ? formatDate(t.closed_at) : '—'}{t.close_reason ? ` · ${t.close_reason}` : ''}</Td>
+                      <Td title={t.close_reason ?? undefined}><ClampText className="min-w-28">{t.closed_at ? formatDate(t.closed_at) : '—'}{t.close_reason ? ` · ${t.close_reason}` : ''}</ClampText></Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
               {!data?.items.length && <p className="py-8 text-center text-sm text-fg-muted">No to-dos.</p>}
-            </div>
+            </TableScroll>
             <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0}
               onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
           </Card>
@@ -200,15 +200,15 @@ function Section({ title, head, rows }: { title: string; head: string[]; rows: R
   return (
     <Card as="section" className="overflow-hidden">
       <h2 className="px-4 pt-4 text-sm font-semibold text-fg">{title}</h2>
-      <div className="mt-2 max-h-96 overflow-auto">
-        <Table>
+      <TableScroll bare maxHeight="max-h-96" className="mt-2">
+        <Table fit>
           <THead><Tr>{head.map((h) => <Th key={h}>{h}</Th>)}</Tr></THead>
           <TBody>
-            {rows.map((r, i) => <Tr key={i}>{r.map((c, j) => <Td key={j}>{c}</Td>)}</Tr>)}
+            {rows.map((r, i) => <Tr key={i}>{r.map((c, j) => <Td key={j}><ClampText>{c}</ClampText></Td>)}</Tr>)}
           </TBody>
         </Table>
         {!rows.length && <p className="py-6 text-center text-sm text-fg-muted">Nothing here.</p>}
-      </div>
+      </TableScroll>
     </Card>
   )
 }

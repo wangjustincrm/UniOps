@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -249,14 +249,15 @@ function ApprovalRoutingBody() {
     <div className="flex flex-col gap-4">
       {error && <ErrorBlock message={error} />}
 
-      <Card className="overflow-x-auto">
-        <Table density="compact" className="min-w-max">
+      <Card className="overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact">
           <THead>
             <Tr>
-              <SortTh label="Department" sortKey="department" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="GM or OPM" sortKey="gm_or_opm" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Director" sortKey="director" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Supervisor" sortKey="supervisor" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Department" sortKey="department" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="GM or OPM" sortKey="gm_or_opm" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Director" sortKey="director" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Supervisor" sortKey="supervisor" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
             </Tr>
           </THead>
           <TBody>
@@ -276,9 +277,11 @@ function ApprovalRoutingBody() {
                     className={cn('border-b border-line-subtle', i === departments.length - 1 && 'border-b-0')}
                   >
                     <Td className="text-fg-secondary">
-                      <span className="font-medium">{dept.dept_code}</span>
-                      <span className="text-fg-muted"> — {dept.dept_name}</span>
-                      {isDirty && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-warning-400 align-middle" />}
+                      <ClampText className="min-w-40" title={`${dept.dept_code} — ${dept.dept_name}`}>
+                        <span className="font-medium">{dept.dept_code}</span>
+                        <span className="text-fg-muted"> — {dept.dept_name}</span>
+                        {isDirty && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-warning-400 align-middle" />}
+                      </ClampText>
                     </Td>
                     <Td>
                       <Select
@@ -319,6 +322,7 @@ function ApprovalRoutingBody() {
             )}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       <Card className="flex flex-col gap-3 p-4">

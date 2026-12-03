@@ -5,7 +5,7 @@ import { ArrowLeft, Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@/components/ConfirmDialog'
-import { Checkbox, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card } from '@uniops/shell'
+import { Checkbox, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
 } from './shared'
@@ -190,18 +190,20 @@ export default function StaffDetail() {
               </span>
             )}
           </div>
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table fit density="compact">
             <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Now in UniOps</Th><Th>In ADP</Th></Tr></THead>
             <TBody>
               {e.adp_pending.map((d) => (
                 <Tr key={d.field}>
                   <Td>{FIELD_LABEL[d.field] ?? d.field}</Td>
-                  <Td>{fieldValue(d.field, d.current)}</Td>
-                  <Td className="font-medium">{fieldValue(d.field, d.adp)}</Td>
+                  <Td><ClampText>{fieldValue(d.field, d.current)}</ClampText></Td>
+                  <Td className="font-medium"><ClampText>{fieldValue(d.field, d.adp)}</ClampText></Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
           <p className="mt-2 text-xs text-info-fg">
             Follow ADP writes the ADP values. Keep Current leaves the record as it is and is not asked again until ADP changes these fields once more.
           </p>
@@ -301,15 +303,16 @@ export default function StaffDetail() {
               <>
                 <p className="text-sm text-fg">{e.user.full_name} · {e.user.email} {!e.user.is_active && '(inactive)'}</p>
                 {e.differences.length > 0 && (
-                  <Table density="compact" className="mt-3">
-                    <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Employee</Th><Th>User</Th><Th /></Tr></THead>
+                  <TableScroll scroll="x" bare className="mt-3">
+                  <Table fit density="compact">
+                    <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Employee</Th><Th>User</Th><Th pin="end" /></Tr></THead>
                     <TBody>
                       {e.differences.map((d) => (
                         <Tr key={d.field}>
                           <Td>{d.label}</Td>
-                          <Td>{d.employee ?? '—'}</Td>
-                          <Td>{d.user ?? '—'}</Td>
-                          <Td align="right">
+                          <Td><ClampText>{d.employee ?? '—'}</ClampText></Td>
+                          <Td><ClampText>{d.user ?? '—'}</ClampText></Td>
+                          <Td pin="end" align="right">
                             {admin && <Button variant="link" className="text-xs" disabled={busy}
                               onClick={() => applyDifference(d)}>Apply to user</Button>}
                           </Td>
@@ -317,6 +320,7 @@ export default function StaffDetail() {
                       ))}
                     </TBody>
                   </Table>
+                  </TableScroll>
                 )}
               </>
             ) : <p className="text-sm text-fg-muted">No user account.</p>}
@@ -341,22 +345,22 @@ export default function StaffDetail() {
 
       <Card as="section" className="mt-4 overflow-hidden">
         <h2 className="px-4 pt-4 text-sm font-semibold text-fg">History</h2>
-        <div className="mt-2 max-h-80 overflow-auto">
-          <Table>
+        <TableScroll bare maxHeight="max-h-80" className="mt-2">
+          <Table fit>
             <THead><Tr><Th>When</Th><Th>Field</Th><Th>Old</Th><Th>New</Th><Th>By</Th></Tr></THead>
             <TBody>
               {e.history.map((h, i) => (
                 <Tr key={i}>
                   <Td>{formatDate(h.at)}</Td>
-                  <Td>{h.field}{h.reason ? ` (${h.reason})` : ''}</Td>
-                  <Td>{h.old_value ?? '—'}</Td>
-                  <Td>{h.new_value ?? '—'}</Td>
-                  <Td>{h.from_import ? 'ADP import' : h.by ?? '—'}</Td>
+                  <Td><ClampText>{`${h.field}${h.reason ? ` (${h.reason})` : ''}`}</ClampText></Td>
+                  <Td><ClampText>{h.old_value ?? '—'}</ClampText></Td>
+                  <Td><ClampText>{h.new_value ?? '—'}</ClampText></Td>
+                  <Td><ClampText>{h.from_import ? 'ADP import' : h.by ?? '—'}</ClampText></Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       </Card>
       {dlg.dialog}
     </StaffShell>

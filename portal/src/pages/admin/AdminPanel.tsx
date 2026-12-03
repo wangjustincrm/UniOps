@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, Download, Upload, ChevronLeft, ChevronRight, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel } from '@uniops/shell'
+import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -131,7 +131,7 @@ function userRoleOptions(currentRole?: string): { value: string; label: string }
 // ── Shared UI helpers ─────────────────────────────────────────────────────────
 
 /** Header-cell classes shared by the admin list tables below. */
-const ADMIN_TH = 'px-4 py-3 text-left text-xs font-medium text-fg-muted'
+const ADMIN_TH = 'py-3 text-left text-xs font-medium text-fg-muted'
 
 /** Copy `{ sort, dir }` (or nothing) onto a list's query string. */
 function setSortQs<K extends string>(qs: URLSearchParams, sort: Sort<K> | null) {
@@ -505,35 +505,37 @@ export function DepartmentManagement() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No departments yet.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Code" sortKey="code" sort={depts.sort} onSort={depts.onSort} className={ADMIN_TH} />
                 <SortTh label="Name" sortKey="name" sort={depts.sort} onSort={depts.onSort} className={ADMIN_TH} />
                 <SortTh label="Status" sortKey="status" sort={depts.sort} onSort={depts.onSort} className={ADMIN_TH} />
-                <Th className={ADMIN_TH} />
+                <Th pin="end" className={ADMIN_TH} />
               </Tr>
             </THead>
             <TBody>
               {depts.rows.map((d, i) => (
                 <Tr key={d.id} className={cn('border-b border-line-subtle', i === depts.rows.length - 1 && 'border-b-0')}>
                   <Td className="font-mono text-xs text-fg-secondary">{d.code}</Td>
-                  <Td className="font-medium text-fg">{d.name}</Td>
+                  <Td className="font-medium text-fg"><ClampText className="min-w-40">{d.name}</ClampText></Td>
                   <Td>
                     <Badge size="sm" variant={d.is_active ? 'success' : 'neutral'}>
                       {d.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(d)}><Pencil className="h-3.5 w-3.5" /></Button>
                       <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(d.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </div>
+                    </TableActions>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
@@ -791,7 +793,8 @@ export function UserManagement() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No users found.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Name / Email" sortKey="full_name" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
@@ -799,38 +802,39 @@ export function UserManagement() {
                 <SortTh label="Department" sortKey="department" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
                 <SortTh label="ERP Code" sortKey="erp_person_code" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
                 <SortTh label="Status" sortKey="status" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
-                <Th className={ADMIN_TH} />
+                <Th pin="end" className={ADMIN_TH} />
               </Tr>
             </THead>
             <TBody>
               {data.items.map((u, i) => (
                 <Tr key={u.id} className={cn('border-b border-line-subtle', i === data.items.length - 1 && 'border-b-0')}>
                   <Td>
-                    <p className="font-medium text-fg">{u.full_name}</p>
-                    <p className="text-2xs text-fg-muted">{u.email}</p>
+                    <ClampText className="min-w-40 font-medium text-fg">{u.full_name}</ClampText>
+                    <ClampText className="min-w-40 text-2xs text-fg-muted">{u.email}</ClampText>
                   </Td>
                   <Td>
                     <Badge variant="accent" size="sm">
                       {roleLabel(u.role)}
                     </Badge>
                   </Td>
-                  <Td className="text-xs text-fg-muted">{u.department_name ?? '—'}</Td>
+                  <Td className="text-xs text-fg-muted"><ClampText className="min-w-28">{u.department_name ?? '—'}</ClampText></Td>
                   <Td className="font-mono text-xs text-fg-muted">{u.erp_person_code ?? '—'}</Td>
                   <Td>
                     <Badge size="sm" variant={u.is_active ? 'success' : 'neutral'}>
                       {u.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(u)}><Pencil className="h-3.5 w-3.5" /></Button>
                       <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </div>
+                    </TableActions>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
 
         {/* Pagination footer */}
@@ -1983,8 +1987,8 @@ function ApprovalWorkflows() {
               </p>
             )}
             {preview.realigned.length > 0 && (
-              <div className="max-h-80 overflow-y-auto rounded-lg border border-line">
-                <Table density="compact">
+              <TableScroll maxHeight="max-h-80" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
                   <THead className="sticky top-0">
                     <Tr>
                       <Th>Document</Th>
@@ -1996,19 +2000,19 @@ function ApprovalWorkflows() {
                   <TBody>
                     {preview.realigned.map((r, i) => (
                       <Tr key={r.doc_id} className={i % 2 ? 'bg-surface-subtle/60' : ''}>
-                        <Td className="font-mono text-fg">
+                        <Td className="font-mono text-fg whitespace-nowrap">
                           {r.number}{r.status === 'returned' && <span className="ml-1 text-fg-muted">(returned)</span>}
                         </Td>
-                        <Td className="text-fg-secondary">{workflowLabel(r.workflow_key)}</Td>
-                        <Td className="text-fg-secondary">{r.from}</Td>
-                        <Td className={cn('px-3 py-1.5', r.completed ? 'font-medium text-success-fg' : 'text-fg')}>
-                          {r.status === 'returned' ? `${r.to} (on resubmission)` : r.to}
+                        <Td className="text-fg-secondary"><ClampText className="min-w-28">{workflowLabel(r.workflow_key)}</ClampText></Td>
+                        <Td className="text-fg-secondary"><ClampText className="min-w-28">{r.from}</ClampText></Td>
+                        <Td className={cn(r.completed ? 'font-medium text-success-fg' : 'text-fg')}>
+                          <ClampText className="min-w-28">{r.status === 'returned' ? `${r.to} (on resubmission)` : r.to}</ClampText>
                         </Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             )}
             {preview.errors.length > 0 && (
               <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
@@ -2192,7 +2196,8 @@ function ErpMaterialsTab() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No materials. Click Sync Incremental to fetch from ERP.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Part No" sortKey="erp_part_no" sort={sort} onSort={onSort} className={ADMIN_TH} />
@@ -2208,9 +2213,9 @@ function ErpMaterialsTab() {
               {data.items.map(m => (
                 <Tr key={m.erp_part_no}>
                   <Td className="font-mono text-xs">{m.erp_part_no}</Td>
-                  <Td className="text-fg">{m.description}</Td>
+                  <Td className="text-fg"><ClampText className="min-w-48">{m.description}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{m.unit_meas}</Td>
-                  <Td className="text-xs text-fg-muted">{m.dim_quality}</Td>
+                  <Td className="text-xs text-fg-muted"><ClampText className="min-w-28">{m.dim_quality}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{m.item_mes_type}</Td>
                   <Td>
                     <Badge size="sm" variant={PART_STATUS_LABEL[m.part_status ?? ''] === 'Active' ? 'success' : 'neutral'}>
@@ -2224,6 +2229,7 @@ function ErpMaterialsTab() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         {total > 0 && (
           <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
@@ -2276,7 +2282,8 @@ function ErpSuppliersTab() {
       <Card className="overflow-hidden">
         {isLoading && !data ? <div className="py-10 text-center text-sm text-fg-muted">Loading…</div>
           : !data?.items.length ? <div className="py-10 text-center text-sm text-fg-muted">No suppliers. Click Sync.</div>
-          : <Table>
+          : <TableScroll scroll="x" bare>
+            <Table fit>
               <THead>
                 <Tr>
                   <SortTh label="Code" sortKey="erp_supplier_code" sort={sort} onSort={onSort} className={ADMIN_TH} />
@@ -2290,14 +2297,15 @@ function ErpSuppliersTab() {
                 {data.items.map(s => (
                   <Tr key={s.erp_supplier_code}>
                     <Td className="font-mono text-xs">{s.erp_supplier_code}</Td>
-                    <Td>{s.supplier_name}</Td>
+                    <Td><ClampText className="min-w-40">{s.supplier_name}</ClampText></Td>
                     <Td className="text-xs text-fg-muted">{s.supplier_type}</Td>
-                    <Td className="text-xs text-fg-muted">{s.supplier_tel}</Td>
-                    <Td className="text-xs text-fg-muted">{s.supplier_address}</Td>
+                    <Td className="text-xs text-fg-muted whitespace-nowrap">{s.supplier_tel}</Td>
+                    <Td className="text-xs text-fg-muted"><ClampText className="min-w-48">{s.supplier_address}</ClampText></Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
+          </TableScroll>
         }
         {total > 0 && (
           <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
@@ -2350,7 +2358,8 @@ function ErpPersonsTab() {
       <Card className="overflow-hidden">
         {isLoading && !data ? <div className="py-10 text-center text-sm text-fg-muted">Loading…</div>
           : !data?.items.length ? <div className="py-10 text-center text-sm text-fg-muted">No persons. Click Sync.</div>
-          : <Table>
+          : <TableScroll scroll="x" bare>
+            <Table fit>
               <THead>
                 <Tr>
                   <SortTh label="Code" sortKey="erp_person_code" sort={sort} onSort={onSort} className={ADMIN_TH} />
@@ -2364,9 +2373,11 @@ function ErpPersonsTab() {
                 {data.items.map(p => (
                   <Tr key={p.erp_person_code}>
                     <Td className="font-mono text-xs">{p.erp_person_code}</Td>
-                    <Td>{p.person_name}</Td>
-                    <Td className="text-xs text-fg-muted">{p.company_name}</Td>
-                    <Td className="text-xs text-fg-muted">{p.department_name} ({p.department_code})</Td>
+                    <Td><ClampText className="min-w-32">{p.person_name}</ClampText></Td>
+                    <Td className="text-xs text-fg-muted"><ClampText className="min-w-40">{p.company_name}</ClampText></Td>
+                    <Td className="text-xs text-fg-muted">
+                      <ClampText className="min-w-40" title={`${p.department_name} (${p.department_code})`}>{p.department_name} ({p.department_code})</ClampText>
+                    </Td>
                     <Td>
                       <Badge size="sm" variant={p.is_valid ? 'success' : 'neutral'}>
                         {p.is_valid ? 'Yes' : 'No'}
@@ -2376,6 +2387,7 @@ function ErpPersonsTab() {
                 ))}
               </TBody>
             </Table>
+          </TableScroll>
         }
         {total > 0 && (
           <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
@@ -2487,7 +2499,7 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
           {result.created.length > 0 && (
             <div>
               <p className="text-xs font-semibold text-fg-secondary mb-1">Temporary passwords (copy now — not shown again):</p>
-              <Table density="compact" className="border border-line">
+              <Table density="compact" fit className="border border-line">
                 <THead><Tr className="bg-surface-subtle">
                   <Th>Email</Th>
                   <Th>Temp password</Th>
@@ -2495,8 +2507,8 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
                 <TBody>
                   {result.created.map((c, i) => (
                     <Tr key={i}>
-                      <Td className="font-mono">{c.email}</Td>
-                      <Td className="font-mono">{c.temp_password}</Td>
+                      <Td className="font-mono"><ClampText className="min-w-48">{c.email}</ClampText></Td>
+                      <Td className="font-mono whitespace-nowrap">{c.temp_password}</Td>
                     </Tr>
                   ))}
                 </TBody>
@@ -2527,7 +2539,7 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
           <div className="flex-1 overflow-auto p-4">
             {isLoading ? <div className="text-sm text-fg-muted">Loading…</div>
               : !data?.items.length ? <div className="text-sm text-fg-muted">No persons to import.</div>
-              : <Table density="compact">
+              : <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th></Th>
@@ -2544,8 +2556,8 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
                         <Tr key={p.erp_person_code}>
                           <Td><Checkbox checked={isSel} onChange={() => toggle(p.erp_person_code)} /></Td>
                           <Td className="font-mono text-xs">{p.erp_person_code}</Td>
-                          <Td>{p.person_name}</Td>
-                          <Td className="text-xs text-fg-muted">{p.department_name}</Td>
+                          <Td><ClampText className="min-w-32">{p.person_name}</ClampText></Td>
+                          <Td className="text-xs text-fg-muted"><ClampText className="min-w-28">{p.department_name}</ClampText></Td>
                           <Td>
                             <Input
                               inputSize="sm"

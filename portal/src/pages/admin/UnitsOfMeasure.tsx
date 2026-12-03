@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useConfirmDialog } from '@/components/ConfirmDialog'
@@ -88,37 +88,39 @@ export function UnitsOfMeasure() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No units yet.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Code" sortKey="code" sort={uoms.sort} onSort={uoms.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Name" sortKey="name" sort={uoms.sort} onSort={uoms.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Dimension" sortKey="dimension" sort={uoms.sort} onSort={uoms.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={uoms.sort} onSort={uoms.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <Th />
+                <SortTh label="Code" sortKey="code" sort={uoms.sort} onSort={uoms.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Name" sortKey="name" sort={uoms.sort} onSort={uoms.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Dimension" sortKey="dimension" sort={uoms.sort} onSort={uoms.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={uoms.sort} onSort={uoms.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
               {uoms.rows.map((u, i) => (
                 <Tr key={u.id} className={cn('border-b border-line-subtle', i === uoms.rows.length - 1 && 'border-b-0')}>
                   <Td className="font-mono text-xs text-fg-secondary">{u.code}</Td>
-                  <Td className="text-fg">{u.name}</Td>
+                  <Td className="text-fg"><ClampText>{u.name}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{u.dimension}</Td>
                   <Td>
                     <Badge size="sm" variant={u.is_active ? 'success' : 'neutral'}>
                       {u.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(u)}><Pencil className="h-3.5 w-3.5" /></Button>
                       <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </div>
+                    </TableActions>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { SortTh, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, formatMoney } from '@uniops/shell'
+import { SortTh, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, formatMoney, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import type { EntitySchema } from '@/services/adminApi'
 import { adminApi } from '@/services/adminApi'
 import { useAdminList } from '@/hooks/useAdmin'
 import { BulkDeleteConfirm } from './BulkDeleteConfirm'
-import { formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatDate, formatDateTime } from '@/lib/utils'
 import { codeLabel, humanizeCode } from '@/lib/labels'
 
 // Column headers were the raw field names ("VENDOR_NAME", ISS-0183), then
@@ -142,8 +142,8 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-line">
-        <Table density="compact">
+      <TableScroll scroll="x" bare className="rounded-xl border border-line">
+        <Table fit density="compact">
           <THead>
             <Tr>
               {canDelete && (
@@ -159,7 +159,7 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
               ) : (
                 <Th key={c}>{columnLabel(c)}</Th>
               ))}
-              <Th />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -175,20 +175,24 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
                         />
                     </Td>
                   )}
-                  {cols.map((c) => (
-                    // Dates (ISS-0306 point 7) and amounts stay on one line on every row.
-                    <Td key={c} className={isDateCell(row[c]) || MONEY_COLUMNS.has(c) ? 'whitespace-nowrap text-fg' : 'text-fg'}>{cellText(c, row[c], row, `${schema.system}:${schema.key}`)}</Td>
-                  ))}
-                  <Td align="right" className="whitespace-nowrap">
+                  {cols.map((c) => {
+                    // Dates (ISS-0306 point 7) and amounts stay on one line on every row;
+                    // other text wraps to at most two lines, full text on hover (ISS-0322).
+                    const text = cellText(c, row[c], row, `${schema.system}:${schema.key}`)
+                    return isDateCell(row[c]) || MONEY_COLUMNS.has(c)
+                      ? <Td key={c} className="whitespace-nowrap text-fg">{text}</Td>
+                      : <Td key={c} className="text-fg"><ClampText>{text}</ClampText></Td>
+                  })}
+                  <Td pin="end" align="right" className={cn('whitespace-nowrap', selected.has(id) && 'bg-primary-50')}>
                     {/* gap: the two links used to run together as "EditDelete" (ISS-0306 point 7). */}
-                    <div className="inline-flex items-center gap-3">
+                    <TableActions align="end" className="gap-3">
                       {schema.allow_edit !== false && (
                         <Button variant="link" onClick={() => onEdit(row)} className="text-xs">Edit</Button>
                       )}
                       {canDelete && (
                         <Button variant="link" onClick={() => onDelete(row)} className="text-xs text-danger-fg">Delete</Button>
                       )}
-                    </div>
+                    </TableActions>
                   </Td>
                 </Tr>
               )
@@ -198,7 +202,7 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
             )}
           </TBody>
         </Table>
-      </div>
+      </TableScroll>
 
       <div className="flex items-center gap-3 text-sm">
         <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
