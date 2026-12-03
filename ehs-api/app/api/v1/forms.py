@@ -550,6 +550,40 @@ async def list_schedules(
     return list((await db.execute(stmt.order_by(FormSchedule.next_due_on))).scalars().all())
 
 
+# ★ UAT 20 (plant areas): "why am I seeing this plant area message: '1 task
+# belongs to a part of the plant nobody is responsible for …' the plant area
+# listed in this form has a person responsible listed." The schedule named no
+# plant area — the dialog never offered one — so each round it raised for the
+# Area Supervisor had no area, and work with no area belongs to nobody and
+# falls to HSE. An Area Supervisor round goes to whoever is down for its area,
+# so it needs one (or a person named for it).
+NEEDS_AREA = ("Pick the plant area this form is filled in for: an Area Supervisor round goes "
+              "to whoever is responsible for that area. Or name the person it goes to.")
+
+
+async def _check_area(db, payload: "ScheduleIn") -> None:
+    from app.models.mirrors import Location
+    from app.services import area_scope
+    for loc_id in payload.location_ids:
+        loc = await db.get(Location, loc_id)
+        if loc is None or not loc.is_active:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No such plant area")
+    if (payload.assigned_role in area_scope.AREA_SCOPED_ROLES
+            and payload.assigned_user_id is None and not payload.location_ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, NEEDS_AREA)
+
+
+async def _move_open_rounds(db, sched: FormSchedule) -> None:
+    """Rounds raised and not yet done follow the schedule's area, so naming
+    the area moves the work already waiting (the rounds read their area for
+    whose list they are on — services.area_scope)."""
+    area = uuid.UUID(sched.location_ids[0]) if sched.location_ids else None
+    for run in (await db.execute(select(FormScheduleRun).where(
+            FormScheduleRun.schedule_id == sched.id,
+            FormScheduleRun.status.in_(("pending", "missed"))))).scalars():
+        run.location_id = area
+
+
 def _not_retired(sched: FormSchedule) -> None:
     if sched.retired_at is not None:
         raise HTTPException(status.HTTP_409_CONFLICT,
@@ -559,6 +593,7 @@ def _not_retired(sched: FormSchedule) -> None:
 @router.post("/schedules", response_model=ScheduleOut, status_code=201)
 async def create_schedule(payload: ScheduleIn, db: SessionDep, user: CanManageSettings):  # noqa: ARG001
     await crud.get_template(db, payload.template_id)
+    await _check_area(db, payload)
     sched = FormSchedule(
         id=uuid.uuid4(), template_id=payload.template_id, name=payload.name,
         frequency=payload.frequency, rotation=payload.rotation,
@@ -581,6 +616,7 @@ async def update_schedule(
     if sched is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Schedule not found")
     _not_retired(sched)
+    await _check_area(db, payload)
     sched.name = payload.name
     sched.frequency = payload.frequency
     sched.rotation = payload.rotation
@@ -591,6 +627,7 @@ async def update_schedule(
     sched.lead_days = payload.lead_days
     sched.next_due_on = payload.next_due_on
     sched.is_active = payload.is_active
+    await _move_open_rounds(db, sched)
     await db.flush()
     return sched
 
@@ -613,6 +650,7 @@ async def pause_or_resume_schedule(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Schedule not found")
     _not_retired(sched)
     sched.is_active = payload.is_active
+    await _move_open_rounds(db, sched)
     await db.flush()
     return sched
 

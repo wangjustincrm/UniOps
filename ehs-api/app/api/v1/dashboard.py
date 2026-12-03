@@ -78,6 +78,9 @@ class ResolutionMonth(BaseModel):
     closed: int
     average_days: float | None
     still_open: int
+    # ★ UAT 20: the colour this month's bar earns under HSE's numbers for
+    # "Average days to resolve" — each bar its own, as the figure above it.
+    tone: str | None = None
 
 
 class CapaMonth(BaseModel):
@@ -141,6 +144,8 @@ class DashboardOut(BaseModel):
     injured_locations: list[CountRow]
     resolution: list[ResolutionMonth]
     capa: list[CapaMonth]
+    # ★ UAT 20: corrective actions raised and not closed yet, any year.
+    capa_outstanding: int = 0
     assessments: list[AssessmentMonth]
     jhsc: Jhsc
     # The colour each figure has earned under HSE's numbers, None for none.
@@ -166,6 +171,12 @@ async def get_dashboard(
     today = plant_today()
     month = today.month if year == today.year else 12
     current = resolution[month - 1]["average_days"]
+    # ★ UAT 20 (c20-other): "the average days to resolve an incident has the
+    # colours set to green below 5, red above 11 … all three of these bar
+    # graphs are green and should be in their respective colour." Only the
+    # figure took HSE's colours; every bar was drawn in the one series colour.
+    for r in resolution:
+        r["tone"] = ds.tone("resolution_days", r["average_days"], thresholds)
     figures = {
         "days_since": headline["days_since_last_incident"],
         "injuries": headline["injuries"], "first_aid": headline["first_aid"],
@@ -183,6 +194,7 @@ async def get_dashboard(
         injured_locations=await svc.injured_by_location(db, year=year),
         resolution=resolution,
         capa=await svc.capa_by_month(db, year=year),
+        capa_outstanding=await svc.capa_outstanding(db),
         assessments=await svc.assessments_by_month(db, year=year),
         jhsc=await svc.jhsc_attendance(db, year=year),
         tones={k: ds.tone(k, v, thresholds) for k, v in figures.items()},
@@ -237,6 +249,9 @@ class SupervisorColumn(BaseModel):
     near_miss: int
     hazard_assessment: int
     toolbox_talk: int
+    # ★ UAT 20: a person with no supervisor, counted under their own name
+    # rather than "No supervisor set".
+    own: bool = False
 
 
 class SupervisorActivityOut(BaseModel):

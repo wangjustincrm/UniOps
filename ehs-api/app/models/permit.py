@@ -24,7 +24,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
+    Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -127,8 +127,10 @@ class Permit(UUIDPrimaryKey, TimestampMixin, Base):
     # which keeps the rules it was raised under.
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
                                           server_default="{}")
-    # Group LOTO: ★ "DOCUMENT NUMBER = (building number)(Year)(month)(Day)".
-    # Not unique — a continuation carries its master's number, as on paper.
+    # Group LOTO, round 20 only: "(building number)(Year)(month)(Day)". ★ Round
+    # 21, HSE: "remove the number … as each permit has a unique number" — no
+    # longer written or shown; the permit number is the LOTO's number. Kept so
+    # the permits raised in round 20 keep what they were given.
     document_no: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
     # ★ "This document can be extended by using it as a continuation of the
     # MASTER DOCUMENT": a continuation points at its master.
@@ -198,7 +200,11 @@ class PermitSignature(UUIDPrimaryKey, Base):
     external_company: Mapped[str | None] = mapped_column(String(200), nullable=True)
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     signed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()")
+        DateTime(timezone=True), nullable=False,
+        # ★ func.now(), not the string "now()": a string is quoted as a literal,
+        # and create_all (the test database) froze it to the moment the table
+        # was made. The migrations already create it as now().
+        server_default=func.now())
     signed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # ★ Round 20: "Several people sign on one shared tablet" and, for LOTO,
     # "anyone named ticks (record who ticked)" — whose session the signature
@@ -206,6 +212,18 @@ class PermitSignature(UUIDPrimaryKey, Base):
     recorded_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     recorded_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ★ Round 21, HSE: a rescuer "may leave when another one comes and takes
+    # his place". The one who left keeps their line with the time they left;
+    # the one who came points at it. Nothing is deleted, so the record shows
+    # who was on the rescue team at any moment.
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    replaces_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ehs_permit_signatures.id", ondelete="SET NULL"),
+        nullable=True)
+    # ★ Round 21, HSE: "Contractors can be added as workers and rescuers." They
+    # have no training record here; the Confined Space Supervisor on the permit
+    # attests to having seen it: {seen_by, seen_by_id, at, certs, note}.
+    contractor_training: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
 
 class PermitEntry(UUIDPrimaryKey, Base):

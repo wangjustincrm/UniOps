@@ -5,6 +5,13 @@
  *
  * The server refuses the close while anybody is inside, while a restoring step
  * is answered No, or when the signer is not a CS supervisor named on the permit.
+ *
+ * ★ Round 21, TC-15: "the closing questions do not render on a mobile device
+ * properly. the first 2 questions are cut off." The dialog was a flex item
+ * aligned to the bottom of a scrolling overlay; taller than a phone screen,
+ * it overflowed upwards, past where scrolling can reach. Now the overlay
+ * scrolls and a full-height inner box does the aligning, so the top of the
+ * dialog is always reachable.
  */
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
@@ -27,7 +34,7 @@ export function CsCloseDialog({ permitId, permitNo, checks, roster, inside, onCl
   permitId: string; permitNo: string; checks: Item[]; roster: RosterLine[]
   inside: string[]; onClose: () => void; onDone: () => void
 }) {
-  const supervisors = roster.filter((r) => r.capacity === 'cs_supervisor')
+  const supervisors = roster.filter((r) => r.capacity === 'cs_supervisor' && !r.replaced_at)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [alarmNote, setAlarmNote] = useState('')
   const [completed, setCompleted] = useState(localNow)
@@ -52,9 +59,10 @@ export function CsCloseDialog({ permitId, permitNo, checks, roster, inside, onCl
   const answered = checks.every((c) => answers[c.key])
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-y-auto bg-black/40 p-4 sm:items-center">
+    <div className="fixed inset-0 z-40 overflow-y-auto bg-black/40">
+      <div className="flex min-h-full items-end justify-center p-2 sm:items-center sm:p-4">
       <div role="dialog" aria-modal="true" aria-label="Close the confined space permit"
-           className="w-full max-w-2xl rounded-xl bg-white p-4 shadow-xl">
+           className="w-full max-w-2xl rounded-xl bg-white p-3 shadow-xl sm:p-4">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-neutral-900">Confined space closing · {permitNo}</h2>
@@ -72,16 +80,18 @@ export function CsCloseDialog({ permitId, permitNo, checks, roster, inside, onCl
             Still inside: {inside.join(', ')}. Record their time out first.
           </p>
         )}
-        <ul className="flex flex-col gap-2">
-          {checks.map((c) => (
-            <li key={c.key} className="text-sm">
-              <span className="block text-neutral-800">{c.label}</span>
-              <Radio name={`close-${c.key}`} items={YES_NO_NA} disabled={false}
-                     value={answers[c.key] ?? ''}
-                     onChange={(v) => setAnswers((a) => ({ ...a, [c.key]: v }))} />
+        <ol className="flex flex-col gap-2">
+          {checks.map((c, i) => (
+            <li key={c.key} className="rounded-lg border border-neutral-200 px-2.5 py-2 text-sm">
+              <span className="block break-words text-neutral-800">{i + 1}. {c.label}</span>
+              <div className="mt-1">
+                <Radio name={`close-${c.key}`} items={YES_NO_NA} disabled={false}
+                       value={answers[c.key] ?? ''}
+                       onChange={(v) => setAnswers((a) => ({ ...a, [c.key]: v }))} />
+              </div>
             </li>
           ))}
-        </ul>
+        </ol>
         {answers.gas_alarm === 'yes' && (
           <div className="mt-2">
             <Field label="What happened when the 4 gas alarm activated">
@@ -126,6 +136,7 @@ export function CsCloseDialog({ permitId, permitNo, checks, roster, inside, onCl
             {close.isPending ? 'Closing…' : 'Close the permit'}
           </button>
         </div>
+      </div>
       </div>
     </div>
   )

@@ -140,6 +140,30 @@ class Incident(UUIDPrimaryKey, EhsCommonDims, TimestampMixin, Base):
     signer_role: Mapped[str | None] = mapped_column(String(150), nullable=True)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # ★ UAT 20 (c20-cost): "measure the time from when a worker clicks on the
+    # 'start the investigation' button to when they sign and click on the 'save
+    # and sign' button as a starting point for cost estimates … an editable
+    # field for the HSE role to confirm". Stamped once each: the first start
+    # and the first signature. A later edit and re-sign does not move them —
+    # an investigation reopened weeks on would otherwise add those weeks.
+    # On the incident, not the investigation row: the button is pressed before
+    # that row exists. Measured hours are worked out, never stored
+    # (services/incident_cost.investigation_time).
+    investigation_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    investigation_started_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    investigation_signed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    # HSE's hours, replacing the measured ones; null means "as measured".
+    investigation_hours: Mapped[Decimal | None] = mapped_column(Numeric(7, 2), nullable=True)
+    investigation_hours_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    investigation_hours_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    investigation_hours_confirmed_by_name: Mapped[str | None] = mapped_column(
+        String(255), nullable=True)
+
 
 class IncidentPerson(UUIDPrimaryKey, TimestampMixin, Base):
     """People attached to an incident, including non-employees.

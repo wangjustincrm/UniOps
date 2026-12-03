@@ -262,6 +262,11 @@ class UnattributedOut(BaseModel):
 
     count: int
     examples: list[str]
+    # ★ UAT 20 (plant areas): of those, the ones whose record names no plant
+    # area at all — a form schedule with no area, say. Naming somebody for an
+    # area cannot move them; giving the record its area does.
+    no_area: int = 0
+    no_area_examples: list[str] = []
 
 
 @router.get("/unattributed", response_model=UnattributedOut)
@@ -291,9 +296,17 @@ async def unattributed(db: SessionDep, user: CanReadAction):
 
     _, orphans = await area_scope.split_by_area(
         db, list(rows), user_id=mine, roles=roles)
+    wanted: dict[str, set[uuid.UUID]] = {}
+    for t in orphans:
+        wanted.setdefault(t.document_type, set()).add(t.document_id)
+    paths = await area_scope.locations_of(db, wanted)
+    nowhere = [t for t in orphans if not paths.get(t.document_id)]
+    somewhere = [t for t in orphans if paths.get(t.document_id)]
     return UnattributedOut(
         count=len(orphans),
-        examples=[t.title or t.document_number for t in orphans[:5]])
+        examples=[t.title or t.document_number for t in somewhere[:5]],
+        no_area=len(nowhere),
+        no_area_examples=[t.title or t.document_number for t in nowhere[:5]])
 
 
 @router.get("/mine/tasks", response_model=list[AssignedTaskOut])
@@ -613,6 +626,13 @@ async def mark_reviewed(task_id: uuid.UUID, db: SessionDep, user: CanReadAction)
                             "Open the recommendation and verify it; that closes this review")
     # ★ UAT 18: one way to record it, whichever screen it is pressed on.
     from app.services import capa_review
+    if (task.document_type == task_service.DOC_HAZARD
+            and capa_review.REVIEWER_ROLE not in roles):
+        # ★ UAT 20, hazards: "a hazard can be reviewed and closed without a
+        # corrective action, but only by the HSE role." HSE's review closes a
+        # hazard (`close_hazard_if_done`), so it is HSE's even when the task
+        # has been put in somebody's name — as the box on the record is.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This review is HSE's")
     await capa_review.mark_reviewed(db, task, user_id=_user_id(user))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

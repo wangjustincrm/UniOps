@@ -46,9 +46,8 @@ export function PaperForm({ permit, editable, mayRecord }: {
   if (form !== FORM_CS) return null
 
   const cs = lists.data.cs
-  const roles = [...cs.roles, {
-    key: 'gas_tester', label: 'Pre-entry gas tester', min: 1, max: 1, certs: cs.gas_tester_certs,
-  }]
+  // ★ Round 21: the rescue team may change while the permit runs.
+  const running = ['scheduled', 'issued', 'suspended'].includes(permit.status)
   const closing = rec(permit.details.closing)
   return (
     <div>
@@ -60,8 +59,10 @@ export function PaperForm({ permit, editable, mayRecord }: {
       </p>
       <CsBoxes key={`${permit.id}-${permit.status}`} permit={permit} lists={cs}
                roster={paper.data.roster} editable={editable} onSaved={refresh} />
-      <PaperRoster permitId={permit.id} form="cs" roles={roles} roster={paper.data.roster}
-                   editable={editable} onSaved={refresh} title="Confined space signoff" />
+      {/* ★ Round 21: in HSE's order, the pre-entry gas tester among them. */}
+      <PaperRoster permitId={permit.id} form="cs" roles={cs.roles} roster={paper.data.roster}
+                   editable={editable} mayReplace={mayRecord && running && !editable}
+                   onSaved={refresh} title="Confined space signoff" />
       <CsEntryLog permitId={permit.id} live={permit.status === 'issued'}
                   entries={paper.data.entries} roster={paper.data.roster}
                   mayRecord={mayRecord} onSaved={refresh} />
@@ -71,7 +72,7 @@ export function PaperForm({ permit, editable, mayRecord }: {
           <ul className="flex flex-col gap-1 text-sm">
             {cs.closing_checks.map((c) => (
               <li key={c.key} className="flex justify-between gap-3 border-b border-neutral-100 pb-1">
-                <span className="text-neutral-700">{c.label}</span>
+                <span className="min-w-0 text-neutral-700">{c.label}</span>
                 <span className="shrink-0 font-semibold uppercase text-neutral-900">
                   {str(closing[c.key]) === 'na' ? 'N/A' : str(closing[c.key]) || '—'}
                 </span>

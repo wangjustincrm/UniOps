@@ -5,13 +5,14 @@ from datetime import date, datetime, timezone
 
 from app.models.action import Action
 from tests.conftest import make_user
+from tests.conftest import post_hazard
 
 
 async def test_staff_who_helped_are_kept_with_their_names(hse_manager, test_engine, db_session):
     _, hse = hse_manager
     ann = await make_user(test_engine, full_name="Ann Helper")
     bob = await make_user(test_engine, full_name="Bob Helper")
-    made = await hse.post("/api/v1/hazards", json={
+    made = await post_hazard(hse, {
         "title": "Pinch point", "helper_ids": [str(ann.id), str(bob.id), str(ann.id)]})
     assert made.status_code in (200, 201), made.text
     h = made.json()

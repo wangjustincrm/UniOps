@@ -108,6 +108,14 @@ ENTITIES: tuple[Entity, ...] = (
            where=("status = 'closed'",),
            ref="t.action_no", title="t.title", path="/actions/{id}",
            records_permission="ehs.action.read"),
+    # ★ UAT 20: the dashboard's count of corrective actions not closed yet
+    # (services/dashboard.capa_outstanding) opens these — open, in progress or
+    # waiting for verification; not closed, not cancelled. Any year.
+    Entity("action_open", "Corrective actions not closed", "ehs_actions", "created_at",
+           ("status", "priority", "owner", "source", "month"),
+           where=("status not in ('closed', 'cancelled')",),
+           ref="t.action_no", title="t.title", path="/actions/{id}",
+           records_permission="ehs.action.read"),
     # ★ Round 5: the register was rewritten into incidents and its screen
     # removed, so "first aid" is a slice of the incident register now. Pointed at
     # the table that holds the records rather than left on the one they were

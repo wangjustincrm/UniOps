@@ -11,7 +11,8 @@ for every incident sent (a draft is not an incident yet):
 
     hours lost      = B + A × C          (lost-time injuries, entered by HSE)
     estimated cost  = hours lost × E     (the employee's wage)
-                    + I × F              (investigation hours × the investigator's wage)
+                    + I × F              (investigation hours × the investigator's wage,
+                                          ★ round 21: only if it was investigated)
                     + G × D              (office hours × the office rate)
 
 where A (hours a shift), B (hours missed on the first day) and C (full shifts
@@ -21,13 +22,26 @@ numbers under Settings → Rules. The inputs are kept on the incident's `extra`
 column was needed; `ehs_incidents.lost_time_hours` holds B + A × C, kept with
 the inputs, so every reader of hours lost reads the same number.
 
+★ UAT 20 (c20-cost): "the investigation cost count on every incident that
+were investigated … measure the time from when a worker clicks on the 'start
+the investigation' button to when they sign and click on the 'save and sign'
+button as a starting point … an editable field for the HSE role to confirm".
+So I × F is now charged only on an incident that was investigated (signed, or
+given hours by HSE), and I is that incident's own hours — HSE's, confirmed or
+not, else the measured ones. The Rules figure I stays, for an investigated
+incident with no measured time: those signed before the start was recorded,
+or whose start was never pressed. An incident not investigated costs no
+investigation at all.
+
 The cost is worked out when it is shown, never stored: the rates are HSE's to
 change, and a cost saved at last year's wage would quietly disagree with one
 worked out today.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 
 # The rates under Rules, in the order the page shows them, with HSE's letters.
 RATES = (
@@ -86,13 +100,64 @@ def hours_lost(entry: dict | None) -> Decimal | None:
     return b + a * c
 
 
-def per_incident(r: dict[str, Decimal]) -> Decimal:
-    """What every incident costs before any time is lost: I × F + G × D."""
-    return r["investigation_hours"] * r["investigator_wage"] + r["office_hours"] * r["office_rate"]
+def office_cost(r: dict[str, Decimal]) -> Decimal:
+    """What every incident sent costs the office: G × D."""
+    return r["office_hours"] * r["office_rate"]
 
 
-def estimate(r: dict[str, Decimal] | None, lost: Decimal | None) -> Decimal | None:
+@dataclass(frozen=True)
+class InvestigationTime:
+    """An incident's investigation hours, and where they came from."""
+    investigated: bool
+    # Start to first signature, wall clock — nights and weekends included.
+    measured: Decimal | None
+    # HSE's figure, when they have entered one.
+    entered: Decimal | None
+    # What the cost uses: HSE's, else measured; None for "the Rules figure".
+    hours: Decimal | None
+    source: str  # entered | measured | rules | none
+
+
+def measured_hours(started: datetime | None, signed: datetime | None) -> Decimal | None:
+    """Hours from the start of the investigation to its first signature, to
+    the hundredth. None without both, or with a signature before the start —
+    an investigation signed before this was recorded and started again."""
+    if started is None or signed is None or signed < started:
+        return None
+    secs = Decimal(str((signed - started).total_seconds()))
+    return (secs / Decimal(3600)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def investigation_time(*, started: datetime | None, signed: datetime | None,
+                       entered: Decimal | None) -> InvestigationTime:
+    measured = measured_hours(started, signed)
+    entered = _num(entered)
+    investigated = signed is not None or entered is not None
+    if entered is not None:
+        return InvestigationTime(investigated, measured, entered, entered, "entered")
+    if measured is not None:
+        return InvestigationTime(investigated, measured, None, measured, "measured")
+    return InvestigationTime(investigated, None, None, None,
+                             "rules" if investigated else "none")
+
+
+def of_incident(incident) -> InvestigationTime:
+    return investigation_time(started=incident.investigation_started_at,
+                              signed=incident.investigation_signed_at,
+                              entered=incident.investigation_hours)
+
+
+def investigation_cost(r: dict[str, Decimal], t: InvestigationTime) -> Decimal:
+    """I × F, with this incident's I; nothing for one not investigated."""
+    if not t.investigated:
+        return Decimal(0)
+    hours = t.hours if t.hours is not None else r["investigation_hours"]
+    return hours * r["investigator_wage"]
+
+
+def estimate(r: dict[str, Decimal] | None, lost: Decimal | None,
+             t: InvestigationTime) -> Decimal | None:
     """One incident's Estimated Incident Cost, or None without the rates."""
     if r is None:
         return None
-    return per_incident(r) + (lost or Decimal(0)) * r["employee_wage"]
+    return office_cost(r) + investigation_cost(r, t) + (lost or Decimal(0)) * r["employee_wage"]

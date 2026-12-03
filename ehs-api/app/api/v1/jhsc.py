@@ -715,8 +715,8 @@ async def get_recommendation(rec_id: uuid.UUID, db: SessionDep, user: CurrentUse
     if not (_was_sent_to(rec, _user_id(user)) or await _can(db, user, "ehs.jhsc.read")):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "This recommendation was not sent to you")
-    # Round 12, step 4: "When worker opens the request to read what is
-    # required, the status should automatically be changed to Under Review."
+    # Round 12, step 4: the person it was sent to opening it is the review.
+    # ★ UAT 20, TC-08: it is "being reviewed" then, not Under Review.
     await crud.opened(db, rec, user_id=_user_id(user))
     return await _detail(db, rec, user)
 
@@ -758,7 +758,7 @@ async def recommendation_history(rec_id: uuid.UUID, db: SessionDep, user: Curren
             at=rec.sent_at, what="Assigned", by=rec.sent_by_name,
             text="To " + (", ".join(p.get("name") or "?" for p in rec.sent_to or []) or "nobody")))
     if rec.reviewed_at:
-        out.append(RecHistoryEntry(at=rec.reviewed_at, what="Opened — under review",
+        out.append(RecHistoryEntry(at=rec.reviewed_at, what="Opened — being reviewed",
                                    by=rec.reviewed_by_name))
     if rec.responded_at:
         out.append(RecHistoryEntry(at=rec.responded_at, what=f"Replied ({rec.outcome})",

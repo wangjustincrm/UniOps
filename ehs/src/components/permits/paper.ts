@@ -14,7 +14,13 @@ export const FORM_CS = 'HSE-CS001'
 export const FORM_LOTO = 'ENG-F600.01'
 
 export interface Item { key: string; label: string }
-export interface Role { key: string; label: string; min?: number; max?: number | null; certs: string[] }
+export interface Role {
+  key: string; label: string; min?: number; max?: number | null; certs: string[]
+  /** ★ Round 21: a contractor may be named in this role (workers, rescuers). */
+  contractor?: boolean
+  /** ★ Round 21: replaced while the permit runs (the rescue team). */
+  replaceable?: boolean
+}
 
 export interface PaperLists {
   cs: {
@@ -22,6 +28,7 @@ export interface PaperLists {
     risk_items: Item[]; hazards: Item[]; ppe: Item[]
     rescue_method: Item[]; attendant_requirement: Item[]
     entrant_comm: Item[]; entry_watch: Item[]; backup_comm: Item[]
+    /** In HSE's sign-off order, the pre-entry gas tester among them. */
     roles: Role[]; gas_tester_certs: string[]; closing_checks: Item[]
   }
   loto: { roles: Role[] }
@@ -32,10 +39,25 @@ export interface Cert {
   found_as: string | null; expires_on: string | null
 }
 
+/** What the CS supervisor confirmed about a contractor's training (round 21). */
+export interface ContractorTraining {
+  seen_by: string | null; seen_by_id: string; at: string; certs: string[]; note: string
+}
+
 export interface RosterLine {
   id: string; capacity: string; user_id: string | null; person_name: string
   signature: string | null; signed_at: string; recorded_by_name: string | null
   certs: Cert[]
+  external_company?: string | null
+  contractor_training?: ContractorTraining | null
+  /** ★ Round 21: a rescuer who left the permit, and the line that replaced one. */
+  replaced_at?: string | null
+  replaces_id?: string | null
+}
+
+/** The people on the permit now — not a rescuer who has been replaced. */
+export function onPermit(roster: RosterLine[]): RosterLine[] {
+  return roster.filter((r) => !r.replaced_at)
 }
 
 export interface Entry {
@@ -69,7 +91,6 @@ export interface PaperView {
   workers: LotoWorker[]
   master: PermitLink | null
   continuations: PermitLink[]
-  page_number: number | null
 }
 
 /** The paper-form parts of a permit, as the permit page reads them. */
@@ -80,7 +101,6 @@ export interface PaperPermit {
   issued_at: string | null; issued_by_name: string | null
   location_path: string | null; work_description: string
   details: Record<string, unknown>
-  document_no?: string | null
   master_permit_id?: string | null
   inside_now?: string[]
   signed_on?: number | null

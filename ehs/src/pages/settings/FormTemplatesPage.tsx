@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, CalendarClock, ClipboardList, Pencil, Plus } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/formatDate'
+import { LocationSelect } from '@/components/LocationSelect'
 import {
   dangerButton, ErrorNote, PageHeader, secondaryButton,
 } from '@/components/ui'
@@ -189,6 +190,10 @@ function ScheduleRow({ schedule: s, onEdit, onChanged }: {
           {s.rotation === 'department' && ' · one department per cycle'}
           {' · next '}{s.next_due_on}
           {s.assigned_role ? ` · ${ROLE_LABELS[s.assigned_role] ?? s.assigned_role}` : ''}
+          {/* ★ UAT 20: its rounds reach nobody's area list without one. */}
+          {s.assigned_role === 'area_supervisor' && !s.assigned_user_id && !(s.location_ids ?? []).length && (
+            <span className="font-semibold text-warning-700"> · no plant area — its rounds go to HSE; press Edit</span>
+          )}
           {s.retired_at
             ? ` · retired on ${formatDate(s.retired_at)}`
             : !s.is_active && ' · paused'}
@@ -240,7 +245,7 @@ function RenameTemplateDialog({ template, onClose, onDone }: {
   })
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
-      <div className="w-full rounded-t-2xl bg-white p-4 sm:max-w-md sm:rounded-2xl">
+      <div className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 sm:max-w-md sm:rounded-2xl">
         <h2 className="text-base font-bold text-neutral-900">Rename form</h2>
         <p className="mt-0.5 font-mono text-xs text-neutral-400">{template.code} — the code does not change</p>
         <label htmlFor="rename-name" className="mb-1 mt-3 block text-sm font-medium text-neutral-800">Name</label>
@@ -286,7 +291,7 @@ function NewTemplateDialog({ onClose, onDone }: { onClose: () => void; onDone: (
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
-      <div className="w-full rounded-t-2xl bg-white p-4 sm:max-w-md sm:rounded-2xl">
+      <div className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 sm:max-w-md sm:rounded-2xl">
         <h2 className="text-base font-bold text-neutral-900">New form</h2>
         <label className="mb-1 mt-3 block text-sm font-medium text-neutral-800">Name</label>
         <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)}
@@ -339,6 +344,9 @@ function NewScheduleDialog({ template, existing, onClose, onDone }: {
       String(d.getDate()).padStart(2, '0')}`
   })
   const [departments, setDepartments] = useState<string[]>(existing?.department_ids ?? [])
+  // ★ UAT 20: the plant area it is filled in for. An Area Supervisor round
+  // goes to whoever is responsible for that area; with none, it fell to HSE.
+  const [areaId, setAreaId] = useState<string | null>(existing?.location_ids?.[0] ?? null)
   const [error, setError] = useState<string | null>(null)
 
   const depts = useQuery({
@@ -352,7 +360,7 @@ function NewScheduleDialog({ template, existing, onClose, onDone }: {
       const body = {
         template_id: template.id, name, frequency, rotation,
         department_ids: rotation === 'department' ? departments : [],
-        location_ids: existing?.location_ids ?? [], assigned_role: role, lead_days: leadDays,
+        location_ids: areaId ? [areaId] : [], assigned_role: role, lead_days: leadDays,
         assigned_user_id: existing?.assigned_user_id ?? null,
         next_due_on: nextDue, is_active: existing?.is_active ?? true,
       }
@@ -431,6 +439,18 @@ function NewScheduleDialog({ template, existing, onClose, onDone }: {
           <option value="jhsc_member">JHSC Member</option>
           <option value="area_supervisor">Area Supervisor</option>
         </select>
+
+        <label className="mb-1 mt-3 block text-sm font-medium text-neutral-800">
+          Plant area{role === 'area_supervisor' && !existing?.assigned_user_id
+            && <span className="text-danger-600"> *</span>}
+        </label>
+        <LocationSelect value={areaId} onChange={(id) => setAreaId(id)}
+                        placeholder="Where is it filled in?" />
+        <p className="mt-1 text-xs text-neutral-500">
+          {role === 'area_supervisor'
+            ? 'Each round goes to whoever is responsible for this area (Settings → Plant areas).'
+            : 'Optional. The rounds are filed against it.'}
+        </p>
 
         <label htmlFor="schedule-lead-days" className="mb-1 mt-3 block text-sm font-medium text-neutral-800">
           Days ahead it is handed out

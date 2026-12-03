@@ -14,15 +14,16 @@ before this round has an empty `details` and keeps the rules it was raised
 under, so nothing already in progress changes under somebody's feet.
 
 The gas limits are NOT here. They stay in app/services/permit.py (CO 25 ppm,
-Reg 833; LEL 10%). The paper prints "CO < 35 ppm" and "LEL 5% (hot work)":
-that difference is a question for HSE, and the limit is changed there, once,
-after they answer.
+Reg 833; LEL 10%). ★ Round 21, HSE: "use CO under 25 ppm (O. Reg. 833) and
+LEL under 10% for every permit" — the paper's "CO < 35 ppm" and "5% (hot
+work)" are not used. What IS here is which of the paper's rows must be read
+before entry (INITIAL_GAS_PLACES).
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 FORM_CS = "HSE-CS001"
 FORM_LOTO = "ENG-F600.01"
@@ -47,6 +48,12 @@ GAS_PLACES = {
     "after_vent": "After ventilation",
     "subsequent": "Subsequent reading",
 }
+# ★ Round 21, HSE: "all three initial readings (near the space, before
+# ventilation, after ventilation) must be taken before entry."
+INITIAL_GAS_PLACES = ("near", "before_vent", "after_vent")
+# Of those, the rows whose latest reading must pass. "Before ventilation" only
+# has to be taken: it failing is normal, it is why the space is ventilated.
+INITIAL_GAS_MUST_PASS = ("near", "after_vent")
 
 # TRAINING VERIFICATION CHECKLIST — "Must be confirmed before entry
 # authorization".
@@ -107,22 +114,50 @@ BACKUP_COMM = [("radio_ch1", "Radio on Channel 1"), ("hand_signals", "Hand signa
 
 # ── Confined space: page 3 ───────────────────────────────────────────────────
 
-# The sign-off roster, in the paper's order. (min, max) people per role;
-# None is "as many as needed" — ★ HSE: "more than 4 entrants possible".
+# The sign-off roster. (min, max) people per role; None is "as many as
+# needed" — ★ HSE: "more than 4 entrants possible".
 ROSTER_ROLES: dict[str, tuple[str, int, int | None]] = {
-    "rescue_lead": ("Rescue Team Lead", 1, 1),
-    # ★ HSE: "at least 2 rescuers"; the paper has three lines.
-    "rescuer": ("Rescuer", 2, 3),
-    "first_aid": ("First Aid Attendant", 1, None),
     "cs_supervisor": ("Confined Space Supervisor", 1, None),
+    # ★ Round 21, HSE: "department supervisor does not need LOTO or Confined
+    # space training. they are added to the permit for awareness purposes only."
     "dept_supervisor": ("Department Supervisor", 1, None),
+    "first_aid": ("First Aid Attendant", 1, None),
     # Not a line on page 3, but the paper's own "Attendant Requirement" and
-    # HSE's "attendant never enters" need somebody named in it. Asked of HSE.
+    # HSE's "attendant never enters" need somebody named in it. ★ Round 21,
+    # HSE: a role "on its own" with "a named person who may or may not have
+    # another role on the permit" — any other role but worker (never enters).
     "attendant": ("Attendant (entry watch)", 1, None),
+    # The Rescue Team Lead is not in HSE's round 21 order; it leads the rescuers.
+    "rescue_lead": ("Rescue Team Lead", 1, 1),
+    # ★ HSE: "at least 2 rescuers"; round 21: "there can be more than 3
+    # rescuers" — no upper limit.
+    "rescuer": ("Rescuer", 2, None),
     "worker": ("Worker", 1, None),
 }
 GAS_TESTER = "gas_tester"
+GAS_TESTER_LABEL = "Pre-entry gas tester"
 CS_CAPACITIES = set(ROSTER_ROLES) | {GAS_TESTER}
+
+# ★ Round 21, HSE: "reorder the Confined space signoff to be in this order:
+# Confined space supervisor, department supervisor, first aid attendant,
+# pre-entry gas tester, attendant, rescuer(s), workers."
+SIGNOFF_ORDER = ["cs_supervisor", "dept_supervisor", "first_aid", GAS_TESTER, "attendant",
+                 "rescue_lead", "rescuer", "worker"]
+
+# ★ Round 21, HSE: "Contractors can be added as workers and rescuers." They
+# have no training record here, so the CS supervisor attests to having seen it.
+CONTRACTOR_ROLES = frozenset({"rescuer", "worker"})
+
+# ★ Round 21, HSE: "one who is on the permit may leave when another one comes
+# and takes his place" — the rescue team is the one part of the roster that
+# changes while the permit is live.
+REPLACEABLE_ROLES = frozenset({"rescue_lead", "rescuer"})
+
+
+def cs_role_label(role: str) -> str:
+    if role == GAS_TESTER:
+        return GAS_TESTER_LABEL
+    return ROSTER_ROLES.get(role, (role,))[0]
 
 # Confined Space Closing — Yes / No / N/A.
 CLOSING_CHECKS = [
@@ -192,15 +227,24 @@ def name_meets(requirement: str, name: str | None) -> bool:
 
 
 def certs_for_cs_role(role: str) -> list[str]:
-    """★ HSE: "Every member needs a valid LOTO certificate; all members Confined
-    Space training; first aid attendant = Standard First Aid and CPR Level C;
-    tester signs + has Confined Space training"."""
-    if role == GAS_TESTER:
+    """Which certificates each role on the confined space permit needs.
+
+    ★ Round 21, HSE: "staff can only be picked for rescuers or workers if they
+    have Confined Space; the first aid attendant must have a valid Standard
+    First Aid and CPR Level C … and Confined Space; and Lock Out Tag Out (LOTO)
+    is required for all workers on the permit." "department supervisor does
+    not need LOTO or Confined space training."
+    Unchanged from round 18: the tester has Confined Space; the CS supervisor
+    and the attendant Confined Space and LOTO.
+    """
+    if role == "dept_supervisor":
+        return []
+    if role in (GAS_TESTER, "rescue_lead", "rescuer"):
         return [CERT_CS.key]
-    needs = [CERT_CS.key, CERT_LOTO.key]
     if role == "first_aid":
-        needs.append(CERT_FIRST_AID.key)
-    return needs
+        return [CERT_FIRST_AID.key, CERT_CS.key]
+    # worker, cs_supervisor, attendant
+    return [CERT_CS.key, CERT_LOTO.key]
 
 
 def certs_for_loto_role(_role: str) -> list[str]:
@@ -271,6 +315,7 @@ class RosterLine:
 
 def cs_roster_problems(lines: list[RosterLine]) -> list[str]:
     """Who must be named and signed before the CS supervisor can make it live.
+    `lines` are the people on the permit now — not a rescuer who has left.
 
     ★ HSE: "at least 2 rescuers + a rescue team lead + CS supervisor + first
     aid attendant"; "An entrant cannot be the first aider"; "Attendant never
@@ -289,8 +334,7 @@ def cs_roster_problems(lines: list[RosterLine]) -> list[str]:
             out.append(f"{label}: at most {most}, {have} named.")
     for line in lines:
         if not line.has_signature:
-            out.append(f"{line.name} ({ROSTER_ROLES.get(line.role, (line.role,))[0]}) "
-                       "has not signed.")
+            out.append(f"{line.name} ({cs_role_label(line.role)}) has not signed.")
 
     def ids(role: str) -> set:
         return {x.user_id or x.name.strip().lower() for x in by_role.get(role, [])}
@@ -304,11 +348,40 @@ def cs_roster_problems(lines: list[RosterLine]) -> list[str]:
     return out
 
 
+@dataclass(frozen=True)
+class GasRow:
+    place: str | None
+    taken_at: datetime
+    acceptable: bool
+    failed: tuple[str, ...] = ()
+
+
+def initial_gas_problems(rows: list[GasRow]) -> list[str]:
+    """★ Round 21, HSE: "all three initial readings (near the space, before
+    ventilation, after ventilation) must be taken before entry." All three
+    must be recorded. "Near the space" and "after ventilation" must pass (a
+    row read again counts by its latest reading); "before ventilation" is a
+    record of the space as found, and its values never block. The 120
+    minutes and the latest reading's verdict are checked with every permit's
+    gas rules (app/crud/permit.blockers)."""
+    out: list[str] = []
+    for place in INITIAL_GAS_PLACES:
+        mine = sorted((r for r in rows if r.place == place), key=lambda r: r.taken_at)
+        if not mine:
+            out.append(f"No initial gas reading: {GAS_PLACES[place]}.")
+        elif place in INITIAL_GAS_MUST_PASS and not mine[-1].acceptable:
+            out.append(f"The initial gas reading '{GAS_PLACES[place]}' failed: "
+                       + "; ".join(mine[-1].failed or ("not acceptable",)) + ".")
+    return out
+
+
 def closing_problems(closing: dict) -> list[str]:
-    """★ Safest reading, asked of HSE: the area is handed back only when every
-    restoring step is Yes or N/A and the crew is accounted for — a "No" there
-    means the space is not left safe. The gas alarm question is a record, not
-    a condition; a Yes needs a note of what happened."""
+    """The area is handed back only when every restoring step is Yes or N/A
+    and the crew is accounted for — a "No" there means the space is not left
+    safe. The gas alarm question is a record, not a condition; a Yes needs a
+    note of what happened. ★ Round 21, HSE confirmed both: "a No on any of the
+    last five closing questions stops it closing. Right." and "If the 4-gas
+    alarm went off, a note is required only" — no incident is raised."""
     out: list[str] = []
     c = closing or {}
     for key, label in CLOSING_CHECKS:
@@ -322,26 +395,3 @@ def closing_problems(closing: dict) -> list[str]:
     if not c.get("work_completed_at"):
         out.append("No time work completed.")
     return out
-
-
-# ── LOTO document number ─────────────────────────────────────────────────────
-
-_BUILDING = re.compile(r"(?<!\d)(\d{3})(?!\d)")
-
-
-def building_from_path(path: str | None) -> str | None:
-    """A suggestion only: the plant areas carry no building field, but most
-    names start with one ("103 – Dryer", "106 – Utilities"). The nearest
-    segment that has a three-digit number wins. The person raising the permit
-    can change it — some names disagree with their codes (102-EVAP is named
-    "103 – Evaporator")."""
-    for segment in reversed((path or "").split("/")):
-        m = _BUILDING.search(segment)
-        if m:
-            return m.group(1)
-    return None
-
-
-def loto_document_number(building: str, day: date) -> str:
-    """★ ENG-F600.01: "DOCUMENT NUMBER = (building number)(Year)(month)(Day)"."""
-    return f"{building.strip()}{day:%Y%m%d}"

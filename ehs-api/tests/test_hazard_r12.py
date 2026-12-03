@@ -15,6 +15,7 @@ from app.api.v1 import record_attachments
 from app.models.hazard import Hazard
 from app.models.risk import RiskLikelihood, RiskSeverity
 from app.models.vocabulary import Vocabulary, VocabularyItem
+from tests.conftest import post_hazard
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ async def _score(hse, hid, **extra):
 
 async def test_several_kinds_and_controls_and_last_revised(hse_manager, lists):
     _, hse = hse_manager
-    made = await hse.post("/api/v1/hazards", json={
+    made = await post_hazard(hse, {
         "title": "Case sealer infeed",
         "hazard_type_ids": [str(lists["pinch"].id), str(lists["noise"].id)],
         "hazard_control_ids": [str(lists["guard"].id)]})
@@ -75,14 +76,14 @@ async def test_several_kinds_and_controls_and_last_revised(hse_manager, lists):
     assert [k["label"] for k in edited["hazard_types"]] == [lists["noise"].label]
     assert edited["hazard_type_id"] == str(lists["noise"].id)
 
-    wrong = await hse.post("/api/v1/hazards", json={
+    wrong = await post_hazard(hse, {
         "title": "x", "hazard_type_ids": [str(lists["guard"].id)]})
     assert wrong.status_code == 422, "a control is not a kind of hazard"
 
 
 async def test_assessed_on_the_incident_form_and_eliminated_there(hse_manager, lists):
     _, hse = hse_manager
-    h = (await hse.post("/api/v1/hazards", json={
+    h = (await post_hazard(hse, {
         "title": "Open pit", "existing_controls": "Barrier tape"})).json()
     scored = await _score(hse, h["id"], controls="Edge still reachable from the stairs",
                           hazard_control_ids=[str(lists["guard"].id)], eliminated=True)
@@ -100,7 +101,7 @@ async def test_a_worker_sees_a_hazard_once_it_is_assessed(hse_manager, worker, l
     """Q11: "it would be complete once it has at least one assessment"."""
     _, hse = hse_manager
     _, w = worker
-    h = (await hse.post("/api/v1/hazards", json={"title": f"Wet floor {uuid.uuid4().hex[:5]}"})).json()
+    h = (await post_hazard(hse, {"title": f"Wet floor {uuid.uuid4().hex[:5]}"})).json()
     assert (await w.get(f"/api/v1/hazards/{h['id']}")).status_code == 404
     assert (await w.get(f"/api/v1/hazards/{h['id']}/causes")).status_code == 404
     assert h["id"] not in [x["id"] for x in (await w.get("/api/v1/hazards")).json()]
@@ -120,7 +121,7 @@ async def test_newest_first_or_worst_first_ordered_before_the_limit(hse_manager,
                           created_at=datetime.now(timezone.utc) - timedelta(days=30))
     db_session.add(old_critical)
     await db_session.commit()
-    newer = (await hse.post("/api/v1/hazards", json={"title": f"New {tag}"})).json()
+    newer = (await post_hazard(hse, {"title": f"New {tag}"})).json()
 
     newest = (await hse.get("/api/v1/hazards")).json()
     assert newest[0]["id"] == newer["id"], "★ HAZ-07: newest first by default"
@@ -151,7 +152,7 @@ def files(monkeypatch):
 async def test_photographs_on_a_hazard_follow_the_hazard(hse_manager, worker, lists, files):
     _, hse = hse_manager
     _, w = worker
-    h = (await hse.post("/api/v1/hazards", json={"title": "Frayed sling"})).json()
+    h = (await post_hazard(hse, {"title": "Frayed sling"})).json()
     url = f"/api/v1/records/hazard/{h['id']}/attachments"
     photo = {"file": ("sling.jpg", b"\xff\xd8jpeg", "image/jpeg")}
 
@@ -185,7 +186,7 @@ async def test_saving_unchanged_keeps_the_recorded_wording_and_is_no_revision(
     body = {"title": "Bottle conveyor",
             "hazard_type_ids": [str(lists["pinch"].id)],
             "hazard_control_ids": [str(lists["guard"].id)]}
-    h = (await hse.post("/api/v1/hazards", json=body)).json()
+    h = (await post_hazard(hse, body)).json()
     old_kind, old_control = lists["pinch"].label, lists["guard"].label
     lists["pinch"].label = f"Nip point {uuid.uuid4().hex[:4]}"
     lists["guard"].label = f"Interlocked guard {uuid.uuid4().hex[:4]}"
@@ -214,7 +215,7 @@ async def test_the_register_pages_searches_and_sorts_on_the_server(hse_manager, 
     tag = uuid.uuid4().hex[:6]
     ids = []
     for i in range(5):
-        ids.append((await hse.post("/api/v1/hazards", json={"title": f"Reg {tag} {i}"})).json()["id"])
+        ids.append((await post_hazard(hse, {"title": f"Reg {tag} {i}"})).json()["id"])
     await _score(hse, ids[1])                                  # moderate-ish
     old = Hazard(id=uuid.uuid4(), hazard_no=f"HAZ-OLD-{tag}", title=f"Reg {tag} old",
                  status="open", current_rating="critical",

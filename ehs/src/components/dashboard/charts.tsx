@@ -278,7 +278,7 @@ export interface Series<T> { key: keyof T & string; label: string; cls: string }
 
 /** Twelve months, one or two series side by side. */
 export function MonthColumns<T extends { month: string }>({
-  rows, series, linkFor, seriesLinkFor, height = 'h-28', titleFor, stacked = false,
+  rows, series, linkFor, seriesLinkFor, height = 'h-28', titleFor, stacked = false, clsFor,
 }: {
   rows: T[]
   series: Series<T>[]
@@ -295,6 +295,9 @@ export function MonthColumns<T extends { month: string }>({
   /** One column of parts — for a composition (injuries by severity), where
    *  the month's total is the point. Side by side otherwise. */
   stacked?: boolean
+  /** ★ UAT 20: one bar's own colour, where the bar earns one (HSE's
+   *  thresholds); the series colour when it returns nothing. */
+  clsFor?: (row: T, index: number, key: Series<T>['key']) => string | null | undefined
 }) {
   const value = (r: T, k: keyof T) => Number(r[k] ?? 0)
   const total = (r: T) => series.reduce((n, s) => n + value(r, s.key), 0)
@@ -322,13 +325,13 @@ export function MonthColumns<T extends { month: string }>({
                 <div className="flex w-full flex-1 flex-col justify-end">
                   <div className="flex w-full flex-col-reverse overflow-hidden rounded-sm"
                        style={{ height: `${(total(r) / max) * 100}%` }}>
-                    {series.map((s) => value(r, s.key) > 0 && bar(r, i, s, s.cls,
+                    {series.map((s) => value(r, s.key) > 0 && bar(r, i, s, clsFor?.(r, i, s.key) || s.cls,
                       { height: `${(value(r, s.key) / Math.max(total(r), 1)) * 100}%` }))}
                   </div>
                 </div>
               ) : (
                 <div className="flex w-full flex-1 items-end gap-px">
-                  {series.map((s) => bar(r, i, s, `flex-1 rounded-sm ${s.cls}`,
+                  {series.map((s) => bar(r, i, s, `flex-1 rounded-sm ${clsFor?.(r, i, s.key) || s.cls}`,
                     { height: `${(value(r, s.key) / max) * 100}%` }))}
                 </div>
               )}

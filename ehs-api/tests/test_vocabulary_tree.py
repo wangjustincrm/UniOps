@@ -12,6 +12,7 @@ import pytest
 
 from app.models.vocabulary import Vocabulary
 from tests.test_investigation_flow import _reported_and_classified
+from tests.conftest import post_hazard
 
 BASE = "/api/v1/settings/vocabularies"
 
@@ -253,7 +254,7 @@ class TestSnapshot:
     async def test_a_hazard_keeps_the_trail(self, hse_manager, lists):
         _, client = hse_manager
         _, _, leaf = await _kirk(client)
-        h = (await client.post("/api/v1/hazards", json={
+        h = (await post_hazard(client, {
             "title": "Line 2 filler not sanitised", "hazard_type_id": leaf["id"],
             "hazard_type_label": "Not followed"})).json()
         assert h["hazard_type_label"] == "Quality › Sanitization process › Not followed"
@@ -265,7 +266,7 @@ class TestSnapshot:
     async def test_clearing_the_type_clears_its_wording(self, hse_manager, lists):
         _, client = hse_manager
         _, _, leaf = await _kirk(client)
-        h = (await client.post("/api/v1/hazards", json={
+        h = (await post_hazard(client, {
             "title": "Filler", "hazard_type_id": leaf["id"]})).json()
         # A label sent without the id changes nothing.
         h = (await client.patch(f"/api/v1/hazards/{h['id']}", json={
@@ -277,7 +278,7 @@ class TestSnapshot:
 
     async def test_a_label_without_an_id_is_not_kept_on_create(self, hse_manager, lists):
         _, client = hse_manager
-        h = (await client.post("/api/v1/hazards", json={
+        h = (await post_hazard(client, {
             "title": "Filler", "hazard_type_label": "typed"})).json()
         assert h["hazard_type_label"] is None
 
@@ -289,7 +290,7 @@ async def test_usage_counts_records_by_id(worker, hse_manager, lists):
     hz = await _add(mclient, "Noise")
     ppe = await _add(mclient, "Ear defenders", code="ppe")
     assert (await mclient.get(f"{BASE}/hazard/items/{hz['id']}/usage")).json()["total"] == 0
-    await mclient.post("/api/v1/hazards", json={"title": "Loud", "hazard_type_id": hz["id"]})
+    await post_hazard(mclient, {"title": "Loud", "hazard_type_id": hz["id"]})
     incident = await _reported_and_classified(wclient, mclient)
     await mclient.post(f"/api/v1/incidents/{incident['id']}/investigation")
     r = await mclient.put(f"/api/v1/incidents/{incident['id']}/investigation", json={
@@ -320,7 +321,7 @@ class TestUnchangedKeepsItsWording:
         _, client = hse_manager
         _, _, leaf = await _kirk(client)
         bio = await _add(client, "Biological", (await _add(client, "Bio group"))["id"])
-        h = (await client.post("/api/v1/hazards", json={"title": "F", "hazard_type_id": leaf["id"]})).json()
+        h = (await post_hazard(client, {"title": "F", "hazard_type_id": leaf["id"]})).json()
         await self._relabel(db_session, "ehs_hazards", "hazard_type_label", h["id"], "Not followed")
         same = (await client.patch(f"/api/v1/hazards/{h['id']}", json={
             "description": "Only this", "hazard_type_id": leaf["id"], "hazard_type_label": "x"})).json()

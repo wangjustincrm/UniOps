@@ -18,6 +18,7 @@ from app.models.mirrors import User
 from app.services.day_range import plant_today
 from tests.conftest import make_user
 from tests.test_incident_anonymity_and_edit import _report
+from tests.conftest import post_hazard
 
 DUE = (plant_today() + timedelta(days=7)).isoformat()
 
@@ -127,7 +128,7 @@ async def test_a_handover_is_written_on_each_record(test_engine, db_session, hse
     _, hse = hse_manager
     leaver = await make_user(test_engine, role="area_supervisor", full_name="Lee Leaver")
     heir = await make_user(test_engine, role="area_supervisor", full_name="Hal Heir")
-    hazard = (await hse.post("/api/v1/hazards", json={
+    hazard = (await post_hazard(hse, {
         "title": "Unguarded nip", "owner_id": str(leaver.id)})).json()
     assert hazard.get("id"), hazard
     done = await hse.post(f"/api/v1/reassign/{leaver.id}", json={
@@ -155,7 +156,7 @@ async def test_an_action_raised_on_a_hazards_cause_records_who_raised_it(
     hse_user, hse = hse_manager
     await _rule(hse, reporter=True)
     owner = await make_user(test_engine, role="requester")
-    hazard = (await hse.post("/api/v1/hazards", json={"title": "Nip point"})).json()
+    hazard = (await post_hazard(hse, {"title": "Nip point"})).json()
     saved = await hse.put(f"/api/v1/hazards/{hazard['id']}/causes", json={"causes": [{
         "cause_type": "root", "label": "No guard",
         "action": {"title": "Fit a guard", "owner_id": str(owner.id), "due_date": DUE}}]})

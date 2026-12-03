@@ -61,10 +61,9 @@ class PermitIn(BaseModel):
     hazard_ids: list[uuid.UUID] = Field(default_factory=list, max_length=30)
     control_ids: list[uuid.UUID] = Field(default_factory=list, max_length=60)
     # ★ Round 20, HSE's paper forms. Confined space: the space's name. Group
-    # LOTO: the building number for the document number (typed — the plant
-    # areas carry none), or the master this one continues.
+    # LOTO: the master this one continues. (★ Round 21: no building number —
+    # "some areas do not have one"; the permit number is the LOTO's number.)
     space_name: str | None = Field(default=None, max_length=200)
-    building_number: str | None = Field(default=None, max_length=10, pattern=r"^[0-9A-Za-z-]*$")
     master_permit_id: uuid.UUID | None = None
 
 
@@ -131,6 +130,11 @@ class SignatureIn(BaseModel):
     person_role: str | None = Field(default=None, max_length=150)
     external_company: str | None = Field(default=None, max_length=200)
     signature: str | None = None
+    # ★ Round 21: a contractor named as a worker or rescuer on a confined space
+    # permit has no training record here — the CS supervisor confirms having
+    # seen it, and says what they saw.
+    contractor_training_seen: bool = False
+    contractor_training_note: str | None = Field(default=None, max_length=500)
 
 
 class SignatureOut(BaseModel):
@@ -145,6 +149,9 @@ class SignatureOut(BaseModel):
     signed_at: datetime
     user_id: uuid.UUID | None = None
     recorded_by_name: str | None = None
+    replaced_at: datetime | None = None
+    replaces_id: uuid.UUID | None = None
+    contractor_training: dict | None = None
 
 
 class ClosingIn(BaseModel):
@@ -202,7 +209,6 @@ class PermitOut(BaseModel):
     control_items: list = Field(default_factory=list)
     # ★ Round 20: HSE's paper forms (permit_forms).
     details: dict = Field(default_factory=dict)
-    document_no: str | None = None
     master_permit_id: uuid.UUID | None = None
     # Confined space: who is inside now, from the entrants log.
     inside_now: list[str] = Field(default_factory=list)
@@ -470,9 +476,9 @@ async def add_signature(
             status.HTTP_409_CONFLICT,
             f"{permit.permit_no} is {crud.effective(permit)}: it can no longer be signed")
     from app.crud import permit_forms as paper
-    await paper.check_roster_add(db, permit, payload.model_dump())
-    return await crud.sign(db, permit, payload.model_dump(), phase="issue",
-                           recorded_by=_user_id(user))
+    data = payload.model_dump()
+    await paper.check_roster_add(db, permit, data, recorder=_user_id(user))
+    return await crud.sign(db, permit, data, phase="issue", recorded_by=_user_id(user))
 
 
 @router.post("/permits/{permit_id}/issue", response_model=PermitOut)

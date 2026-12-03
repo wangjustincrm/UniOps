@@ -771,7 +771,7 @@ function SignDialog(
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center overflow-y-auto bg-black/40 p-4 sm:items-center">
       <div role="dialog" aria-modal="true" aria-label="Sign before work"
-           className="w-full max-w-lg rounded-xl bg-white p-4 shadow-xl">
+           className="max-h-[92vh] w-full overflow-y-auto max-w-lg rounded-xl bg-white p-4 shadow-xl">
         <h2 className="text-sm font-semibold text-neutral-900">
           Sign for {jsa.title}
         </h2>

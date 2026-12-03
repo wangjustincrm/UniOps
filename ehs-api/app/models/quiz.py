@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text,
+    Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -99,7 +99,7 @@ class QuizAttempt(UUIDPrimaryKey, TimestampMixin, Base):
         nullable=True)
 
     submitted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()")
+        DateTime(timezone=True), nullable=False, server_default=text("now()"))
     # {question_id: [keys]} — kept so a trainer can see which question the room
     # got wrong, which is the useful output of running one of these.
     answers: Mapped[dict] = mapped_column(JSONB, nullable=False,

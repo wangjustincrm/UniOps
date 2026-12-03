@@ -4,6 +4,7 @@ import uuid
 from sqlalchemy import select
 
 from app.models.change_log import ChangeLogEntry
+from tests.conftest import post_hazard
 
 
 async def _trail(db_session, table: str, row_id) -> list[ChangeLogEntry]:
@@ -24,7 +25,7 @@ async def test_every_field_change_is_recorded_with_what_it_was(hse_manager, db_s
     from the next one written.
     """
     user, client = hse_manager
-    created = await client.post("/api/v1/hazards", json={
+    created = await post_hazard(client, {
         "title": "Pinch point at the case sealer",
         "existing_controls": "Verbal instruction not to reach in.",
     })
@@ -95,7 +96,7 @@ async def test_health_information_is_recorded_as_changed_not_as_what_it_became(
 
     # The positive control: an ordinary table still records its values, or the
     # assertion above would pass on a log that records nothing at all.
-    hazard = (await client.post("/api/v1/hazards", json={"title": "Unguarded nip"})).json()
+    hazard = (await post_hazard(client, {"title": "Unguarded nip"})).json()
     await client.patch(f"/api/v1/hazards/{hazard['id']}", json={"title": "Unguarded conveyor nip"})
     ordinary = await _trail(db_session, "ehs_hazards", hazard["id"])
     assert any(e.new_value == "Unguarded conveyor nip" for e in ordinary)
@@ -121,7 +122,7 @@ async def test_the_trail_cannot_be_edited(hse_manager, db_session):
                     "database was built by create_all")
 
     _, client = hse_manager
-    hazard = (await client.post("/api/v1/hazards", json={"title": "Steam line unlagged"})).json()
+    hazard = (await post_hazard(client, {"title": "Steam line unlagged"})).json()
     trail = await _trail(db_session, "ehs_hazards", hazard["id"])
     assert trail
 

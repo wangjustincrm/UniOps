@@ -18,8 +18,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import {
-  CausesEditor, causesPayload, spendActionDrafts, unfinishedAction, type CauseDraft, type SavedAction,
+  CausesEditor, causesPayload, hasRootCauseWithAction, spendActionDrafts, unfinishedAction,
+  type CauseDraft, type SavedAction,
 } from '@/components/CausesEditor'
+import { emptyActionDraft } from '@/components/ActionFields'
 import { SearchBox, DateRangeFilter, useDateFilter } from '@/components/ListView'
 import { Pagination, SortTh, sortParams, useSort } from '@uniops/shell'
 import { formatDate, formatDateTime, todayForInput } from '@/lib/formatDate'
@@ -462,13 +464,22 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
   const [assessBlocked, setAssessBlocked] = useState<string | null>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const [findings, setFindings] = useState(existing?.findings ?? '')
-  const [causes, setCauses] = useState<CauseDraft[]>([])
+  // ★ UAT 20: "make adding one root cause and a related capa manditory on the
+  // hazards registry form." A new hazard opens with the root cause and its
+  // corrective action already laid out to fill in.
+  const [causes, setCauses] = useState<CauseDraft[]>(() => existing ? [] : [{
+    cause_type: 'root', vocabulary_item_id: null, label: '', note: null,
+    drafts: [emptyActionDraft()],
+  }])
   // ★ Remembered once the hazard exists. Recording it is two calls — the hazard,
   // then its causes, because the causes need its id — and if the second fails,
   // pressing Record again must correct the hazard already made rather than make a
   // second one. The same shape as attaching a file on the document's create form.
   const [createdId, setCreatedId] = useState<string | null>(null)
   const hazardId = existing?.id ?? createdId
+  // A new hazard is recorded with its root cause and corrective action, in the
+  // one request (the server refuses it without them).
+  const needsRootCause = !hazardId && !hasRootCauseWithAction(causes)
 
   // An existing hazard's causes, loaded once. Kept out of the form's own state
   // until they arrive so the editor does not open empty and then jump.
@@ -515,13 +526,19 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
       // time wasting." Asking HSE to record a hazard, close it, and reopen it to
       // say why would be the same complaint a third time.
       let id = hazardId
+      let causesSent = false
       if (id) {
         await api.patch(`/api/v1/hazards/${id}`, body())
       } else {
-        const made = await api.post<Hazard>('/api/v1/hazards', body())
+        // ★ UAT 20: with its causes and their corrective actions, which the
+        // server requires of a new hazard.
+        const made = await api.post<Hazard>('/api/v1/hazards', { ...body(), causes: causesPayload(causes) })
         id = made.id
         setCreatedId(made.id)
         setRecorded(made)
+        // Spent the moment that call returns. See `spendActionDrafts`.
+        setCauses(spendActionDrafts)
+        causesSent = true
       }
       await uploadPhotos('hazard', id, newPhotos)
       setNewPhotos([])
@@ -531,7 +548,7 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
       // delete every cause on file that has no action on it. The same shape as
       // the inspection form overwriting answers it could not see.
       const causesKnown = !existing || causesLoaded
-      if (causesKnown && (causesPayload(causes).length > 0 || existing)) {
+      if (!causesSent && causesKnown && (causesPayload(causes).length > 0 || existing)) {
         await api.put(`/api/v1/hazards/${id}/causes`, { causes: causesPayload(causes) })
         // Spent the moment that call returns. See `spendActionDrafts`.
         setCauses(spendActionDrafts)
@@ -627,6 +644,10 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
                           setAssessBlocked('Finish or remove the corrective action you started under Root causes first.')
                           return
                         }
+                        if (needsRootCause) {
+                          setAssessBlocked('Pick a root cause below and fill in its corrective action first — a hazard is recorded with them.')
+                          return
+                        }
                         setAssessBlocked(null)
                         setAssessAfterSave(true)
                         create.mutate()
@@ -698,7 +719,7 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
             </p>
           </>
         )}
-        <SectionTitle className="mb-1.5">Root causes</SectionTitle>
+        <SectionTitle className="mb-1.5">Root causes{!hazardId && <span className="text-danger-600"> *</span>}</SectionTitle>
         {!existingCauses.isError && (
           <CausesEditor type="root" vocabulary="root_cause"
                         help="Why those conditions existed. Each root cause should end up with a corrective action against it."
@@ -724,6 +745,13 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
         </div>
       )}
 
+      {needsRootCause && (
+        <p className="mt-3 text-xs text-warning-700">
+          A hazard is recorded with at least one root cause and a corrective action
+          against it — what will be done, who owns it and when it is due. More actions
+          can be raised under the same root cause.
+        </p>
+      )}
       <ErrorNote error={create.error} />
       {createdId && create.isError && (
         <p className="mt-2 text-xs text-neutral-600">
@@ -736,7 +764,7 @@ export function HazardForm({ existing, onClose }: { existing?: Hazard; onClose: 
           {createdId && !create.isError ? 'Close' : 'Cancel'}
         </button>
         <button type="button" className={primaryButton}
-                disabled={!title.trim() || create.isPending || unfinishedAction(causes)
+                disabled={!title.trim() || create.isPending || unfinishedAction(causes) || needsRootCause
                           || (editing && !causesLoaded && !existingCauses.isError)}
                 onClick={() => { if (!create.isPending) create.mutate() }}>
           {create.isPending

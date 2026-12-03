@@ -48,7 +48,11 @@ interface AreaOwner {
   location_path: string
 }
 
-interface Unattributed { count: number; examples: string[] }
+interface Unattributed {
+  count: number; examples: string[]
+  /** ★ UAT 20: of those, the ones whose record names no plant area at all. */
+  no_area?: number; no_area_examples?: string[]
+}
 
 /** Who is down for each area, and changing it — the old Area responsibility
  * page, on the rows it was about. */
@@ -113,6 +117,9 @@ export default function LocationsPage() {
     of: (locationId) => byArea.get(locationId) ?? [], mayManage, adding, setAdding,
   }
 
+  const noAreaCount = orphans.data?.no_area ?? 0
+  const orphanCount = (orphans.data?.count ?? 0) - noAreaCount
+
   if (isLoading) return <p className="p-4 text-sm text-neutral-500">Loading…</p>
 
   return (
@@ -140,11 +147,11 @@ export default function LocationsPage() {
       )}
 
       {owners.isError && <LoadFailedNote what="Who is responsible for each area" />}
-      {(orphans.data?.count ?? 0) > 0 && (
+      {orphanCount > 0 && (
         <div className="mb-3 rounded-lg bg-warning-50 px-3 py-2.5">
           <p className="text-sm font-semibold text-warning-800">
-            {orphans.data!.count}{' '}
-            {orphans.data!.count === 1 ? 'task belongs' : 'tasks belong'} to a part of
+            {orphanCount}{' '}
+            {orphanCount === 1 ? 'task belongs' : 'tasks belong'} to a part of
             the plant nobody is responsible for.
           </p>
           <p className="mt-1 text-xs text-warning-700">
@@ -153,6 +160,27 @@ export default function LocationsPage() {
           </p>
           <ul className="mt-1.5 list-inside list-disc text-xs text-warning-700">
             {orphans.data!.examples.map((e) => <li key={e}>{e}</li>)}
+          </ul>
+        </div>
+      )}
+      {/* ★ UAT 20: "the plant area listed in this form has a person
+          responsible listed." The round's schedule named no plant area, so no
+          area's person could be found for it — a different fix from naming
+          somebody for an area, and said as such. */}
+      {noAreaCount > 0 && (
+        <div className="mb-3 rounded-lg bg-warning-50 px-3 py-2.5">
+          <p className="text-sm font-semibold text-warning-800">
+            {noAreaCount}{' '}
+            {noAreaCount === 1 ? 'task is' : 'tasks are'} for an Area Supervisor but
+            {noAreaCount === 1 ? ' names' : ' name'} no plant area.
+          </p>
+          <p className="mt-1 text-xs text-warning-700">
+            They are on the HSE list in the meantime. For a scheduled form, open
+            Settings → Forms, press Edit on its schedule and pick the plant area: the
+            rounds waiting move to whoever is responsible for that area.
+          </p>
+          <ul className="mt-1.5 list-inside list-disc text-xs text-warning-700">
+            {(orphans.data!.no_area_examples ?? []).map((e) => <li key={e}>{e}</li>)}
           </ul>
         </div>
       )}

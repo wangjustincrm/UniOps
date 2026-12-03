@@ -1,5 +1,6 @@
 """The hazard register — what is known to be dangerous, and correcting it."""
 from app.services.day_range import plant_today
+from tests.conftest import hazard_on_file, post_hazard
 
 
 async def test_correcting_a_hazard_leaves_the_rest_of_it_alone(hse_manager):
@@ -13,7 +14,7 @@ async def test_correcting_a_hazard_leaves_the_rest_of_it_alone(hse_manager):
     """
     _, client = hse_manager
 
-    created = await client.post("/api/v1/hazards", json={
+    created = await post_hazard(client, {
         "title": "Pinch point at the case sealer infeed",
         "description": "Guard was removed for a changeover and not refitted.",
         "existing_controls": "Verbal instruction not to reach in.",
@@ -45,7 +46,7 @@ async def test_the_register_hands_back_the_id_the_picker_needs(hse_manager):
     has nothing to preselect, shows an empty dropdown, and saves that emptiness.
     """
     _, client = hse_manager
-    created = await client.post("/api/v1/hazards", json={"title": "Unguarded conveyor nip"})
+    created = await post_hazard(client, {"title": "Unguarded conveyor nip"})
     body = created.json()
     assert "hazard_type_id" in body, "the edit form cannot restore a selection without it"
 
@@ -59,7 +60,7 @@ async def test_a_misspelled_field_is_refused_not_dropped(hse_manager):
     the record would be saved around the missing one.
     """
     _, client = hse_manager
-    created = await client.post("/api/v1/hazards", json={"title": "Steam line unlagged"})
+    created = await post_hazard(client, {"title": "Steam line unlagged"})
     resp = await client.patch(f"/api/v1/hazards/{created.json()['id']}", json={
         "existing_control": "Lagging fitted.",     # singular — wrong
     })
@@ -77,11 +78,13 @@ class TestCausesOnTheHazardRegister:
     the same rules, because they come from the same place in `crud/cause.py`.
     """
 
-    async def _a_hazard(self, client) -> dict:
-        made = await client.post("/api/v1/hazards", json={
-            "title": "Unguarded nip point on the case sealer",
-            "description": "Reachable from the walkway side.",
-        })
+    async def _a_hazard(self, client, db=None) -> dict:
+        body = {"title": "Unguarded nip point on the case sealer",
+                "description": "Reachable from the walkway side."}
+        if db is not None:
+            # ★ UAT 20: one with no causes yet, as recorded before the rule.
+            return await hazard_on_file(db, client, body)
+        made = await post_hazard(client, body)
         assert made.status_code in (200, 201), made.text
         return made.json()
 
@@ -94,9 +97,9 @@ class TestCausesOnTheHazardRegister:
         assert patched.status_code == 200, patched.text
         assert patched.json()["findings"].startswith("Guard removed")
 
-    async def test_causes_are_recorded_and_split_by_kind(self, hse_manager):
+    async def test_causes_are_recorded_and_split_by_kind(self, hse_manager, db_session):
         _, client = hse_manager
-        hazard = await self._a_hazard(client)
+        hazard = await self._a_hazard(client, db_session)
         saved = await client.put(f"/api/v1/hazards/{hazard['id']}/causes", json={
             "causes": [
                 {"cause_type": "immediate", "label": "Guard was off"},
@@ -109,7 +112,7 @@ class TestCausesOnTheHazardRegister:
         assert [c["label"] for c in tree["immediate"]] == ["Guard was off"]
         assert [c["label"] for c in tree["root"]] == ["No check after a changeover"]
 
-    async def test_an_action_is_raised_with_its_root_cause(self, hse_manager, worker):
+    async def test_an_action_is_raised_with_its_root_cause(self, hse_manager, worker, db_session):
         """★ In the same request. An action points at a cause and a cause has no
         id until it is saved, so doing it from the client means guessing which id
         belongs to which row just typed."""
@@ -117,7 +120,7 @@ class TestCausesOnTheHazardRegister:
 
         _, client = hse_manager
         owner, _ = worker
-        hazard = await self._a_hazard(client)
+        hazard = await self._a_hazard(client, db_session)
 
         saved = await client.put(f"/api/v1/hazards/{hazard['id']}/causes", json={
             "causes": [{
@@ -142,7 +145,7 @@ class TestCausesOnTheHazardRegister:
         assert action["source_id"] == hazard["id"]
 
     async def test_saving_twice_does_not_raise_a_second_action(
-            self, hse_manager, worker):
+            self, hse_manager, worker, db_session):
         """★ The same guard as the investigation. The screen saves the whole set
         every time, so a payload still carrying last time's action must not raise
         it again — one root cause would otherwise collect an identical action per
@@ -151,7 +154,7 @@ class TestCausesOnTheHazardRegister:
 
         _, client = hse_manager
         owner, _ = worker
-        hazard = await self._a_hazard(client)
+        hazard = await self._a_hazard(client, db_session)
         body = {
             "causes": [{
                 "cause_type": "root", "label": "No check after a changeover",
@@ -173,14 +176,14 @@ class TestCausesOnTheHazardRegister:
             "saving again must not raise the action a second time")
 
     async def test_a_cause_with_an_action_survives_being_dropped(
-            self, hse_manager, worker):
+            self, hse_manager, worker, db_session):
         """★ Deleting it would orphan the action and lose the link between a root
         cause and what is being done about it."""
         from datetime import date, timedelta
 
         _, client = hse_manager
         owner, _ = worker
-        hazard = await self._a_hazard(client)
+        hazard = await self._a_hazard(client, db_session)
         await client.put(f"/api/v1/hazards/{hazard['id']}/causes", json={
             "causes": [{
                 "cause_type": "root", "label": "Kept because it has work on it",
@@ -197,13 +200,13 @@ class TestCausesOnTheHazardRegister:
         assert "A different cause" in labels
 
     async def test_an_incident_and_a_hazard_do_not_see_each_others_causes(
-            self, hse_manager):
+            self, hse_manager, db_session):
         """★ One table, two owners. The CHECK says a row has exactly one — this
         is the half that says the queries agree."""
         from datetime import datetime, timedelta, timezone
 
         _, client = hse_manager
-        hazard = await self._a_hazard(client)
+        hazard = await self._a_hazard(client, db_session)
         await client.put(f"/api/v1/hazards/{hazard['id']}/causes", json={
             "causes": [{"cause_type": "root", "label": "The hazard's own"}]})
 
@@ -229,7 +232,7 @@ class TestCausesOnTheHazardRegister:
         assert [c["label"] for c in inc_read.json()["root"]] == ["The incident's own"]
 
 
-async def test_an_action_raised_with_its_cause_keeps_its_priority(hse_manager, worker):
+async def test_an_action_raised_with_its_cause_keeps_its_priority(hse_manager, worker, db_session):
     """★ Round 5, TC-04: the inline form and the "Raise a corrective action" form
     are to be the same. The dialog asked for a priority and the inline one did
     not, so one action raised two ways came out differently."""
@@ -237,8 +240,7 @@ async def test_an_action_raised_with_its_cause_keeps_its_priority(hse_manager, w
 
     _, client = hse_manager
     owner, _ = worker
-    made = await client.post("/api/v1/hazards", json={"title": "Wet floor at the dock"})
-    hazard = made.json()
+    hazard = await hazard_on_file(db_session, client, {"title": "Wet floor at the dock"})
     saved = await client.put(f"/api/v1/hazards/{hazard['id']}/causes", json={
         "causes": [{
             "cause_type": "root", "label": "Door seal failed",
@@ -262,7 +264,7 @@ async def test_what_was_found_survives_being_recorded_with_the_hazard(hse_manage
     browser, which records the finding at the same moment as the hazard.
     """
     _, client = hse_manager
-    made = await client.post("/api/v1/hazards", json={
+    made = await post_hazard(client, {
         "title": "Guard off at the sealer",
         "findings": "Removed for a changeover and never put back.",
     })

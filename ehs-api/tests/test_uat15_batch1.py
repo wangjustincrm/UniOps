@@ -13,6 +13,7 @@ from app.services.day_range import plant_today
 from tests.conftest import authed_client, make_token, make_user
 from tests.test_food_safety_r13b import _food_near_miss
 from tests.test_incident_types_r12 import _near_miss
+from tests.conftest import post_hazard
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +64,7 @@ async def test_tc15_ppe_on_a_hazard(hse_manager, db_session):
         " values (:i, 'ppe', :c, 'Cut-resistant gloves', 1, true, '{}'::jsonb, 'Cut-resistant gloves')"),
         {"i": item, "c": f"P{uuid.uuid4().hex[:5]}"})
     await db_session.commit()
-    made = await hse.post("/api/v1/hazards", json={"title": "Blade", "hazard_ppe_ids": [str(item)]})
+    made = await post_hazard(hse, {"title": "Blade", "hazard_ppe_ids": [str(item)]})
     assert made.status_code in (200, 201), made.text
     assert made.json()["hazard_ppe"] == [{"id": str(item), "label": "Cut-resistant gloves"}]
     refused = await hse.patch(f"/api/v1/hazards/{made.json()['id']}", json={"hazard_ppe_ids": [str(uuid.uuid4())]})

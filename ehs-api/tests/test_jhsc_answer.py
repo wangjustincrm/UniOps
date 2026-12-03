@@ -522,9 +522,11 @@ async def test_the_backfill_moves_only_what_0085_wrote(hse_manager, asked, state
 
 
 
-async def test_opening_it_puts_it_under_review(hse_manager, asked, worker, states, db_session):
-    """★ Round 12, step 4: "When worker opens the request to read what is
-    required, the status should automatically be changed to Under Review."
+async def test_opening_it_is_being_reviewed(hse_manager, asked, worker, states, db_session):
+    """★ Round 12, step 4, as UAT 20 TC-08 changed it: "remove the 'under
+    maintenance review' status. when a supervisor review the recommendation,
+    change the state to being reviewed." Opening it records the review and
+    leaves it Being reviewed (new_request), never Under review.
     Only somebody it was sent to; HSE reading it does not count."""
     _codes(states)
     await db_session.flush()
@@ -533,12 +535,12 @@ async def test_opening_it_puts_it_under_review(hse_manager, asked, worker, state
     _, rec = await _sent(hse, [person])
     assert await _state(hse, rec["id"]) == "New request", "HSE opening it is not the review"
     seen = (await client.get(f"/api/v1/jhsc/recommendations/{rec['id']}")).json()
-    assert seen["status_label"] == "Under review by maintenance"
+    assert seen["status_label"] == "New request"
     assert seen["reviewed_by_name"] == "Asked Person"
     await client.post(f"/api/v1/jhsc/recommendations/{rec['id']}/answer", json=_answer(person))
     assert await _state(hse, rec["id"]) == "Work in progress", "step 6"
     history = (await hse.get(f"/api/v1/jhsc/recommendations/{rec['id']}/history")).json()
     whats = [h["what"] for h in history]
-    assert whats[0] == "Recommended" and "Opened — under review" in whats
+    assert whats[0] == "Recommended" and "Opened — being reviewed" in whats
     assert any(w.startswith("Replied") for w in whats)
     assert any(w.startswith("Corrective action") and w.endswith("raised") for w in whats)

@@ -92,7 +92,20 @@ async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -
     cost_total = Decimal(str(cost_total or 0))
     if r is not None:
         uncosted = incidents - cost_known
-        cost_total += (uncosted * incident_cost.per_incident(r)
+        # ★ UAT 20 (c20-cost): the investigation only on an incident that was
+        # investigated, at its own hours — summed here with the same function
+        # the incident page uses, so the two cannot disagree.
+        investigations = Decimal(0)
+        for started, signed, entered in (await db.execute(text("""
+            select investigation_started_at, investigation_signed_at, investigation_hours
+              from ehs_incidents
+             where occurred_at >= :start and occurred_at < :end
+               and status <> 'draft' and cost is null
+               and (investigation_signed_at is not null or investigation_hours is not null)
+        """), {"start": start, "end": end})).all():
+            investigations += incident_cost.investigation_cost(r, incident_cost.investigation_time(
+                started=started, signed=signed, entered=entered))
+        cost_total += (uncosted * incident_cost.office_cost(r) + investigations
                        + Decimal(str(uncosted_hours or 0)) * r["employee_wage"])
         cost_known = incidents
 
@@ -376,6 +389,22 @@ async def capa_by_month(db: AsyncSession, *, year: int) -> list[dict]:
     return list(out.values())
 
 
+# What "outstanding" means for a corrective action: neither closed nor
+# cancelled. Reports' "Corrective actions not closed" is the same condition.
+OUTSTANDING_ACTION = "status not in ('closed', 'cancelled')"
+
+
+async def capa_outstanding(db: AsyncSession) -> int:
+    """★ UAT 20 (c20-other): "add a number of Corrective actions that are raised
+    and not closed, it would be the total outstanding Corrective actions that
+    have not been closed yet." Every one still open today, whenever it was
+    raised — not the chart's year. A cancelled action is not outstanding: it
+    was decided against, and nobody owes it any more. Done by its owner but
+    waiting for verification is outstanding: closed means closed."""
+    return (await db.execute(text(
+        f"select count(*) from ehs_actions where {OUTSTANDING_ACTION}"))).scalar() or 0
+
+
 async def assessments_by_month(db: AsyncSession, *, year: int) -> list[dict]:
     """Hazard assessments recorded each month — the same records the chart by
     supervisor counts.
@@ -417,6 +446,19 @@ SUPERVISOR_PATHS = {"near_miss": "/incidents/{id}", "hazard_assessment": "/hazar
                     "toolbox_talk": "/toolbox-talks?delivery={id}"}
 
 
+async def _supervisors(db: AsyncSession) -> list:
+    """Who counts as a supervisor on the chart: a supervisory role (either
+    route to it), or ★ UAT 20 somebody who has staff reporting to them — HSE's
+    own test: "she does not have any staff that report to her"."""
+    from app.crud.toolbox import SUPERVISORY_ROLES
+    from app.services.notify import by_roles
+    ids = {u.id for u in await by_roles(db, SUPERVISORY_ROLES)}
+    ids |= set((await db.execute(text(
+        "select distinct supervisor_id from users"
+        " where supervisor_id is not null and is_active"))).scalars().all())
+    return list(ids)
+
+
 async def _supervisor_records(db: AsyncSession, *, year: int, month: int) -> dict[str, list[tuple]]:
     """The records the chart by supervisor counts, part by part, as
     (column, id, reference, title, when). See supervisor_activity for whose
@@ -426,16 +468,18 @@ async def _supervisor_records(db: AsyncSession, *, year: int, month: int) -> dic
     same rows — one query each, so the two cannot drift apart.
     """
     start, end = month_bounds(year, month)
-    params = {"start": start, "end": end}
+    params = {"start": start, "end": end, "sups": await _supervisors(db)}
 
-    from app.crud.toolbox import SUPERVISORY_ROLES
-    from app.services.notify import by_roles
-    params["sups"] = [u.id for u in await by_roles(db, SUPERVISORY_ROLES)]
-    whose = """case when u.id = any(cast(:sups as uuid[])) then u.id
-                     else u.supervisor_id end"""
+    def is_sup(alias: str) -> str:
+        return f"{alias}.id = any(cast(:sups as uuid[]))"
 
+    # ★ UAT 20: somebody with no supervisor gets a column of their own, by
+    # name, instead of "No supervisor set".
     near = (await db.execute(text(f"""
-        select case when i.is_anonymous then null else {whose} end,
+        select case when i.is_anonymous or u.id is null then null
+                    when {is_sup('u')} then u.id
+                    when u.supervisor_id is not null then u.supervisor_id
+                    else u.id end,
                i.id, i.incident_no, i.title, coalesce(i.submitted_at, i.created_at)
           from ehs_incidents i
           left join users u on u.id = i.reported_by
@@ -444,10 +488,20 @@ async def _supervisor_records(db: AsyncSession, *, year: int, month: int) -> dic
            and coalesce(i.submitted_at, i.created_at) < :end
     """), params)).all()
 
+    # ★ UAT 20: "HAZ-2026-0032 should show as belonging to Ken … ken is a
+    # supervisor". HSE recorded it and made Ken its owner; HSE is not a
+    # supervisor and reports to nobody, so it went to "No supervisor set".
+    # Where whoever recorded it has no supervisor, a supervisor who owns the
+    # hazard is next; failing that, the person who recorded it.
     hazards = (await db.execute(text(f"""
-        select {whose}, h.id, h.hazard_no, h.title, h.created_at
+        select case when u.id is not null and {is_sup('u')} then u.id
+                    when u.supervisor_id is not null then u.supervisor_id
+                    when o.id is not null and {is_sup('o')} then o.id
+                    else u.id end,
+               h.id, h.hazard_no, h.title, h.created_at
           from ehs_hazards h
           left join users u on u.id = h.created_by
+          left join users o on o.id = h.owner_id
          where h.created_at >= :start and h.created_at < :end
     """), params)).all()
 
@@ -457,13 +511,15 @@ async def _supervisor_records(db: AsyncSession, *, year: int, month: int) -> dic
           left join ehs_toolbox_talks k on k.id = d.talk_id
          where d.status = 'delivered' and d.held_at >= :start and d.held_at < :end
     """), params)).all()
-    return {"near_miss": near, "hazard_assessment": hazards, "toolbox_talk": talks}
+    return {"near_miss": near, "hazard_assessment": hazards, "toolbox_talk": talks,
+            "_sups": params["sups"]}
 
 
 async def supervisor_records(db: AsyncSession, *, year: int, month: int,
                              supervisor_id: object | None, part: str) -> list[dict]:
     """★ UAT 19: the records behind one part of one column — what clicking it
-    shows. `supervisor_id` None is the "No supervisor set" column."""
+    shows. `supervisor_id` is the column's person (a supervisor, or ★ UAT 20
+    somebody with none who recorded them); None is "No supervisor set"."""
     rows = (await _supervisor_records(db, year=year, month=month))[part]
     want = str(supervisor_id) if supervisor_id else None
     out = [{"id": str(rid), "ref": ref, "title": title,
@@ -478,16 +534,23 @@ async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dic
     """Near misses, hazard assessments and toolbox talks for one month, by
     supervisor (round 9; round 10 q10-supervisors).
 
-    Whose column a record goes in:
+    A supervisor is somebody with a supervisory role or ★ (UAT 20) with staff
+    reporting to them. Whose column a record goes in:
 
     * a near miss — the reporter's supervisor, counted by when it was sent;
     * a hazard assessment — a hazard recorded on the register, in the column of
       the supervisor of whoever recorded it, counted by when it was saved;
+      ★ UAT 20: where they have no supervisor, the hazard's owner if the owner
+      is a supervisor (HAZ-2026-0032: recorded by HSE, owned by Ken);
     * a toolbox talk — the supervisor who held it;
     * ★ round 12 (the defaults Kirk accepted): a supervisor's own near misses
       and hazards go in their own column, not their manager's. Ken recorded a
       hazard in November and his column said 0: it was counted as a risk
       scoring, in the column of whoever supervises Ken.
+    * ★ UAT 20: "If this happens to staff who do not have supervisor security,
+      instead of displaying this in the 'No supervisor set' add the persons
+      name who created this hazard assessment." Somebody with no supervisor
+      and not one themselves gets a column under their own name (`own`).
 
     ★ "Supervisor" is `users.supervisor_id` as it is *now*. Somebody who moves
     team takes their earlier months with them; the chart answers "how is each
@@ -495,8 +558,9 @@ async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dic
 
     ★ An anonymous near miss never goes in its reporter's supervisor's column,
     even though the reporter's id is kept: a column of one next to an anonymous
-    report would say who wrote it. It goes with the records whose person has no
-    supervisor, in the unassigned column. Drafts are not counted.
+    report would say who wrote it — nor, now, in the reporter's own. It stays
+    in "No supervisor set", with records whose person is not known. Drafts are
+    not counted.
     """
     cols: dict[object, dict] = {}
 
@@ -505,7 +569,9 @@ async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dic
             "supervisor_id": str(sup_id) if sup_id else None,
             "near_miss": 0, "hazard_assessment": 0, "toolbox_talk": 0})
 
-    for part, rows in (await _supervisor_records(db, year=year, month=month)).items():
+    records = await _supervisor_records(db, year=year, month=month)
+    sups = set(records.pop("_sups"))
+    for part, rows in records.items():
         for sup, *_ in rows:
             bucket(sup)[part] += 1
 
@@ -515,14 +581,16 @@ async def supervisor_activity(db: AsyncSession, *, year: int, month: int) -> dic
         names = dict((await db.execute(
             text("select id, full_name from users where id = any(:ids)"),
             {"ids": ids})).all())
-    rows = [{**c, "name": names.get(k) or "Unknown person"} for k, c in cols.items() if k]
-    rows.sort(key=lambda r: (-(r["near_miss"] + r["hazard_assessment"] + r["toolbox_talk"]),
+    rows = [{**c, "name": names.get(k) or "Unknown person", "own": k not in sups}
+            for k, c in cols.items() if k]
+    rows.sort(key=lambda r: (r["own"], -(r["near_miss"] + r["hazard_assessment"] + r["toolbox_talk"]),
                              r["name"]))
     unassigned = cols.get(None)
     return {
         "month": f"{year}-{month:02d}",
         "rows": rows,
-        "unassigned": ({**unassigned, "name": "No supervisor set"} if unassigned else None),
+        "unassigned": ({**unassigned, "name": "No supervisor set", "own": False}
+                       if unassigned else None),
     }
 
 

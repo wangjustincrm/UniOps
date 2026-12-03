@@ -352,10 +352,12 @@ async def test_hours_lost_and_the_estimated_cost(hse_manager, worker, db_session
     assert ok.status_code == 200, ok.text
 
     one = (await hse.get(f"/api/v1/incidents/{injured.id}/lost-time")).json()
-    assert Decimal(one["estimated_cost"]) == 12 * 25 + 2 * 25 + 1 * 25     # 375
+    # ★ UAT 20 (c20-cost): none of these was investigated, so no investigation
+    # cost — the office time and the hours lost only.
+    assert Decimal(one["estimated_cost"]) == 12 * 25 + 1 * 25     # 325
     head = (await hse.get("/api/v1/dashboard", params={"year": y})).json()["headline"]
-    # Three incidents sent, each 75 before time lost; 12 hours lost at 25.
-    assert head["cost_total"] == 3 * 75 + 12 * 25
+    # Three incidents sent, each 25 of office time; 12 hours lost at 25.
+    assert head["cost_total"] == 3 * 25 + 12 * 25
     assert head["cost_known_count"] == head["incidents"] == 3 and head["cost_note"] is None
 
     # HSE's alone: off the incident for anybody else, and not theirs to set.

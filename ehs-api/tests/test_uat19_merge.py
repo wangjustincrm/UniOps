@@ -32,7 +32,7 @@ async def test_wage_rates_are_only_shown_to_hse(hse_manager, auditor):
 async def test_a_closed_hazard_refuses_an_assessment_through_the_risk_endpoint(
         hse_manager, db_session):
     who, hse = hse_manager
-    h = await _hazard_with_a_closed_action(hse, who)
+    h = await _hazard_with_a_closed_action(hse, who, db_session)
     db_session.expire_all()
     review = (await db_session.execute(select(Task).where(
         Task.type == task_service.TASK_REVIEW_CAPAS,

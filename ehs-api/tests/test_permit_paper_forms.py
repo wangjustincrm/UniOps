@@ -5,12 +5,12 @@ What HSE said, and what each test holds the system to:
 * "at least 2 rescuers + a rescue team lead + CS supervisor + first aid
   attendant" before "CS supervisor makes the permit live";
 * "An entrant cannot be the first aider." "Attendant never enters.";
-* "Every member needs a valid LOTO certificate; all members Confined Space
-  training; first aid attendant = Standard First Aid and CPR Level C";
+* the certificates per role (as changed in round 21, see test_uat20_c.py);
   "Staff picker limited to certified people";
 * each entry and exit is its own row and who is inside now is shown;
 * LOTO removal in reverse order; "If no one is signed on, the LOTO is not
-  valid"; a continuation carries its master's document number.
+  valid"; a continuation is linked to its master (round 21: no building or
+  date document number, no page numbers).
 """
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -52,13 +52,6 @@ def _now():
 ])
 def test_certificate_names(name, key, ok):
     assert forms.name_meets(key, name) is ok
-
-
-def test_building_number_and_document_number():
-    assert forms.building_from_path("Production/103 – Dryer/27 Meter") == "103"
-    assert forms.building_from_path("106 – Utilities") == "106"
-    assert forms.building_from_path("Quality") is None
-    assert forms.loto_document_number("103", date(2026, 11, 30)) == "10320261130"
 
 
 def test_roster_rules():
@@ -169,7 +162,10 @@ async def _ready_cs(hse, cs_type, crew):
                           ("gas_tester", "tester")):
         got = await _sign(hse, pid, capacity, crew[key])
         assert got.status_code == 201, got.text
-    assert (await hse.post(f"/api/v1/permits/{pid}/gas", json=GOOD_AIR)).status_code == 201
+    # ★ Round 21: all three initial readings before entry.
+    for place in forms.INITIAL_GAS_PLACES:
+        got = await hse.post(f"/api/v1/permits/{pid}/gas", json={**GOOD_AIR, "place": place})
+        assert got.status_code == 201, got.text
     await hse.patch(f"/api/v1/permits/{pid}", json={"precautions_confirmed": {"sources": True}})
     return pid
 
@@ -198,9 +194,11 @@ async def test_the_crew_must_hold_their_certificates(hse_manager, cs_type, test_
     assert refused.status_code == 422 and "Confined Space" in refused.text
 
     no_loto = await _person(test_engine, db_session, CS)
-    refused = await _sign(hse, pid, "rescuer", no_loto)
+    # ★ Round 21: a worker needs LOTO; a rescuer and the gas tester Confined
+    # Space only.
+    refused = await _sign(hse, pid, "worker", no_loto)
     assert refused.status_code == 422 and "LOTO" in refused.text
-    # The gas tester needs Confined Space only (HSE).
+    assert (await _sign(hse, pid, "rescuer", no_loto)).status_code == 201
     assert (await _sign(hse, pid, "gas_tester", no_loto)).status_code == 201
 
     plain_first_aid = await _person(test_engine, db_session, CS, LOTO, "First Aid")
@@ -241,7 +239,8 @@ async def test_the_staff_picker_offers_only_certified_people(
     assert names(await hse.get("/api/v1/permit-staff", params={**q, "capacity": "first_aid"})) == {
         f"Okay {tag}"}
     got = (await hse.get("/api/v1/permit-staff", params={**q, "capacity": "first_aid"})).json()[0]
-    assert {c["label"] for c in got["certs"]} == {"Confined Space", "Lockout/Tagout (LOTO)",
+    # ★ Round 21: Standard First Aid and CPR Level C, and Confined Space.
+    assert {c["label"] for c in got["certs"]} == {"Confined Space",
                                                    "Standard First Aid and CPR Level C"}
     assert all(c["valid"] for c in got["certs"])
 
@@ -256,10 +255,9 @@ async def test_an_entrant_is_never_the_first_aider_or_the_attendant(
     assert (await _sign(hse, pid, "worker", crew["worker"])).status_code == 201
     clash = await _sign(hse, pid, "attendant", crew["worker"])
     assert clash.status_code == 409 and "never enters" in clash.text
-    # Three rescuers at most, as on the paper.
-    for key in ("rescuer1", "rescuer2", "rescue_lead"):
+    # ★ Round 21: "there can be more than 3 rescuers".
+    for key in ("rescuer1", "rescuer2", "rescue_lead", "attendant"):
         assert (await _sign(hse, pid, "rescuer", crew[key])).status_code == 201
-    assert (await _sign(hse, pid, "rescuer", crew["attendant"])).status_code == 409
 
 
 async def test_only_the_cs_supervisor_on_the_permit_makes_it_live(
@@ -421,20 +419,18 @@ async def _ready_loto(hse, loto_type, crew, **extra):
     return permit, ids
 
 
-async def test_a_loto_permit_carries_its_document_number(hse_manager, loto_type):
+async def test_a_loto_permit_is_known_by_its_permit_number(hse_manager, loto_type):
+    """★ Round 21, HSE: "we can eliminate the building number … remove the
+    number is the building number + year, month, day. as each permit has a
+    unique number." """
     _, hse = hse_manager
     permit = await _raise(hse, loto_type, building_number="106")
-    from app.services.day_range import plant_today
-    assert permit["document_no"] == f"106{plant_today():%Y%m%d}"
+    assert "document_no" not in permit
+    assert "building_number" not in permit["details"]
     assert permit["details"]["form"] == forms.FORM_LOTO
     blockers = " ".join(permit["blockers"])
     assert "No isolation points" in blockers and "LOTO prepared by: not signed" in blockers
-    changed = await hse.put(f"/api/v1/permits/{permit['id']}/details", json={"building_number": "105"})
-    assert changed.json()["document_no"].startswith("105")
-
-    unnumbered = await _raise(hse, loto_type)
-    assert unnumbered["document_no"] is None
-    assert any("building number" in b for b in unnumbered["blockers"])
+    assert "building number" not in blockers and "document number" not in blockers
 
 
 async def test_isolation_points_in_order(hse_manager, loto_type, loto_crew):
@@ -520,16 +516,18 @@ async def test_the_loto_is_not_valid_with_nobody_signed_on(
     assert done.status_code == 200, done.text
 
 
-async def test_a_continuation_carries_the_master_number(hse_manager, loto_type, loto_crew):
+async def test_a_continuation_is_linked_to_its_master(hse_manager, loto_type, loto_crew):
     _, hse = hse_manager
     master, _ = await _ready_loto(hse, loto_type, loto_crew)
-    cont = await _raise(hse, loto_type, master_permit_id=master["id"], building_number="999")
-    assert cont["document_no"] == master["document_no"]
+    cont = await _raise(hse, loto_type, master_permit_id=master["id"])
     assert cont["master_permit_id"] == master["id"]
     paper = (await hse.get(f"/api/v1/permits/{cont['id']}/paper")).json()
-    assert paper["page_number"] == 2 and paper["master"]["id"] == master["id"]
+    # ★ Round 21: no page numbers; the link is by permit number.
+    assert "page_number" not in paper
+    assert paper["master"]["id"] == master["id"]
+    assert paper["master"]["permit_no"] == master["permit_no"]
     head = (await hse.get(f"/api/v1/permits/{master['id']}/paper")).json()
-    assert head["page_number"] == 1 and [c["id"] for c in head["continuations"]] == [cont["id"]]
+    assert [c["permit_no"] for c in head["continuations"]] == [cont["permit_no"]]
     # A continuation of a continuation is attached to the master instead.
     nested = await hse.post("/api/v1/permits", json={
         "type_id": str(loto_type.id), "work_description": "x", "master_permit_id": cont["id"]})

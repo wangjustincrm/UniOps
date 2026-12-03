@@ -28,6 +28,7 @@ import { InjurySummary } from '@/components/InjurySummary'
 import { CommunicationLog } from '@/components/CommunicationLog'
 import { ReturnToWorkPanel } from '@/components/ReturnToWorkPanel'
 import LostTimeHours from '@/components/LostTimeHours'
+import InvestigationTime from '@/components/InvestigationTime'
 import { NewActionDialog } from '@/components/NewActionDialog'
 import { FoodSafetyRisk, investigateButton } from '@/components/FoodSafetyRisk'
 import RiskAssessmentSection from '@/components/RiskAssessmentSection'
@@ -236,6 +237,14 @@ export default function IncidentDetailPage() {
   const canRaiseAction = can('ehs.action.write')
   const hasInvestigation = Boolean(
     tree.data && (tree.data.immediate.length > 0 || tree.data.root.length > 0))
+  // ★ UAT 20 (c20-cost): the investigation's clock starts at this button. The
+  // server stamps it once, and not on one already begun; the page opens
+  // whether or not the call lands (the first save stamps it otherwise).
+  const startClock = () => {
+    void api.post(`/api/v1/incidents/${id}/investigation/start`, {})
+      .then(() => queryClient.invalidateQueries({ queryKey: ['incident', id, 'investigation-time'] }))
+      .catch(() => undefined)
+  }
 
   const photos = useQuery({
     queryKey: ['incident', id, 'attachments'],
@@ -432,7 +441,7 @@ export default function IncidentDetailPage() {
                 <div className="mb-2.5 flex items-center justify-between gap-3">
                   <SectionTitle className="mb-0">Investigation</SectionTitle>
                 </div>
-                <Link to={`/incidents/${id}/investigate`} className={investigateButton}>
+                <Link to={`/incidents/${id}/investigate`} onClick={startClock} className={investigateButton}>
                   {hasInvestigation ? 'Edit the investigation' : 'Start the investigation'}
                 </Link>
               </section>
@@ -451,7 +460,7 @@ export default function IncidentDetailPage() {
         {/* ── Causes and what is being done ─────────────────────────────── */}
         <section className="p-4">
           {canInvestigate && inc.food_safety_near_miss && (
-            <Link to={`/incidents/${id}/investigate`} className={`${investigateButton} mb-3`}>
+            <Link to={`/incidents/${id}/investigate`} onClick={startClock} className={`${investigateButton} mb-3`}>
               {hasInvestigation ? 'Edit the investigation' : 'Start the investigation'}
             </Link>
           )}
@@ -612,6 +621,10 @@ export default function IncidentDetailPage() {
                    </>} />
             ))}
           </dl>
+
+          {/* ★ UAT 20 (c20-cost): "put investigation time up under the
+              timeline … and a confirmation button for the HSE role". */}
+          <InvestigationTime incidentId={id} isHse={can('ehs.settings.manage')} />
 
           <SectionTitle className="mb-2.5">People</SectionTitle>
           {inc.persons.length === 0 ? (

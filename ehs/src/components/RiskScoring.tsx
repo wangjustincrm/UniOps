@@ -129,7 +129,7 @@ export function RiskScoringHistory({
 
 
 interface MatrixLabels {
-  consequences?: { code: string; label: string }[]
+  consequences?: { code: string; label: string; severity?: Record<string, string> }[]
   likelihood?: { code: string; label: string; number?: number }[]
 }
 
@@ -163,8 +163,14 @@ function Figure({ value, words }: { value: string | number; words?: string | nul
 
 function AssessmentCard({ a, showHazard }: { a: Assessment; showHazard: boolean }) {
   const matrix = useMatrixLabels()
-  const judgedOn = matrix.data?.consequences?.find((c) => c.code === a.consequence_type)?.label
+  const consequence = matrix.data?.consequences?.find((c) => c.code === a.consequence_type)
+  const judgedOn = consequence?.label
     ?? a.consequence_type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+  // ★ UAT 20 leftover: "After controls — How bad" showed the number alone.
+  // Its wording is not kept on the assessment either; the matrix's own words
+  // for that level, on the consequence it was judged on, as Before shows.
+  const residualSeverityLabel = a.residual_severity_level === null
+    ? null : consequence?.severity?.[String(a.residual_severity_level)] ?? null
   // The residual likelihood's wording is not kept on the assessment; the
   // matrix's own is shown for it.
   const residualLabel = matrix.data?.likelihood?.find((l) => l.code === a.residual_likelihood_code)?.label
@@ -207,7 +213,7 @@ function AssessmentCard({ a, showHazard }: { a: Assessment; showHazard: boolean 
               <td className={`${box} align-middle`}><RatingBadge rating={a.rating} /></td>
               <Figure value={likelihoodNumber(a.residual_likelihood_code, a.residual_likelihood_number, matrix.data)}
                       words={residualLabel} />
-              <Figure value={a.residual_severity_level ?? '—'} />
+              <Figure value={a.residual_severity_level ?? '—'} words={residualSeverityLabel} />
               <td className={`${box} align-middle`}>
                 {final ? (
                   <>

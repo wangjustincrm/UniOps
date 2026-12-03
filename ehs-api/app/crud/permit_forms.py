@@ -154,11 +154,15 @@ async def require_certs(db: AsyncSession, user_id: uuid.UUID | None, need: list[
 
 # ── Roster (signatures in the paper's roles) ────────────────────────────────
 
-async def roster(db: AsyncSession, permit_id: uuid.UUID) -> list[PermitSignature]:
-    return list((await db.execute(
-        select(PermitSignature).where(PermitSignature.permit_id == permit_id,
-                                      PermitSignature.phase == "issue")
-        .order_by(PermitSignature.signed_at))).scalars())
+async def roster(db: AsyncSession, permit_id: uuid.UUID, *,
+                 with_left: bool = False) -> list[PermitSignature]:
+    """The people on the permit now. `with_left` adds those who were replaced
+    (round 21), for the record the screen and the printout show."""
+    stmt = select(PermitSignature).where(PermitSignature.permit_id == permit_id,
+                                         PermitSignature.phase == "issue")
+    if not with_left:
+        stmt = stmt.where(PermitSignature.replaced_at.is_(None))
+    return list((await db.execute(stmt.order_by(PermitSignature.signed_at))).scalars())
 
 
 def _same_person(sig: PermitSignature, user_id, name: str) -> bool:
@@ -167,23 +171,70 @@ def _same_person(sig: PermitSignature, user_id, name: str) -> bool:
     return sig.person_name.strip().lower() == (name or "").strip().lower()
 
 
-async def check_roster_add(db: AsyncSession, permit: Permit, payload: dict) -> None:
-    """What the paper and HSE refuse when somebody is added to a role."""
+async def _contractor_attestation(db: AsyncSession, permit: Permit, payload: dict,
+                                  existing: list[PermitSignature], *, label: str,
+                                  recorder: uuid.UUID | None) -> dict:
+    """★ Round 21, HSE: "Contractors can be added as workers and rescuers."
+
+    A contractor has no training record here, so nothing can be checked. The
+    Confined Space Supervisor named on this permit attests, in their own
+    session, that they have seen the contractor's training for this role, and
+    says what they saw. Kept on the line: who, when, which certificates, note.
+    """
+    capacity, name = payload["capacity"], payload["person_name"].strip()
+    if capacity not in forms.CONTRACTOR_ROLES:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"{label} must be picked from the staff list — the certificate check needs the "
+            "person's training record. Contractors are named as workers or rescuers only.")
+    if not (payload.get("external_company") or "").strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            f"Name {name}'s company: a contractor is named with their company.")
+    note = (payload.get("contractor_training_note") or "").strip()
+    if not payload.get("contractor_training_seen") or not note:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"{name} is a contractor with no training record here. The Confined Space "
+            "Supervisor confirms they have seen the contractor's training and notes what "
+            "they saw (course, provider, date).")
+    if recorder is None or not any(s.capacity == "cs_supervisor" and s.user_id == recorder
+                                   for s in existing):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "A contractor's training is confirmed by the Confined Space Supervisor named on "
+            "this permit, signed in as themself. Name the supervisor first.")
+    certs = [forms.CERTS[k].label for k in forms.certs_for_cs_role(capacity)]
+    return {"seen_by": await _name(db, recorder), "seen_by_id": str(recorder),
+            "at": _now().isoformat(), "certs": certs, "note": note[:500]}
+
+
+async def check_roster_add(db: AsyncSession, permit: Permit, payload: dict, *,
+                           recorder: uuid.UUID | None = None,
+                           leaving: uuid.UUID | None = None) -> None:
+    """What the paper and HSE refuse when somebody is added to a role.
+
+    A contractor's attestation, when there is one, is put on `payload`
+    (`contractor_training`) for the line to keep. `leaving` is the line the
+    newcomer replaces (round 21), counted as gone already."""
     form = forms.form_of(permit.details)
     capacity = payload["capacity"]
     user_id, name = payload.get("user_id"), payload["person_name"]
+    payload["contractor_training"] = None
     if not payload.get("signature"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             "Each name on the permit is signed for.")
-    existing = await roster(db, permit.id)
+    existing = [s for s in await roster(db, permit.id) if s.id != leaving]
     if form == forms.FORM_CS:
         if capacity not in forms.CS_CAPACITIES:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 f"'{capacity}' is not a role on the confined space permit")
-        label = (forms.ROSTER_ROLES[capacity][0] if capacity in forms.ROSTER_ROLES
-                 else "the pre-entry gas tester")
-        await require_certs(db, user_id, forms.certs_for_cs_role(capacity), who=name,
-                            role_label=label)
+        label = forms.cs_role_label(capacity)
+        if user_id is None:
+            payload["contractor_training"] = await _contractor_attestation(
+                db, permit, payload, existing, label=label, recorder=recorder)
+        else:
+            await require_certs(db, user_id, forms.certs_for_cs_role(capacity), who=name,
+                                role_label=label)
         same_role = [s for s in existing if s.capacity == capacity]
         if any(_same_person(s, user_id, name) for s in same_role):
             raise HTTPException(status.HTTP_409_CONFLICT, f"{name} is already named as {label}.")
@@ -199,7 +250,7 @@ async def check_roster_add(db: AsyncSession, permit: Permit, payload: dict) -> N
             if any(_same_person(s, user_id, name) for s in existing if s.capacity == other):
                 raise HTTPException(
                     status.HTTP_409_CONFLICT,
-                    f"{name} is named as {forms.ROSTER_ROLES[other][0]} and cannot also be "
+                    f"{name} is named as {forms.cs_role_label(other)} and cannot also be "
                     f"{label}: an entrant cannot be the first aid attendant, and the "
                     "attendant never enters.")
     elif form == forms.FORM_LOTO:
@@ -212,6 +263,47 @@ async def check_roster_add(db: AsyncSession, permit: Permit, payload: dict) -> N
         if any(s.capacity == capacity for s in existing):
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 f"{label} is already signed. Remove it first to change it.")
+
+
+async def replace_rescuer(db: AsyncSession, permit: Permit, signature_id: uuid.UUID,
+                          payload: dict, *, recorder: uuid.UUID) -> PermitSignature:
+    """★ Round 21, HSE: "one who is on the permit may leave when another one
+    comes and takes his place."
+
+    The one place a name changes on a live permit — that is the point: the
+    rescue team must stay whole while people are inside. The one who leaves
+    keeps their line with the time they left; the newcomer is checked as any
+    rescuer is (certificates, or a contractor's training seen by the CS
+    supervisor), signs, and their line points at the one they replaced."""
+    if forms.form_of(permit.details) != forms.FORM_CS:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Only a confined space permit has a rescue team")
+    if _effective(permit) not in ("draft", "scheduled", "issued", "suspended"):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{permit.permit_no} is {_effective(permit)}: its roster is part of "
+                            "the record now")
+    old = await db.get(PermitSignature, signature_id)
+    if old is None or old.permit_id != permit.id or old.phase != "issue":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such name on this permit")
+    if old.replaced_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{old.person_name} has already left.")
+    if old.capacity not in forms.REPLACEABLE_ROLES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Only a rescuer or the rescue team lead is replaced while the "
+                            "permit runs.")
+    payload = {**payload, "capacity": old.capacity}
+    if _same_person(old, payload.get("user_id"), payload["person_name"]):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{old.person_name} cannot replace themself.")
+    # Every check before anything is written: the one leaving is counted as
+    # gone, so the newcomer takes the place (the lead has one).
+    await check_roster_add(db, permit, payload, recorder=recorder, leaving=old.id)
+    old.replaced_at = _now()
+    from app.crud.permit import sign
+    row = await sign(db, permit, payload, phase="issue", recorded_by=recorder)
+    row.replaces_id = old.id
+    await db.flush()
+    return row
 
 
 async def roster_blockers(db: AsyncSession, permit: Permit) -> list[str]:
@@ -227,8 +319,7 @@ async def roster_blockers(db: AsyncSession, permit: Permit) -> list[str]:
         if not any(s.capacity == forms.GAS_TESTER for s in sigs):
             out.append("The pre-entry gas tester has not signed.")
         need_of = forms.certs_for_cs_role
-        labels = {**{k: v[0] for k, v in forms.ROSTER_ROLES.items()},
-                  forms.GAS_TESTER: "Gas tester"}
+        labels = {k: forms.cs_role_label(k) for k in forms.CS_CAPACITIES}
     else:
         for role, label in forms.LOTO_ROLES.items():
             if not any(s.capacity == role for s in sigs):
@@ -238,7 +329,10 @@ async def roster_blockers(db: AsyncSession, permit: Permit) -> list[str]:
     # Re-checked here, not only when the name was added: a certificate can run
     # out between preparing the permit and making it live.
     for s in sigs:
-        if s.capacity not in labels:
+        if s.capacity not in labels or not need_of(s.capacity):
+            continue
+        if s.user_id is None and s.contractor_training and form == forms.FORM_CS:
+            # A contractor: the CS supervisor saw their training (round 21).
             continue
         if s.user_id is None:
             out.append(f"{s.person_name} ({labels[s.capacity]}) is not on the staff list, "
@@ -275,8 +369,15 @@ def _when(at: datetime | None) -> datetime:
     return at
 
 
-async def enter(db: AsyncSession, permit: Permit, *, user_id: uuid.UUID, lock_applied: bool,
+async def enter(db: AsyncSession, permit: Permit, *, user_id: uuid.UUID | None = None,
+                signature_id: uuid.UUID | None = None, lock_applied: bool,
                 at: datetime | None, recorder: uuid.UUID) -> PermitEntry:
+    """One entry into the space, by a worker named on the permit — picked by
+    their line on the roster (`signature_id`, which is how a contractor, who
+    has no account, is picked) or by who they are (`user_id`).
+
+    ★ Round 21, HSE: "Rescuers who go in during a rescue should not be logged
+    as entrants." Only a worker's line opens the log."""
     if forms.form_of(permit.details) != forms.FORM_CS:
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a confined space permit logs entries")
     # ★ "No worker to enter space until permit completed and signed … Entry is
@@ -285,22 +386,31 @@ async def enter(db: AsyncSession, permit: Permit, *, user_id: uuid.UUID, lock_ap
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"{permit.permit_no} is {_effective(permit)}: nobody may enter.")
     sigs = await roster(db, permit.id)
-    workers = [s for s in sigs if s.capacity == "worker" and s.user_id == user_id]
+    workers = [s for s in sigs if s.capacity == "worker"
+               and ((signature_id is not None and s.id == signature_id)
+                    or (signature_id is None and user_id is not None and s.user_id == user_id))]
     if not workers:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             "Only a worker named and signed on the permit may enter.")
+    line = workers[0]
     for s in sigs:
-        if s.user_id == user_id and s.capacity in ("first_aid", "attendant"):
+        if s.capacity in ("first_aid", "attendant") and _same_person(s, line.user_id,
+                                                                      line.person_name):
             raise HTTPException(status.HTTP_409_CONFLICT,
-                                f"{s.person_name} is the {forms.ROSTER_ROLES[s.capacity][0]} "
+                                f"{s.person_name} is the {forms.cs_role_label(s.capacity)} "
                                 "and does not enter the space.")
-    if any(e.user_id == user_id for e in await inside_now(db, permit.id)):
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"{workers[0].person_name} is already inside.")
-    await require_certs(db, user_id, forms.certs_for_cs_role("worker"),
-                        who=workers[0].person_name, role_label="an entrant")
-    row = PermitEntry(id=uuid.uuid4(), permit_id=permit.id, user_id=user_id,
-                      person_name=workers[0].person_name, lock_applied=lock_applied,
+    for e in await inside_now(db, permit.id):
+        if (e.user_id == line.user_id if line.user_id is not None
+                else e.user_id is None and e.person_name == line.person_name):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"{line.person_name} is already inside.")
+    if line.user_id is not None:
+        await require_certs(db, line.user_id, forms.certs_for_cs_role("worker"),
+                            who=line.person_name, role_label="an entrant")
+    elif not line.contractor_training:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            f"{line.person_name}'s training has not been confirmed.")
+    row = PermitEntry(id=uuid.uuid4(), permit_id=permit.id, user_id=line.user_id,
+                      person_name=line.person_name, lock_applied=lock_applied,
                       time_in=_when(at), recorded_by_name=await _name(db, recorder))
     db.add(row)
     await db.flush()
@@ -522,8 +632,6 @@ async def blockers(db: AsyncSession, permit: Permit) -> list[str]:
         return forms.cs_detail_problems(permit.details) + await roster_blockers(db, permit)
     if form == forms.FORM_LOTO:
         out = []
-        if not permit.document_no:
-            out.append("No document number — enter the building number.")
         if permit.master_permit_id:
             master = await db.get(Permit, permit.master_permit_id)
             if master is None or _effective(master) in ("closed", "cancelled", "expired"):
@@ -601,15 +709,6 @@ async def update_details(db: AsyncSession, permit: Permit, fields: dict) -> Perm
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"{permit.permit_no} is {_effective(permit)} and cannot be edited.")
     details = {**(permit.details or {}), **fields, "form": form}
-    if form == forms.FORM_LOTO and "building_number" in fields and not permit.master_permit_id:
-        building = (fields["building_number"] or "").strip()
-        if building:
-            from app.services.day_range import ONTARIO
-            start = permit.valid_from or permit.created_at or _now()
-            permit.document_no = forms.loto_document_number(
-                building, start.astimezone(ONTARIO).date())
-        else:
-            permit.document_no = None
     permit.details = details
     await db.flush()
     return permit

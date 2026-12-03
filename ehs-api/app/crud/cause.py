@@ -183,23 +183,25 @@ async def replace(
         )).all()
     } if result else set()
     for cause, item in zip(result, causes, strict=False):
-        if getattr(item, "action", None) is None:
-            continue
-        key = (cause.id, item.action.title.strip().casefold())
-        if key in raised:
-            continue
-        raised.add(key)
-        await create_action(db, ActionCreate(
-            source_type=source_type,
-            source_id=source_id,
-            cause_id=cause.id,
-            title=item.action.title,
-            description=item.action.description,
-            owner_id=item.action.owner_id,
-            due_date=item.action.due_date,
-            hierarchy_of_control=item.action.hierarchy_of_control,
-            priority=item.action.priority,
-        ), source_ref=source_ref)
+        # ★ UAT 20: several under one root cause in one save (`actions`).
+        drafts = [d for d in [getattr(item, "action", None),
+                              *(getattr(item, "actions", None) or [])] if d is not None]
+        for draft in drafts:
+            key = (cause.id, draft.title.strip().casefold())
+            if key in raised:
+                continue
+            raised.add(key)
+            await create_action(db, ActionCreate(
+                source_type=source_type,
+                source_id=source_id,
+                cause_id=cause.id,
+                title=draft.title,
+                description=draft.description,
+                owner_id=draft.owner_id,
+                due_date=draft.due_date,
+                hierarchy_of_control=draft.hierarchy_of_control,
+                priority=draft.priority,
+            ), source_ref=source_ref)
     await db.flush()
     return result
 

@@ -48,9 +48,15 @@ async def paper_form_lists(user: CanRequestPermit):  # noqa: ARG001
             "entrant_comm": _items(forms.ENTRANT_COMM),
             "entry_watch": _items(forms.ENTRY_WATCH),
             "backup_comm": _items(forms.BACKUP_COMM),
-            "roles": [{"key": k, "label": v[0], "min": v[1], "max": v[2],
-                       "certs": [forms.CERTS[c].label for c in forms.certs_for_cs_role(k)]}
-                      for k, v in forms.ROSTER_ROLES.items()],
+            # ★ Round 21: in HSE's sign-off order, the pre-entry gas tester
+            # in its place among them.
+            "roles": [{"key": k, "label": forms.cs_role_label(k),
+                       "min": forms.ROSTER_ROLES[k][1] if k in forms.ROSTER_ROLES else 1,
+                       "max": forms.ROSTER_ROLES[k][2] if k in forms.ROSTER_ROLES else 1,
+                       "certs": [forms.CERTS[c].label for c in forms.certs_for_cs_role(k)],
+                       "contractor": k in forms.CONTRACTOR_ROLES,
+                       "replaceable": k in forms.REPLACEABLE_ROLES}
+                      for k in forms.SIGNOFF_ORDER],
             "gas_tester_certs": [forms.CERTS[c].label
                                  for c in forms.certs_for_cs_role(forms.GAS_TESTER)],
             "closing_checks": _items(forms.CLOSING_CHECKS),
@@ -117,6 +123,12 @@ class RosterOut(BaseModel):
     signature: str | None
     signed_at: datetime
     recorded_by_name: str | None
+    # ★ Round 21: a contractor (no account) and what the CS supervisor saw.
+    external_company: str | None = None
+    contractor_training: dict | None = None
+    # ★ Round 21: a rescuer who left, and the one who took their place.
+    replaced_at: datetime | None = None
+    replaces_id: uuid.UUID | None = None
     # Each certificate the role needs, and whether it is valid today — the
     # training verification checklist with the evidence beside it.
     certs: list[CertOut] = Field(default_factory=list)
@@ -180,8 +192,6 @@ class PaperOut(BaseModel):
     workers: list[LotoWorkerOut] = Field(default_factory=list)
     master: LinkOut | None = None
     continuations: list[LinkOut] = Field(default_factory=list)
-    # "PAGE NUMBER": the master is page 1, its continuations follow in order.
-    page_number: int | None = None
 
 
 def _link(p) -> LinkOut:
@@ -193,7 +203,7 @@ async def paper_view(permit_id: uuid.UUID, db: SessionDep, user: CanRequestPermi
     permit = await crud.get_permit(db, permit_id)
     await _readable(db, user, permit)
     form = forms.form_of(permit.details)
-    sigs = await paper.roster(db, permit.id)
+    sigs = await paper.roster(db, permit.id, with_left=True)
     standing = await paper.certificates(db, [s.user_id for s in sigs if s.user_id])
     needs = forms.certs_for_cs_role if form == forms.FORM_CS else forms.certs_for_loto_role
     roster = []
@@ -204,7 +214,9 @@ async def paper_view(permit_id: uuid.UUID, db: SessionDep, user: CanRequestPermi
         roster.append(RosterOut(
             id=s.id, capacity=s.capacity, user_id=s.user_id, person_name=s.person_name,
             signature=s.signature, signed_at=s.signed_at, recorded_by_name=s.recorded_by_name,
-            certs=certs))
+            certs=certs, external_company=s.external_company,
+            contractor_training=s.contractor_training, replaced_at=s.replaced_at,
+            replaces_id=s.replaces_id))
     out = PaperOut(form=form, roster=roster)
     if form == forms.FORM_CS:
         out.entries = [EntryOut.model_validate(e) for e in await paper.entries(db, permit.id)]
@@ -213,11 +225,9 @@ async def paper_view(permit_id: uuid.UUID, db: SessionDep, user: CanRequestPermi
         out.workers = [LotoWorkerOut.model_validate(w)
                        for w in await paper.loto_workers(db, permit.id)]
         master = await db.get(type(permit), permit.master_permit_id) if permit.master_permit_id else None
-        head = master or permit
-        series = await paper.continuations(db, head.id)
+        series = await paper.continuations(db, (master or permit).id)
         out.master = _link(master) if master else None
         out.continuations = [_link(p) for p in series] if master is None else []
-        out.page_number = 1 if master is None else 2 + [p.id for p in series].index(permit.id)
     return out
 
 
@@ -280,7 +290,8 @@ _CS_LISTS = {
 
 
 class LotoDetailsIn(BaseModel):
-    building_number: str | None = Field(default=None, max_length=10, pattern=r"^[0-9A-Za-z-]*$")
+    """The group LOTO has no flat boxes of its own any more: ★ round 21, HSE
+    removed the building number ("some areas do not have one")."""
 
 
 @router.put("/permits/{permit_id}/details")
@@ -334,10 +345,38 @@ async def remove_signature(permit_id: uuid.UUID, signature_id: uuid.UUID, db: Se
     await db.flush()
 
 
+@router.post("/permits/{permit_id}/signatures/{signature_id}/replace",
+             response_model=RosterOut, status_code=201)
+async def replace_rescuer(permit_id: uuid.UUID, signature_id: uuid.UUID, payload: dict,
+                          db: SessionDep, user: CanRequestPermit):
+    """★ Round 21, HSE: a rescuer "may leave when another one comes and takes
+    his place" — allowed while the permit is live. The newcomer is named,
+    checked and signs as any rescuer does; the one who left keeps their line
+    with the time they left."""
+    from app.api.v1.permits import SignatureIn
+    permit = await crud.get_permit(db, permit_id)
+    await _editable(db, user, permit)
+    try:
+        parsed = SignatureIn.model_validate({"capacity": "rescuer", **payload})
+    except Exception as exc:  # pydantic.ValidationError
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
+    row = await paper.replace_rescuer(db, permit, signature_id, parsed.model_dump(),
+                                      recorder=_user_id(user))
+    await db.refresh(row)
+    return RosterOut(id=row.id, capacity=row.capacity, user_id=row.user_id,
+                     person_name=row.person_name, signature=row.signature,
+                     signed_at=row.signed_at, recorded_by_name=row.recorded_by_name,
+                     external_company=row.external_company,
+                     contractor_training=row.contractor_training, replaces_id=row.replaces_id)
+
+
 # ── Confined space entrants log ──────────────────────────────────────────────
 
 class EntryIn(BaseModel):
-    user_id: uuid.UUID
+    # The worker, by who they are or by their line on the roster — a
+    # contractor (round 21) has no account, only a line.
+    user_id: uuid.UUID | None = None
+    signature_id: uuid.UUID | None = None
     lock_applied: bool
     at: datetime | None = None
 
@@ -351,7 +390,10 @@ async def record_entry(permit_id: uuid.UUID, payload: EntryIn, db: SessionDep,
                        user: CanRequestPermit):
     permit = await crud.get_permit(db, permit_id)
     await _editable(db, user, permit)
+    if payload.user_id is None and payload.signature_id is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Say who is going in.")
     return await paper.enter(db, permit, user_id=payload.user_id,
+                             signature_id=payload.signature_id,
                              lock_applied=payload.lock_applied, at=payload.at,
                              recorder=_user_id(user))
 

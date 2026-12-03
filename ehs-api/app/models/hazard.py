@@ -22,7 +22,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint,
+    Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -218,6 +218,6 @@ class JsaSignoff(UUIDPrimaryKey, Base):
     # The day the job was done, not the day the record was typed up.
     worked_on: Mapped[date] = mapped_column(Date, nullable=False)
     signed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()")
+        DateTime(timezone=True), nullable=False, server_default=text("now()"))
     is_supervisor: Mapped[bool] = mapped_column(Boolean, nullable=False,
                                                 default=False, server_default="false")

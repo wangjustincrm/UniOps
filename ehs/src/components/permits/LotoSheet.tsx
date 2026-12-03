@@ -6,6 +6,11 @@
  * red, whenever it is so. ★ "Removal (Initial) (Reverse Order)" — only the
  * last point still isolated offers its removal, and the server refuses any
  * other. ★ A shift hand-over is a new person signing on and verifying.
+ *
+ * ★ Round 21, HSE: "we can eliminate the building number … remove the number
+ * is the building number + year, month, day. as each permit has a unique
+ * number … page numbers can be removed". The permit number is the LOTO's
+ * number, on the permit, the sign on/off sheet and the continuation link.
  */
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -19,7 +24,7 @@ import {
 } from '@/components/ui'
 import { CertifiedPersonSelect, type StaffPick } from './CertifiedPersonSelect'
 import { PaperRoster } from './PaperRoster'
-import { str, type LotoPoint, type PaperLists, type PaperPermit, type PaperView } from './paper'
+import { type LotoPoint, type PaperLists, type PaperPermit, type PaperView } from './paper'
 
 export function LotoSheet({ permit, paper, lists, editable, mayRecord, onSaved }: {
   permit: PaperPermit; paper: PaperView; lists: PaperLists['loto']
@@ -34,7 +39,7 @@ export function LotoSheet({ permit, paper, lists, editable, mayRecord, onSaved }
           must be signed on to this form.
         </p>
       )}
-      <LotoHeader permit={permit} paper={paper} editable={editable} onSaved={onSaved} />
+      <LotoHeader permit={permit} paper={paper} />
       <PaperRoster permitId={permit.id} form="loto" roles={lists.roles} roster={paper.roster}
                    editable={editable} onSaved={onSaved} title="Approved, prepared, completed, verified" />
       <IsolationTable permitId={permit.id} points={paper.points} editable={editable}
@@ -42,7 +47,8 @@ export function LotoSheet({ permit, paper, lists, editable, mayRecord, onSaved }
                       anyoneOn={paper.workers.some((w) => !w.signed_off_at)} onSaved={onSaved} />
       {/* An authorized worker signs themself on and off; the server decides
           who else may record it (whoever runs the permit). */}
-      <SignOnSheet permitId={permit.id} paper={paper} live={live} onSaved={onSaved} />
+      <SignOnSheet permitId={permit.id} permitNo={permit.permit_no} paper={paper} live={live}
+                   onSaved={onSaved} />
       <p className="mt-3 text-xs text-neutral-500">
         All completed LOTO documents must be returned to the CRM Environmental Health &amp; Safety
         officer for retention. This document can be extended by using it as a continuation of the
@@ -52,50 +58,26 @@ export function LotoSheet({ permit, paper, lists, editable, mayRecord, onSaved }
   )
 }
 
-function LotoHeader({ permit, paper, editable, onSaved }: {
-  permit: PaperPermit; paper: PaperView; editable: boolean; onSaved: () => void
-}) {
-  const building = str(permit.details.building_number)
-  const [draft, setDraft] = useState(building)
-  const save = useMutation({
-    mutationFn: () => api.put(`/api/v1/permits/${permit.id}/details`, { building_number: draft }),
-    onSuccess: onSaved,
-  })
-  const isContinuation = Boolean(paper.master)
+function LotoHeader({ permit, paper }: { permit: PaperPermit; paper: PaperView }) {
   return (
-    <dl className="grid gap-2 text-sm sm:grid-cols-4">
+    <dl className="grid gap-2 text-sm sm:grid-cols-3">
       <div>
-        <dt className="text-xs font-medium text-neutral-500">Document number</dt>
-        <dd className="font-mono text-neutral-900">{permit.document_no ?? '—'}</dd>
-      </div>
-      <div>
-        <dt className="text-xs font-medium text-neutral-500">Building number</dt>
-        <dd>
-          {editable && !isContinuation ? (
-            <span className="flex gap-1" data-print="hide">
-              <input className={`${inputClass} !w-24`} value={draft} aria-label="Building number"
-                     onChange={(e) => setDraft(e.target.value)} placeholder="103" />
-              {draft !== building && (
-                <button type="button" className={secondaryButton} disabled={save.isPending}
-                        onClick={() => { if (!save.isPending) save.mutate() }}>Save</button>
-              )}
-            </span>
-          ) : building || '—'}
-          <ErrorNote error={save.error} />
-        </dd>
+        <dt className="text-xs font-medium text-neutral-500">Permit number</dt>
+        <dd className="font-mono text-neutral-900">{permit.permit_no}</dd>
       </div>
       <div>
         <dt className="text-xs font-medium text-neutral-500">Master or continuation</dt>
         <dd className="text-neutral-900">
           {paper.master ? (
-            <>Continuation of <Link className="text-primary-700 hover:underline"
+            <>Continuation of <Link className="font-mono text-primary-700 hover:underline"
                                     to={`/permits/${paper.master.id}`}>{paper.master.permit_no}</Link></>
           ) : 'Master document'}
           {paper.continuations.length > 0 && (
             <span className="block text-xs text-neutral-500">
               Continued on {paper.continuations.map((c, i) => (
                 <span key={c.id}>{i > 0 && ', '}
-                  <Link className="text-primary-700 hover:underline" to={`/permits/${c.id}`}>{c.permit_no}</Link>
+                  <Link className="font-mono text-primary-700 hover:underline"
+                        to={`/permits/${c.id}`}>{c.permit_no}</Link>
                 </span>
               ))}
             </span>
@@ -103,9 +85,9 @@ function LotoHeader({ permit, paper, editable, onSaved }: {
         </dd>
       </div>
       <div>
-        <dt className="text-xs font-medium text-neutral-500">Page · Date/time issued</dt>
+        <dt className="text-xs font-medium text-neutral-500">Date/time issued</dt>
         <dd className="text-neutral-900">
-          Page {paper.page_number ?? 1} · {permit.issued_at ? formatDateTime(permit.issued_at) : 'not issued'}
+          {permit.issued_at ? formatDateTime(permit.issued_at) : 'Not issued'}
           {permit.issued_by_name && <span className="block text-xs text-neutral-500">{permit.issued_by_name}</span>}
         </dd>
       </div>
@@ -243,8 +225,8 @@ function IsolationTable({ permitId, points, editable, mayRecord, anyoneOn, onSav
   )
 }
 
-function SignOnSheet({ permitId, paper, live, onSaved }: {
-  permitId: string; paper: PaperView; live: boolean; onSaved: () => void
+function SignOnSheet({ permitId, permitNo, paper, live, onSaved }: {
+  permitId: string; permitNo: string; paper: PaperView; live: boolean; onSaved: () => void
 }) {
   const [person, setPerson] = useState<StaffPick | null>(null)
   const [lock, setLock] = useState('')
@@ -267,7 +249,9 @@ function SignOnSheet({ permitId, paper, live, onSaved }: {
 
   return (
     <section className="mt-4">
-      <SectionTitle className="mb-1.5">Authorized worker sign on/off (ENG-F601.01)</SectionTitle>
+      <SectionTitle className="mb-1.5">
+        Authorized worker sign on/off (ENG-F601.01) · permit {permitNo}
+      </SectionTitle>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[680px] text-left text-sm">
           <thead className="text-xs text-neutral-500">
@@ -335,7 +319,7 @@ function SignOnSheet({ permitId, paper, live, onSaved }: {
               <CertifiedPersonSelect form="loto" capacity="worker" value={person}
                                      onChange={setPerson} label="Authorized worker" />
             </Field>
-            <Field label="Lock #">
+            <Field label="Lock #" hint="Required">
               <input className={inputClass} value={lock} onChange={(e) => setLock(e.target.value)} />
             </Field>
             <Field label="Verified (initial)">

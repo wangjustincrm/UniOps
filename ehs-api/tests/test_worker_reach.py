@@ -21,6 +21,7 @@ import pytest
 
 from app.models.incident import Incident
 from app.models.risk import RiskLikelihood, RiskSeverity
+from tests.conftest import post_hazard
 
 
 @pytest.fixture
@@ -128,7 +129,7 @@ class TestRiskAssessmentsFollowTheirRecord:
         """
         _, hse = hse_manager
         _, wc = worker
-        made = await hse.post("/api/v1/hazards", json={
+        made = await post_hazard(hse, {
             "title": "Chemical store door sticks", "description": "Jams shut",
         })
         assert made.status_code in (200, 201), made.text

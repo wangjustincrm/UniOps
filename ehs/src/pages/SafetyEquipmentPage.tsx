@@ -255,7 +255,7 @@ function RecordDialog(
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center">
       <div role="dialog" aria-modal="true" aria-label="Record a check"
-           className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl">
+           className="max-h-[92vh] w-full overflow-y-auto max-w-md rounded-xl bg-white p-4 shadow-xl">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-neutral-900">{asset?.name}</h2>
@@ -927,7 +927,7 @@ function AdHocCheck({ asset, onClose }: { asset: Asset; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
       <div role="dialog" aria-modal="true" aria-label="Record a check"
-           className="w-full max-w-md rounded-t-2xl bg-white p-4 sm:rounded-2xl">
+           className="max-h-[92vh] w-full overflow-y-auto max-w-md rounded-t-2xl bg-white p-4 sm:rounded-2xl">
         <h2 className="text-sm font-semibold text-neutral-900">{asset.name}</h2>
         <p className="mt-0.5 text-xs text-neutral-500">
           {asset.asset_no}{asset.location_path ? ` · ${asset.location_path}` : ''}

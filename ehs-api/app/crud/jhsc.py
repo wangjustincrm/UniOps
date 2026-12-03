@@ -308,7 +308,7 @@ async def first_status(db: AsyncSession):
 
 # ★ Round 12: HSE's JHSC workflow, which replaces round 11's rule.
 #   1-2 recommended and assigned            → Being reviewed   (new_request)
-#   3-4 the person it was sent to opens it  → Under Review     (maintenance_review)
+#   3-4 the person it was sent to opens it  → Being reviewed   (new_request)
 #   5-6 "what will be done" is submitted    → Work in progress (in_progress)
 #   7-10 its corrective action is done and verified by the supervisor
 #                                           → Awaiting HSE verification (hse_verification)
@@ -316,7 +316,16 @@ async def first_status(db: AsyncSession):
 # Each step moves it only from the states before it, so a state somebody set
 # by hand further on is not pulled back. A reply that declines or defers
 # leaves it where it is.
-BEING_REVIEWED, UNDER_REVIEW, IN_PROGRESS = "new_request", "maintenance_review", "in_progress"
+#
+# ★ UAT 20, TC-08: "remove the 'under maintenance review' status. when a
+# supervisor review the recommendation, change the state to being reviewed."
+# Steps 3-4 used to move it to Under Review (maintenance_review); that state
+# is retired (migration 0116) and opening it is now "being reviewed". The
+# workflow goes by the list's codes, never its wording, so HSE may rename any
+# of these in Settings → Lists. `LEGACY_UNDER_REVIEW` is only read, so a
+# recommendation still in the retired state moves on like the others.
+BEING_REVIEWED, IN_PROGRESS = "new_request", "in_progress"
+LEGACY_UNDER_REVIEW = "maintenance_review"
 HSE_VERIFICATION, COMPLETED = "hse_verification", "completed"
 
 
@@ -337,14 +346,15 @@ async def _move(db: AsyncSession, rec: JhscRecommendation, code: str, *,
 
 
 async def opened(db: AsyncSession, rec: JhscRecommendation, *, user_id: uuid.UUID) -> None:
-    """Step 4: the first time somebody it was sent to opens it."""
+    """Step 4: the first time somebody it was sent to opens it — the
+    supervisor reviewing it (UAT 20, TC-08: "being reviewed")."""
     if rec.reviewed_at is not None:
         return
     if not any(str(p.get("id")) == str(user_id) for p in (rec.sent_to or [])):
         return
     rec.reviewed_at = datetime.now(timezone.utc)
     rec.reviewed_by_name = await _name(db, user_id)
-    await _move(db, rec, UNDER_REVIEW, only_from=(BEING_REVIEWED,))
+    await _move(db, rec, BEING_REVIEWED, only_from=(BEING_REVIEWED, LEGACY_UNDER_REVIEW))
     await db.flush()
 
 
@@ -352,7 +362,7 @@ async def follow_reply(db: AsyncSession, rec: JhscRecommendation) -> None:
     """Step 6: the reply, with what will be done about it."""
     if rec.outcome in ("declined", "deferred"):
         return
-    await _move(db, rec, IN_PROGRESS, only_from=(BEING_REVIEWED, UNDER_REVIEW))
+    await _move(db, rec, IN_PROGRESS, only_from=(BEING_REVIEWED, LEGACY_UNDER_REVIEW))
 
 
 async def action_closed(db: AsyncSession, action_id: uuid.UUID) -> None:
@@ -361,7 +371,7 @@ async def action_closed(db: AsyncSession, action_id: uuid.UUID) -> None:
         JhscRecommendation.action_id == action_id))).scalars().first()
     if rec is not None:
         if await _move(db, rec, HSE_VERIFICATION,
-                       only_from=(BEING_REVIEWED, UNDER_REVIEW, IN_PROGRESS)):
+                       only_from=(BEING_REVIEWED, LEGACY_UNDER_REVIEW, IN_PROGRESS)):
             await ask_hse_to_verify(db, rec)
 
 

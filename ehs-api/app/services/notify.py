@@ -226,8 +226,14 @@ async def incident_reported(db: AsyncSession, incident) -> None:
         ministry_note=("This has been flagged as reportable to the Ministry. "
                        "OHSA s.51(1) allows forty-eight hours from the occurrence "
                        "for the written report.") if incident.mol_reportable else "",
-        injury_class=(incident.injury_class or "").replace("_", " "),
+        # ★ UAT 20, TC-09: "a near miss, or an equipment damage incident do
+        # not carry over the {injury_class}". HSE's wording reads it as the
+        # kind of incident ("A {injury_class} incident has been created"), and
+        # it was empty on every incident with no injury. The injury class when
+        # one is recorded; the kind of incident otherwise.
+        injury_class=_injury_words(incident) or values["incident_kind"],
     )
+    values["area"] = await _area_words(db, incident)
     subject, body = await email_templates.compose(db, "incident_reported", values)
 
     await mail.queue(
@@ -293,6 +299,7 @@ async def incident_status_changed(
         copied_note=(f"Copied to {' and '.join(also_why)}, as Settings → Who is told asks."
                      if also_why else ""),
     )
+    values["area"] = await _area_words(db, incident)
     subject, body = await email_templates.compose(db, "incident_status", values)
 
     await mail.queue(
@@ -320,14 +327,18 @@ async def statutory_escalated(db: AsyncSession, deadline, *, overdue: bool) -> N
     if not people:
         return
 
-    kind = category = ""
+    kind = category = phrase = a_phrase = area = ""
     if deadline.source_type == "incident":
         from app.models.incident import Incident
         incident = await db.get(Incident, deadline.source_id)
         if incident is not None:
             kind, category = _incident_kind_and_category(incident)
+            phrase = incident_kind_words(incident)
+            a_phrase = with_article(phrase)
+            area = await _area_words(db, incident)
     subject, body = await email_templates.compose(db, "statutory_escalation", {
         "kind": kind, "category": category,
+        "incident_kind": phrase, "a_incident_kind": a_phrase, "area": area,
         "state": "OVERDUE" if overdue else "Due soon",
         "what": deadline.kind.replace("_", " "),
         "record": deadline.source_ref or "a Safety record",
@@ -412,6 +423,8 @@ async def action_assigned(
     on_incident = incident is not None
     values, links = _action_values(action, owner_name=owner.full_name, incident=incident,
                                    cause=cause)
+    if incident is not None:
+        values["area"] = await _area_words(db, incident)
     values.update(previous_owner=previous.full_name if previous else "somebody else",
                   reassigned_by=by_name or "Safety", reason=reason or "No reason was given.")
     # ★ UAT 13: the wording is HSE's (Settings → Email wording), with the
@@ -456,6 +469,11 @@ def _action_values(action, *, owner_name: str | None, incident=None, cause=None)
         # ★ UAT 19: on an action raised from an incident (empty otherwise).
         "kind": kind,
         "category": category,
+        # ★ UAT 20, TC-09; the area is filled in by the caller (`_area_words`).
+        "incident_kind": incident_kind_words(incident) if incident is not None else "",
+        "a_incident_kind": (with_article(incident_kind_words(incident))
+                            if incident is not None else ""),
+        "area": "",
     }
     links = {action.action_no: mail.module_link(f"/actions/{action.id}")}
     if incident is not None:
@@ -489,15 +507,103 @@ def _incident_kind_and_category(incident) -> tuple[str, str]:
     return kind, category
 
 
+# ★ UAT 20, TC-09: "the kind of incident created should be in the subject and
+# the body of the communication. I want to write it like 'A near miss incident
+# has been created in the 102 – Pretreatment/Dosing area'". Each type in a few
+# words that read after "A … incident". HSE's own types use their name.
+_KIND_WORDS = {
+    "report_only": "report only / no injury",
+    "near_miss": "near miss",
+    "near_miss_food_safety": "food safety near miss",
+    "first_aid": "first aid injury",
+    "medical_aid": "medical aid injury",
+    "lost_time": "lost time injury",
+    "property_damage": "property / equipment damage",
+    "occupational_illness": "occupational illness",
+    "environmental": "environmental",
+    "security": "security",
+    "drug_alcohol": "drug / alcohol related",
+    "fatality": "fatality",
+    "unconscious": "unconscious worker",
+}
+# The three types that are an injury class themselves: the class recorded
+# (which HSE may correct) is what they read as.
+_INJURY_TYPES = frozenset({"first_aid", "medical_aid", "lost_time"})
+_INJURY_WORDS = {"first_aid": "first aid", "medical_aid": "medical aid", "lost_time": "lost time"}
+# With no type at all, the form it was reported on.
+_FORM_KIND_WORDS = {"near_miss": "near miss", "equipment": "equipment damage", "medical": "injury"}
+
+
+def _injury_words(incident) -> str:
+    return _INJURY_WORDS.get(incident.injury_class or "", "")
+
+
+def incident_kind_words(incident) -> str:
+    """The kind of incident in a few words, for "A … incident has been
+    created": its type, with the injury class and the category in brackets
+    where they add something the words do not already say."""
+    from app.services import incident_type
+    code = (incident.extra or {}).get("incident_type")
+    injury = _injury_words(incident)
+    if code in _INJURY_TYPES and injury:
+        words = f"{injury} injury"
+    elif code in _KIND_WORDS:
+        words = _KIND_WORDS[code]
+    else:
+        t = incident_type.BY_CODE.get(code) if code else None
+        label = (t.label.split(" — ")[0] if t
+                 else (incident.extra or {}).get("incident_type_label")) or ""
+        words = label.strip().lower()
+        if words.endswith(" incident"):
+            words = words[:-len(" incident")]
+        words = words or _FORM_KIND_WORDS.get(incident.form_kind or "", "incident")
+    extra = []
+    if injury and code not in _INJURY_TYPES:
+        extra.append(injury)
+    category = (getattr(incident, "category_label", None) or "").strip()
+    if category and category.lower() not in words and words not in category.lower():
+        extra.append(category)
+    return words + (f" ({', '.join(extra)})" if extra else "")
+
+
+def with_article(words: str) -> str:
+    """"A near miss", "An environmental" — for the start of a sentence."""
+    if not words:
+        return ""
+    return ("An " if words[0].lower() in "aeiou" else "A ") + words
+
+
+async def _area_words(db: AsyncSession, incident) -> str:
+    """The incident's plant area as HSE writes it: from its department down,
+    "102 – Pretreatment/Dosing" for Production/102 – Pretreatment/Dosing. The
+    whole path where no level of it is a department; the path recorded on the
+    incident where its area is no longer in the tree."""
+    from app.models.mirrors import Location
+    chain: list = []  # the area and every level above it, top first
+    loc = await db.get(Location, incident.location_id) if incident.location_id else None
+    seen: set = set()
+    while loc is not None and loc.id not in seen:
+        seen.add(loc.id)
+        chain.insert(0, loc)
+        loc = await db.get(Location, loc.parent_id) if loc.parent_id else None
+    if not chain:
+        return incident.location_path or "unspecified"
+    start = next((i for i, x in enumerate(chain) if x.level == "department"), 0)
+    return "/".join(x.name for x in chain[start:])
+
+
 def _incident_values(incident) -> tuple[dict, dict]:
     """What an incident email can say, and its number as a link (UAT 14)."""
     from app.services import statutory
     kind, category = _incident_kind_and_category(incident)
+    phrase = incident_kind_words(incident)
     at = incident.occurred_at
     values = {
         "incident_no": incident.incident_no,
         "kind": kind,
         "category": category,
+        "incident_kind": phrase,
+        "a_incident_kind": with_article(phrase),
         "title": incident.title or "",
         "where": (incident.location_path or "the plant"),
         "occurred_at": (at.astimezone(statutory.ONTARIO).strftime("%-d %B %Y, %H:%M") if at else ""),
@@ -530,8 +636,11 @@ async def action_escalated(
     if not people:
         return
 
+    incident = await _incident_of(db, action)
     values, links = _action_values(action, owner_name=action.owner_name or "unassigned",
-                                   incident=await _incident_of(db, action))
+                                   incident=incident)
+    if incident is not None:
+        values["area"] = await _area_words(db, incident)
     values["days_late"] = str(days_late)
     subject, body = await email_templates.compose(db, "action_escalation", values)
     await mail.queue(

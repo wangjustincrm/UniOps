@@ -77,7 +77,6 @@ interface Permit {
   control_items?: { id: string; label: string }[]
   /** Round 20: the paper form's boxes; `details.form` names the paper. */
   details: Record<string, unknown>
-  document_no?: string | null
   master_permit_id?: string | null
   /** Confined space: who is inside now. */
   inside_now?: string[]
@@ -367,10 +366,9 @@ function PaperNote({ permit }: { permit: Permit }) {
   if (form === FORM_LOTO) {
     return (
       <span className="mt-0.5 block text-xs text-neutral-500">
-        {permit.document_no && <>Document {permit.document_no}</>}
         {permit.status === 'issued' && (permit.loto_valid
-          ? <> · {permit.signed_on} signed on</>
-          : <span className="font-semibold text-danger-700"> · Not valid: nobody signed on</span>)}
+          ? <>{permit.signed_on} signed on</>
+          : <span className="font-semibold text-danger-700">Not valid: nobody signed on</span>)}
       </span>
     )
   }
@@ -1024,10 +1022,14 @@ function CloseDialog(
     onSuccess: () => { onDone(); onClose() },
   })
 
+  // ★ Round 21: the overlay scrolls and a full-height inner box aligns the
+  // dialog, so on a phone its top is never pushed out of reach (as TC-15
+  // found on the confined space closing, CsCloseDialog).
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-y-auto bg-black/40 p-4 sm:items-center">
+    <div className="fixed inset-0 z-40 overflow-y-auto bg-black/40">
+      <div className="flex min-h-full items-end justify-center p-2 sm:items-center sm:p-4">
       <div role="dialog" aria-modal="true" aria-label="Close the permit"
-           className="w-full max-w-lg rounded-xl bg-white p-4 shadow-xl">
+           className="w-full max-w-lg rounded-xl bg-white p-3 shadow-xl sm:p-4">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-neutral-900">
@@ -1070,6 +1072,7 @@ function CloseDialog(
           </button>
         </div>
       </div>
+      </div>
     </div>
   )
 }
@@ -1089,7 +1092,6 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
   const [to, setTo] = useState('')
   // ★ Round 20, HSE's paper forms.
   const [spaceName, setSpaceName] = useState('')
-  const [building, setBuilding] = useState('')
   const [masterId, setMasterId] = useState('')
 
   const types = useQuery({
@@ -1122,7 +1124,7 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         hazard_ids: hazardIds,
         control_ids: controlIds,
         ...(isCs ? { space_name: spaceName || null } : {}),
-        ...(isLoto ? { building_number: building || null, master_permit_id: masterId || null } : {}),
+        ...(isLoto ? { master_permit_id: masterId || null } : {}),
       })).id
       setMadeId(id)
       await uploadPhotos('permit', id, photos)
@@ -1184,24 +1186,17 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         {isLoto && (
           <>
             <Field label="Master or continuation"
-                   hint="A continuation extends an open master document and carries its number">
+                   hint="A continuation extends an open master document and is linked to it">
               <select className={inputClass} value={masterId}
                       onChange={(e) => setMasterId(e.target.value)}>
                 <option value="">Master document</option>
                 {masters.map((m) => (
                   <option key={m.id} value={m.id}>
-                    Continuation of {m.permit_no}{m.document_no ? ` (${m.document_no})` : ''}
+                    Continuation of {m.permit_no}
                   </option>
                 ))}
               </select>
             </Field>
-            {!masterId && (
-              <Field label="Building number"
-                     hint="Document number = building number + YYYYMMDD. Left blank, it is taken from the area name (e.g. 103 – Dryer).">
-                <input className={inputClass} value={building} inputMode="numeric"
-                       onChange={(e) => setBuilding(e.target.value)} placeholder="103" />
-              </Field>
-            )}
           </>
         )}
         <Field label="Contractor" hint="Leave blank for our own people">

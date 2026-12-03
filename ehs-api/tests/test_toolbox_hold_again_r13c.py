@@ -13,8 +13,15 @@ from tests.conftest import authed_client, make_token, make_user
 SIGN = {"person_name": "Priya", "signature": "data:image/png;base64,AA"}
 
 
-def _sheet(*names, held="2026-11-16T08:00:00Z"):
-    return {"signatures": [{**SIGN, "person_name": n} for n in names], "held_at": held}
+def _held(day: int) -> str:
+    """A time in the current month: the tracker counts the month's sheets, and
+    fixed November dates stopped counting once December came."""
+    return f"{plant_today().replace(day=day).isoformat()}T12:00:00Z"
+
+
+def _sheet(*names, held=None):
+    return {"signatures": [{**SIGN, "person_name": n} for n in names],
+            "held_at": held or _held(1)}
 
 
 async def _published_talk(hse, sup):
@@ -39,7 +46,7 @@ async def test_a_supervisor_holds_a_past_talk_again_with_a_new_sheet(
     talk, first = await _published_talk(hse, sup)
     async with authed_client(make_token(sup.id, sup.role), db_session) as k:
         signed = await k.post(f"/api/v1/toolbox-talks/deliveries/{first['id']}/sign",
-                              json=_sheet("Dario", held="2026-11-02T08:00:00Z"))
+                              json=_sheet("Dario", held=_held(1)))
         assert signed.status_code == 200, signed.text
 
         again = await k.post(f"/api/v1/toolbox-talks/{talk['id']}/hold-again", json=_sheet("Priya", "Sam"))

@@ -476,7 +476,7 @@ function NewTopicDialog({ onClose, onDone }: { onClose: () => void; onDone: () =
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
-      <div className="w-full rounded-t-2xl bg-white p-4 sm:max-w-md sm:rounded-2xl">
+      <div className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 sm:max-w-md sm:rounded-2xl">
         <h2 className="text-base font-bold text-neutral-900">New toolbox talk</h2>
         <label className="mb-1 mt-3 block text-sm font-medium text-neutral-800">Title</label>
         <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)}

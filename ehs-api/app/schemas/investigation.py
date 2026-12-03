@@ -121,6 +121,10 @@ class CauseIn(BaseModel):
     # Raised with it. Ignored when this cause already has one of the same title,
     # so saving the investigation a second time does not raise a duplicate.
     action: CauseActionIn | None = None
+    # ★ UAT 20 (hazards): "allow for additional capa's to be created from a
+    # single root cause" — several raised with it in the same save, under the
+    # same rule as `action`.
+    actions: list[CauseActionIn] = Field(default_factory=list, max_length=20)
 
 
 class CausesReplace(BaseModel):

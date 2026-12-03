@@ -268,6 +268,34 @@ def authed_client(token: str, session: AsyncSession | None = None) -> AsyncClien
                        headers={"Authorization": f"Bearer {token}"})
 
 
+def user_id_of(client: AsyncClient) -> str:
+    """Who a test client is signed in as."""
+    token = client.headers["Authorization"].split()[1]
+    return jwt.get_unverified_claims(token)["sub"]
+
+
+async def post_hazard(client: AsyncClient, body: dict):
+    """★ UAT 20: a new hazard is recorded with at least one root cause and a
+    corrective action against it. Tests about something else record one owned
+    by whoever records the hazard; a body that names its causes is sent as is."""
+    if "causes" not in body:
+        body = {**body, "causes": [{
+            "cause_type": "root", "label": "Not yet known",
+            "action": {"title": "Find out why it is there", "owner_id": user_id_of(client),
+                       "due_date": (date.today() + timedelta(days=30)).isoformat()}}]}
+    return await client.post("/api/v1/hazards", json=body)
+
+
+async def hazard_on_file(db: AsyncSession, client: AsyncClient, body: dict) -> dict:
+    """A hazard as recorded before UAT 20 — nothing on it, no cause, no
+    action — for tests about what is done to one afterwards. Written directly:
+    the API no longer records a hazard without them."""
+    from app.crud import hazard as hazard_crud
+    made = await hazard_crud.create_hazard(db, dict(body), creator_id=uuid.UUID(user_id_of(client)))
+    await db.flush()
+    return {"id": str(made.id), "hazard_no": made.hazard_no, "title": made.title}
+
+
 @pytest.fixture
 async def worker(test_engine, db_session):
     user = await make_user(test_engine, role="requester")

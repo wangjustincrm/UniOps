@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.models.equipment import Equipment
+from tests.conftest import post_hazard
 
 SIGNATURE = "data:image/png;base64,iVBORw0KGgo="
 
@@ -51,10 +52,10 @@ async def test_hazards_and_job_analyses_refuse_retired_equipment(hse_manager, db
     _, hse = hse_manager
     retired = await _equipment(db_session, active=False)
     live = await _equipment(db_session)
-    bad = await hse.post("/api/v1/hazards", json={"title": "Guard missing",
+    bad = await post_hazard(hse, {"title": "Guard missing",
                                                   "equipment_id": str(retired.id)})
     assert bad.status_code == 422, bad.text
-    good = await hse.post("/api/v1/hazards", json={"title": "Guard missing",
+    good = await post_hazard(hse, {"title": "Guard missing",
                                                    "equipment_id": str(live.id)})
     assert good.status_code in (200, 201), good.text
     assert good.json()["equipment_id"] == str(live.id)

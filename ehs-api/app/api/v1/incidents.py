@@ -623,13 +623,17 @@ async def reopen_incident(
 
 @router.put("/{incident_id}/investigation", response_model=InvestigationOut)
 async def upsert_investigation(
-    incident_id: uuid.UUID, payload: InvestigationIn, db: SessionDep, user: CanClassifyIncident,  # noqa: ARG001
+    incident_id: uuid.UUID, payload: InvestigationIn, db: SessionDep, user: CanClassifyIncident,
 ):
     incident = await crud.get(db, incident_id)
     crud.assert_open(incident, "the investigation")
     # ★ UAT 15, M: the investigation page saves everything on every save, so a
     # save that changed only the batch code must not read as a change here.
     before = await _investigation_state(db, incident)
+    # ★ UAT 20 (c20-cost): the clock starts at the button; should that call
+    # have been lost, at the first save of a new investigation.
+    if before is None and incident.status != "draft":
+        _start_clock(incident, _user_id(user))
     inv = await inv_crud.upsert_investigation(db, incident, payload)
     if await _investigation_state(db, incident) != before:
         crud.withdraw_review(incident)
@@ -664,7 +668,116 @@ async def sign_investigation(
     inv = await inv_crud.sign_investigation(
         db, incident, payload.signature, user_id=_user_id(user),
         now=datetime.now(timezone.utc))
+    # ★ UAT 20 (c20-cost): the clock stops at the first signature. A re-sign
+    # after an edit does not move it (models/incident.py).
+    if incident.investigation_signed_at is None:
+        incident.investigation_signed_at = inv.completed_at
+        await db.flush()
     return InvestigationOut.model_validate(inv)
+
+
+# ── How long the investigation took (UAT 20, c20-cost) ──────────────────────
+
+def _start_clock(incident: Incident, user_id: uuid.UUID) -> None:
+    """Stamp the start once. Not on one already signed: an investigation
+    signed before the start was recorded has no start to give it, and one
+    stamped now would come after its signature."""
+    if incident.investigation_started_at is None and incident.investigation_signed_at is None:
+        incident.investigation_started_at = datetime.now(timezone.utc)
+        incident.investigation_started_by = user_id
+
+
+class InvestigationTimeOut(BaseModel):
+    investigated: bool
+    started_at: datetime | None
+    started_by_name: str | None
+    signed_at: datetime | None
+    # Start to first signature, wall clock: nights and weekends included.
+    measured_hours: Decimal | None
+    # HSE's figure, when entered; null means "as measured".
+    entered_hours: Decimal | None
+    # What the cost uses: entered, else measured; null with `source` "rules"
+    # means the Settings → Rules figure, "none" means no investigation cost.
+    hours: Decimal | None
+    source: str
+    confirmed_at: datetime | None
+    confirmed_by_name: str | None
+
+
+class InvestigationTimeIn(BaseModel):
+    """HSE's hours, null for "as measured"; `confirm` to confirm them."""
+    hours: Decimal | None = Field(default=None, ge=0, le=10000)
+    confirm: bool = False
+
+
+async def _investigation_time_out(db, incident: Incident) -> InvestigationTimeOut:
+    from app.services import incident_cost
+    t = incident_cost.of_incident(incident)
+    return InvestigationTimeOut(
+        investigated=t.investigated,
+        started_at=incident.investigation_started_at,
+        started_by_name=await crud._resolve_name(db, incident.investigation_started_by),
+        signed_at=incident.investigation_signed_at,
+        measured_hours=t.measured, entered_hours=t.entered, hours=t.hours, source=t.source,
+        confirmed_at=incident.investigation_hours_confirmed_at,
+        confirmed_by_name=incident.investigation_hours_confirmed_by_name)
+
+
+@router.post("/{incident_id}/investigation/start", response_model=InvestigationTimeOut)
+async def start_investigation(incident_id: uuid.UUID, db: SessionDep, user: CanClassifyIncident):
+    """★ UAT 20: "measure the time from when a worker clicks on the 'start the
+    investigation' button". Pressing it again changes nothing, and neither does
+    "Edit the investigation" on one begun before the start was recorded: it
+    was started before now, and a start stamped now would understate it."""
+    incident = await crud.get(db, incident_id)
+    crud.assert_open(incident, "the investigation")
+    if incident.status == "draft":
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Submit the incident before opening an investigation")
+    if await inv_crud.get_investigation(db, incident.id) is None:
+        _start_clock(incident, _user_id(user))
+    await db.flush()
+    return await _investigation_time_out(db, incident)
+
+
+@router.get("/{incident_id}/investigation-time", response_model=InvestigationTimeOut)
+async def get_investigation_time(incident_id: uuid.UUID, db: SessionDep, user: CanReportIncident):
+    """Read by whoever may open the incident; set by HSE only."""
+    incident = await crud.get(db, incident_id)
+    if not await _may_read(db, user, incident):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your incident")
+    return await _investigation_time_out(db, incident)
+
+
+@router.put("/{incident_id}/investigation-time", response_model=InvestigationTimeOut)
+async def put_investigation_time(
+    incident_id: uuid.UUID, payload: InvestigationTimeIn, db: SessionDep, user: CanManageSettings,
+):
+    """★ UAT 20: "an editable field for the HSE role to confirm it … and a
+    confirmation button for the HSE role to confirm the time is accurate."
+
+    The hours are HSE's (null puts it back to the measured time). Changing them
+    takes a confirmation off, since it confirmed another number; `confirm`
+    confirms whatever the incident's hours are after the change. Allowed on a
+    closed incident: it is the costing, not the record of what happened.
+    """
+    from app.services import incident_cost
+    incident = await crud.get(db, incident_id)
+    entered = payload.hours.quantize(Decimal("0.01")) if payload.hours is not None else None
+    if entered != incident.investigation_hours:
+        incident.investigation_hours = entered
+        incident.investigation_hours_confirmed_at = None
+        incident.investigation_hours_confirmed_by = None
+        incident.investigation_hours_confirmed_by_name = None
+    if payload.confirm:
+        if incident_cost.of_incident(incident).hours is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "There is no measured time to confirm; enter the hours first")
+        incident.investigation_hours_confirmed_at = datetime.now(timezone.utc)
+        incident.investigation_hours_confirmed_by = _user_id(user)
+        incident.investigation_hours_confirmed_by_name = await crud._resolve_name(db, _user_id(user))
+    await db.flush()
+    return await _investigation_time_out(db, incident)
 
 
 @router.put("/{incident_id}/causes", response_model=CauseTreeOut)
@@ -905,7 +1018,7 @@ async def _lost_time_out(db, incident) -> LostTimeOut:
     rules = config.lost_time_rules if config else {}
     hours = incident_cost.hours_lost(entry)
     estimate = incident.cost if incident.cost is not None else incident_cost.estimate(
-        incident_cost.rates(rules), hours)
+        incident_cost.rates(rules), hours, incident_cost.of_incident(incident))
     return LostTimeOut(
         **{k: entry.get(k) for k in incident_cost.INPUTS},
         hours_lost=hours, estimated_cost=estimate,

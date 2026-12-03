@@ -31,7 +31,8 @@ interface Template { id: string; code: string; name: string; category: string }
 const COST_RATES: [string, string][] = [
   ['employee_wage', "Employee's wage, $ an hour"],
   ['investigator_wage', "Investigator's wage, $ an hour"],
-  ['investigation_hours', 'Hours an investigation takes'],
+  // ★ UAT 20 (c20-cost): each investigation is timed now; this is for one that was not.
+  ['investigation_hours', 'Hours an investigation takes, when it was not timed'],
   ['office_rate', 'Office rate, $ an hour'],
   ['office_hours', 'Office hours every incident takes'],
 ]
@@ -215,9 +216,12 @@ export default function RulesPage() {
       <section className="mb-4 rounded-xl border border-neutral-200 bg-white p-4">
         <SectionTitle className="mb-1">Estimated Incident Cost</SectionTitle>
         <p className="mb-3 max-w-[68ch] text-xs text-neutral-500">
-          Every incident costs the investigation and the office time; a lost-time
-          injury also costs the hours lost (entered on the injury by HSE) at the
-          employee&rsquo;s wage. Until all five are set the dashboard does not estimate.
+          Every incident costs the office time. An incident that was investigated also
+          costs its investigation: the time from Start the investigation to Save and sign,
+          or the hours HSE entered on the incident; the hours below are used only for an
+          investigation that was not timed. A lost-time injury also costs the hours lost
+          (entered on the injury by HSE) at the employee&rsquo;s wage. Until all five are
+          set the dashboard does not estimate.
         </p>
         {COST_RATES.map(([key, label]) => (
           <Row key={key} label={label}>

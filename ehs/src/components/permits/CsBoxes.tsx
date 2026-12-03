@@ -4,26 +4,41 @@
  * ★ HSE: "Mirror the paper layout." The same boxes in the same order, ticked
  * here instead of in pen. Changed while the permit is being prepared; once
  * live it reads as the paper does.
+ *
+ * ★ Round 21, TC-15: "make the Training verification checklist 2 columns
+ * wide. draw a box around rescue method, attendant requirements, …" — the
+ * checklist is two columns from tablet width up (one on a phone), and each
+ * Yes/N/A and communication group sits in its own box.
  */
 import { useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Field, ErrorNote, inputClass, Pill, primaryButton, SectionTitle } from '@/components/ui'
 import {
-  list, rec, str, YES_NA, type Item, type PaperLists, type PaperPermit, type RosterLine,
+  list, onPermit, rec, str, YES_NA, type Item, type PaperLists, type PaperPermit,
+  type RosterLine,
 } from './paper'
 
 type Details = Record<string, unknown>
+// `building_number` is a round 20 LOTO box, gone in round 21; kept here so an
+// old permit's value is never sent back.
 const SERVER_KEYS = new Set(['form', 'closing', 'ticked_by', 'building_number'])
 
-/** Which names the system checks for each line of the training checklist. */
+/** Which names the system checks for each line of the training checklist.
+ *  ★ Round 21: LOTO is asked of workers (and, as before, of the CS
+ *  supervisor and the attendant) — not of rescuers, the first aid attendant or
+ *  the department supervisor. */
 const TRAINING_EVIDENCE: Record<string, { roles: string[]; cert: string }> = {
   entrants_cs: { roles: ['worker'], cert: 'confined_space' },
   entrants_gas: { roles: ['worker'], cert: 'confined_space' },
   attendant: { roles: ['attendant'], cert: 'confined_space' },
   rescue_team: { roles: ['rescue_lead', 'rescuer'], cert: 'confined_space' },
-  all_loto: { roles: [], cert: 'loto' },
+  all_loto: { roles: ['worker', 'cs_supervisor', 'attendant'], cert: 'loto' },
 }
+
+/** The bordered box HSE asked for around each group of page 2. */
+const BOX = 'rounded-lg border border-neutral-300 p-2.5'
+
 
 export function CsBoxes({ permit, lists, roster, editable, onSaved }: {
   permit: PaperPermit; lists: PaperLists['cs']; roster: RosterLine[]
@@ -106,14 +121,14 @@ export function CsBoxes({ permit, lists, roster, editable, onSaved }: {
           Must be confirmed before entry authorization. Beside each line, what the
           training records say about the people named on this permit.
         </p>
-        <ul className="flex flex-col gap-1.5">
+        <ul className="grid gap-1.5 sm:grid-cols-2">
           {lists.training_checks.map((c) => {
             const training = rec(draft.training)
             const evidence = TRAINING_EVIDENCE[c.key]
-            const people = roster.filter((r) => r.capacity !== 'gas_tester'
+            const people = onPermit(roster).filter((r) => r.capacity !== 'gas_tester'
               && (!evidence || evidence.roles.length === 0 || evidence.roles.includes(r.capacity)))
             return (
-              <li key={c.key} className="rounded-lg border border-neutral-200 px-2.5 py-1.5">
+              <li key={c.key} className="min-w-0 rounded-lg border border-neutral-200 px-2.5 py-1.5">
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" className="mt-1" disabled={!editable}
                          checked={Boolean(training[c.key])}
@@ -124,6 +139,13 @@ export function CsBoxes({ permit, lists, roster, editable, onSaved }: {
                   <div className="mt-1 flex flex-wrap gap-1 pl-6">
                     {people.length === 0 && <span className="text-xs text-neutral-400">Nobody named yet</span>}
                     {uniqueByPerson(people).map((r) => {
+                      if (r.contractor_training) {
+                        return (
+                          <Pill key={r.id} tone="info">
+                            {r.person_name}: contractor, training seen
+                          </Pill>
+                        )
+                      }
                       const cert = r.certs.find((x) => x.key === evidence.cert)
                       return (
                         <Pill key={r.id} tone={cert?.valid ? 'ok' : 'bad'}>
@@ -164,7 +186,7 @@ export function CsBoxes({ permit, lists, roster, editable, onSaved }: {
         </Field>
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <YesNaGroup title="Rescue method" items={lists.rescue_method} editable={editable}
                     value={rec(draft.rescue_method)} name={`rm-${permit.id}`}
                     onChange={(v) => set('rescue_method', v)} />
@@ -173,16 +195,16 @@ export function CsBoxes({ permit, lists, roster, editable, onSaved }: {
                     name={`ar-${permit.id}`} onChange={(v) => set('attendant_requirement', v)} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <section>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <section className={BOX}>
           <SectionTitle className="mb-1.5">Entrant communication</SectionTitle>
           {checks('entrant_comm', lists.entrant_comm, 'entrant_comm_other')}
         </section>
-        <section>
+        <section className={BOX}>
           <SectionTitle className="mb-1.5">Entry watch to entrants observed</SectionTitle>
           {checks('entry_watch', lists.entry_watch, 'entry_watch_other')}
         </section>
-        <section>
+        <section className={BOX}>
           <SectionTitle className="mb-1.5">Backup communication method</SectionTitle>
           {checks('backup_comm', lists.backup_comm, 'backup_comm_other')}
         </section>
@@ -255,7 +277,7 @@ function YesNaGroup({ title, items, value, editable, name, onChange }: {
   editable: boolean; name: string; onChange: (v: Record<string, string | boolean>) => void
 }) {
   return (
-    <section>
+    <section className={BOX}>
       <SectionTitle className="mb-1.5">{title} (Yes / N/A)</SectionTitle>
       <ul className="flex flex-col gap-1.5">
         {items.map((i) => (

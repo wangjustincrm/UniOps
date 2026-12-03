@@ -80,4 +80,4 @@ class TbtSignature(UUIDPrimaryKey, Base):
     person_role: Mapped[str | None] = mapped_column(String(150), nullable=True)
     signature: Mapped[str] = mapped_column(Text, nullable=False)
     signed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()")
+        DateTime(timezone=True), nullable=False, server_default=text("now()"))

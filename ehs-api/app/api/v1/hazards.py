@@ -23,7 +23,7 @@ from app.core.deps import SessionDep
 from app.core.permissions import CanReadAction, CanReportIncident, CanWriteAction
 from app.crud import cause as cause_crud
 from app.schemas.action import ActionOut
-from app.schemas.investigation import CausesReplace
+from app.schemas.investigation import CauseIn, CausesReplace
 from app.crud import hazard as crud
 
 router = APIRouter()
@@ -65,6 +65,24 @@ class HazardIn(BaseModel):
     review_due_on: date | None = None
     source_type: str | None = Field(default=None, max_length=20)
     source_id: uuid.UUID | None = None
+
+
+class HazardCreate(HazardIn):
+    """★ UAT 20 (hazards): "a hazard assessment can be created without adding
+    a root cause and a related capa. make adding one root cause and a related
+    capa manditory on the hazards registry form." Recorded with its causes, in
+    one request, so a hazard never exists without them."""
+
+    causes: list[CauseIn] = Field(default_factory=list, max_length=50)
+
+
+NEEDS_ROOT_CAUSE = ("Record at least one root cause with a corrective action against it "
+                    "(what it is, who owns it and when it is due).")
+
+
+def has_root_cause_with_action(causes: list[CauseIn]) -> bool:
+    return any(c.cause_type == "root" and c.label.strip() and (c.action or c.actions)
+               for c in causes)
 
 
 class HazardPatch(HazardIn):
@@ -251,8 +269,18 @@ async def hazard_summary(db: SessionDep, user: CanReadAction):
 
 
 @router.post("/hazards", response_model=HazardOut, status_code=status.HTTP_201_CREATED)
-async def create_hazard(payload: HazardIn, db: SessionDep, user: CanWriteAction):
-    return await crud.create_hazard(db, payload.model_dump(), creator_id=_user_id(user))
+async def create_hazard(payload: HazardCreate, db: SessionDep, user: CanWriteAction):
+    """★ UAT 20: a new hazard comes with at least one root cause and a
+    corrective action against it. Hazards recorded before this keep what they
+    have; HSE's review may still close one with no action (capa_review)."""
+    if not has_root_cause_with_action(payload.causes):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, NEEDS_ROOT_CAUSE)
+    hazard = await crud.create_hazard(db, payload.model_dump(exclude={"causes"}),
+                                      creator_id=_user_id(user))
+    await cause_crud.replace(
+        db, causes=payload.causes, source_type="hazard", source_id=hazard.id,
+        source_ref=hazard.hazard_no, hazard_id=hazard.id)
+    return hazard
 
 
 @router.get("/hazards/{hazard_id}", response_model=HazardOut)

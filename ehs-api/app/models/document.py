@@ -17,7 +17,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, ForeignKey, String, Text, UniqueConstraint,
+    Boolean, Date, DateTime, ForeignKey, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -102,4 +102,4 @@ class DocumentAcknowledgement(UUIDPrimaryKey, Base):
     user_role: Mapped[str | None] = mapped_column(String(150), nullable=True)
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     acknowledged_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()")
+        DateTime(timezone=True), nullable=False, server_default=text("now()"))

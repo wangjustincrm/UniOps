@@ -126,11 +126,14 @@ async def _lists(db: AsyncSession, fields: dict, permit: Permit | None = None) -
                                               getattr(permit, out_key) if permit else None)
 
 
-async def _paper_form(db: AsyncSession, permit_type: PermitType, payload: dict,
-                      path: str | None) -> tuple[dict, str | None, uuid.UUID | None]:
+async def _paper_form(db: AsyncSession, permit_type: PermitType,
+                      payload: dict) -> tuple[dict, str | None, uuid.UUID | None]:
     """★ Round 20: a confined space or LOTO permit follows HSE's paper form.
 
-    Returns (details, document_no, master_permit_id)."""
+    Returns (details, document_no, master_permit_id). ★ Round 21, HSE: "remove
+    the number is the building number + year, month, day. as each permit has a
+    unique number" — the LOTO is known by its permit number; document_no is no
+    longer given (None)."""
     form = forms.FORM_FOR_TYPE.get(permit_type.code)
     if form is None:
         return {}, None, None
@@ -153,20 +156,10 @@ async def _paper_form(db: AsyncSession, permit_type: PermitType, payload: dict,
         if effective(master) in ("closed", "cancelled", "expired"):
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 f"{master.permit_no} is {effective(master)}: it cannot be continued.")
-        details["building_number"] = (master.details or {}).get("building_number")
-        # ★ ENG-F601.01: "DOCUMENT NUMBER (same building/Y/M/D number as the
-        # permit it is attached to)" — a continuation carries its master's.
-        return details, master.document_no, master.id
-
-    # ★ The plant areas carry no building number, so it is typed — suggested
-    # from the area's name, which the screen offers.
-    building = (payload.get("building_number") or "").strip() or forms.building_from_path(path)
-    if building:
-        details["building_number"] = building
-    start = payload.get("valid_from") or datetime.now(timezone.utc)
-    from app.services.day_range import ONTARIO
-    day = start.astimezone(ONTARIO).date() if start.tzinfo else start.date()
-    return details, (forms.loto_document_number(building, day) if building else None), None
+        # A continuation is linked to its master and shows the master's permit
+        # number (round 21: no building/date document number).
+        return details, None, master.id
+    return details, None, None
 
 
 async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.UUID) -> Permit:
@@ -176,7 +169,7 @@ async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.U
     path, dept_id, dept_name = await _place(db, payload.get("location_id"))
     from app.services import equipment_ref
     await equipment_ref.check(db, payload.get("equipment_id"))
-    details, document_no, master_id = await _paper_form(db, permit_type, payload, path)
+    details, document_no, master_id = await _paper_form(db, permit_type, payload)
 
     permit = Permit(
         id=uuid.uuid4(),
@@ -236,13 +229,6 @@ async def update_permit(db: AsyncSession, permit: Permit, fields: dict,
         await equipment_ref.check(db, fields["equipment_id"], permit.equipment_id)
     for key, value in fields.items():
         setattr(permit, key, value)
-    building = (permit.details or {}).get("building_number")
-    if ("valid_from" in fields and building and not permit.master_permit_id
-            and forms.form_of(permit.details) == forms.FORM_LOTO):
-        # The date in the document number follows the date the LOTO is for.
-        from app.services.day_range import ONTARIO
-        start = permit.valid_from or permit.created_at or datetime.now(timezone.utc)
-        permit.document_no = forms.loto_document_number(building, start.astimezone(ONTARIO).date())
     await db.flush()
     return permit
 
@@ -341,6 +327,7 @@ async def sign(
         person_role=payload.get("person_role"),
         external_company=payload.get("external_company"),
         signature=payload.get("signature"),
+        contractor_training=payload.get("contractor_training"),
         signed_on=plant_today(),
         recorded_by=recorded_by,
         recorded_by_name=await _name(db, recorded_by),
@@ -405,9 +392,19 @@ async def blockers(db: AsyncSession, permit: Permit) -> list[str]:
                 # A test recorded before all four were asked for.
                 problems.append("The last gas test is not complete: " + "; ".join(missing))
             elif not rules.reading_is_fresh(reading.taken_at):
+                # ★ Round 21, HSE: "keep the 120 minutes." Counted from the
+                # latest reading, whichever row of the paper it is on: a
+                # passing subsequent reading describes the space now as well
+                # as the "after ventilation" one did.
                 problems.append(
                     f"The last gas test is more than "
                     f"{rules.GAS_READING_VALID_MINUTES} minutes old — retest before entry.")
+            if forms.form_of(permit.details) == forms.FORM_CS:
+                # ★ Round 21, HSE: "all three initial readings … must be taken
+                # before entry."
+                problems += forms.initial_gas_problems([
+                    forms.GasRow(r.place, r.taken_at, r.is_acceptable, tuple(r.failed or ()))
+                    for r in await readings_for(db, permit.id)])
 
     from app.crud import permit_forms as paper
     problems += await paper.blockers(db, permit)

@@ -57,6 +57,8 @@ interface NearMissRow { month: string; this_year: number; last_year: number }
 interface BodyRow extends CountRow { region?: string | null }
 interface ResolutionRow {
   month: string; reported: number; closed: number; average_days: number | null; still_open: number
+  /** UAT 20: this month's colour under HSE's numbers. */
+  tone?: Tone
 }
 interface CapaRow { month: string; created: number; resolved: number }
 interface AssessmentRow { month: string; count: number; capa_resolved: number }
@@ -76,6 +78,8 @@ interface Dashboard {
   injured_locations: CountRow[]
   resolution: ResolutionRow[]
   capa: CapaRow[]
+  /** UAT 20: corrective actions not closed (nor cancelled) today, any year. */
+  capa_outstanding?: number
   assessments: AssessmentRow[]
   jhsc: {
     available: boolean
@@ -95,6 +99,8 @@ interface SupervisorRecord { id: string; ref: string | null; title: string | nul
 interface SupervisorColumn {
   supervisor_id: string | null; name: string
   near_miss: number; hazard_assessment: number; toolbox_talk: number
+  /** UAT 20: somebody with no supervisor, under their own name. */
+  own?: boolean
 }
 
 /** Severity light to dark, so the serious end of every bar is the same colour
@@ -113,6 +119,10 @@ const TONE_STYLE: Record<string, { box: string; value: string; word: string }> =
   bad: { box: 'border-danger-300 bg-danger-50', value: 'text-danger-700', word: 'Off target' },
 }
 const NO_TONE = { box: 'border-neutral-200 bg-white', value: 'text-neutral-900', word: '' }
+/* ★ UAT 20: a bar in the colour its own value earns. */
+const TONE_BAR: Record<string, string> = {
+  good: 'bg-success-500', warn: 'bg-warning-400', bad: 'bg-danger-500',
+}
 
 /**
  * A link from a figure to the records it was counted from.
@@ -304,9 +314,11 @@ function SupervisorPanel() {
   return (
     <Panel title={`By supervisor — ${MONTH_NAMES[at.getMonth()]} ${at.getFullYear()}`}
            className="lg:col-span-2"
-           note={'Counted for the person each record\'s author reports to now (Portal → Admin → Users). '
-                 + 'A toolbox talk counts for the supervisor who held it. Anonymous near misses, and '
-                 + 'records whose person has no supervisor set, are under "No supervisor set". Only HSE sees this chart.'}
+           note={'Counted for the person each record\'s author reports to now (Portal → Admin → Users); '
+                 + 'a supervisor\'s own records in their own column. A hazard recorded by somebody with no '
+                 + 'supervisor counts for its owner when the owner is a supervisor. Anybody else with no supervisor '
+                 + 'is shown under their own name. A toolbox talk counts for the supervisor who held it. '
+                 + 'Anonymous near misses are under "No supervisor set". Only HSE sees this chart.'}
            aside={
              <div className="flex gap-1" role="group" aria-label="Which month">
                {([0, 1] as const).map((n) => (
@@ -381,7 +393,7 @@ export default function DashboardPage() {
   // ★ How much area work nobody has been named for.
   const unowned = useQuery({
     queryKey: ['unattributed'],
-    queryFn: () => api.get<{ count: number; examples: string[] }>(
+    queryFn: () => api.get<{ count: number; examples: string[]; no_area?: number }>(
       '/api/v1/actions/unattributed'),
   })
   const [choosing, setChoosing] = useState(false)
@@ -471,7 +483,8 @@ export default function DashboardPage() {
       <Panel title="Average days to resolve incidents"
              note={'Days from the report being sent to the incident being closed (the last close, if it was '
                    + 'reopened), averaged over the incidents that happened that month and are closed. '
-                   + 'Ones still open are counted beside it, not as zero days.'}>
+                   + 'Ones still open are counted beside it, not as zero days. '
+                   + (thresholdWords('resolution_days', settings.data) ?? '')}>
         <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <p className={`text-3xl font-bold tabular-nums leading-none ${
             data.tones.resolution_days ? TONE_STYLE[data.tones.resolution_days].value : 'text-neutral-900'}`}
@@ -490,8 +503,12 @@ export default function DashboardPage() {
         <MonthColumns
           rows={data.resolution.map((r) => ({ ...r, days: r.average_days ?? 0 }))}
           series={[{ key: 'days', label: 'Average days', cls: 'bg-primary-500' }]}
+          // ★ UAT 20: "all three of these bar graphs are green and should be
+          // in their respective colour" — each bar its own month's colour.
+          clsFor={(r) => (r.tone ? TONE_BAR[r.tone] : null)}
           titleFor={(r, i) => `${MONTH_NAMES[i]}: ${r.average_days ?? 'none closed'}${
-            r.average_days !== null ? ' days' : ''} · ${r.closed} closed, ${r.still_open} still open`}
+            r.average_days !== null ? ' days' : ''}${r.tone ? ` (${TONE_STYLE[r.tone].word})` : ''} · ${
+            r.closed} closed, ${r.still_open} still open`}
           // ★ UAT 19: the average is over the incidents of the month that
           // are closed, so the bar opens those.
           seriesLinkFor={(_, i) => monthDrill(year, i, `incidents of ${MONTH_NAMES[i]} that are closed`,
@@ -500,7 +517,8 @@ export default function DashboardPage() {
     ),
     capa: (
       <Panel title="Corrective actions raised and closed" aside={change('capa_raised', 'tile')}
-             note="Raised in the month, and closed in the month — closed means closed, not just marked done.">
+             note={'Raised in the month, and closed in the month — closed means closed, not just marked done. '
+                   + 'Outstanding counts every one not closed today, whenever raised; cancelled ones are not outstanding.'}>
         <MonthColumns
           rows={data.capa}
           series={[{ key: 'created', label: 'Raised', cls: 'bg-warning-400' },
@@ -508,6 +526,20 @@ export default function DashboardPage() {
           seriesLinkFor={(_, i, key) => key === 'created'
             ? reportDrill('action', year, i, 'corrective actions raised in')
             : reportDrill('action_closed', year, i, 'corrective actions closed in')} />
+        {/* ★ UAT 20: "in the bottom right corner, add a number of Corrective
+            actions that are raised and not closed". Today's, any year. */}
+        {data.capa_outstanding !== undefined && (
+          <p className="mt-1.5 text-right text-xs text-neutral-600">
+            {data.capa_outstanding > 0 ? (
+              <DrillLink to={`/reports?${new URLSearchParams({
+                entity: 'action_open', records: '1', via: 'corrective actions not closed' }).toString()}`}
+                         className="font-semibold text-neutral-900">
+                <span className="text-base tabular-nums">{data.capa_outstanding}</span> outstanding
+              </DrillLink>
+            ) : <><span className="text-base font-semibold tabular-nums">0</span> outstanding</>}
+            <span className="text-neutral-400"> — raised and not closed, any year</span>
+          </p>
+        )}
       </Panel>
     ),
     assessments: (
@@ -700,13 +732,21 @@ export default function DashboardPage() {
         <TabLink to="/settings/areas"
               className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-warning-50 px-3 py-2 transition-colors hover:bg-warning-100">
           <p className="min-w-0 flex-1 text-xs text-warning-800">
+            {/* ★ UAT 20: a scheduled round with no plant area is not "a part of
+                the plant nobody is responsible for"; say which is which. */}
             <span className="font-bold tabular-nums">{unowned.data!.count}</span>{' '}
-            {unowned.data!.count === 1 ? 'task belongs' : 'tasks belong'} to a part of
-            the plant nobody is responsible for, so they are on your list rather than a
-            supervisor's.
+            {unowned.data!.count === 1 ? 'task is' : 'tasks are'} on your list rather than a
+            supervisor's
+            {(() => {
+              const none = unowned.data!.no_area ?? 0
+              const rest = unowned.data!.count - none
+              if (none === 0) return ': nobody is responsible for their part of the plant.'
+              if (rest === 0) return ': their schedule names no plant area.'
+              return `: ${none} name no plant area, ${rest} are in areas nobody is responsible for.`
+            })()}
           </p>
           <span className="shrink-0 text-xs font-semibold text-warning-800 underline">
-            Assign the areas
+            See which on Plant areas
           </span>
         </TabLink>
       )}

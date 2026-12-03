@@ -11,6 +11,7 @@ from app.models.mirrors import Task
 from app.services import tasks as task_service
 from app.services.day_range import plant_today
 from tests.conftest import authed_client, make_token, make_user
+from tests.conftest import hazard_on_file
 
 
 def _due():
@@ -86,7 +87,7 @@ async def test_hse_ticks_the_review_on_the_safety_equipment_item(
 async def test_hse_ticks_the_review_on_the_hazard(hse_manager, worker, db_session):
     who, hse = hse_manager
     owner, w = worker
-    hazard = (await hse.post("/api/v1/hazards", json={"title": "Wet floor at the CIP"})).json()
+    hazard = await hazard_on_file(db_session, hse, {"title": "Wet floor at the CIP"})
     made = await hse.post("/api/v1/actions", json={
         "source_type": "hazard", "source_id": hazard["id"], "title": "Fit a drain",
         "owner_id": str(owner.id), "due_date": _due()})

@@ -6,6 +6,9 @@
  * entry is its own row, so who is inside now is always the first thing shown.
  * Only the workers named on the permit can go in, and only while it is live;
  * getting out is recorded whatever the permit's state.
+ *
+ * ★ Round 21: a contractor named as a worker has no account, so an entrant is
+ * picked by their line on the roster. Rescuers are not logged as entrants.
  */
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
@@ -13,7 +16,7 @@ import { LogIn, LogOut } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/formatDate'
 import { ErrorNote, inputClass, secondaryButton, SectionTitle } from '@/components/ui'
-import type { Entry, RosterLine } from './paper'
+import { onPermit, type Entry, type RosterLine } from './paper'
 
 export function CsEntryLog({ permitId, live, entries, roster, mayRecord, onSaved }: {
   permitId: string; live: boolean; entries: Entry[]; roster: RosterLine[]
@@ -21,12 +24,14 @@ export function CsEntryLog({ permitId, live, entries, roster, mayRecord, onSaved
 }) {
   const [who, setWho] = useState('')
   const [lock, setLock] = useState<'' | 'yes' | 'no'>('')
-  const workers = roster.filter((r) => r.capacity === 'worker' && r.user_id)
+  const workers = onPermit(roster).filter((r) => r.capacity === 'worker')
   const inside = entries.filter((e) => !e.time_out)
+  const isInside = (w: RosterLine) => inside.some((e) => (w.user_id
+    ? e.user_id === w.user_id : !e.user_id && e.person_name === w.person_name))
 
   const enter = useMutation({
     mutationFn: () => api.post(`/api/v1/permits/${permitId}/entries`,
-                               { user_id: who, lock_applied: lock === 'yes' }),
+                               { signature_id: who, lock_applied: lock === 'yes' }),
     onSuccess: () => { setWho(''); setLock(''); onSaved() },
   })
   const leave = useMutation({
@@ -92,8 +97,10 @@ export function CsEntryLog({ permitId, live, entries, roster, mayRecord, onSaved
             Entrant
             <select className={inputClass} value={who} onChange={(e) => setWho(e.target.value)}>
               <option value="">Select a worker named on the permit…</option>
-              {workers.filter((w) => !inside.some((e) => e.user_id === w.user_id)).map((w) => (
-                <option key={w.id} value={w.user_id ?? ''}>{w.person_name}</option>
+              {workers.filter((w) => !isInside(w)).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.person_name}{w.external_company ? ` (${w.external_company})` : ''}
+                </option>
               ))}
             </select>
           </label>

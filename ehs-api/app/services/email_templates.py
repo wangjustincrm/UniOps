@@ -59,7 +59,19 @@ class Template:
 _INCIDENT_FIELDS = {
     "kind": "What kind of incident was this — as the reporter picked it",
     "category": "The incident category (its type's category, else its type)",
+    # ★ UAT 20, TC-09: "the kind of incident created should be in the subject
+    # and the body … 'A near miss incident has been created in the 102 –
+    # Pretreatment/Dosing area'". Filled for every kind of incident.
+    "incident_kind": "The kind of incident in a few words, with its category or injury "
+                     "where they add something: near miss, property / equipment damage, "
+                     "first aid injury, food safety near miss…",
+    "a_incident_kind": "The same with “A” or “An” in front, to start a sentence: "
+                       "“A near miss”, “An environmental”",
+    "area": "The plant area, from its department down (“102 – Pretreatment/Dosing”)",
 }
+# The placeholders that already name the incident's category.
+CATEGORY_NAMES = frozenset({"category", "incident_kind", "a_incident_kind"})
+KIND_NAMES = frozenset({"kind", "incident_kind", "a_incident_kind"})
 KIND_LINE = "What kind of incident was this: {kind}"
 CATEGORY_LINE = "Incident category: {category}"
 
@@ -82,11 +94,15 @@ _ACTION_SAMPLE = {
     "due_date": "20 November 2026", "location": "Production › 104 – Packaging › Line 1",
     "cause": "Guard removed for cleaning and not refitted",
     "kind": "First Aid Injury", "category": "First Aid Injury",
+    "incident_kind": "first aid injury", "a_incident_kind": "A first aid injury",
+    "area": "104 – Packaging/Line 1",
 }
 _ACTION_LINKED = ("action_no", "source_no")
 
 _INCIDENT_SAMPLE = {
-    "incident_no": "INC-2026-0134", "kind": "First Aid Injury", "category": "First Aid Injury",
+    "incident_no": "INC-2026-0134", "kind": "Near Miss", "category": "Near Miss",
+    "incident_kind": "near miss", "a_incident_kind": "A near miss",
+    "area": "102 – Pretreatment/Dosing",
     "title": "Cut on the left hand at the capping head",
     "where": "Production › 104 – Packaging › Line 1", "occurred_at": "16 November 2026, 09:40",
 }
@@ -99,14 +115,15 @@ _MORE: tuple[Template, ...] = (
         "HSE and the people under Settings → Who is told for that kind of incident, the area's owner, "
         "and the reporter and their supervisor where ticked",
         "When an incident is submitted",
-        "Safety incident {incident_no} — {category}",
-        "{incident_no} was reported at {where}.\n\n"
+        # ★ UAT 20, TC-09: HSE's own sentence, "A near miss incident has been
+        # created in the 102 – Pretreatment/Dosing area".
+        "{a_incident_kind} incident has been created in the {area} area",
+        "{a_incident_kind} incident has been created in the {area} area: {incident_no}.\n\n"
         f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "{description}\n\n"
         "{area_owner_note}\n\n"
         "{copied_note}\n\n"
-        "{ministry_note}\n\n"
-        "Recorded as: {injury_class}.",
+        "{ministry_note}",
         {"incident_no": "The incident's number (a link in the email)",
          **_INCIDENT_FIELDS, "title": "Its title",
          "where": "Where it happened (“the plant” when no place was given)",
@@ -116,12 +133,13 @@ _MORE: tuple[Template, ...] = (
          "area_owner_note": "Who is copied as the owner of the area, as a sentence — empty when nobody is",
          "copied_note": "“Copied to the reporter and their supervisor.” — when they are",
          "ministry_note": "The sentence about the Ministry's 48 hours — only on one that must be reported",
-         "injury_class": "first aid, medical aid or lost time — when recorded"},
+         "injury_class": "first aid, medical aid or lost time when recorded; otherwise the kind "
+                         "of incident, as {incident_kind} (near miss, property / equipment damage…)"},
         {**_INCIDENT_SAMPLE, "reported_by": "Dario Okafor",
          "description": "Reached past the guard to clear a jammed cap and caught my hand.",
          "area_owner_note": "Ken Boucher is copied as the area owner for Production/104 – Packaging.",
          "copied_note": "Copied to the reporter and their supervisor.",
-         "ministry_note": "", "injury_class": "first aid"},
+         "ministry_note": "", "injury_class": "near miss"},
         group="Incidents", linked=("incident_no",), incident_fields=True),
     Template(
         "incident_status", "An incident's status changes",
@@ -159,7 +177,10 @@ _MORE: tuple[Template, ...] = (
          **{k: v + " — when the deadline is an incident's" for k, v in _INCIDENT_FIELDS.items()}},
         {"state": "Due soon", "what": "mol report", "record": "INC-2026-0134",
          "when": "is approaching", "regulation": "OHSA s.51(1)", "due": "2026-11-18T09:40",
-         "kind": "Unconscious", "category": "Unconscious"},
+         "kind": "Unconscious", "category": "Unconscious",
+         "incident_kind": "unconscious worker (medical aid)",
+         "a_incident_kind": "An unconscious worker (medical aid)",
+         "area": "104 – Packaging"},
         group="Incidents", linked=("record",), incident_fields=True),
     Template(
         "feedback_left", "Somebody leaves feedback",
@@ -544,10 +565,12 @@ def with_incident(subject: str, body: str) -> tuple[str, str]:
     values drop out as any line does, so an action not raised on an incident
     reads as before."""
     names_s, names_b = set(placeholders_in(subject)), set(placeholders_in(body))
-    if "category" not in names_s:
+    # ★ UAT 20, TC-09: {incident_kind} carries the category with it, so a
+    # subject naming it is not given the category a second time.
+    if not names_s & CATEGORY_NAMES:
         subject = subject + " — {category}"
-    top = [line for name, line in (("kind", KIND_LINE), ("category", CATEGORY_LINE))
-           if name not in names_b]
+    top = [line for names, line in ((KIND_NAMES, KIND_LINE), (CATEGORY_NAMES, CATEGORY_LINE))
+           if not names_b & names]
     if top:
         body = "\n".join(top) + "\n\n" + body
     return subject, body

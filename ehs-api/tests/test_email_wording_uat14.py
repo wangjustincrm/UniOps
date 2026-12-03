@@ -4,7 +4,7 @@ import re
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.models.communication import Communication
 from app.services import email_templates as et
@@ -48,7 +48,8 @@ async def test_every_email_is_listed_under_a_heading(hse_manager):
     assert {t["key"] for t in listed} == EVERY_EMAIL
     assert all(t["group"] for t in listed)
     new = next(t for t in listed if t["key"] == "incident_reported")
-    assert new["group"] == "Incidents" and "{incident_no}" in new["subject"]
+    # ★ UAT 20, TC-09: HSE's sentence, the kind of incident and the area.
+    assert new["group"] == "Incidents" and "{a_incident_kind}" in new["subject"]
 
 
 async def test_a_new_incident_email_in_hse_words(test_engine, db_session, hse_manager):
@@ -81,14 +82,18 @@ async def test_a_new_incident_email_in_hse_words(test_engine, db_session, hse_ma
 async def test_the_default_new_incident_email_is_unchanged(test_engine, db_session, hse_manager):
     _, iid = await _report(test_engine, db_session, anonymous=False)
     m = (await _mails(db_session, "incident_reported", iid))[0]
-    # ★ UAT 19: the category in the subject, the kind and the category in the body.
-    no = m.subject.removeprefix("Safety incident ").removesuffix(" — First Aid Injury")
-    assert m.subject == f"Safety incident {no} — First Aid Injury"
-    assert m.body_text.startswith(f"{no} was reported at ")
+    no = (await db_session.execute(text(
+        "select incident_no from ehs_incidents where id = :i"), {"i": iid})).scalar()
+    # ★ UAT 20, TC-09: "A near miss incident has been created in the 102 –
+    # Pretreatment/Dosing area" — the kind (with its category) and the area,
+    # in the subject and at the top of the body. ★ UAT 19: the kind and the
+    # category in the body as well.
+    assert m.subject == "A first aid injury incident has been created in the unspecified area"
+    assert m.body_text.startswith(
+        f"A first aid injury incident has been created in the unspecified area: {no}.")
     assert ("What kind of incident was this: First Aid Injury\n"
             "Incident category: First Aid Injury") in m.body_text
     assert "Wet floor, no sign." in m.body_text
-    assert "Recorded as: first aid." in m.body_text
 
 
 async def test_feedback_email_in_hse_words(test_engine, db_session, hse_manager):

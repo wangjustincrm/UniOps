@@ -41,9 +41,10 @@ export interface CauseDraft {
   completed_by_location_id?: string | null
   completed_by_location_path?: string | null
   completed_on?: string | null
-  /** Raised with the cause when it is filled in. Root causes only: an immediate
-   *  cause describes what happened, not work to do. */
-  action?: ActionDraft
+  /** Raised with the cause when they are filled in. Root causes only: an
+   *  immediate cause describes what happened, not work to do. ★ UAT 20: "allow
+   *  for additional capa's to be created from a single root cause" — several. */
+  drafts?: ActionDraft[]
   /** Already raised, and shown so nobody raises them again. Never sent back. */
   actions?: SavedAction[]
 }
@@ -62,17 +63,24 @@ export function causesPayload(causes: CauseDraft[]) {
       completed_by_department_id: c.completed_by_department_id || null,
       completed_by_location_id: c.completed_by_location_id || null,
       completed_on: c.completed_on || null,
-      action: c.action && actionIsComplete(c.action)
-        ? {
-            title: c.action.title.trim(),
-            description: c.action.description || null,
-            owner_id: c.action.ownerId,
-            due_date: c.action.dueDate,
-            priority: c.action.priority,
-            hierarchy_of_control: c.action.controlCode,
-          }
-        : null,
+      action: null,
+      actions: (c.drafts ?? []).filter(actionIsComplete).map((d) => ({
+        title: d.title.trim(),
+        description: d.description || null,
+        owner_id: d.ownerId,
+        due_date: d.dueDate,
+        priority: d.priority,
+        hierarchy_of_control: d.controlCode,
+      })),
     }))
+}
+
+/** ★ UAT 20 (hazards): "make adding one root cause and a related capa
+ *  manditory on the hazards registry form." A root cause picked, with a
+ *  corrective action filled in under it (or already raised). */
+export function hasRootCauseWithAction(causes: CauseDraft[]): boolean {
+  return causes.some((c) => c.cause_type === 'root' && c.label.trim()
+    && ((c.drafts ?? []).some(actionIsComplete) || (c.actions ?? []).length > 0))
 }
 
 /** ★ Call this the moment the save that carried the causes returns.
@@ -84,7 +92,7 @@ export function causesPayload(causes: CauseDraft[]) {
  * investigation page, and the hazard page needs exactly the same, which is why it
  * lives here. */
 export function spendActionDrafts(causes: CauseDraft[]): CauseDraft[] {
-  return causes.map((c) => (c.action ? { ...c, action: undefined } : c))
+  return causes.map((c) => (c.drafts ? { ...c, drafts: undefined } : c))
 }
 
 /** ★ What a save would lose. A half-filled action box, or one under a cause with
@@ -92,11 +100,10 @@ export function spendActionDrafts(causes: CauseDraft[]): CauseDraft[] {
  *  11, "adding corrective actions are not saved". The save is held until the
  *  box is finished or dismissed. A box nobody typed in loses nothing. */
 export function unfinishedAction(causes: CauseDraft[]): boolean {
-  return causes.some((c) => {
-    if (!c.action) return false
-    const typed = Boolean(c.action.title.trim() || c.action.description.trim() || c.action.ownerId)
-    return typed && (!actionIsComplete(c.action) || !c.label.trim())
-  })
+  return causes.some((c) => (c.drafts ?? []).some((d) => {
+    const typed = Boolean(d.title.trim() || d.description.trim() || d.ownerId)
+    return typed && (!actionIsComplete(d) || !c.label.trim())
+  }))
 }
 
 export function CausesEditor({
@@ -196,34 +203,41 @@ export function CausesEditor({
               being done about it' form look the same as the 'Raise a corrective
               action' form to ensure consistency." */}
           {type === 'root' && (
-            c.action ? (
-              <div className="mt-2 rounded-md border border-primary-200 bg-primary-50/40 p-3">
-                <p className="mb-2 flex items-center justify-between">
-                  <span className="text-sm font-bold text-neutral-900">Corrective action</span>
-                  <button type="button" onClick={() => update(i, { action: undefined })}
-                          className="text-xs font-normal text-neutral-500 hover:text-danger-600">
-                    Not now
-                  </button>
-                </p>
-                <ActionFields value={c.action}
-                              onChange={(next) => update(i, { action: next })} />
-                <p className={`mt-2 text-[11px] ${
-                  actionIsComplete(c.action) ? 'text-neutral-500' : 'text-warning-700'}`}>
-                  {actionIsComplete(c.action)
-                    ? `Raised when you save ${savedWith}.`
-                    : 'Needs what it is, who owns it and when it is due — an '
-                      + 'action nobody owns appears in nobody\'s list. Leave the '
-                      + 'whole box empty and nothing is raised.'}
-                </p>
-              </div>
-            ) : (
+            <>
+              {(c.drafts ?? []).map((d, k) => (
+                <div key={k} className="mt-2 rounded-md border border-primary-200 bg-primary-50/40 p-3">
+                  <p className="mb-2 flex items-center justify-between">
+                    <span className="text-sm font-bold text-neutral-900">
+                      Corrective action{(c.drafts ?? []).length > 1 ? ` ${k + 1}` : ''}
+                    </span>
+                    <button type="button"
+                            onClick={() => update(i, { drafts: (c.drafts ?? []).filter((_, j) => j !== k) })}
+                            className="text-xs font-normal text-neutral-500 hover:text-danger-600">
+                      Not now
+                    </button>
+                  </p>
+                  <ActionFields value={d}
+                                onChange={(next) => update(i, {
+                                  drafts: (c.drafts ?? []).map((x, j) => (j === k ? next : x)) })} />
+                  <p className={`mt-2 text-[11px] ${
+                    actionIsComplete(d) ? 'text-neutral-500' : 'text-warning-700'}`}>
+                    {actionIsComplete(d)
+                      ? `Raised when you save ${savedWith}.`
+                      : 'Needs what it is, who owns it and when it is due — an '
+                        + 'action nobody owns appears in nobody\'s list. Leave the '
+                        + 'whole box empty and nothing is raised.'}
+                  </p>
+                </div>
+              ))}
               <button type="button"
-                      onClick={() => update(i, { action: emptyActionDraft() })}
+                      onClick={() => update(i, { drafts: [...(c.drafts ?? []), emptyActionDraft()] })}
                       className="mt-2 flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-primary-700">
                 <Plus className="h-3.5 w-3.5" aria-hidden />
-                {c.actions?.length ? 'Raise another corrective action' : 'Raise a corrective action for this'}
+                {c.actions?.length || c.drafts?.length
+                  ? 'Raise another corrective action'
+                  : 'Raise a corrective action for this'}
               </button>
-            )
+            </>
           )}
         </div>
       ))}

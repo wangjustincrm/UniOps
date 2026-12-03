@@ -29,6 +29,7 @@ from app.services import tasks as task_service
 from app.services.day_range import plant_today
 from tests.conftest import authed_client, make_token, make_user
 from tests.test_jhsc_answer import _answer, _codes, _sent, asked, states  # noqa: F401
+from tests.conftest import hazard_on_file, post_hazard
 
 
 @pytest.fixture(autouse=True)
@@ -234,7 +235,7 @@ async def test_back_in_service_cancels_the_hse_owned_failed_check_actions(
 async def test_hse_ticks_the_review_with_none_asked_for(hse_manager, worker, db_session):
     who, hse = hse_manager
     _, w = worker
-    h = (await hse.post("/api/v1/hazards", json={"title": "Loose grating"})).json()
+    h = (await post_hazard(hse, {"title": "Loose grating"})).json()
     url = f"/api/v1/actions/reviews/ehs_haz/{h['id']}"
     before = (await hse.get(url)).json()
     assert before["asked"] is False and before["may_mark"] is True
@@ -259,8 +260,9 @@ async def test_hse_ticks_the_review_with_none_asked_for(hse_manager, worker, db_
 
 # ── Hazards: closed, read-only, reopened with a reason ───────────────────────
 
-async def _hazard_with_a_closed_action(hse, owner):
-    h = (await hse.post("/api/v1/hazards", json={"title": f"Pinch point {uuid.uuid4().hex[:4]}"})).json()
+async def _hazard_with_a_closed_action(hse, owner, db):
+    # ★ UAT 20: on file with no action of its own, so the one below is its only one.
+    h = await hazard_on_file(db, hse, {"title": f"Pinch point {uuid.uuid4().hex[:4]}"})
     act = (await hse.post("/api/v1/actions", json={
         "source_type": "hazard", "source_id": h["id"], "title": "Guard it",
         "owner_id": str(owner.id), "due_date": _due()})).json()
@@ -275,7 +277,7 @@ async def _hazard_with_a_closed_action(hse, owner):
 async def test_reviewed_with_every_action_done_closes_the_hazard(
         hse_manager, test_engine, db_session):
     who, hse = hse_manager
-    h = await _hazard_with_a_closed_action(hse, who)
+    h = await _hazard_with_a_closed_action(hse, who, db_session)
     db_session.expire_all()
     review = (await db_session.execute(select(Task).where(
         Task.type == task_service.TASK_REVIEW_CAPAS,
@@ -320,7 +322,7 @@ async def test_reviewed_with_every_action_done_closes_the_hazard(
 
 async def test_a_review_with_an_action_still_open_leaves_the_hazard_open(hse_manager):
     who, hse = hse_manager
-    h = (await hse.post("/api/v1/hazards", json={"title": "Wet floor by the dryer"})).json()
+    h = (await post_hazard(hse, {"title": "Wet floor by the dryer"})).json()
     await hse.post("/api/v1/actions", json={
         "source_type": "hazard", "source_id": h["id"], "title": "Fix the leak",
         "owner_id": str(who.id), "due_date": _due()})
@@ -352,7 +354,7 @@ async def _run(db, sched_id, template_id, *, status="pending", days_ago=0, submi
     return run
 
 
-async def test_pause_resume_and_edit_a_schedule(hse_manager, worker):
+async def test_pause_resume_and_edit_a_schedule(hse_manager, worker, db_session):
     _, hse = hse_manager
     _, w = worker
     t = await _checklist(hse)
@@ -364,10 +366,17 @@ async def test_pause_resume_and_edit_a_schedule(hse_manager, worker):
     resumed = await hse.post(f"{url}/active", json={"is_active": True})
     assert resumed.json()["is_active"] is True
 
+    # ★ UAT 20: an Area Supervisor round needs its plant area.
+    area = uuid.uuid4()
+    await db_session.execute(text(
+        "insert into locations (id, code, name, level, path, depth, is_active)"
+        " values (:id, :code, 'Walk area', 'area', :path, 0, true)"),
+        {"id": area, "code": f"L-{str(area)[:8]}", "path": f"Walk {str(area)[:6]}"})
+    await db_session.flush()
     edited = await hse.patch(url, json={
         "template_id": t["id"], "name": "Monthly walkabout", "frequency": "quarterly",
         "next_due_on": _due(30), "assigned_role": "area_supervisor", "lead_days": 3,
-        "is_active": True})
+        "location_ids": [str(area)], "is_active": True})
     assert edited.status_code == 200, edited.text
     got = edited.json()
     assert (got["name"], got["frequency"], got["assigned_role"], got["lead_days"]) == (
@@ -532,7 +541,7 @@ async def test_an_action_on_an_incident_carries_its_category_and_others_do_not(
     on_incident = (await hse.post("/api/v1/actions", json={
         "source_type": "incident", "source_id": iid, "title": "Mop the floor",
         "owner_id": str(owner.id), "due_date": _due()})).json()
-    h = (await hse.post("/api/v1/hazards", json={"title": "Spill kit missing"})).json()
+    h = (await post_hazard(hse, {"title": "Spill kit missing"})).json()
     on_hazard = (await hse.post("/api/v1/actions", json={
         "source_type": "hazard", "source_id": h["id"], "title": "Buy a spill kit",
         "owner_id": str(owner.id), "due_date": _due()})).json()
