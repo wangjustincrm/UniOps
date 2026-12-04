@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
 import { AiBadge } from '@/components/ui/AiBadge'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
+import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
 import { computeSla, type InvoiceStatus } from '@/stores/invoice.store'
 import { useInvoices, useInvoiceStatusCounts, useCreateInvoice, useMatchInvoice, useDeleteInvoice, useMarkInvoiceDirect } from '@/hooks/useInvoices'
@@ -1146,6 +1147,17 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   setAiFields((prev) => { const n = new Set(prev); n.delete('invoiceDate'); return n })
                 }}
                 />
+              {/* ISS-0260: a read date that could be day- or month-first, or that
+                  makes this new invoice already overdue, is pointed out. */}
+              {aiFields.has('invoiceDate') && invoiceDateWarnings(
+                invoiceDate,
+                docType === 'invoice'
+                  ? dueDate || (invoiceDate ? new Date(new Date(invoiceDate).getTime() + 30 * 86400000).toISOString().slice(0, 10) : '')
+                  : '',
+                todayISO(),
+              ).map((w) => (
+                <p key={w} className="text-2xs text-warning-fg flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-px" />{w}</p>
+              ))}
             </div>
             {docType === 'invoice' && (
               <div className="flex flex-col gap-1">

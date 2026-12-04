@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Loader2, Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { cn, formatAmount, formatBytes } from '@/lib/utils'
+import { cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
+import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { useCreateFreightInvoice, useUploadFreightAttachment } from '@/hooks/useFreight'
 import {
   freightService, readFreightInvoice,
@@ -66,6 +67,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   const [invoiceDate, setInvoiceDate] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [dueTouched, setDueTouched] = useState(false)
+  // ISS-0260: the read date is checked until the user sets it themselves.
+  const [invDateFromAi, setInvDateFromAi] = useState(false)
   const [currency, setCurrency] = useState('CAD')
   const [amount, setAmount] = useState('')
   const [tax, setTax] = useState('0')
@@ -102,6 +105,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
     setInvoiceNo(r.invoice_number ?? '')
     const inv = isDateOnly(r.invoice_date) ? r.invoice_date : ''
     setInvoiceDate(inv)
+    setInvDateFromAi(Boolean(inv))
     setDueDate(isDateOnly(r.due_date) ? r.due_date : (inv ? addDaysISO(inv, 30) : ''))
     setDueTouched(isDateOnly(r.due_date))
     setCurrency(r.currency || 'CAD')
@@ -157,6 +161,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
 
   const changeInvoiceDate = (v: string) => {
     setInvoiceDate(v)
+    setInvDateFromAi(false)
     if (!dueTouched && isDateOnly(v)) setDueDate(addDaysISO(v, 30))
   }
 
@@ -299,6 +304,9 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Invoice date *</label>
             <Input type="date" value={invoiceDate} onChange={(e: ChangeEvent<HTMLInputElement>) => changeInvoiceDate(e.target.value)} />
+            {invDateFromAi && invoiceDateWarnings(invoiceDate, dueDate, todayISO()).map((w) => (
+              <p key={w} className="text-2xs text-warning-fg flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-px" />{w}</p>
+            ))}
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Due date *</label>
