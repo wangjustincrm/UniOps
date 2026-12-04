@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { unitsText } from './itemsApi'
-import { BARCODE_MESSAGE, EA_MESSAGE, EXCEL_MESSAGE, UNITS_HINT, itemCreateSchema, itemEmptyValues, parseUnits } from './itemSchema'
+import { BARCODE_MESSAGE, EA_MESSAGE, EXCEL_MESSAGE, UNITS_HINT, WEIGHT_REQUIRED, itemCreateSchema, itemEmptyValues, itemUpdateSchema, parseUnits } from './itemSchema'
 
-const valid = { ...itemEmptyValues, item_code: 'CF0092', units: 'EA=1; CASE=6', upc: '062639300012', gtin: '10062639300019' }
+const valid = { ...itemEmptyValues, item_code: 'CF0092', units: 'EA=1; CASE=6', upc: '062639300012', gtin: '10062639300019', gross_weight_lb_per_ea: 2.2 }
 const issues = (r: { error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
   Object.fromEntries((r.error?.issues ?? []).map((i) => [i.path.join('.'), i.message]))
 
@@ -29,5 +29,16 @@ describe('item form', () => {
   it('codes and barcodes refuse what Excel does to them', () => {
     expect(issues(itemCreateSchema.safeParse({ ...valid, item_code: '1.22E+11', upc: '62639300012', gtin: '1.00626E+13' }))).toEqual({
       item_code: EXCEL_MESSAGE, upc: BARCODE_MESSAGE, gtin: BARCODE_MESSAGE })
+  })
+  it('an active item held in the warehouse needs its gross weight; one not held, or inactive, does not', () => {
+    const edit: Record<string, unknown> = { ...valid }
+    delete edit.item_code
+    for (const schema of [itemCreateSchema, itemUpdateSchema]) {
+      const v = schema === itemCreateSchema ? valid : edit
+      expect(issues(schema.safeParse({ ...v, gross_weight_lb_per_ea: null }))).toEqual({ gross_weight_lb_per_ea: WEIGHT_REQUIRED })
+      expect(schema.safeParse({ ...v, gross_weight_lb_per_ea: 0.01 }).success).toBe(true)
+      expect(schema.safeParse({ ...v, gross_weight_lb_per_ea: null, warehouse_held: false }).success).toBe(true)
+      expect(schema.safeParse({ ...v, gross_weight_lb_per_ea: null, active: false }).success).toBe(true)
+    }
   })
 })

@@ -222,7 +222,8 @@ async def test_an_item_s_units_and_its_lock(env):  # noqa: F811
 
     async def edit():
         async with env.factory(OP) as u:
-            await ItemService(u).update(item, ItemUpdate(units=[{"unit": "EA", "factor_ea": "1"}, {"unit": "CASE", "factor_ea": "7"}]), seen)
+            await ItemService(u).update(item, ItemUpdate(units=[{"unit": "EA", "factor_ea": "1"}, {"unit": "CASE", "factor_ea": "7"}],
+                                                                     gross_weight_lb_per_ea="2.2"), seen)  # a held item is saved with its weight
             await u.commit()
     await meets(env.factory, Item, item, ItemUnit, parts, edit)
     assert await version(env.q, "sales_items", item) == seen + 1

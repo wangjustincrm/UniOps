@@ -86,6 +86,25 @@ async def test_units_are_replaced_as_a_set_and_never_deleted(http, db_engine):
                                                     ("2PACK", "2.0000", False)]  # deactivated, kept
 
 
+async def test_an_active_warehouse_held_item_needs_its_gross_weight(http, db_engine):
+    # The user, 2026-12-04 (transfer 00110 failed later on CRMMARK004): refused at the Item Master instead.
+    r = await http.post(ITEMS, json=item(gross_weight_lb_per_ea=None), headers=OP)
+    assert r.status_code == 422 and errors(r) == {"gross_weight_lb_per_ea": "item.weight_required"}, r.text
+    for code, over in (("NOTHELD", {"warehouse_held": False}), ("INACTIVE", {"active": False})):  # never in a 940 / 943
+        r = await http.post(ITEMS, json=item(code, gross_weight_lb_per_ea=None, **over), headers=OP)
+        assert r.status_code == 201, r.text
+    it = (await http.post(ITEMS, json=item(), headers=OP)).json()
+    r = await http.put(f"{ITEMS}/{it['id']}?version=1", json={"gross_weight_lb_per_ea": None}, headers=OP)
+    assert r.json()["error"]["code"] == "item.weight_required", r.text
+    # An item saved before the rule (CRMMARK001, CHEP on dev2): editing it asks for the weight; deactivating it does not.
+    async with db_engine.begin() as c:
+        await c.execute(sa.text("UPDATE sales_items SET gross_weight_lb_per_ea = NULL WHERE id = :i"), {"i": it["id"]})
+    r = await http.put(f"{ITEMS}/{it['id']}?version=1", json={"description": "x"}, headers=OP)
+    assert r.json()["error"]["code"] == "item.weight_required", r.text
+    r = await http.put(f"{ITEMS}/{it['id']}?version=1", json={"active": False}, headers=OP)
+    assert r.status_code == 200, r.text
+
+
 async def test_codes_and_barcodes_refuse_what_excel_does_to_them(http):
     r = await http.post(ITEMS, json=item("1.22E+11"), headers=OP)
     assert errors(r) == {"item_code": EXCEL_MESSAGE}

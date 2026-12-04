@@ -36,6 +36,17 @@ def _unit_set(units: list[dict[str, Any]]) -> set[tuple[str, Decimal, str | None
             for u in units}
 
 
+WEIGHT_REQUIRED = "Required for an active item held in the warehouse: the 940 and 943 carry it."
+
+
+def _require_weight(warehouse_held: bool, active: bool, weight: Decimal | None) -> None:
+    """The user, 2026-12-04: a warehouse-held item has a gross weight. The 940 and 943 refuse a line without one
+    (domain/edi), so without this the Item Master took the item and the order or transfer failed later
+    (transfer 00110, CRMMARK004). An inactive item never ships, so deactivating one is not refused."""
+    if warehouse_held and active and weight is None:
+        raise InvalidInput("item.weight_required", WEIGHT_REQUIRED, {"field": "gross_weight_lb_per_ea"})
+
+
 async def _require(session, model, column, value, field: str, what: str) -> None:
     if value is None:
         return
@@ -92,6 +103,7 @@ class ItemService(CrudService[Item, ItemRead, ItemCreate, ItemUpdate]):
 
     async def validate_create(self, data: ItemCreate) -> None:
         check_units(data.model_dump()["units"])
+        _require_weight(data.warehouse_held, data.active, data.gross_weight_lb_per_ea)
         with integrity(self.uow.session, "an item code is taken whoever may see the item that has it"):
             taken = (await self.uow.session.execute(select(Item.item_code).where(Item.item_code == data.item_code))).scalar_one_or_none()
         if taken is not None:
@@ -100,6 +112,9 @@ class ItemService(CrudService[Item, ItemRead, ItemCreate, ItemUpdate]):
     async def before_update(self, entity: Item, changes: dict[str, Any]) -> None:
         if "units" in changes:
             check_units(changes["units"])
+        _require_weight(changes.get("warehouse_held", entity.warehouse_held), changes.get("active", entity.active),
+                        changes["gross_weight_lb_per_ea"] if "gross_weight_lb_per_ea" in changes
+                        else entity.gross_weight_lb_per_ea)
 
     def build(self, values: dict[str, Any]) -> Item:
         units = values.pop("units")

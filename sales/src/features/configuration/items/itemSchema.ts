@@ -77,8 +77,16 @@ const fields = {
   units: unitsField,
   active: z.boolean(),
 }
-export const itemCreateSchema = z.object({ item_code: code, ...fields })
-export const itemUpdateSchema = z.object(fields)
+// The user, 2026-12-04: an active item held in the warehouse has a gross weight — the 940 and 943 carry it, and
+// without one the order or transfer failed later instead of here (sales-api services/inventory/items.py).
+export const WEIGHT_REQUIRED = 'Required for an active item held in the warehouse: the 940 and 943 carry it.'
+function weightRequired(v: { warehouse_held: boolean, active: boolean, gross_weight_lb_per_ea?: number | null }, ctx: z.RefinementCtx) {
+  if (v.warehouse_held && v.active && (v.gross_weight_lb_per_ea === null || v.gross_weight_lb_per_ea === undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['gross_weight_lb_per_ea'], message: WEIGHT_REQUIRED })
+  }
+}
+export const itemCreateSchema = z.object({ item_code: code, ...fields }).superRefine(weightRequired)
+export const itemUpdateSchema = z.object(fields).superRefine(weightRequired)
 
 export const itemFields: FieldSpec[] = [
   { name: 'item_code', label: 'Item code', required: true, hint: 'Cannot be changed after the item is created.' },
@@ -86,7 +94,8 @@ export const itemFields: FieldSpec[] = [
   { name: 'sku', label: 'SKU', hint: 'Shopify lines match the item by SKU, then by the Shopify barcode as GTIN, then as UPC — never by item code.' },
   { name: 'upc', label: 'UPC' },
   { name: 'gtin', label: 'GTIN' },
-  { name: 'gross_weight_lb_per_ea', label: 'Gross weight per EA (lb)', type: 'number' },
+  { name: 'gross_weight_lb_per_ea', label: 'Gross weight per EA (lb)', type: 'number',
+    hint: 'Required when the item is active and held in the warehouse.' },
   { name: 'warehouse_held', label: 'Held in the warehouse', type: 'checkbox' },
   { name: 'units', label: 'Units', required: true,
     hint: 'UNIT=EA per unit, separated by ; — EA=1 is required (e.g. EA=1; CASE=6; 2PACK=2). After a unit, the Shopify variant titles that mean it may follow in brackets: 2PACK=2 [2-Can, 2-Pack]. A Shopify title naming no unit is EA, unless it looks like a pack ("Box of 12"): then the order waits in Review. A unit removed here is deactivated, never deleted.' },

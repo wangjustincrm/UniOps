@@ -51,20 +51,20 @@ async def transfer(h):
 
 
 async def units(h):
-    i = await h.made("/config/items", {"item_code": "CFZ1", "warehouse_held": True, "units": [{"unit": "EA", "factor_ea": "1"}]})
+    i = await h.made("/config/items", {"item_code": "CFZ1", "warehouse_held": True, "gross_weight_lb_per_ea": "2.2", "units": [{"unit": "EA", "factor_ea": "1"}]})
     body = lambda n: {"units": [{"unit": "EA", "factor_ea": "1"}, {"unit": "CASE", "factor_ea": str(n)}]}  # noqa: E731
     return f"/config/items/{i['id']}", f"/config/items/{i['id']}", body, lambda d: next(int(float(u["factor_ea"])) for u in d["units"] if u["unit"] == "CASE")
 
 
 async def unit_titles(h):
-    i = await h.made("/config/items", {"item_code": "CFZ2", "warehouse_held": True, "units": [{"unit": "EA", "factor_ea": "1"}]})
+    i = await h.made("/config/items", {"item_code": "CFZ2", "warehouse_held": True, "gross_weight_lb_per_ea": "2.2", "units": [{"unit": "EA", "factor_ea": "1"}]})
     body = lambda n: {"units": [{"unit": "EA", "factor_ea": "1", "shopify_titles": [f"T{n}"]}]}  # noqa: E731
     return f"/config/items/{i['id']}", f"/config/items/{i['id']}", body, lambda d: int(d["units"][0]["shopify_titles"][0][1:])
 
 
 async def unit_taken_off(h):
     start = [{"unit": "EA", "factor_ea": "1"}, {"unit": "CASE", "factor_ea": "6"}]
-    i = await h.made("/config/items", {"item_code": "CFZ3", "warehouse_held": True, "units": start})
+    i = await h.made("/config/items", {"item_code": "CFZ3", "warehouse_held": True, "gross_weight_lb_per_ea": "2.2", "units": start})
     body = lambda n: {"units": [start[0], *([start[1]] if n != 3 else []), *([{"unit": "2PACK", "factor_ea": str(n)}] if n != 3 else [])]}  # noqa: E731
     return f"/config/items/{i['id']}", f"/config/items/{i['id']}", body, lambda d: next((int(float(u["factor_ea"])) for u in d["units"] if u["unit"] == "2PACK"), 3)
 
