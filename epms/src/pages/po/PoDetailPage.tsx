@@ -18,7 +18,7 @@ import { generatePoHtml } from '@/lib/po-document'
 import { buildEmailVars, renderTemplate } from '@/lib/email-template'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, usePoWorkflowSteps, useRegeneratePoPdf } from '@/hooks/usePos'
+import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, usePoWorkflowSteps, useRegeneratePoPdf, usePoSignoff } from '@/hooks/usePos'
 import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { useGrs } from '@/hooks/useGrs'
 
@@ -37,7 +37,7 @@ import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
 import { canWithdrawDocument } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
-import { poCreatorLabel } from '@/lib/poTimeline'
+import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
 import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
@@ -477,6 +477,9 @@ export default function PoDetailPage() {
   const { data: po, isLoading } = usePo(id ?? '')
   useDocTabTitle(po?.number)
   const { data: events } = usePoEvents(id ?? '')
+  // ISS-0235: an NC-mirrored PO is signed off, not approved; its timeline and
+  // History show the sign-off (same query as the Sign-off panel, so one fetch).
+  const { data: signoff } = usePoSignoff(id ?? '', po?.source === 'nc')
   const { data: poAttachments = [] } = usePoAttachments(id ?? '')
   const uploadAttachment = useUploadPoAttachment(id ?? '')
   const deleteAttachment = useDeletePoAttachment(id ?? '')
@@ -630,8 +633,14 @@ export default function PoDetailPage() {
     )
   }
 
-  const approvalSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step,
+  const poSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step,
     { name: po.created_by_name, fromNc: po.source === 'nc' })
+  const approvalSteps = po.source === 'nc' && signoff ? signoffTimelineSteps(signoff, poSteps[0]) : poSteps
+  // History: the PO's own events and, on an NC PO, its sign-off actions, by time.
+  const historyRows = [
+    ...(events ?? []).map((e) => ({ id: e.id, at: e.created_at, ...historyLine(e, workflowSteps) })),
+    ...(po.source === 'nc' && signoff ? signoffHistoryRows(signoff.thread) : []),
+  ].sort((a, b) => a.at.localeCompare(b.at))
   // Mirrors the PDF: the Sample column only appears when some line carries one,
   // so POs without samples keep their existing layout.
   const showSample = po.line_items.some((li) => li.sample)
@@ -1068,13 +1077,12 @@ export default function PoDetailPage() {
           {activeTab === 'History' && (
             <div className="rounded-xl bg-surface shadow-sm p-6">
               <h2 className="text-sm font-semibold text-fg-muted mb-4">Audit History</h2>
-              {events && events.length > 0 ? (
+              {historyRows.length > 0 ? (
                 <ul className="flex flex-col gap-3">
-                  {events.map((e) => {
-                    const line = historyLine(e, workflowSteps)
+                  {historyRows.map((line) => {
                     return (
-                      <li key={e.id} className="flex gap-3 text-sm">
-                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(e.created_at)}</span>
+                      <li key={line.id} className="flex gap-3 text-sm">
+                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(line.at)}</span>
                         <div>
                           <span className="font-medium text-fg capitalize">{line.action}</span>
                           <span className="text-fg-muted ml-1">{line.role}</span>
@@ -1095,7 +1103,7 @@ export default function PoDetailPage() {
         {/* Right: approval timeline */}
         <div className="lg:col-span-4">
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
-            <h2 className="text-sm font-semibold text-fg-muted mb-4">Approval Timeline</h2>
+            <h2 className="text-sm font-semibold text-fg-muted mb-4">{po.source === 'nc' ? 'Sign-off Timeline' : 'Approval Timeline'}</h2>
             <ApprovalTimeline
               steps={approvalSteps}
               // See PrDetailPage: a draft's step 0 also renders as "current".

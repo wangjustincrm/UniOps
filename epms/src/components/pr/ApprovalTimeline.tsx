@@ -11,6 +11,7 @@ const CHANNEL_TONE: Record<string, BadgeTone> = {
 
 const ACTION_TONE: Record<string, BadgeTone> = {
   Approved: 'success',
+  Signed: 'success',   // PO sign-off (ISS-0235)
   Returned: 'warning',
   Rejected: 'danger',
 }
