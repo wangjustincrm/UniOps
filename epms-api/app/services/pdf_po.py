@@ -1,6 +1,7 @@
 """PDF generator for Purchase Orders using ReportLab."""
 import base64
 import logging
+from datetime import datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -71,6 +72,7 @@ def generate_po_pdf(
     signatory_name: str | None = None,
     signatures: list[dict] | None = None,
     default_delivery_address: str | None = None,
+    po_date: datetime | None = None,
 ) -> bytes:
     """Render an approved PurchaseOrder to PDF applying Admin Panel → PDF Templates settings.
 
@@ -78,6 +80,10 @@ def generate_po_pdf(
     Config). PO-IMP-002: an NC PO's Delivery Address defaults to it until the
     buyer edits it, so the PDF prints it when the PO has none — the same as PO
     Detail and Edit Details show (ISS-0183). Nothing is written to the PO.
+
+    `po_date` is the PO's own date (see po_pdf_date). It is passed in because
+    this runs in an executor with no DB session; without it the PO's creation
+    date is printed. Never the generation date (ISS-0236).
     """
     tmpl = get_tmpl(pdf_templates, "po")
     buf = BytesIO()
@@ -111,7 +117,10 @@ def generate_po_pdf(
     story += [header, HRFlowable(width=W, color=_PRIMARY, thickness=1.5), Spacer(1, 4 * mm)]
 
     # ── Meta grid ─────────────────────────────────────────────────────────────
-    now_str = fmt_date(plant_now())   # the plant's date (UI-DATE-002)
+    # ISS-0236 (Cassie, 2026-12-04): PO Date is the PO's own date, so it no
+    # longer moves to the day the PDF is (re)generated. The generation time is
+    # printed only in the footer.
+    po_date_str = fmt_date(po_date or po.created_at or plant_now())   # plant date (UI-DATE-002)
 
     def _cell(label: str, value: str):
         return [Paragraph(label, lbl_style), Paragraph(esc(value) or "—", val_style)]
@@ -137,7 +146,7 @@ def generate_po_pdf(
 
     meta = Table(
         [
-            [_cell("Vendor",    po.vendor_name or "—"), _cell("PO Date",   now_str)],
+            [_cell("Vendor",    po.vendor_name or "—"), _cell("PO Date",   po_date_str)],
             [_cell("PO Number", po.number      or "—"), _cell("Delivery",  delivery_str)],
             [_cell("Delivery Address", delivery_address), _cell("Currency", po.currency or "CAD")],
         ],
@@ -408,3 +417,25 @@ def generate_po_pdf(
 
     doc.build(story)
     return buf.getvalue()
+
+
+async def po_pdf_date(db, po: PurchaseOrder) -> datetime | None:
+    """The date printed as "PO Date" (ISS-0236, Cassie 2026-12-04).
+
+    A PO raised in EPMS: the day it was approved, i.e. its last `approve`
+    approval event. An NC-mirrored PO: None, so the PDF prints its creation
+    time, which the NC sync takes from NC's own record (`creationtime`). Any
+    other PO with no approval yet: None as well (creation date). The value does
+    not depend on when the PDF is generated, so a regenerated PDF keeps it.
+    """
+    if po.source == "nc":
+        return None
+    from sqlalchemy import func, select
+    from app.models.approval import ApprovalEvent
+    return (await db.execute(
+        select(func.max(ApprovalEvent.created_at)).where(
+            ApprovalEvent.document_type == "po",
+            ApprovalEvent.document_id == po.id,
+            ApprovalEvent.action == "approve",
+        )
+    )).scalar_one_or_none()

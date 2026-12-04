@@ -313,7 +313,7 @@ async def _generate_po_pdf_background(
     """
     import asyncio
     import logging
-    from app.services.pdf_po import generate_po_pdf
+    from app.services.pdf_po import generate_po_pdf, po_pdf_date
     from app.models.po import PurchaseOrder
     from app.models.po_attachment import PoAttachment
     from app.models.config import CompanyConfig
@@ -365,6 +365,9 @@ async def _generate_po_pdf_background(
                 for sig in sorted(po_row.signoff_signatures, key=lambda s: s.step_idx)
             ]
 
+            # ISS-0236: the PO's own date, resolved here for the same reason.
+            po_date = await po_pdf_date(fresh_db, po_row)
+
             loop = asyncio.get_event_loop()
             pdf_bytes = await loop.run_in_executor(
                 None, generate_po_pdf, po_row, company_name,
@@ -373,6 +376,7 @@ async def _generate_po_pdf_background(
                 signatory_name,
                 signatures,
                 cfg.delivery_address if cfg else None,
+                po_date,
             )
             storage_key = await upload_to_file_server(
                 pdf_bytes, f"{po_number}.pdf", "application/pdf", "po", po_id, token,

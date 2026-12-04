@@ -15,7 +15,7 @@ from app.models.config import CompanyConfig
 from app.models.po_attachment import PoAttachment
 from app.models.user import User
 from app.services.attachment_helper import delete_from_file_server, proxy_download, upload_to_file_server
-from app.services.pdf_po import generate_po_pdf
+from app.services.pdf_po import generate_po_pdf, po_pdf_date
 
 router = APIRouter(prefix="/po/{po_id}/attachments", tags=["po-attachments"])
 
@@ -154,6 +154,9 @@ async def regenerate_pdf(
         for sig in sorted(po.signoff_signatures, key=lambda s: s.step_idx)
     ]
 
+    # ISS-0236: Regenerate keeps the PO's own date, not today's.
+    po_date = await po_pdf_date(db, po)
+
     filename = f"{po.number}.pdf"
     loop = asyncio.get_event_loop()
     pdf_bytes = await loop.run_in_executor(
@@ -163,6 +166,7 @@ async def regenerate_pdf(
         signatory_name,
         signatures,
         cfg.delivery_address if cfg else None,
+        po_date,
     )
 
     existing = (await db.execute(
