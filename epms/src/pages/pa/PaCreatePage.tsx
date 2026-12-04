@@ -2,15 +2,17 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
-import { Checkbox, ChoiceCard, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
+import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
-import { cn, formatAmount, formatDate, formatQty } from '@/lib/utils'
+import { cn, formatAmount, formatBytes, formatDate, formatQty } from '@/lib/utils'
 import { useCreatePa, usePas, usePasForPos, usePa } from '@/hooks/usePas'
 import { paService } from '@/services/pa'
+import { paAttachmentService } from '@/services/paAttachments'
+import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { usePos } from '@/hooks/usePos'
 import { useAuthStore } from '@/stores/auth.store'
 import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
@@ -231,6 +233,11 @@ function PoPaCreate() {
   // Typed by the user — the default below then stops following the final value.
   const [appliedEdited, setAppliedEdited] = useState(false)
   const [notes, setNotes]               = useState('')
+  // ISS-0231 (PRD §3.15.2): files picked before the PA exists, uploaded once it
+  // has an id; and whether the click was Save as Draft or Submit.
+  const [attachments, setAttachments]   = useState<File[]>([])
+  const [attachmentError, setAttachmentError] = useState<string | null>(null)
+  const saveModeRef = useRef<'submit' | 'draft'>('submit')
   const [submitted, setSubmitted]       = useState(false)
   const [receiptOverride, setReceiptOverride]             = useState(false)
   const [receiptOverrideReason, setReceiptOverrideReason] = useState('')
@@ -830,9 +837,21 @@ function PoPaCreate() {
   // that may fail, and when it does the operator lands on the PA that exists —
   // which carries its own Submit action — with the reason stated.
   const finishCreate = async (newPa: { id: string; status: string }) => {
+    // ISS-0231: the picked files go up first, so approvers see them from the
+    // start. A file that fails leaves the PA a draft (not submitted) and says
+    // which, so it can be attached on the PA before submitting.
+    const failedUploads: string[] = []
+    for (const file of attachments) {
+      try {
+        await paAttachmentService.upload(newPa.id, file)
+      } catch {
+        failedUploads.push(file.name)
+      }
+    }
+    const asDraft = saveModeRef.current === 'draft'
     let submitError: string | null = null
     try {
-      if (newPa.status === 'draft') {
+      if (newPa.status === 'draft' && !asDraft && failedUploads.length === 0) {
         await paService.action(newPa.id, { action: 'submit' })
       }
     } catch (err) {
@@ -840,6 +859,21 @@ function PoPaCreate() {
     }
     await queryClient.invalidateQueries({ queryKey: ['pas'] })
     if (isAgreementMode) await queryClient.invalidateQueries({ queryKey: ['agreements'] })
+    if (failedUploads.length > 0) {
+      rememberSubmitFailure(
+        newPa.id,
+        `Payment application saved as a draft, but ${failedUploads.length === 1 ? 'this file' : 'these files'} ` +
+        `could not be uploaded: ${failedUploads.join(', ')}. Attach ${failedUploads.length === 1 ? 'it' : 'them'} ` +
+        `under Edit${asDraft ? '' : ', then Submit'}.`,
+      )
+      replaceTab(`/pa/${newPa.id}`)
+      return
+    }
+    // Save as Draft (PRD §3.15.2 "Save Draft"): the draft's own page.
+    if (asDraft) {
+      replaceTab(`/pa/${newPa.id}`)
+      return
+    }
     if (submitError) {
       // Said on the draft's page, not in a browser pop-up (ISS-0188).
       rememberSubmitFailure(
@@ -1811,6 +1845,48 @@ function PoPaCreate() {
             </div>
           )}
 
+          {/* Attachments (PRD §3.15.2, ISS-0231): staged here, uploaded once the
+              PA is saved — the same files the edit page lists. */}
+          {contextSelected && (
+            <Card className="p-5 flex flex-col gap-2">
+              <p className="text-sm font-semibold text-fg">Attachments</p>
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line-strong bg-surface-subtle py-5 text-center transition-colors hover:border-primary-400 hover:bg-primary-50">
+                <Upload className="h-5 w-5 text-fg-muted" />
+                <span className="text-sm text-fg-muted">Drag &amp; drop or click to upload</span>
+                <span className="text-xs text-fg-muted">{ATTACHMENT_RULE.hint}</span>
+                <FileInput
+                  multiple
+                  accept={ATTACHMENT_RULE.accept}
+                  className="hidden"
+                  onChange={(e) => {
+                    const { ok, problems } = partitionUploads(Array.from(e.target.files ?? []), ATTACHMENT_RULE)
+                    e.target.value = ''
+                    setAttachmentError(problems.length ? problems.join(' ') : null)
+                    setAttachments((prev) => [...prev, ...ok])
+                  }}
+                />
+              </label>
+              {attachmentError && <p role="alert" className="text-xs text-danger-fg">{attachmentError}</p>}
+              {attachments.length > 0 && (
+                <ul className="flex flex-col gap-1.5">
+                  {attachments.map((f, i) => (
+                    <Card inset as="li" className="flex items-center justify-between px-3 py-2 text-sm" key={`${f.name}-${i}`}>
+                      <span className="flex items-center gap-2 text-fg-secondary">
+                        <Upload className="h-3.5 w-3.5 text-fg-muted" />
+                        {f.name}
+                        <span className="text-fg-muted">({formatBytes(f.size)})</span>
+                      </span>
+                      <Button variant="danger-ghost" size="icon-xs" aria-label={`Remove ${f.name}`} type="button"
+                        onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}>
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </Card>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+
           {/* Errors — the form's own checks, then the server's refusal of the
               last Submit (shown here, not as a browser pop-up — ISS-0188) */}
           {shownErrors.length > 0 && (
@@ -1826,8 +1902,18 @@ function PoPaCreate() {
           {/* Actions */}
           <div data-assistant-clear className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => replaceTab('/pa')}>Cancel</Button>
+            {/* PRD §3.15.2 "Save Draft" (ISS-0231): same checks, not submitted. */}
+            {!isReconcileOnly && (
+              <Button
+                variant="secondary"
+                onClick={() => { saveModeRef.current = 'draft'; void handleSubmit() }}
+                disabled={!contextSelected || receiptOverrideMissing || createPa.isPending}
+              >
+                Save as Draft
+              </Button>
+            )}
             <Button
-              onClick={handleSubmit}
+              onClick={() => { saveModeRef.current = 'submit'; void handleSubmit() }}
               disabled={!contextSelected || receiptOverrideMissing || createPa.isPending}
               className="gap-2"
             >
