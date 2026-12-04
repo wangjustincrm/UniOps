@@ -146,7 +146,13 @@ describe('Table', () => {
       expect(wide.container.querySelector('table')!.getAttribute('data-overflowing')).toBe('true')
       const th = wide.container.querySelectorAll('th')[1]
       expect(th.className).toContain('[[data-overflowing]_&]:shadow-')   // rule only under data-overflowing
-      expect(th.className).not.toMatch(/(^| )shadow-/)
+      // the side rule (inset_1px_0) never shows unconditionally; the header's
+      // own bottom line does (ISS-0324 point 2)
+      expect(th.className).not.toMatch(/(^| )shadow-\[inset_1px_0/)
+      expect(th.className).toMatch(/(^| )shadow-\[inset_0_-1px_0_var\(--color-line\)\]/)
+      const td = wide.container.querySelectorAll('td')[1]
+      expect(td.className).toContain('[[data-overflowing]_&]:shadow-')
+      expect(td.className).not.toMatch(/(^| )shadow-/)
       wide.unmount()
       sizes.scroll = 800
       const fits = render(ui)

@@ -185,7 +185,12 @@ export function thClass(density: Density = 'normal', align?: Align, fit = false)
  *  wide for its box (data-overflowing). The body cell follows the row's hover
  *  and selected colours. */
 const PIN_RULE = '[[data-overflowing]_&]:shadow-[inset_1px_0_0_var(--color-line)]'
-const PIN_END_HEAD = cn('sticky right-0 z-[2] bg-surface-subtle', PIN_RULE)
+// The pinned header cell paints its own bottom line: its background would
+// otherwise cover the THead inset line (ISS-0324 point 2).
+const PIN_END_HEAD = cn(
+  'sticky right-0 z-[2] bg-surface-subtle shadow-[inset_0_-1px_0_var(--color-line)]',
+  '[[data-overflowing]_&]:shadow-[inset_1px_0_0_var(--color-line),inset_0_-1px_0_var(--color-line)]',
+)
 const PIN_END_CELL = cn(
   'sticky right-0 z-[1] bg-surface',
   PIN_RULE,

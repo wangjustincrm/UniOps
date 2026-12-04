@@ -32,6 +32,10 @@ function isDateCell(v: unknown): boolean {
   const s = String(v ?? '')
   return ISO_DATE.test(s) || ISO_TS.test(s)
 }
+// One word of at most 32 characters, e.g. "PO-2026-000123", "CRM-01".
+function isShortToken(s: string): boolean {
+  return s.length > 0 && s.length <= 32 && !/\s/.test(s)
+}
 function cellText(column: string, v: unknown, row: Record<string, unknown>, entity: string): string {
   if (MONEY_COLUMNS.has(column) && v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) {
     return formatMoney(v as number | string, typeof row.currency === 'string' ? row.currency : null)
@@ -178,8 +182,9 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
                   {cols.map((c) => {
                     // Dates (ISS-0306 point 7) and amounts stay on one line on every row;
                     // other text wraps to at most two lines, full text on hover (ISS-0322).
+                    // Short single-word values (document numbers, codes) never wrap either (ISS-0324 point 5).
                     const text = cellText(c, row[c], row, `${schema.system}:${schema.key}`)
-                    return isDateCell(row[c]) || MONEY_COLUMNS.has(c)
+                    return isDateCell(row[c]) || MONEY_COLUMNS.has(c) || isShortToken(text)
                       ? <Td key={c} className="whitespace-nowrap text-fg">{text}</Td>
                       : <Td key={c} className="text-fg"><ClampText>{text}</ClampText></Td>
                   })}

@@ -293,7 +293,7 @@ export function WeekExceptionsSection({
                   className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
                 <SortTh label="Reason" sortKey="reason" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
-                {canWrite && <Th align="right" pin="end" className="border-b border-line ">Actions</Th>}
+                {canWrite && <Th align="right" pin="end" className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary">Actions</Th>}
               </Tr>
             </THead>
             <TBody>

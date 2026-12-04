@@ -224,7 +224,7 @@ function RulesTable({
             <SortTh label="Unit" sortKey="uom" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={RULE_TH} />
-            {canWrite && <Th align="right" pin="end" className="border-b border-line ">Actions</Th>}
+            {canWrite && <Th align="right" pin="end" className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary">Actions</Th>}
           </Tr>
         </THead>
         <TBody>

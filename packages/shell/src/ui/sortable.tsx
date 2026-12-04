@@ -149,13 +149,15 @@ export function SortTh<K extends string>({
       <button type="button" onClick={() => onSort(sortKey)}
               title={title ?? (typeof text === 'string' ? `Sort by ${text}` : undefined)}
               className={cn(
-                'inline-flex items-center gap-1 select-none whitespace-nowrap',
+                'inline-flex items-baseline gap-1 select-none whitespace-nowrap',
+                // the text sets the baseline, so a right-aligned header (icon first)
+                // sits level with the others (ISS-0324 point 7)
                 // preflight resets text-transform on buttons; inherit the <th>'s
                 '[text-transform:inherit] [font-weight:inherit] hover:text-fg',
                 align === 'right' && 'flex-row-reverse',
                 active && 'text-fg')}>
         {text}
-        <Icon aria-hidden className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent-fg' : 'text-fg-faint')} />
+        <Icon aria-hidden className={cn('h-3.5 w-3.5 shrink-0 self-center', active ? 'text-accent-fg' : 'text-fg-faint')} />
       </button>
     </th>
   )
