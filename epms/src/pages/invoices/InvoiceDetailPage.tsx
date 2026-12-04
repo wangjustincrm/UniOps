@@ -499,7 +499,8 @@ export default function InvoiceDetailPage() {
                   {sla.status === 'on_time'
                     ? <Check aria-hidden className="h-3 w-3" />
                     : <AlertTriangle aria-hidden className="h-3 w-3" />}
-                  {sla.status === 'overdue' ? `SLA overdue (${sla.days}d)` : sla.status === 'warning' ? 'Due today' : 'On time'}
+                  {/* ISS-0274: about matching, not the payment due date */}
+                  {sla.status === 'overdue' ? `Match overdue · unmatched ${sla.days}d` : sla.status === 'warning' ? 'Match due soon' : 'Match on time'}
                 </Badge>
               )}
             </div>

@@ -80,13 +80,13 @@ function SlaBadge({ uploadedAt }: { uploadedAt: string }) {
   if (status === 'overdue')
     return (
       <Badge variant="danger">
-        <AlertTriangle className="h-3 w-3" /> {days}d overdue
+        <AlertTriangle className="h-3 w-3" /> Unmatched {days}d
       </Badge>
     )
   if (status === 'warning')
     return (
       <Badge variant="warning">
-        <Clock className="h-3 w-3" /> Due today
+        <Clock className="h-3 w-3" /> Match due soon
       </Badge>
     )
   return (
@@ -1445,8 +1445,9 @@ function UnmatchedTab() {
       <div className="rounded-lg border border-warning-line bg-warning-soft px-4 py-2.5 flex items-center gap-2">
         <Clock className="h-4 w-4 text-warning-fg flex-shrink-0" />
         <p className="text-xs text-warning-fg">
-          <span className="font-semibold">SLA: 2 business days</span> to match each invoice to a PO.
-          Overdue items are escalated to the Finance Manager.
+          {/* ISS-0274: nothing escalates overdue items; the count is calendar days since upload */}
+          <span className="font-semibold">Target: match each invoice to a PO within 2 days of upload.</span>{' '}
+          The SLA badge shows how long an invoice has been waiting; it is not the payment due date.
         </p>
       </div>
 
