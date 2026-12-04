@@ -66,6 +66,7 @@ export function ReceiptScanButton({
   return (
     <span className={cn('inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5', className)}>
       <Button
+        type="button"
         variant={err ? 'danger-outline' : 'secondary'}
         size="xs"
         disabled={loading}
