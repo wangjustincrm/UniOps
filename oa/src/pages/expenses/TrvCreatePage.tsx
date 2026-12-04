@@ -462,7 +462,7 @@ function CategorySection({
             )
           })}
 
-          <Button variant="link" onClick={onAdd} className="self-start">
+          <Button type="button" variant="link" onClick={onAdd} className="self-start">
             <Plus className="h-4 w-4" /> Add {label} row
           </Button>
         </div>
