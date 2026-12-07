@@ -78,8 +78,7 @@ INVOICE_CONNECTION_ID = SETTINGS.declare(Setting(
     "invoice.connection_id", None, lambda v: None if v in (None, "") else int(v), safe=None,
     description="SFTP connection for 810 invoices"))
 # FR-OB-32, widened by the user 2026-11-09: every time an invoice is sent, these company addresses get a
-# message of their own with all its documents (invoice, PO, packing list, and the 810 file when it is
-# one), whatever the partner's channel does and also in TEST. Sent as internal mail
+# message of their own with its PDFs (invoice, PO, packing list; no 810 JSON since 2026-12-07), whatever the partner's channel does and also in TEST. Sent as internal mail
 # (SALES_INTERNAL_EMAIL_ENABLED + SALES_INTERNAL_EMAIL_DOMAINS). Empty: nobody.
 INVOICE_INTERNAL_EMAILS = SETTINGS.declare(Setting(
     "invoice.internal_emails", [], email_list, validate=_addresses, safe=[],

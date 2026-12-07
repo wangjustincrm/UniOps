@@ -34,7 +34,7 @@ export function EdiSettingsForm({ settings: s, options, onDone }: {
     { name: 'operator_user_id', label: 'Tasks go to (operator)', type: 'reference', loadOptions: userOptions,
       hint: 'Every Action Required task (a 940 refused, a 945 with no order, a discrepancy…) goes to this person. None: tasks go to no one.' },
     { name: 'internal_emails', label: 'Internal invoice recipients', type: 'tags',
-      hint: 'Company addresses only. Each time an invoice is sent they get every document: the invoice, the PO, the packing list and, for an 810 partner, the 810 file. Sent whether or not the 810 connection writes; partners get theirs only as their configuration says. Empty: nobody.' },
+      hint: 'Company addresses only. Each time an invoice is sent they get its PDFs: the invoice, the PO and the packing list. Sent whether or not the 810 connection writes; partners get theirs only as their configuration says. Empty: nobody.' },
   ]
   return (
     <SchemaForm schema={schema} fields={fields} errorMessages={errorMessages} onCancel={onDone} readOnly={!canEdit}

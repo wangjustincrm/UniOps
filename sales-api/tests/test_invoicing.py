@@ -487,9 +487,8 @@ async def test_the_company_gets_every_document_of_an_810_also_when_the_partner_s
     await worker.run_once()
     [m] = p6.mail.sent                               # only the company's copy: external email is off
     assert m.to == ("ar@crm.example", "sales@crm.example") and m.subject.startswith("Invoice sent (copy)")
-    assert [a[0].split("-")[0] for a in m.attachments] == ["Invoice", "PO", "PackingList", "810"]
-    data = m.attachments[3][1]
-    assert data.startswith(b"{") and b"PO-1" in data  # the 810 as built for TrueCommerce
+    assert [a[0].split("-")[0] for a in m.attachments] == ["Invoice", "PO", "PackingList"]  # the PDFs, no 810 JSON (user 2026-12-07)
+    assert all(d.startswith(b"%PDF") for _, d, _ in m.attachments)
 
 
 async def test_the_company_copy_never_leaves_the_company(p6):

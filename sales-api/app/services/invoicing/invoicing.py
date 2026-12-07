@@ -574,16 +574,11 @@ class Invoicing:
             inv = await s.get(Invoice, payload["invoice_id"])
             order = await s.get(Order, inv.order_id)
             partner = (await s.execute(select(Partner).where(Partner.code == order.partner_code))).scalar_one()
-            extra: tuple[tuple[str, bytes, str], ...] = ()
-            if inv.method == "810_JSON":  # the 810 exactly as it is built for TrueCommerce
-                lines = list((await s.execute(select(InvoiceLine).where(InvoiceLine.invoice_id == inv.id)
-                                              .order_by(InvoiceLine.line_no))).scalars())
-                extra = ((f"810-{partner.abbrev}-{order.order_number}-{order.source_order_number or ''}.json",
-                          await self._810(s, inv, order, lines), "application/json"),)
+            # The PDFs only: no 810 JSON (user 2026-12-07, "I dont need json").
             channel = {"810_JSON": "an 810 to TrueCommerce", "EMAIL": f"an email to {partner.invoice_email or '(no address)'}"
                        }.get(inv.method, "nothing (method None)")
             msg, _ = await self._documents_email(
-                s, inv, order, partner, to=to, cc=(), extra=extra,
+                s, inv, order, partner, to=to, cc=(),
                 subject=f"Invoice sent (copy) | {partner.name} | {order.order_number} | {order.source_order_number or ''}",
                 note=f"Company copy. The partner's channel: {channel}; its result is on the order in Sales.")
         await self.email.send_internal(msg)  # guarded: SALES_INTERNAL_EMAIL_ENABLED + company domains only
