@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input'
 import { formatAmount } from '@/lib/utils'
 import { useUpdatePa } from '@/hooks/usePas'
 import { paService, type ApiPa } from '@/services/pa'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 
 /**
  * The deposit PA of a OneTime (Deposit) agreement. Its amount is the
@@ -24,6 +26,9 @@ export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
   const queryClient = useQueryClient()
   useDocTabTitle(`Edit ${pa.pa_number}`)
   const updatePa = useUpdatePa()
+  // Save & Submit only for the creator or a System Admin (ISS-0245).
+  const { user } = useAuthStore()
+  const maySubmit = canSubmitDocument(pa, user ?? {})
   const [title, setTitle] = useState(pa.title)
   const [expectedRefund, setExpectedRefund] = useState(pa.expected_settlement_date ?? '')
   const [notes, setNotes] = useState(pa.notes ?? '')
@@ -126,10 +131,17 @@ export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
         <Button variant="secondary" onClick={() => save(false)} disabled={busy || !title.trim()}>
           {updatePa.isPending && !submitting ? 'Saving…' : 'Save Draft'}
         </Button>
-        <Button onClick={() => save(true)} disabled={busy || !title.trim()}>
-          {submitting ? 'Submitting…' : 'Save & Submit'}
-        </Button>
+        {maySubmit && (
+          <Button onClick={() => save(true)} disabled={busy || !title.trim()}>
+            {submitting ? 'Submitting…' : 'Save & Submit'}
+          </Button>
+        )}
       </div>
+      {!maySubmit && (
+        <p className="text-right text-xs text-fg-muted">
+          Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+        </p>
+      )}
       {updatePa.isError && (
         <p role="alert" className="text-right text-sm text-danger-fg">
           {updatePa.error instanceof Error && updatePa.error.message

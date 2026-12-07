@@ -23,6 +23,7 @@ from app.core.access_scope import (
 from app.services import approval_client as approval_client
 from app.services.approval_client import delegate_action
 from app.services import finance_client
+from app.services.submit_rules import assert_creator_submits
 from app.crud import agreement as agr_crud
 from app.crud import pa as pa_crud
 from app.crud._list_order import sort_clauses
@@ -1385,6 +1386,8 @@ async def pa_action(
     if _not_epms_pa(pa):
         raise HTTPException(status_code=404, detail="PA not found")
     if body.action == "submit":
+        # Only the creator or a System Admin (§3.3.3; ISS-0245).
+        assert_creator_submits(pa.created_by, user, "payment application")
         _assert_invoice_link_on_submit(pa)
         # Also catches a draft saved before this check existed.
         await _assert_invoices_not_on_other_live_pa(

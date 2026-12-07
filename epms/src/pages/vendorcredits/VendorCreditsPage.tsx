@@ -5,6 +5,7 @@ import { useRolePermissions } from '@/hooks/useConfig'
 import { useReviewVendorCredit, useVendorCredit, useVendorCredits } from '@/hooks/useVendorCredits'
 import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
+import { canApproveVendorCredit } from '@/lib/documentActions'
 import { formatAmount, formatDate } from '@/lib/utils'
 import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll } from '@uniops/shell'
 
@@ -164,11 +165,14 @@ export function VendorCreditsPage() {
                   )}
                   {canManage && c.status === 'pending_review' && c.source !== 'manual' && (
                     <>
-                      <Button variant="success" size="xs"
-                        disabled={review.isPending}
-                        onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
-                        Approve
-                      </Button>
+                      {/* ISS-0239: not offered to the person who recorded it. */}
+                      {canApproveVendorCredit(c, user ?? {}, canManage) && (
+                        <Button variant="success" size="xs"
+                          disabled={review.isPending}
+                          onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
+                          Approve
+                        </Button>
+                      )}
                       <Button variant="danger-outline" size="xs"
                        
                         onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'reject' }); setNote('') }}>
@@ -210,6 +214,7 @@ export function VendorCreditsPage() {
         <CreditDetailDrawer
           credit={openCredit}
           canManage={canManage}
+          canApprove={canApproveVendorCredit(openCredit, user ?? {}, canManage)}
           reviewPending={review.isPending}
           approveError={approveError}
           onClose={() => { setOpenId(null); review.reset() }}

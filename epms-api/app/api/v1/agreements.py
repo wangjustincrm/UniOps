@@ -31,6 +31,7 @@ from app.schemas.agreement import (
 from app.schemas.pr import ApprovalEventResponse
 from app.services.approval_client import delegate_action
 from app.services.budget_client import ensure_known_budget_code
+from app.services.submit_rules import assert_creator_submits
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +199,11 @@ async def agreement_action(
     # Gated by the open approval task, not by epms.agreement.write — approval
     # authority comes from the approval engine, mirroring po.py::po_action.
     agr = await _visible_agreement_or_404(db, user, agreement_id)
+    # Only the creator or a System Admin submits — not the Owner or another
+    # editor (§3.3.3; ISS-0228). Checked before the field gates below, so a
+    # non-creator is told this first rather than asked to fix fields.
+    if body.action == "submit":
+        assert_creator_submits(agr.created_by, user, "agreement")
     # Owner is mandatory from the moment an agreement leaves draft. It is the
     # first thing _confirm_assignee (crud/agreement_schedule.py) looks at when
     # it has to decide who confirms a period; with no owner it falls back to

@@ -260,6 +260,17 @@ async def approve_vendor_credit(credit_id: uuid.UUID, body: VendorCreditReview,
                                 db: AsyncSession = Depends(get_db)):
     credit = await _load_for_update(db, credit_id)
     uid, name = await _actor(db, user)
+    # ISS-0239 (Cassie, 2026-12-04): the person who recorded a credit cannot
+    # approve it — another holder of Manage Vendor Credits must, as PAY-003
+    # keeps a PA's creator from paying it. System Admin is exempt. Reject and
+    # void are not limited. Only a credit still awaiting review is checked, so
+    # approving one in another status still gets the usual 409.
+    if (credit.status == crud.PENDING_REVIEW and credit.uploaded_by == uid
+            and user.get("role") != "system_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="You recorded this credit, so another person with Manage Vendor "
+                   "Credits must approve it.")
     try:
         credit = await crud.approve(db, credit, reviewed_by=uid,
                                     reviewed_by_name=name, note=body.note)

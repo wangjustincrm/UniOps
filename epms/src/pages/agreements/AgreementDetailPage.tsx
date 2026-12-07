@@ -30,7 +30,7 @@ import { historyLine } from '@/lib/approvalHistory'
 import { buildApprovalNodes } from '@/lib/approvalTimeline'
 import type { InvoiceStatus } from '@/services/invoices'
 import { isAgreementAdmissible } from '@/lib/agreements'
-import { canRecallDocument, canWithdrawDocument } from '@/lib/documentActions'
+import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
 import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
@@ -366,7 +366,11 @@ export default function AgreementDetailPage() {
   // both are submit-able AND edit-able. 'returned' must have both, or the
   // Return action is a permanent dead end: the creator can neither fix nor
   // resubmit what came back.
-  const canSubmit = canWrite && !!agreement && ['draft', 'returned'].includes(agreement.status)
+  // Since ISS-0228 only the creator or a System Admin submits (§3.3.3) — not
+  // the Owner or another editor, who may still Edit and save.
+  const canSubmit = canWrite && !!agreement && canSubmitDocument(agreement, user ?? {})
+  const submitLeftToCreator = canWrite && !!agreement
+    && ['draft', 'returned'].includes(agreement.status) && !canSubmit
   // epms-api rejects a submit with no owner (agreements.py::agreement_action):
   // the owner is who gets each period's confirm task, and owner_id is frozen
   // once the agreement leaves EDITABLE_STATUSES, so draft is the last chance to
@@ -549,6 +553,11 @@ export default function AgreementDetailPage() {
                   </span>
                 )}
               </>
+            )}
+            {submitLeftToCreator && (
+              <span className="self-center text-xs text-fg-muted">
+                Only the person who created this agreement or a System Admin can submit it.
+              </span>
             )}
             {canRecall && (
               <Button

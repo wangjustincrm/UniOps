@@ -12,6 +12,8 @@ import { formatAmount } from '@/lib/utils'
 import { useDepartments } from '@/hooks/useDepartments'
 import { useUpdatePa } from '@/hooks/usePas'
 import { paService, type ApiPa } from '@/services/pa'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 
 /** Direct PA: amounts and invoices come from the invoices it pays (epms-api
  *  rejects them on PATCH); what it is charged to, the reason and the title are
@@ -21,6 +23,9 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
   const queryClient = useQueryClient()
   useDocTabTitle(`Edit ${pa.pa_number}`)
   const updatePa = useUpdatePa()
+  // Save & Submit only for the creator or a System Admin (ISS-0245).
+  const { user } = useAuthStore()
+  const maySubmit = canSubmitDocument(pa, user ?? {})
   const { data: deptData } = useDepartments()
   const departments = (deptData?.items ?? []).filter((d) => d.is_active || d.id === pa.department_id)
   const [title, setTitle] = useState(pa.title)
@@ -127,10 +132,17 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
         <Button variant="secondary" onClick={() => save(false)} disabled={busy || !complete}>
           {updatePa.isPending && !submitting ? 'Saving…' : 'Save Draft'}
         </Button>
-        <Button onClick={() => save(true)} disabled={busy || !complete}>
-          {submitting ? 'Submitting…' : 'Save & Submit'}
-        </Button>
+        {maySubmit && (
+          <Button onClick={() => save(true)} disabled={busy || !complete}>
+            {submitting ? 'Submitting…' : 'Save & Submit'}
+          </Button>
+        )}
       </div>
+      {!maySubmit && (
+        <p className="text-right text-xs text-fg-muted">
+          Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+        </p>
+      )}
       {updatePa.isError && (
         <p role="alert" className="text-right text-sm text-danger-fg">
           {updatePa.error instanceof Error && updatePa.error.message

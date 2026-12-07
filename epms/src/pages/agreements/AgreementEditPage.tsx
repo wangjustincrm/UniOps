@@ -22,6 +22,8 @@ import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { errorMessage } from '@/lib/submitFailure'
 import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 
 // Matches epms-api/app/crud/agreement.py EDITABLE_STATUSES = ("draft", "returned").
 const EDITABLE_STATUSES = ['draft', 'returned']
@@ -40,6 +42,10 @@ export default function AgreementEditPage() {
   useDocTabTitle(agreement?.number && `Edit ${agreement.number}`)
   const updateAgreement = useUpdateAgreement()
   const queryClient = useQueryClient()
+  // Save & Submit only for the creator or a System Admin (ISS-0228): the
+  // Owner or another editor may still Save Draft.
+  const { user } = useAuthStore()
+  const maySubmit = !!agreement && canSubmitDocument(agreement, user ?? {})
   const { data: deptData } = useDepartments()
   const departments = (deptData?.items ?? []).filter((d) => d.is_active)
   const taxCodes = useTaxCodes()
@@ -789,9 +795,15 @@ export default function AgreementEditPage() {
               >
                 Save Draft
               </Button>
-              <Button onClick={() => handleSave(true)} disabled={isSubmitting || milestonesLoading}>
-                {isSubmitting ? 'Submitting…' : 'Save & Submit'}
-              </Button>
+              {maySubmit ? (
+                <Button onClick={() => handleSave(true)} disabled={isSubmitting || milestonesLoading}>
+                  {isSubmitting ? 'Submitting…' : 'Save & Submit'}
+                </Button>
+              ) : (
+                <p className="text-xs text-fg-muted">
+                  Only the person who created this agreement or a System Admin can submit it.
+                </p>
+              )}
             </div>
           </div>
         </div>

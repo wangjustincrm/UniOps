@@ -180,8 +180,9 @@ def _stamp_review(credit: VendorCredit, reviewed_by: uuid.UUID,
 async def approve(db: AsyncSession, credit: VendorCredit, *,
                   reviewed_by: uuid.UUID, reviewed_by_name: str | None,
                   note: str | None) -> VendorCredit:
-    # Self-review is deliberately permitted: the AP team is small enough that a
-    # segregation-of-duties gate would deadlock the queue. See spec §8.
+    # Who may approve is checked by the API route: since ISS-0239 the person
+    # who recorded the credit may not (System Admin excepted). This function
+    # only enforces the status transition.
     if credit.status != PENDING_REVIEW:
         raise InvalidTransition(
             f"Only a pending_review credit can be approved (is {credit.status})")

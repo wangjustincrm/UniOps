@@ -32,7 +32,7 @@ import {
   type CreditSuggestResponse,
 } from '@/services/vendorCredits'
 import { InvoiceMatchVariancePanel } from '@/components/invoices/InvoiceMatchVariancePanel'
-import { canRecallDocument, canWithdrawDocument } from '@/lib/documentActions'
+import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { isPaRequesterScoped, scopedRequesterMayPay } from '@/lib/paCreateScope'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
@@ -545,7 +545,11 @@ export default function PaDetailPage() {
   // department / cost center / budget account on the PA itself. Like a Freight
   // PA it is created as a draft and submitted from here (no PO edit flow).
   const isDirect = pa.source === 'direct'
-  const canSubmitFreight = (isFreight || isDirect) && (['draft', 'returned'] as PaStatus[]).includes(pa.status)
+  // Only the creator or a System Admin submits (§3.3.3; ISS-0245). Someone
+  // else who can open the draft still sees Edit, and is told who submits.
+  const maySubmit = canSubmitDocument(pa, user ?? {})
+  const submitLeftToCreator = (['draft', 'returned'] as PaStatus[]).includes(pa.status) && !maySubmit
+  const canSubmitFreight = (isFreight || isDirect) && maySubmit
   // A refusal (e.g. no Department Manager to route to) is shown in the header
   // with the other header actions' errors, not in a browser pop-up
   // (ISS-0166 follow-up).
@@ -649,9 +653,19 @@ export default function PaDetailPage() {
     ? depositRefundSteps(pa, events ?? [], depositSource)
     : zeroCashSettlement ? zeroCashSteps : null
 
+  // ISS-0245: when someone other than the creator submitted (since then only
+  // a System Admin may), "PA Created & Submitted — creator" named the wrong
+  // person and time. Created and Submitted are then two rows, each with its
+  // own person and time; the latest submit is the one shown. When it is not
+  // the first submit (the PA was returned and sent again) the row reads
+  // "Resubmitted", so its later date above earlier approvals is not misread.
+  const lastSubmit = [...(events ?? [])].reverse().find((e) => e.action === 'submit')
+  const isResubmit = (events ?? []).filter((e) => e.action === 'submit').length > 1
+  const submittedByOther = !notSubmitted && !!lastSubmit && !!pa.created_by
+    && lastSubmit.actor_id !== pa.created_by
   const steps = [
     {
-      label: notSubmitted ? 'PA Created' : 'PA Created & Submitted',
+      label: notSubmitted || submittedByOther ? 'PA Created' : 'PA Created & Submitted',
       // Prefer the document's creator (always set, incl. imported data); fall back
       // to the submit event's actor for records created before created_by tracking.
       actor: pa.created_by_name ?? submitEvent?.actor_name ?? undefined,
@@ -659,6 +673,13 @@ export default function PaDetailPage() {
       status: 'done' as const,
       note: undefined as string | undefined,
     },
+    ...(submittedByOther ? [{
+      label: isResubmit ? 'Resubmitted' : 'Submitted',
+      actor: lastSubmit?.actor_name ?? undefined,
+      date: lastSubmit?.created_at,
+      status: 'done' as const,
+      note: undefined as string | undefined,
+    }] : []),
     ...(ownSteps ?? []),
     ...(ownSteps ? [] : wfNodes).map((node, i) => {
       const { status: st, event: evt } = nodeStates[i]
@@ -752,6 +773,11 @@ export default function PaDetailPage() {
               <CheckCircle2 className="h-4 w-4" />
               {paHeaderAction.isPending ? 'Submitting…' : 'Submit for Approval'}
             </Button>
+          )}
+          {submitLeftToCreator && (
+            <p className="self-center text-xs text-fg-muted">
+              Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+            </p>
           )}
           {canRecall && (
             <Button

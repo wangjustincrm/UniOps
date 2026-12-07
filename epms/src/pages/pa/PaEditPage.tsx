@@ -12,6 +12,8 @@ import { usePaAttachments, useUploadPaAttachment, useDeletePaAttachment } from '
 import { paAttachmentService } from '@/services/paAttachments'
 import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { paService } from '@/services/pa'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 import { usePos, usePosByIds } from '@/hooks/usePos'
 import { useAgreement } from '@/hooks/useAgreements'
 import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
@@ -125,6 +127,8 @@ function PoPaEditPage() {
   const [submitError, setSubmitError]   = useState<string | null>(null)
   const [submitting, setSubmitting]     = useState(false)
   const [initialized, setInitialized]   = useState(false)
+  // Save & Resubmit only for the creator or a System Admin (ISS-0245).
+  const { user } = useAuthStore()
 
   const { data: agreementInvoicesData } = useInvoices(
     isAgreementMode && pa?.agreement_id ? { agreement_id: pa.agreement_id } : undefined,
@@ -1047,11 +1051,18 @@ function PoPaEditPage() {
             <Button variant="secondary" onClick={() => handleSave(false)} disabled={updatePa.isPending}>
               Save Draft
             </Button>
-            <Button onClick={() => handleSave(true)} disabled={updatePa.isPending || submitting} className="gap-2">
-              <CreditCard className="h-4 w-4" />
-              {submitting ? 'Submitting…' : 'Save & Resubmit'}
-            </Button>
+            {canSubmitDocument(pa, user ?? {}) && (
+              <Button onClick={() => handleSave(true)} disabled={updatePa.isPending || submitting} className="gap-2">
+                <CreditCard className="h-4 w-4" />
+                {submitting ? 'Submitting…' : 'Save & Resubmit'}
+              </Button>
+            )}
           </div>
+          {!canSubmitDocument(pa, user ?? {}) && (
+            <p className="text-right text-xs text-fg-muted">
+              Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+            </p>
+          )}
           {submitError && (
             <p role="alert" className="text-right text-sm text-danger-fg">
               Saved as a draft but not submitted: {submitError}

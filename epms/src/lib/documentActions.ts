@@ -61,6 +61,39 @@ export function canRecallDocument(
   return isAdmin(actor) || isCreator(actor, doc.created_by)
 }
 
+/** Statuses a PA or agreement is submitted from. */
+export const SUBMITTABLE_STATUSES = ['draft', 'returned'] as const
+
+/**
+ * Submit (or Save & Submit / Save & Resubmit) on a PA or agreement: the
+ * creator or a System Admin (PRD §3.3.3; ISS-0228, ISS-0245). Mirrors
+ * epms-api app/services/submit_rules.py::assert_creator_submits. Someone else
+ * who can open the draft may still edit and save it; only submitting is
+ * theirs to leave to the creator.
+ */
+export function canSubmitDocument(
+  doc: { status: string; created_by?: string | null },
+  actor: Actor,
+): boolean {
+  if (!(SUBMITTABLE_STATUSES as readonly string[]).includes(doc.status)) return false
+  return isAdmin(actor) || isCreator(actor, doc.created_by)
+}
+
+/**
+ * Approve on a vendor credit, for a holder of Manage Vendor Credits: not the
+ * person who recorded it, except a System Admin (ISS-0239). Mirrors
+ * finance-api vendor_credits.py::approve_vendor_credit. Reject and Void are
+ * not limited.
+ */
+export function canApproveVendorCredit(
+  credit: { status: string; uploaded_by?: string | null },
+  actor: Actor,
+  canManage: boolean,
+): boolean {
+  if (!canManage || credit.status !== 'pending_review') return false
+  return isAdmin(actor) || !isCreator(actor, credit.uploaded_by)
+}
+
 /**
  * Cancel on a goods receipt.
  *
