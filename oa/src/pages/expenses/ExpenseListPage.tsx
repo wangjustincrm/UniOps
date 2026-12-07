@@ -1,13 +1,14 @@
 import { useState, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Plus, ChevronDown, Receipt, Car, Plane, FileText } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, ChevronDown, Receipt, Car, Plane, FileText, Ban } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
-import { STATUS } from '@/lib/status'
+import { ACTION, STATUS } from '@/lib/status'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -27,6 +28,8 @@ interface ExpenseClaim {
   is_over_budget: boolean
   submitted_at: string | null
   created_at: string
+  // Server-computed (draft / returned, creator or System Admin) — ISS-0327.
+  can_cancel?: boolean
 }
 
 interface ExpenseList { items: ExpenseClaim[]; total: number }
@@ -49,7 +52,16 @@ function TypeBadge({ type }: { type: string }) {
 
 // ── Filter tabs ───────────────────────────────────────────────────────────────
 
-const TABS = ['all', STATUS.DRAFT, STATUS.SUBMITTED, STATUS.IN_REVIEW, STATUS.APPROVED, STATUS.PAID] as const
+// In life-cycle order. Returned / Rejected / Cancelled were missing: those
+// claims could only be found by paging through All (ISS-0329).
+const TABS = [
+  'all', STATUS.DRAFT, STATUS.SUBMITTED, STATUS.IN_REVIEW, STATUS.RETURNED,
+  STATUS.APPROVED, STATUS.REJECTED, STATUS.PAID, STATUS.CANCELLED,
+] as const
+
+export const CANCEL_MESSAGE =
+  'This will cancel the claim: it can no longer be edited or submitted. This cannot be undone. '
+  + 'The claim, its approval history and attachments are kept.'
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
@@ -65,6 +77,9 @@ export default function ExpenseListPage() {
   const [pageSize, setPageSize] = useState(20)
   // Paged by expense-api, so the API sorts (null = its default, newest first).
   const [sort, onSort] = useSort<ExpenseSortKey>(null, () => setPage(1))
+  const qc = useQueryClient()
+  const [pendingCancel, setPendingCancel] = useState<ExpenseClaim | null>(null)
+  const [cancelError, setCancelError] = useState('')
 
   const { data, isLoading } = useQuery<ExpenseList>({
     queryKey: ['expense-list', activeStatus, activeType, page, pageSize, sort],
@@ -81,6 +96,21 @@ export default function ExpenseListPage() {
       qs.set('exclude_type', 'TRA')
       return api.get<ExpenseList>(`/api/v1/expenses?${qs}`)
     },
+  })
+
+  // Withdraw (= cancel, as EPMS PR / PO / PA call it) a draft / returned
+  // claim (ISS-0327): status cancelled, final; the claim is kept.
+  const cancelClaim = useMutation({
+    mutationFn: (id: string) => api.post(`/api/v1/expenses/${id}/action`, { action: ACTION.CANCEL, comment: null }),
+    onSuccess: () => {
+      // On a status tab the row leaves the page; do not strand the user on an
+      // empty trailing page (same as the Travel Applications list).
+      if (activeStatus !== 'all' && (data?.items.length ?? 0) === 1 && page > 1) setPage(page - 1)
+      qc.invalidateQueries({ queryKey: ['expense-list'] })
+      qc.invalidateQueries({ queryKey: ['oa-tasks'] })
+      setPendingCancel(null)
+    },
+    onError: (e: unknown) => setCancelError(e instanceof Error ? e.message : 'Withdraw failed'),
   })
 
   // Active custom forms power the "New Claim" dropdown's CFM entries.
@@ -183,6 +213,7 @@ export default function ExpenseListPage() {
                 <SortTh label="Net Amount" sortKey="net_amount" sort={sort} onSort={onSort} align="right" className="py-3 font-medium text-fg-muted text-xs" />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
                 <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <Th align="right" pin="end">Actions</Th>
               </Tr>
             </THead>
             <TBody>
@@ -205,6 +236,17 @@ export default function ExpenseListPage() {
                     </div>
                   </Td>
                   <Td className="text-fg-muted whitespace-nowrap">{formatDate(c.submitted_at ?? c.created_at)}</Td>
+                  <Td align="right" pin="end">
+                    {c.can_cancel && (
+                      <Button type="button" variant="danger-ghost" size="icon-sm" aria-label="Withdraw claim"
+                        // The row itself navigates to the detail page.
+                        onClick={(e) => { e.stopPropagation(); setCancelError(''); setPendingCancel(c) }}
+                        title="Withdraw this claim"
+                      >
+                        <Ban className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </Td>
                 </Tr>
               ))}
             </TBody>
@@ -221,6 +263,19 @@ export default function ExpenseListPage() {
           />
         )}
       </Card>
+
+      {pendingCancel && (
+        <ConfirmDialog
+          title={`Withdraw ${pendingCancel.claim_number}?`}
+          message={CANCEL_MESSAGE}
+          confirmLabel="Withdraw"
+          loadingLabel="Withdrawing…"
+          onConfirm={() => cancelClaim.mutate(pendingCancel.id)}
+          onClose={() => setPendingCancel(null)}
+          loading={cancelClaim.isPending}
+          error={cancelError}
+        />
+      )}
     </div>
   )
 }

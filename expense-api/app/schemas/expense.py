@@ -344,6 +344,8 @@ class ExpenseClaimListItem(BaseModel):
     # Stamped per row by list_expenses — the list page renders its delete
     # affordance from this and holds no permission logic of its own.
     can_delete: bool = False
+    # Same for the Cancel button (draft / returned claims, ISS-0327).
+    can_cancel: bool = False
 
 
 class ExpenseClaimListResponse(BaseModel):

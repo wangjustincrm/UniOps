@@ -312,6 +312,25 @@ def can_delete_claim(claim, user_id: uuid.UUID, role: str) -> bool:
     return role == "system_admin" or claim.employee_id == user_id
 
 
+_CANCELLABLE_STATUSES = ("draft", "returned")
+
+
+def can_cancel_claim(claim, user_id: uuid.UUID, role: str) -> bool:
+    """Whether `user_id` may cancel `claim` (ISS-0327, OA.md §7.3 Cancel).
+    Pure — no queries.
+
+    Reimbursement claims only: a Travel Application is deleted instead
+    (TRA-005). Draft or returned (approval-api's valid_cancel). Its creator or
+    a System Admin: the parties approval-api's cancel branch accepts — a draft
+    or returned claim has no step holder. Cancelled is final; the claim, its
+    approval history and attachments are kept."""
+    if claim.claim_type == "TRA":
+        return False
+    if claim.status not in _CANCELLABLE_STATUSES:
+        return False
+    return role == "system_admin" or claim.created_by == user_id
+
+
 def _expense_sortable():
     """Sortable columns of the Expense Claims / Travel Applications lists
     (sort=<key>&dir=asc|desc). "Date" on the Expense Claims list shows
@@ -342,9 +361,10 @@ def _expense_ordering(sort: str | None, dir: str):
 
 
 def _list_item(claim, user_id: uuid.UUID, role: str) -> ExpenseClaimListItem:
-    """Serialize one list row, stamping the server-computed delete permission."""
+    """Serialize one list row, stamping the server-computed delete / cancel permissions."""
     item = ExpenseClaimListItem.model_validate(claim)
     item.can_delete = can_delete_claim(claim, user_id, role)
+    item.can_cancel = can_cancel_claim(claim, user_id, role)
     return item
 
 
@@ -797,6 +817,7 @@ class ClaimPermissions(BaseModel):
     can_approve: bool      # may approve / return / reject the current pending step
     can_pay: bool          # may record payment (status = approved)
     can_delete: bool = False   # may hard-delete (unapproved Travel Applications only)
+    can_cancel: bool = False   # may cancel (draft / returned claims, not TRA) — ISS-0327
 
 
 async def _self_payment_rule_enabled(db) -> bool:
@@ -870,6 +891,7 @@ async def get_claim_permissions(claim_id: uuid.UUID, db: SessionDep, user: Curre
         can_approve=can_approve,
         can_pay=can_pay,
         can_delete=can_delete_claim(claim, user_id, role),
+        can_cancel=can_cancel_claim(claim, user_id, role),
     )
 
 
@@ -942,6 +964,12 @@ async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: Current
         machine = ev is not None and is_machine_approval(ev.comment)
         if status == "draft":
             state = "waiting"
+        elif status == "cancelled":
+            # Cancelled from draft or returned (ISS-0327): nothing is pending.
+            # The engine leaves approval_step_idx at 0, which read as step 1
+            # "current" with a Send reminder link. Steps approved before a
+            # return keep their record.
+            state = "approved" if ev else "waiting"
         elif status in ("approved", "paid"):
             state = "approved"
         elif status == "rejected":

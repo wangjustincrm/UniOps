@@ -2,7 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useDocTabTitle } from '@/components/BackLink'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, useRef } from 'react'
-import { ArrowLeft, CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText } from 'lucide-react'
+import { ArrowLeft, CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText, Ban } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
 import { STATUS, ACTION, isEditable, isInApproval } from '@/lib/status'
@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/ui/badge'
 import { ActionModal } from '@/components/ui/ActionModal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
+import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
 import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -129,6 +130,7 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
   [ACTION.REJECT]:  <XCircle className="h-4 w-4 text-danger-fg" />,
   [ACTION.RETURN]:  <RotateCcw className="h-4 w-4 text-warning-fg" />,
   [ACTION.PAY]:     <Banknote className="h-4 w-4 text-success-fg" />,
+  [ACTION.CANCEL]:  <Ban className="h-4 w-4 text-fg-muted" />,
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -137,6 +139,7 @@ const ACTION_LABELS: Record<string, string> = {
   [ACTION.REJECT]:  'Rejected',
   [ACTION.RETURN]:  'Returned',
   [ACTION.PAY]:     'Paid',
+  [ACTION.CANCEL]:  'Cancelled',
 }
 
 // ── Attachments card ──────────────────────────────────────────────────────────
@@ -476,7 +479,7 @@ export default function ExpenseDetailPage() {
 
   // Server-computed permissions — approval roles (Finance BP, etc.) are assignments,
   // not JWT roles, so authorization is resolved server-side via tasks + role_management.
-  const { data: perms } = useQuery<{ is_owner: boolean; can_edit: boolean; can_submit: boolean; can_approve: boolean; can_pay: boolean; can_delete: boolean }>({
+  const { data: perms } = useQuery<{ is_owner: boolean; can_edit: boolean; can_submit: boolean; can_approve: boolean; can_pay: boolean; can_delete: boolean; can_cancel: boolean }>({
     queryKey: ['expense-permissions', id],
     queryFn: () => api.get(`/api/v1/expenses/${id}/permissions`),
   })
@@ -526,6 +529,22 @@ export default function ExpenseDetailPage() {
     onError: (e: unknown) => setDeleteError(e instanceof Error ? e.message : 'Delete failed'),
   })
 
+  // Withdraw (= cancel, as in EPMS) a draft / returned claim (ISS-0327).
+  // Final; the claim stays, so the
+  // page reloads in place showing Cancelled. Its revise task (if returned)
+  // is closed by approval-api, hence the inbox refresh.
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const [cancelError, setCancelError] = useState('')
+  const cancelClaim = useMutation({
+    mutationFn: () => api.post(`/api/v1/expenses/${id}/action`, { action: ACTION.CANCEL, comment: null }),
+    onSuccess: () => {
+      setConfirmingCancel(false)
+      invalidateAll()
+      qc.invalidateQueries({ queryKey: ['oa-tasks'] })
+    },
+    onError: (e: unknown) => setCancelError(e instanceof Error ? e.message : 'Withdraw failed'),
+  })
+
   // TRA-only: regenerate the Travel Application PDF and refresh the attachments card.
   const regenPdf = useMutation({
     mutationFn: () => api.post(`/api/v1/travel-applications/${id}/pdf`, {}),
@@ -566,6 +585,8 @@ export default function ExpenseDetailPage() {
   // False server-side for EXP/MIL/TRV, so this shared component needs no
   // client-side claim-type check.
   const canDelete = perms?.can_delete ?? false
+  // False server-side for TRA and for anything not draft / returned.
+  const canCancel = perms?.can_cancel ?? false
 
   // TRA claims live under the Travel Applications section, not Expense Claims.
   const backHref = claim.claim_type === 'TRA' ? '/travel' : '/expenses'
@@ -651,6 +672,14 @@ export default function ExpenseDetailPage() {
                
               >
                 Mark as Processed
+              </Button>
+            )}
+            {canCancel && (
+              <Button type="button" variant="danger-outline" size="md"
+                onClick={() => { setCancelError(''); setConfirmingCancel(true) }}
+              >
+                <Ban className="h-4 w-4" />
+                Withdraw
               </Button>
             )}
             {canDelete && (
@@ -938,6 +967,20 @@ export default function ExpenseDetailPage() {
           loading={actionMutation.isPending}
           error={actionMutation.isError ? (actionMutation.error as Error).message : undefined}
           onConfirm={(comment) => actionMutation.mutate({ action: activeAction, comment })}
+        />
+      )}
+
+      {/* Withdraw confirmation (draft / returned claims) */}
+      {confirmingCancel && (
+        <ConfirmDialog
+          title={`Withdraw ${claim.claim_number}?`}
+          message={CANCEL_MESSAGE}
+          confirmLabel="Withdraw"
+          loadingLabel="Withdrawing…"
+          onConfirm={() => cancelClaim.mutate()}
+          onClose={() => setConfirmingCancel(false)}
+          loading={cancelClaim.isPending}
+          error={cancelError}
         />
       )}
 
