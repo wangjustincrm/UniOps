@@ -603,9 +603,12 @@ export default function ExpenseDetailPage() {
           <ArrowLeft className="h-4 w-4" />
           {backLabel}
         </Button>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3">
+        {/* Wraps on a narrow (phone) screen: the buttons drop below the title
+            instead of running off the right edge (ISS-0330). Same as the EPMS
+            PR / PO detail headers. */}
+        <div className="flex items-start justify-between flex-wrap gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-semibold text-fg">{claim.claim_number}</h1>
               <StatusBadge status={claim.status} />
               {claim.is_over_budget && (
@@ -621,7 +624,7 @@ export default function ExpenseDetailPage() {
           </div>
 
           {/* Action buttons */}
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             {/* Returned claims need Submit as well as Edit: Save Changes leaves the
                 claim `returned` (approval-api accepts submit from draft or
                 returned), and with only Edit here a returned claim could be
