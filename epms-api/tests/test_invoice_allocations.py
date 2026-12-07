@@ -986,6 +986,18 @@ async def _set_po_status(po_id, status):
         await db.commit()
 
 
+async def _give_po_to(po_id, user_id):
+    """Make `user_id` the PO's creator: a non-AP uploader matches only to their
+    own and their department's POs (ISS-0173)."""
+    import app.db.session as session_module
+    from sqlalchemy import update as sa_update
+    async with session_module.AsyncSessionLocal() as db:
+        await db.execute(sa_update(PurchaseOrder)
+                         .where(PurchaseOrder.id == uuid.UUID(po_id))
+                         .values(created_by=uuid.UUID(str(user_id))))
+        await db.commit()
+
+
 async def _create_invoice_uploaded_by(admin_client, vendor_id, uploader_id, **overrides):
     """Create an invoice row owned by `uploader_id` (bypasses the upload
     permission gate — we are testing MATCH auth, not upload auth)."""
@@ -1009,6 +1021,7 @@ async def test_uploader_can_match_own_invoice(admin_client, requester_client):
     po = await _make_issued_po(admin_client, v["id"],
         lines=[{"description": "W", "qty": "1", "unit": "EA", "unit_price": "1000.00"}])
     uploader_id = _jwt_sub(requester_client)
+    await _give_po_to(po["id"], uploader_id)
     inv = await _create_invoice_uploaded_by(admin_client, v["id"], uploader_id,
         amount="1000.00", tax_amount="0.00",
         line_items=[{"description": "x", "quantity": "1", "unit_price": "1000.00", "line_total": "1000.00"}])
@@ -1039,6 +1052,7 @@ async def test_uploader_can_list_match_candidates(admin_client, requester_client
     po = await _make_issued_po(admin_client, v["id"])
     await _set_po_status(po["id"], "issued")
     uploader_id = _jwt_sub(requester_client)
+    await _give_po_to(po["id"], uploader_id)
     inv = await _create_invoice_uploaded_by(admin_client, v["id"], uploader_id,
         amount="1000.00", tax_amount="0.00",
         line_items=[{"description": "x", "quantity": "1", "unit_price": "1000.00", "line_total": "1000.00"}])
@@ -1124,6 +1138,7 @@ async def test_self_match_over_tolerance_goes_to_exception(admin_client, request
     po = await _make_issued_po(admin_client, v["id"],
         lines=[{"description": "W", "qty": "1", "unit": "EA", "unit_price": "1000.00"}])
     uploader_id = _jwt_sub(requester_client)
+    await _give_po_to(po["id"], uploader_id)
     inv = await _create_invoice_uploaded_by(admin_client, v["id"], uploader_id,
         amount="2000.00", tax_amount="0.00",
         line_items=[{"description": "x", "quantity": "1", "unit_price": "2000.00", "line_total": "2000.00"}])

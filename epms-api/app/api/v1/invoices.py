@@ -148,6 +148,59 @@ async def _require_invoice_match_access(db, user: dict, inv) -> None:
         raise HTTPException(status_code=403, detail="Not allowed to match this invoice")
 
 
+async def _match_po_condition(db, user: dict, inv):
+    """ISS-0173 (Cassie, 07/12/2026, option C): which POs a caller may allocate
+    this invoice to. AP, and any role whose PO scope is unrestricted, keep every
+    same-vendor PO (None = no extra filter). Everyone else — an assignee or the
+    invoice's own uploader — gets their own POs (their PO scope: own PRs, POs
+    they created, POs on their tasks) plus their department's POs, "department"
+    meaning what `is_pr_in_departments` means: the PR is charged to one of the
+    department's cost centers or was raised by one of its members. POs this
+    invoice is already allocated to stay, so a re-match never loses them."""
+    if await _is_ap(db, user):
+        return None
+    scope = await build_scope(db, user)
+    if scope["po_subq"] is None:
+        return None
+    from sqlalchemy import or_
+    from app.models.cost_center import CostCenter
+    from app.models.invoice_allocation import InvoicePoAllocation
+    conds = [PurchaseOrder.id.in_(scope["po_subq"]),
+             PurchaseOrder.id.in_(select(InvoicePoAllocation.po_id)
+                                  .where(InvoicePoAllocation.invoice_id == inv.id))]
+    if inv.po_id is not None:
+        conds.append(PurchaseOrder.id == inv.po_id)
+    dept_id = (await db.execute(
+        select(User.department_id).where(User.id == uuid.UUID(user["sub"]))
+    )).scalar_one_or_none()
+    if dept_id is not None:
+        conds.append(PurchaseOrder.pr_id.in_(select(PurchaseRequest.id).where(or_(
+            PurchaseRequest.cost_center_id.in_(
+                select(CostCenter.id).where(CostCenter.department_id == dept_id)),
+            PurchaseRequest.created_by.in_(
+                select(User.id).where(User.department_id == dept_id)),
+        ))))
+    return or_(*conds)
+
+
+async def _require_match_pos_allowed(db, user: dict, inv, po_ids) -> None:
+    """The match POST's half of _match_po_condition: refuse a PO the caller's
+    candidate list would not show them (ISS-0173)."""
+    po_ids = {p for p in po_ids if p is not None}
+    if not po_ids:
+        return
+    cond = await _match_po_condition(db, user, inv)
+    if cond is None:
+        return
+    allowed = set((await db.execute(
+        select(PurchaseOrder.id).where(PurchaseOrder.id.in_(po_ids), cond)
+    )).scalars().all())
+    if po_ids - allowed:
+        raise HTTPException(status_code=403, detail=(
+            "You can match this invoice only to your own POs or your department's POs — "
+            "ask AP to match it"))
+
+
 async def _is_agreement_owner(db, user: dict, inv) -> bool:
     """Is the caller the named owner of the agreement this invoice is matched
     to? The owner runs the agreement day to day and is the one who knows which
@@ -1254,6 +1307,10 @@ async def match_invoice(
         raise HTTPException(status_code=403, detail="Not allowed to match this invoice")
     if inv.status not in ("unmatched", "exception"):
         raise HTTPException(status_code=409, detail=f"Invoice already in status '{inv.status}'")
+    if body.agreement_id is None:
+        await _require_match_pos_allowed(
+            db, user, inv,
+            [a.po_id for a in body.allocations or []] + [body.po_id, body.reference_po_id])
     require_review = not (is_ap or is_uploader)
     from app.crud.invoice import (
         AgreementMatchInvalid,
@@ -1472,12 +1529,14 @@ async def list_match_candidates(
         raise HTTPException(status_code=404, detail="Invoice not found")
     await _require_invoice_match_access(db, user, inv)
 
-    pos = list((await db.execute(
-        select(PurchaseOrder)
-        .where(PurchaseOrder.vendor_id == inv.vendor_id,
-               PurchaseOrder.status.in_(_MATCHABLE_PO_STATUSES))
-        .order_by(PurchaseOrder.number)
-    )).scalars().all())
+    stmt = (select(PurchaseOrder)
+            .where(PurchaseOrder.vendor_id == inv.vendor_id,
+                   PurchaseOrder.status.in_(_MATCHABLE_PO_STATUSES))
+            .order_by(PurchaseOrder.number))
+    po_cond = await _match_po_condition(db, user, inv)
+    if po_cond is not None:
+        stmt = stmt.where(po_cond)
+    pos = list((await db.execute(stmt)).scalars().all())
 
     # 每条 PO line 被【其他发票】累计分摊的税前额 —— 前端据此显示真实 Remaining。
     # 排除当前发票自身(重匹配时它的旧分摊会整体重建,不应占额度)。
