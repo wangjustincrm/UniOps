@@ -20,6 +20,7 @@ import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
 import { useGrsForPos } from '@/hooks/useGrs'
 import type { ApiPo } from '@/services/po'
 import { DueWindowNotice } from './DueWindowNotice'
+import { UnmatchedInvoiceNotice } from './UnmatchedInvoiceNotice'
 import { DerivedPaLinesTable } from './DerivedPaLinesTable'
 import { FreightPaEditForm } from './FreightPaEditForm'
 import { DirectPaEditForm } from './DirectPaEditForm'
@@ -669,6 +670,9 @@ function PoPaEditPage() {
               )}
               {!isAgreementMode && (
                 <DueWindowNotice invoices={poInvoices.filter((inv) => selectedInvoiceIds.has(inv.id))} />
+              )}
+              {!isAgreementMode && (
+                <UnmatchedInvoiceNotice invoices={poInvoices.filter((inv) => selectedInvoiceIds.has(inv.id))} />
               )}
             </div>
 

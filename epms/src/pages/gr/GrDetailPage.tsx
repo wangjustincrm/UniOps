@@ -317,7 +317,10 @@ export default function GrDetailPage() {
               onClick={() => confirmDlg.ask({
                 title: 'Flag Discrepancy',
                 subtitle: gr.number,
-                message: `Flag ${gr.number} as Discrepancy? Its open tasks will be closed; nothing else changes.`,
+                // ISS-0092: flagging closes the GR's other open tasks, but an
+                // open Report Goods Damage task stays until the vendor outcome
+                // is recorded (GR-P-004) — the old text said all tasks close.
+                message: `Flag ${gr.number} as Discrepancy? Its other open tasks will be closed. An open Report Goods Damage task stays open until the vendor's return or credit is recorded.`,
                 confirmLabel: 'Flag Discrepancy',
                 onConfirm: () => grCancel.mutate({ action: 'discrepancy' }),
               })}

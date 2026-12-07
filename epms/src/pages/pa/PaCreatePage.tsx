@@ -25,6 +25,7 @@ import type { ApiPo } from '@/services/po'
 import type { ApiInvoice } from '@/services/invoices'
 import type { DocumentStatus } from '@/types'
 import { DueWindowNotice } from './DueWindowNotice'
+import { UnmatchedInvoiceNotice } from './UnmatchedInvoiceNotice'
 import { DerivedPaLinesTable } from './DerivedPaLinesTable'
 import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLinesFromInvoices'
 import { dueWindowViolation, earliestDueGroup, PA_INVOICE_DUE_WINDOW_DAYS } from './invoiceDueWindow'
@@ -141,6 +142,7 @@ function InvoiceSelectList({
       })}
     </div>
     {enforceDueWindow && <DueWindowNotice invoices={invoices.filter((inv) => selectedIds.has(inv.id))} />}
+    {enforceDueWindow && <UnmatchedInvoiceNotice invoices={invoices.filter((inv) => selectedIds.has(inv.id))} />}
     </div>
   )
 }

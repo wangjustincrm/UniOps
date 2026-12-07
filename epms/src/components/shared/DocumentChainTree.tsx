@@ -32,6 +32,7 @@ import {
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { StatusBadge } from '@/components/ui/badge'
 import { ChainAttachmentsPanel } from '@/components/shared/ChainAttachmentsPanel'
+import { paChainMeta } from '@/components/shared/paChainMeta'
 import { usePr } from '@/hooks/usePrs'
 import { usePo } from '@/hooks/usePos'
 import { usePa } from '@/hooks/usePas'
@@ -201,12 +202,14 @@ function AnchorCard({
  *  whether that ancestor's vertical line should continue past this row (i.e. the
  *  ancestor has more siblings below). This lets PA rows nest under an invoice. */
 function TreeRow({
-  icon, label, number, meta, statusDoc, statusLabel, extraBadge, href, hrefExternal = false, isLast, isCurrent = false, ancestorLines = [],
+  icon, label, number, meta, metaRef, statusDoc, statusLabel, extraBadge, href, hrefExternal = false, isLast, isCurrent = false, ancestorLines = [],
 }: {
   icon: React.ReactNode
   label: string
   number?: string
   meta?: string
+  // A document number appended to `meta` that must not break at its hyphens.
+  metaRef?: string
   statusDoc?: DocumentStatus
   statusLabel?: string
   extraBadge?: React.ReactNode
@@ -250,7 +253,13 @@ function TreeRow({
             {statusDoc && <StatusBadge status={statusDoc} label={statusLabel} />}
           </div>
         </div>
-        {meta && <p className="text-2xs text-fg-muted mt-0.5 truncate">{meta}</p>}
+        {/* Up to two lines, then an ellipsis: one line cut a settlement PA's
+            "Settlement of PA-…" before the number it names (ISS-0258). */}
+        {meta && (
+          <p className="text-2xs text-fg-muted mt-0.5 line-clamp-2 break-words" title={metaRef ? `${meta} ${metaRef}` : meta}>
+            {meta}{metaRef && <> <span className="whitespace-nowrap">{metaRef}</span></>}
+          </p>
+        )}
       </div>
       {href && !isCurrent && <ChevronRight className="h-3 w-3 shrink-0 text-fg-faint group-hover:text-primary-400" />}
     </div>
@@ -526,13 +535,17 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
   // Shared PA row renderer — used by both the PO axis (below) and the
   // agreement axis (further down). Lifted out of the PO axis's render closure
   // so it can be reused verbatim; behaviour for PO-sourced PAs is unchanged.
-  const paRow = (pa: ApiPa, key: string, isLast: boolean, nested: boolean, parentContinues: boolean) => (
+  const paNumberById = new Map<string, string>([...poPas, ...agrPas].map((p) => [p.id, p.pa_number]))
+  const paRow = (pa: ApiPa, key: string, isLast: boolean, nested: boolean, parentContinues: boolean) => {
+    const paMeta = paChainMeta(pa, paNumberById)
+    return (
     <TreeRow
       key={key}
       icon={<CreditCard className="h-3 w-3" />}
       label="Payment Application"
       number={pa.pa_number}
-      meta={`${formatAmount(Number(pa.payment_amount), pa.currency)}${pa.pa_type === 'prepayment' ? ' · Prepayment' : ''}`}
+      meta={paMeta.text}
+      metaRef={paMeta.ref}
       statusDoc={paStatusToDoc(pa.status)}
       statusLabel={PA_STATUS_LABELS[pa.status]}
       href={`/pa/${pa.id}`}
@@ -540,7 +553,8 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
       isCurrent={currentType === 'pa' && pa.id === id}
       ancestorLines={nested ? [parentContinues] : []}
     />
-  )
+    )
+  }
 
   return (
     <div className={poIdOverride ? 'mt-3 border-t border-dashed border-line-subtle pt-3' : 'mt-5 border-t border-line-subtle pt-4'}>

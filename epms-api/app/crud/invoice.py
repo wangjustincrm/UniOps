@@ -1877,6 +1877,10 @@ async def rematch_from_existing(
     if abs(alloc_total - invoice.amount) > Decimal("0.01"):
         former_po_id = invoice.po_id
         await db.execute(sa_delete(InvoicePoAllocation).where(InvoicePoAllocation.invoice_id == invoice.id))
+        # ISS-0190 pt 4 (Cassie, 07/12/2026): the GR link goes with the PO, as
+        # on Unmatch PO — a goods receipt belongs to a PO, and an unmatched
+        # invoice still pointing at one showed "Not yet matched" next to a GR.
+        await _apply_gr_selection(db, invoice, [])
         invoice.status = "unmatched"
         invoice.po_id = None
         invoice.po_number = None
