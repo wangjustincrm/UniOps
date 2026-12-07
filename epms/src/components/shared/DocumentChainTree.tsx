@@ -154,8 +154,8 @@ function AncestorCard({
             {icon}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="font-mono text-2xs font-semibold text-fg-secondary truncate">{number}</span>
+            <div className="flex items-center justify-between gap-1.5 max-sm:flex-wrap">
+              <span className="font-mono text-2xs font-semibold text-fg-secondary truncate max-sm:shrink-0 max-sm:max-w-full">{number}</span>
               {status && <StatusBadge status={status} />}
             </div>
             <p className="text-2xs text-fg-muted mt-0.5 truncate">{meta}</p>
@@ -186,8 +186,8 @@ function AnchorCard({
         {icon}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="font-mono text-2xs font-semibold text-primary-700 truncate">{number}</span>
+        <div className="flex items-center justify-between gap-1.5 max-sm:flex-wrap">
+          <span className="font-mono text-2xs font-semibold text-primary-700 truncate max-sm:shrink-0 max-sm:max-w-full">{number}</span>
           {status && <StatusBadge status={status} />}
         </div>
         <p className="text-2xs text-fg-muted mt-0.5 truncate">{meta}</p>
@@ -218,7 +218,7 @@ function TreeRow({
 }) {
   const inner = (
     <div className={cn(
-      'flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors text-xs group',
+      'flex items-center gap-2 rounded-lg border px-3 max-sm:px-2 py-2 transition-colors text-xs group',
       isCurrent
         ? 'border-primary-300 bg-primary-50 ring-1 ring-primary-200'
         : href
@@ -236,9 +236,11 @@ function TreeRow({
         {icon}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 justify-between">
+        {/* ISS-0178: on a phone the status badge wraps below a long number
+            rather than cutting the number short. */}
+        <div className="flex items-center gap-1.5 justify-between max-sm:flex-wrap">
           <span className={cn(
-            'font-mono text-2xs font-semibold truncate',
+            'font-mono text-2xs font-semibold truncate max-sm:shrink-0 max-sm:max-w-full',
             isCurrent ? 'text-primary-700' : number ? 'text-fg-secondary' : 'text-fg-muted',
           )}>
             {number ?? <span className="italic font-sans font-normal text-fg-muted">{label}</span>}
@@ -255,23 +257,27 @@ function TreeRow({
   )
 
   return (
-    <div className="flex gap-2 items-stretch">
+    // ISS-0178 / MOB-001: on a phone-width screen the indents are narrower, and
+    // min-w-0 below lets the deepest cards shrink instead of widening the page
+    // (a number is cut short only if it still cannot fit). sm and up keep the
+    // original spacing.
+    <div className="flex gap-1 sm:gap-2 items-stretch">
       {ancestorLines.map((cont, i) => (
-        <div key={i} className="flex justify-center w-4 shrink-0">
+        <div key={i} className="flex justify-center w-3 sm:w-4 shrink-0">
           {cont && <div className="w-px bg-surface-strong flex-1" />}
         </div>
       ))}
-      <div className="flex flex-col items-center w-4 shrink-0">
+      <div className="flex flex-col items-center w-3 sm:w-4 shrink-0">
         <div className="w-px bg-surface-strong flex-1" />
         {isLast && <div className="w-px flex-1" />}
       </div>
-      <div className="flex items-center flex-1 py-0.5">
-        <div className="w-3 h-px bg-surface-strong shrink-0" />
-        <div className="flex-1">
+      <div className="flex items-center flex-1 min-w-0 py-0.5">
+        <div className="w-2 sm:w-3 h-px bg-surface-strong shrink-0" />
+        <div className="flex-1 min-w-0">
           {href && !isCurrent
             ? hrefExternal
-              ? <a href={href} target="_blank" rel="noopener noreferrer">{inner}</a>
-              : <Link to={href}>{inner}</Link>
+              ? <a className="block" href={href} target="_blank" rel="noopener noreferrer">{inner}</a>
+              : <Link className="block" to={href}>{inner}</Link>
             : inner}
         </div>
       </div>
