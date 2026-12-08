@@ -115,6 +115,17 @@ describe('ui-guard ratchet', () => {
     expect(hit('<Link className="bg-accent-fill text-fg-on-accent-fill hover:bg-accent-fill-hover">New</Link>')).toBe(0)
     expect(hit('<span className="bg-primary-600 text-white-ish">x</span>')).toBe(0)
   })
+  it('thead-row-bg: a page colour on the header row; not a bare row, not body rows', async () => {
+    const guard = await import(/* @vite-ignore */ guardPath)
+    const hit = (src: string) => src.match(guard.METRICS['thead-row-bg'])?.length ?? 0
+    expect(hit('<THead>\n  <Tr className="bg-surface-subtle">')).toBe(1)
+    expect(hit('<THead stickyTop="top-12"><Tr className={cn("text-xs", "bg-surface-subtle/95")}>')).toBe(1)
+    // not a header-row background
+    expect(hit('<THead>\n  <Tr className="text-left text-xs text-fg-muted">')).toBe(0)
+    expect(hit('<THead><Tr>')).toBe(0)
+    expect(hit('<TBody><Tr className="bg-accent-soft">')).toBe(0)
+    expect(hit('<THead><Tr><Th className="bg-surface">x</Th>')).toBe(0)
+  })
   it('a "/*" inside a string is not a comment (accept="image/*")', async () => {
     const guard = await import(/* @vite-ignore */ guardPath)
     const src = '<FileInput accept="image/*" />\n<button>x</button>\n/* gone */<input />'

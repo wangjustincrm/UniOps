@@ -992,7 +992,7 @@ export default function PrCreatePage() {
             {!selectedType && (
               <Card inset className="flex items-center justify-between px-6 py-4">
                 <Link to="/pr">
-                  <Button variant="secondary">Cancel</Button>
+                  <Button type="button" variant="secondary">Cancel</Button>
                 </Link>
                 <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
               </Card>
@@ -1064,7 +1064,7 @@ export default function PrCreatePage() {
                 {/* Action bar — inside 8-col column so it aligns with cards above */}
                 <Card inset className="flex items-center justify-between px-6 py-4">
                   <Link to="/pr">
-                    <Button variant="secondary">Cancel</Button>
+                    <Button type="button" variant="secondary">Cancel</Button>
                   </Link>
                   {submitError && (
                     <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>

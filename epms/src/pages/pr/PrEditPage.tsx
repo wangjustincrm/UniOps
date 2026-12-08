@@ -817,7 +817,7 @@ export default function PrEditPage() {
           {/* Action bar */}
           <Card inset className="flex items-center justify-between px-6 py-4">
             <Link to={`/pr/${id}`}>
-              <Button variant="secondary">Cancel</Button>
+              <Button type="button" variant="secondary">Cancel</Button>
             </Link>
             {submitError && (
               <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>

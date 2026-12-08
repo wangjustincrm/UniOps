@@ -5,11 +5,13 @@
    "badge-chrome-string": 2
   },
   "epms": {
+   "thead-row-bg": 42,
    "badge-chrome-string": 3,
    "shouting-type": 2
   },
   "finance": {
    "badge-chrome-string": 3,
+   "thead-row-bg": 20,
    "shouting-type": 3
   },
   "inventory": {
@@ -17,7 +19,8 @@
   },
   "portal": {
    "raw-control": 1,
-   "raw-color": 1
+   "raw-color": 1,
+   "thead-row-bg": 1
   },
   "vms": {
    "raw-color": 2,
@@ -32,29 +35,144 @@
   "booking/src/pages/MeetingSummaryPage.tsx": {
    "badge-chrome-string": 1
   },
+  "epms/src/components/agreements/MilestoneEditor.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/components/agreements/ReceiptTable.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/components/agreements/ScheduleTable.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/components/invoices/InvoiceMatchVariancePanel.tsx": {
+   "thead-row-bg": 4
+  },
+  "epms/src/components/po/ImportedPoLineItems.tsx": {
+   "thead-row-bg": 1
+  },
   "epms/src/components/po/PoFeePanel.tsx": {
    "badge-chrome-string": 1
   },
+  "epms/src/components/pr/PrLineItems.tsx": {
+   "thead-row-bg": 1
+  },
   "epms/src/pages/admin/AdminPanel.tsx": {
-   "shouting-type": 1
+   "shouting-type": 1,
+   "thead-row-bg": 3
+  },
+  "epms/src/pages/agreements/AgreementDetailPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/agreements/AgreementListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/freight/ShipmentsTab.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/gr/GrCreatePage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/gr/GrDetailPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/gr/GrListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/gr/ServiceGrConfirmPage.tsx": {
+   "thead-row-bg": 1
   },
   "epms/src/pages/invoices/CourierInvoiceReview.tsx": {
-   "shouting-type": 1
+   "shouting-type": 1,
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/invoices/InvoiceDetailPage.tsx": {
+   "thead-row-bg": 2
+  },
+  "epms/src/pages/invoices/InvoiceListPage.tsx": {
+   "thead-row-bg": 4
   },
   "epms/src/pages/invoices/PdfSplitPanel.tsx": {
    "badge-chrome-string": 1
   },
+  "epms/src/pages/pa/DerivedPaLinesTable.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/pa/DirectPaCreate.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/pa/FreightPaCreate.tsx": {
+   "thead-row-bg": 1
+  },
   "epms/src/pages/pa/PaCreatePage.tsx": {
-   "badge-chrome-string": 1
+   "badge-chrome-string": 1,
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/pa/PaDetailPage.tsx": {
+   "thead-row-bg": 2
+  },
+  "epms/src/pages/pa/PaEditPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/pa/PaListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/parts/PartsListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/po/PoDetailPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/po/PoListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/pr/PrDetailPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/pr/PrListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/projects/ProjectsPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/receipts/ReceiptListPage.tsx": {
+   "thead-row-bg": 1
+  },
+  "epms/src/pages/vendors/VendorsPage.tsx": {
+   "thead-row-bg": 1
   },
   "finance/src/lib/costAnalysis.tsx": {
    "badge-chrome-string": 2
   },
+  "finance/src/pages/budget/BudgetConfigPage.tsx": {
+   "thead-row-bg": 1
+  },
   "finance/src/pages/budget/FactorLibraryPage.tsx": {
-   "badge-chrome-string": 1
+   "badge-chrome-string": 1,
+   "thead-row-bg": 1
   },
   "finance/src/pages/finance/AccountsPayablePage.tsx": {
    "shouting-type": 1
+  },
+  "finance/src/pages/finance/ApCashFlowPage.tsx": {
+   "thead-row-bg": 4
+  },
+  "finance/src/pages/finance/ApLedgerHealthPage.tsx": {
+   "thead-row-bg": 3
+  },
+  "finance/src/pages/finance/ApReconciliationPage.tsx": {
+   "thead-row-bg": 4
+  },
+  "finance/src/pages/finance/BudgetActualBreakdown.tsx": {
+   "thead-row-bg": 1
+  },
+  "finance/src/pages/finance/BudgetActualRollup.tsx": {
+   "thead-row-bg": 1
+  },
+  "finance/src/pages/finance/CoaConfigPage.tsx": {
+   "thead-row-bg": 2
+  },
+  "finance/src/pages/finance/JvValidationPage.tsx": {
+   "thead-row-bg": 2
   },
   "finance/src/pages/finance/PaymentsPage.tsx": {
    "shouting-type": 1
@@ -62,12 +180,16 @@
   "finance/src/pages/finance/TaxSettingsPage.tsx": {
    "shouting-type": 1
   },
+  "finance/src/pages/finance/UnallocatedLinesModal.tsx": {
+   "thead-row-bg": 1
+  },
   "inventory/src/pages/trace/TracePickers.tsx": {
    "shouting-type": 1
   },
   "portal/src/pages/admin/AdminPanel.tsx": {
    "raw-control": 1,
-   "raw-color": 1
+   "raw-color": 1,
+   "thead-row-bg": 1
   },
   "vms/src/components/BadgePreview.tsx": {
    "raw-color": 1,
