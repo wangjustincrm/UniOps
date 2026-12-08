@@ -1,34 +1,70 @@
 """The OpenAPI document with ``x-platform-*`` extensions (contract §12), stage-1 subset, built from the routes'
-``RouteMeta`` and the services' models only: no database, deterministic (``export-openapi``).
+``RouteMeta``, the services' models and the entities' column definitions only: no database, deterministic
+(``export-openapi``).
 
 Written now: document ``x-platform-service``, ``x-platform-permissions``, ``x-platform-errors``; operation
 ``x-platform-resource``, ``x-platform-op``, ``x-platform-source`` (list); schema ``x-platform-record`` (on the
-``get`` answer) and ``x-platform-fields`` (on output schemas). Placeholders, features, actions and FieldSets
-arrive with their stages.
+``get`` answer) and ``x-platform-fields`` (on output schemas, every member of contract §12.4 with its stage-1
+value); the §13 enum components that stage-1 values use. Placeholders, features, actions and FieldSets arrive with
+their stages.
+
+One source per fact. A field's ``kind`` is the kind its column helper declared (``column.info["kind"]``, the
+same ``FieldKind`` the backend uses); a request body's limits are ``column_constraints`` of the column, which the
+service also enforces; a write body schema is the whole wire body: the DTO's members **and** the reserved members
+of ``x-platform-op.body`` (``version``, ``_acks``, ``_reason``), so a generated request type without a required
+``version`` does not type-check.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from pydantic.json_schema import models_json_schema
-from sqlalchemy import Boolean, DateTime, Integer, String, Uuid, inspect
+from sqlalchemy import Boolean, DateTime, Integer, String, TypeDecorator, Uuid, inspect
 
+from platform_core.data import column_constraints
+from platform_core.kernel import Severity
 from platform_core.query import (COUNT_CAP, DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_IN, MAX_OFFSET, MAX_PAGE_SIZE, MAX_Q,
                                  MAX_SORT)
-from platform_core.records import FieldKind, wire_name
+from platform_core.records import OPS, FieldKind, RecordKind, Sensitivity, wire_name
 from platform_core.services import SYSTEM_FIELDS, PagedResultDto
 
 from .problems import ERRORS
 from .routes import RouteMeta
 
 REF = "#/components/schemas/{model}"
+JS_MAX = 9007199254740991
+MAX_REASON = 2000
 PROBLEM_STATUSES = {"list": (401, 403, 422), "get": (401, 403, 404), "create": (401, 403, 409, 413, 415, 422),
-                    "update": (401, 403, 404, 409, 413, 415, 422), "deactivate": (401, 403, 404, 409, 422),
-                    "reactivate": (401, 403, 404, 409, 422)}
+                    "update": (401, 403, 404, 409, 413, 415, 422), "deactivate": (401, 403, 404, 409, 413, 415, 422),
+                    "reactivate": (401, 403, 404, 409, 413, 415, 422)}
 AUDIT = {"created_at", "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name"}
+ENVELOPE_ATTRS = ("allowed", "refusals", "masked", "refs", "warnings")
+
+FILTER_OPS = ("=", "!=", "<", "<=", ">", ">=", "between", "in", "not_in", "empty", "child_of")
+# Contract §13. A value added to an enum that appears in a response is breaking (§8.6), RefusalCode excepted.
+ENUMS: dict[str, list[str]] = {
+    "Severity": [s.value for s in Severity],
+    "RecordKind": [k.value for k in RecordKind],
+    "FieldKind": [k.value for k in FieldKind],
+    "Sensitivity": [s.value for s in Sensitivity],
+    "FilterOp": list(FILTER_OPS),
+    "RefusalCode": ["permission.denied", "record.not_active", "record.locked", "approval.pending",
+                    "workflow.edge_not_allowed", "sod.same_actor", "action.not_applicable", "feature.disabled"],
+    "ActorKind": ["user", "service"],
+    "OpName": ["list", "query", "get", "create", "update", "delete", "deactivate", "reactivate", "reveal", "export",
+               "action", "custom", "history", "activity", "transitions", "related", "attachments",
+               "attachment_add", "attachment_get", "attachment_remove", "print", "approval", "app_config",
+               "job_get", "jobs", "job_outcomes", "job_cancel", "file_get", "work", "work_claim", "import_upload",
+               "imports", "import_get", "import_rows", "import_commit", "report_run", "metric_get", "badges"],
+    "RouteClass": ["authenticated", "public", "signature"],
+    "KeyType": ["int", "uuid", "str", "composite"],
+    "KeyWire": ["number", "string", "object"],
+}
+assert set(FILTER_OPS) == set(OPS), "FilterOp must list exactly the criteria operators"
 
 PROBLEM_SCHEMA = {
     "type": "object", "required": ["type", "title", "status", "detail", "instance", "code", "correlationId",
@@ -37,25 +73,36 @@ PROBLEM_SCHEMA = {
                    "detail": {"type": ["string", "null"]}, "instance": {"type": ["string", "null"]},
                    "code": {"type": "string"}, "correlationId": {"type": "string"},
                    "errors": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/FieldError"}},
-                   "findings": {"type": "array", "items": {"type": "object"}}}}
+                   "findings": {"type": "array", "items": {"$ref": "#/components/schemas/FindingOut"}}}}
 FIELD_ERROR_SCHEMA = {"type": "object", "required": ["loc", "code", "params"],
                       "properties": {"loc": {"type": "array", "items": {"type": ["string", "integer"]}},
                                      "code": {"type": "string"}, "params": {"type": "object"}}}
-LIFECYCLE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["version", "_reason"],
-                    "properties": {"version": {"type": "integer", "minimum": 1},
-                                   "_reason": {"type": "string", "minLength": 1, "maxLength": 2000},
-                                   "_acks": {"type": "array", "items": {"type": "string"}}}}
+FINDING_SCHEMA = {"type": "object", "required": ["code", "severity", "params", "field", "key", "ack"],
+                  "properties": {"code": {"type": "string"}, "severity": {"$ref": REF.format(model="Severity")},
+                                 "params": {"type": "object"}, "field": {"type": ["string", "null"]},
+                                 "key": {"type": ["string", "null"]}, "ack": {"type": ["string", "null"]}}}
+
+_BY_TYPE = ((Boolean, FieldKind.BOOL), (DateTime, FieldKind.INSTANT), (Integer, FieldKind.INT),
+            (String, FieldKind.TEXT), (Uuid, FieldKind.TEXT))
 
 
-def _kind(column: Any) -> str:
-    if column.foreign_keys or column.info.get("kind") == "ref":
-        return FieldKind.REF.value
+def field_kind(column: Any) -> FieldKind:
+    """The column helper's declared kind; columns without one (mixins: ``active``, ``version``, audit stamps) by
+    their SQL type. Anything else is a definition error, never a silent ``JSON``."""
+    declared = column.info.get("kind")
+    if declared is not None:
+        return FieldKind(declared)
     t = column.type
-    for typ, kind in ((Boolean, FieldKind.BOOL), (DateTime, FieldKind.INSTANT), (Integer, FieldKind.INT),
-                      (String, FieldKind.TEXT), (Uuid, FieldKind.TEXT)):
+    t = t.impl_instance if isinstance(t, TypeDecorator) else t
+    for typ, kind in _BY_TYPE:
         if isinstance(t, typ):
-            return kind.value
-    return FieldKind.JSON.value
+            return kind
+    raise TypeError(f"openapi.field_kind_unknown: {column.table.name}.{column.name} ({type(column.type).__name__})")
+
+
+def _wire(column: Any) -> str:
+    t = column.type.impl_instance if isinstance(column.type, TypeDecorator) else column.type
+    return "number" if isinstance(t, Integer) else "string"
 
 
 def _fields(service: Any, dto: type) -> dict[str, Any]:
@@ -65,41 +112,55 @@ def _fields(service: Any, dto: type) -> dict[str, Any]:
     update = getattr(service, "update_input", None)
     out: dict[str, Any] = {}
     for name in dto.model_fields:
-        if name in ("allowed", "refusals", "masked", "refs", "warnings"):
+        if name in ENVELOPE_ATTRS:
             continue
         col = columns.get(name)
-        role = "key" if name == "id" or (col is not None and col.foreign_keys) else \
+        kind = field_kind(col) if col is not None else FieldKind.TEXT
+        is_key = name == "id"
+        role = "key" if is_key or kind is FieldKind.REF else \
             "version" if name == "version" else "audit" if name in AUDIT else None
         filter_ops = service.filterable.get(name)
+        writable = {"create": bool(create and name in create.model_fields),
+                    "update": bool(update and name in update.model_fields)}
+        on = [w for w in ("create", "update") if writable[w]]
         out[wire_name(name)] = {
             "name": wire_name(name),
-            "kind": _kind(col) if col is not None else FieldKind.TEXT.value,
+            "kind": kind.value,
             "role": role,
             "labelKey": f"{service.resource}.{name}",
             "helpKey": None,
             "required": bool(create and name in create.model_fields and create.model_fields[name].is_required()),
             "nullable": bool(col.nullable) if col is not None else True,
             "maskable": False,
-            "maxLength": getattr(col.type, "length", None) if col is not None else None,
+            "maxLength": column_constraints(col).get("maxLength") if col is not None else None,
+            "precision": None,
+            "enum": None,
             "ref": col.info.get("ref") if col is not None else None,
-            "sensitivity": "normal",
+            "currencyField": None, "unitField": None, "zoneField": None,
+            "sensitivity": Sensitivity.NORMAL.value,
             "reveal": None,
             "list": {"sort": name in service.sortable, "filter": filter_ops is not None,
                      "search": name in service.searchable, "group": False, "total": False, "visible": True},
-            "ops": sorted(filter_ops or ()),
-            "writable": {"create": bool(create and name in create.model_fields),
-                         "update": bool(update and name in update.model_fields)},
+            "ops": [op for op in FILTER_OPS if op in (filter_ops or ())],
+            "form": {"on": on, "section": None, "widget": None, "editableWhen": None} if on else None,
+            "writable": writable,
             "system": name in SYSTEM_FIELDS or name in AUDIT,
+            "export": True,
+            "history": not (is_key or name in AUDIT or name == "version"),
+            "wire": _wire(col) if col is not None and (is_key or kind in (FieldKind.INT, FieldKind.REF)) else None,
+            "link": None,
+            "blankToNull": False,
+            "percentScale": None,
+            "extension": False,
         }
     return out
 
 
 def _record(service: Any) -> dict[str, Any]:
     spec = service.entity.__record_spec__
-    key_type = service.key_type.__name__.lower()
-    key_type = "uuid" if key_type == "uuid" else key_type
+    key_type = {"uuid": "uuid", "int": "int", "str": "str"}[service.key_type.__name__.lower()]
     title = spec.get("title_field")
-    return {"resource": spec["key"], "kind": str(spec["kind"].value).upper(),
+    return {"resource": spec["key"], "kind": RecordKind(spec["kind"]).value,
             "key": {"type": key_type, "wire": "string" if key_type in ("uuid", "str") else "number"},
             "labelKey": spec["label"], "labelPluralKey": f"{spec['key']}.label_plural",
             "titleField": wire_name(title) if title else None, "numberField": None, "statusFields": [],
@@ -123,8 +184,53 @@ def _key_schema(service: Any) -> dict[str, Any]:
     if name == "uuid":
         return {"type": "string", "format": "uuid"}
     if name == "int":
-        return {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+        return {"type": "integer", "minimum": 1, "maximum": JS_MAX}
     return {"type": "string"}
+
+
+def _string_branch(prop: dict[str, Any]) -> dict[str, Any] | None:
+    if prop.get("type") == "string":
+        return prop
+    for branch in prop.get("anyOf", ()):
+        if branch.get("type") == "string":
+            return branch
+    return None
+
+
+def body_schema(service: Any, model: type | None, base: Mapping[str, Any] | None,
+                body: Mapping[str, str]) -> dict[str, Any]:
+    """The whole wire body of a write (contract §7): the DTO's members with their columns' limits, a member of a
+    NOT NULL column published without ``null`` (``null`` there is 422 ``field.required``), and the reserved
+    members ``x-platform-op.body`` names. ``additionalProperties: false`` as the server refuses unknown members."""
+    schema = copy.deepcopy(dict(base)) if base else {"type": "object", "properties": {}}
+    props: dict[str, Any] = schema.setdefault("properties", {})
+    required = list(schema.get("required", []))
+    columns = inspect(service.entity).columns
+    for name, info in (model.model_fields.items() if model else ()):
+        wire = info.alias or wire_name(name)
+        col, prop = columns.get(name), props.get(wire)
+        if col is None or prop is None:
+            continue
+        if not col.nullable and "anyOf" in prop:
+            branch = _string_branch(prop) or prop["anyOf"][0]
+            prop = {k: v for k, v in prop.items() if k not in ("anyOf", "default")} | branch
+            props[wire] = prop
+        target = _string_branch(prop)
+        if target is not None:
+            target.update(column_constraints(col))
+    if body.get("version", "none") != "none":
+        props["version"] = {"type": "integer", "minimum": 1, "maximum": JS_MAX}
+        if body["version"] == "required":
+            required.append("version")
+    if body.get("acks", "none") == "list":
+        props["_acks"] = {"type": "array", "items": {"type": "string"}}
+    if body.get("reason", "none") != "none":
+        props["_reason"] = {"type": "string", "minLength": 1, "maxLength": MAX_REASON}
+        if body["reason"] == "required":
+            required.append("_reason")
+    schema["required"] = required
+    schema["additionalProperties"] = False
+    return schema
 
 
 LIST_PARAMS = [
@@ -138,11 +244,22 @@ LIST_PARAMS = [
 ]
 
 
+def _problems(statuses: Iterable[int]) -> dict[str, Any]:
+    return {str(status): {"description": "Problem", "content": {
+        "application/problem+json": {"schema": {"$ref": REF.format(model="Problem")}}}} for status in statuses}
+
+
+def _op_meta(m: RouteMeta) -> dict[str, Any]:
+    return {"op": m.op, "name": m.name, "ackTarget": None, "permission": m.permission, "feature": None,
+            "routeClass": "authenticated", "uow": m.uow, "idempotent": False, "background": False,
+            "allowedKey": m.allowed_key, "body": dict(m.body) if m.body else None}
+
+
 def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: str, compat: int,
                   permissions: Iterable[Any], title: str = "platform", version: str = "1") -> dict[str, Any]:
-    services = []
+    services: list[Any] = []
     for m in metas:
-        if m.service not in services:
+        if m.service is not None and m.service not in services:
             services.append(m.service)
     models: list[tuple[type, str]] = []
     for s in services:
@@ -151,36 +268,55 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
         for attr in ("create_input", "update_input"):
             if hasattr(s, attr):
                 models.append((getattr(s, attr), "validation"))
+    models.extend((m.answer, "serialization") for m in metas if m.service is None and m.answer is not None)
     keys_map, defs = models_json_schema(models, ref_template=REF, by_alias=True)
     schemas: dict[str, Any] = dict(defs.get("$defs", {}))
-    schemas.update(Problem=PROBLEM_SCHEMA, FieldError=FIELD_ERROR_SCHEMA, LifecycleIn=LIFECYCLE_SCHEMA)
+    schemas.update(Problem=PROBLEM_SCHEMA, FieldError=FIELD_ERROR_SCHEMA, FindingOut=FINDING_SCHEMA)
+    schemas.update({name: {"type": "string", "enum": values} for name, values in ENUMS.items()})
+    if "AppConfigActorOut" in schemas:
+        schemas["AppConfigActorOut"]["properties"]["kind"] = {"$ref": REF.format(model="ActorKind")}
 
     def ref_of(model: type, mode: str) -> dict[str, Any]:
         return keys_map[(model, mode)]
 
+    def name_of(model: type, mode: str) -> str:
+        return ref_of(model, mode)["$ref"].rsplit("/", 1)[1]
+
+    body_names: dict[tuple[Any, str], str] = {}
+    for m in metas:
+        s = m.service
+        if s is None or m.body is None:
+            continue
+        model = {"create": getattr(s, "create_input", None), "update": getattr(s, "update_input", None)}.get(m.op)
+        if model is not None:
+            name = name_of(model, "validation")
+            schemas[name] = body_schema(s, model, schemas[name], m.body)
+        else:  # lifecycle: reserved members only
+            name = "LifecycleIn"
+            schemas[name] = body_schema(s, None, None, m.body)
+        body_names[(s, m.op)] = name
+
     for s in services:
-        name = ref_of(s.get_output_dto, "serialization")["$ref"].rsplit("/", 1)[1]
+        name = name_of(s.get_output_dto, "serialization")
         schemas[name]["x-platform-record"] = _record(s)
         schemas[name]["x-platform-fields"] = _fields(s, s.get_output_dto)
 
     paths: dict[str, Any] = {}
     for m in metas:
         s = m.service
+        if s is None:
+            op = {"operationId": m.operation_id, "tags": [m.resource], "x-platform-resource": m.resource,
+                  "x-platform-op": _op_meta(m), "parameters": [],
+                  "responses": {"200": {"description": "OK", "content": {"application/json": {
+                      "schema": ref_of(m.answer, "serialization")}}}, **_problems(m.problems)}}
+            paths.setdefault(f"{api_prefix}{m.path}", {})[m.method or "get"] = op
+            continue
         path = f"{api_prefix}/{m.resource}" + ("" if m.op in ("list", "create") else "/{id}") + \
             (f"/{m.op}" if m.op in ("deactivate", "reactivate") else "")
         method = {"list": "get", "get": "get", "create": "post", "update": "patch"}.get(m.op, "post")
         dto_ref = ref_of(s.get_output_dto, "serialization")
-        op: dict[str, Any] = {
-            "operationId": f"{m.resource.replace('.', '__')}__{m.name}",
-            "tags": [m.resource],
-            "x-platform-resource": m.resource,
-            "x-platform-op": {"op": m.op, "name": m.name, "ackTarget": None, "permission": m.permission,
-                              "feature": None, "routeClass": "authenticated", "uow": m.uow, "idempotent": False,
-                              "background": False, "allowedKey": m.allowed_key,
-                              "body": dict(m.body) if m.body else None},
-            "parameters": [],
-            "responses": {},
-        }
+        op = {"operationId": f"{m.resource.replace('.', '__')}__{m.name}", "tags": [m.resource],
+              "x-platform-resource": m.resource, "x-platform-op": _op_meta(m), "parameters": [], "responses": {}}
         if m.op not in ("list", "create"):
             op["parameters"].append({"name": "id", "in": "path", "required": True, "schema": _key_schema(s)})
         if m.op == "list":
@@ -191,16 +327,10 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
         else:
             code = "201" if m.op == "create" else "200"
             op["responses"][code] = {"description": "OK", "content": {"application/json": {"schema": dto_ref}}}
-        body_ref = {"create": ("create_input", "validation"), "update": ("update_input", "validation")}.get(m.op)
-        if body_ref:
+        if (s, m.op) in body_names:
             op["requestBody"] = {"required": True, "content": {"application/json": {
-                "schema": ref_of(getattr(s, body_ref[0]), body_ref[1])}}}
-        elif m.op in ("deactivate", "reactivate"):
-            op["requestBody"] = {"required": True, "content": {"application/json": {
-                "schema": {"$ref": REF.format(model="LifecycleIn")}}}}
-        for status in PROBLEM_STATUSES[m.op]:
-            op["responses"][str(status)] = {"description": "Problem", "content": {
-                "application/problem+json": {"schema": {"$ref": REF.format(model="Problem")}}}}
+                "schema": {"$ref": REF.format(model=body_names[(s, m.op)])}}}}
+        op["responses"].update(_problems(PROBLEM_STATUSES[m.op]))
         paths.setdefault(path, {})[method] = op
 
     return {

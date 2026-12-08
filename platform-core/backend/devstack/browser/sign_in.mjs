@@ -24,7 +24,7 @@ const call = (page, path, { method = 'GET', csrf = false, headers = {}, body } =
     const text = await res.text()
     let json = null
     try { json = JSON.parse(text) } catch { /* not JSON */ }
-    return { status: res.status, json }
+    return { status: res.status, json, actor: res.headers.get('x-actor'), compat: res.headers.get('x-api-compat') }
   }, { path, method, csrf, headers, body })
 
 async function signIn(browser, email, password) {
@@ -58,9 +58,10 @@ try {
   const visible = await page.evaluate(() => document.cookie)
   check('page script sees the CSRF cookie but not the session cookie',
     visible.includes('__Host-csrf=') && !visible.includes('__Host-session='))
-  let me = await call(page, '/api/v1/me')
-  check('GET /api/v1/me as the signed-in admin', me.status === 200 && me.json.display_name === 'Dev Admin',
-    `${me.status}`)
+  let me = await call(page, '/api/v1/app-config')
+  check('GET /api/v1/app-config as the signed-in admin: actor, X-Actor, X-Api-Compat',
+    me.status === 200 && me.json.actor.displayName === 'Dev Admin' && /^[0-9a-f]{16}$/.test(me.actor || '') &&
+    me.compat === '1', `${me.status} ${me.actor} ${me.compat}`)
 
   // 2. CSRF on an unsafe method.
   let r = await call(page, '/api/v1/dev/echo', { method: 'POST' })
@@ -73,7 +74,7 @@ try {
   // 3. Logout: CSRF required; then cookies cleared and the session refused.
   r = await call(page, '/auth/logout', { method: 'POST' })
   check('logout without CSRF → 403, still signed in',
-    r.status === 403 && (await call(page, '/api/v1/me')).status === 200, `${r.status}`)
+    r.status === 403 && (await call(page, '/api/v1/app-config')).status === 200, `${r.status}`)
   // Chromium consumes Clear-Site-Data and hides it from fetch(); the network layer still shows the header.
   const [wire] = await Promise.all([
     page.waitForResponse((res) => res.url() === API + '/auth/logout' && res.request().method() === 'POST'),
@@ -84,8 +85,8 @@ try {
   check('logout → 204 + Clear-Site-Data "cache", both cookies removed from the browser',
     r.status === 204 && clear === '"cache"' && !left.includes('__Host-session') &&
     !left.includes('__Host-csrf'), `${r.status} ${clear} ${left}`)
-  me = await call(page, '/api/v1/me')
-  check('after logout GET /api/v1/me → 401 auth.required', me.status === 401 && me.json.code === 'auth.required')
+  me = await call(page, '/api/v1/app-config')
+  check('after logout GET /api/v1/app-config → 401 auth.required', me.status === 401 && me.json.code === 'auth.required')
   await context.close()
 
   // 4. The real catalog API: the viewer's create is refused, the admin's is stored (the shell checks the database).
@@ -113,10 +114,10 @@ try {
   let alive = true
   for (let t = 0; t < IDLE + 2; t += step) {
     await sleep(step)
-    const b = await call(page, '/api/v1/me', { headers: { 'X-Request-Kind': 'background' } })
+    const b = await call(page, '/api/v1/app-config', { headers: { 'X-Request-Kind': 'background' } })
     if (t + step < IDLE - 1) alive = alive && b.status === 200
   }
-  me = await call(page, '/api/v1/me')
+  me = await call(page, '/api/v1/app-config')
   check(`idle ${IDLE}s with only background requests → 401`, alive && me.status === 401, `${me.status}`)
   await context.close()
 
@@ -124,11 +125,11 @@ try {
   let kept = true
   for (let t = 0; t < IDLE * 1.5; t += IDLE / 2) {
     await sleep(IDLE / 2)
-    kept = kept && (await call(page, '/api/v1/me')).status === 200
+    kept = kept && (await call(page, '/api/v1/app-config')).status === 200
   }
   check(`interactive requests every ${IDLE / 2}s keep the session past ${IDLE}s`, kept)
   await sleep(IDLE + 1)
-  check('then idle → 401', (await call(page, '/api/v1/me')).status === 401)
+  check('then idle → 401', (await call(page, '/api/v1/app-config')).status === 401)
   await context.close()
 } finally {
   await browser.close()

@@ -13,6 +13,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
+import hashlib
+import secrets
+
 import httpx
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -21,9 +24,10 @@ from platform_core.access import EffectivePermissions, PermissionChecker, Permis
 from platform_core.auditing import AuditSink, AuditWriter
 from platform_core.data import (ConstraintCode, ConstraintCodes, UnitOfWorkFactory, default_data_hooks, make_engine,
                                 make_sessionmaker)
-from platform_core.http import (AuthSettings, CorrelationMiddleware, HttpRuntime, ModuleRuntime, PlatformRouter,
-                                Principal, RequestContexts, auth_router, build_openapi, health_router, include_api,
-                                install_problem_handlers)
+from platform_core.http import (ActorTags, AuthSettings, CorrelationMiddleware, HttpRuntime, ModuleRuntime,
+                                PlatformRouter, Principal, RequestContexts, app_config_router, auth_router,
+                                build_openapi, health_router, include_api, install_problem_handlers, openapi_json)
+from platform_core.query import DEFAULT_PAGE_SIZE
 from platform_core.identity import Csrf, OidcClient, OidcSettings, SessionConfig, Sessions, UserNames
 from platform_core.kernel import Clock, Locale, SystemClock
 from platform_core.services import ServiceDeps
@@ -52,6 +56,9 @@ class AppSettings:
     sessions: SessionConfig = SessionConfig()
     business_zone: str = "America/Toronto"
     max_json_bytes: int = 1 << 20
+    # X-Actor (contract §8.2): one deployment-wide secret shared by every service behind the origin. None → a
+    # random key per process (tests and single-process dev only: a restart then fences every open tab once).
+    actor_tag_key: bytes | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -93,7 +100,8 @@ def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
     sink = AuditSink(platform)
     checker = PermissionChecker(EffectivePermissions(platform), sink)
     principal = Principal(Sessions(platform, sink, settings.sessions),
-                          Csrf(settings.base_url, settings.allowed_origins), contexts)
+                          Csrf(settings.base_url, settings.allowed_origins), contexts,
+                          ActorTags(settings.actor_tag_key or secrets.token_bytes(32)))
     names = UserNames(platform)
     runtimes = {}
     for m in modules:
@@ -118,12 +126,24 @@ def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
     app.state.wiring = wiring
     app.state.runtime = runtime
     app.state.route_metas = []
-    app.add_middleware(CorrelationMiddleware, api_prefix=settings.api_prefix)
+    app.state.api_compat = settings.compat
+    app.add_middleware(CorrelationMiddleware, api_prefix=settings.api_prefix, compat=settings.compat)
     install_problem_handlers(app)
     app.include_router(health_router(lambda: platform))
     if settings.oidc is not None:
         app.include_router(auth_router(oidc=OidcClient(settings.oidc, transport=idp_transport), principal=principal,
                                        sink=sink, engine=platform, settings=AuthSettings(base_url=settings.base_url)))
+    document_hash: list[str] = []
+
+    def doc_hash() -> str:  # the build's document; computed once, after every router is included
+        if not document_hash:
+            document_hash.append(hashlib.sha256(openapi_json(wiring.openapi(app)).encode()).hexdigest())
+        return document_hash[0]
+
+    include_api(app, app_config_router(permissions_of=checker.permissions.of, business_zone=settings.business_zone,
+                                       document_hash=doc_hash,
+                                       settings={"platform.list.default_page_size": DEFAULT_PAGE_SIZE}),
+                settings.api_prefix)
     for m in modules:
         for router in m.routers:
             include_api(app, router, settings.api_prefix)

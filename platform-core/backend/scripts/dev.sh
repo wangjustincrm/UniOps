@@ -184,13 +184,14 @@ DEX_EOF
   PCORE_DEV_VIEWER_SUBJECT="$(dex_subject 7f6c2b1e-0d1a-4c55-9a7e-000000000002)" \
   PLATFORM_SESSION_IDLE_SECONDS="${PCORE_DEV_SESSION_IDLE_SECONDS:-1800}" \
   PLATFORM_SESSION_ABSOLUTE_SECONDS="${PCORE_DEV_SESSION_ABSOLUTE_SECONDS:-43200}" \
+  PLATFORM_ACTOR_TAG_KEY="$(rand 32)" \
   docker create --name "$ID-api" --label "$LABEL=$ID" --network "$ID" --user "$(id -u):$(id -g)" \
     -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 \
     -e PLATFORM_DATABASE_URL -e PLATFORM_OIDC_ISSUER -e PLATFORM_OIDC_CLIENT_ID=platform-dev \
     -e PLATFORM_OIDC_CLIENT_SECRET -e PLATFORM_BASE_URL -e PLATFORM_OIDC_CA_FILE=/tls/ca.crt \
     -e PLATFORM_TLS_CERT=/tls/server.crt -e PLATFORM_TLS_KEY=/tls/server.key \
     -e PCORE_DEV_ADMIN_SUBJECT -e PCORE_DEV_VIEWER_SUBJECT \
-    -e PLATFORM_SESSION_IDLE_SECONDS -e PLATFORM_SESSION_ABSOLUTE_SECONDS \
+    -e PLATFORM_SESSION_IDLE_SECONDS -e PLATFORM_SESSION_ABSOLUTE_SECONDS -e PLATFORM_ACTOR_TAG_KEY \
     -p "$host:$api_port:8000" -v "$HERE:/work" -v "$STATE/tls:/tls:ro" -w /work python:3.12-slim bash scripts/dev_api.sh >/dev/null
   # The issuer URL uses the host address, so the browser and the API resolve the same issuer (D0-8). This host's
   # firewall admits traffic to the host address from Docker's default bridge only, not from a private network;

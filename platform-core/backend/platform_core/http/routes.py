@@ -26,7 +26,7 @@ from platform_core.data import UnitOfWorkFactory, commit_shielded
 from platform_core.kernel import BusinessError, ExecutionContext, InvalidInput, NotFound, PlatformError
 from platform_core.query import QuerySpecIn, from_query_string, pydantic_errors
 from platform_core.records import key_text, parse_key_text
-from platform_core.services import CrudAppService, ReadOnlyAppService, ServiceDeps
+from platform_core.services import CrudAppService, ReadOnlyAppService, ServiceDeps, check_reason
 
 from .auth import Principal
 from .problems import json_bytes
@@ -52,7 +52,11 @@ class HttpRuntime:
 
 @dataclass(frozen=True)
 class RouteMeta:
-    """What a route publishes (``x-platform-op``, ``x-platform-resource``), read by the OpenAPI builder."""
+    """What a route publishes (``x-platform-op``, ``x-platform-resource``), read by the OpenAPI builder.
+
+    A ``crud_routes`` route names its ``service``; the builder derives path, method and schemas from it. A
+    platform route (``service=None``) states ``path``, ``method``, ``answer``, ``operation_id`` and its
+    Problem statuses itself."""
 
     resource: str
     op: str
@@ -61,8 +65,13 @@ class RouteMeta:
     allowed_key: str | None
     uow: str
     body: Mapping[str, str] | None
-    service: type
+    service: type | None
     extra: Mapping[str, Any] = field(default_factory=dict)
+    path: str | None = None
+    method: str | None = None
+    answer: type | None = None
+    operation_id: str | None = None
+    problems: tuple[int, ...] = ()
 
 
 def runtime_of(request: Request) -> HttpRuntime:
@@ -227,7 +236,9 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
         async def create_endpoint(request: Request) -> Response:
             runtime, ctx = await context(request)
             data = await read_json_object(request, runtime.max_json_bytes)
-            take_reserved(data, version=False, reason=False)
+            _, reason = take_reserved(data, version=False, reason=True)
+            if reason is not None:
+                check_reason(reason)  # optional on create; when sent, 1–2000 characters
             dto = parse_dto(service.create_input, data)  # type: ignore[attr-defined]
 
             def location(result: Any) -> Mapping[str, str]:
@@ -243,7 +254,9 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
             runtime, ctx = await context(request)
             key = parse_key(service, request.path_params["id"])
             data = await read_json_object(request, runtime.max_json_bytes)
-            version, _ = take_reserved(data, version=True, reason=False)
+            version, reason = take_reserved(data, version=True, reason=True)
+            if reason is not None:
+                check_reason(reason)
             dto = parse_dto(service.update_input, data)  # type: ignore[attr-defined]
             return await owned_uow(runtime.modules[module], ctx, service,
                                    lambda s: s.update(key, dto, version=version), commit=True)

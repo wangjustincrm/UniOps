@@ -1,8 +1,8 @@
 """The dev-stack API process: ``uvicorn --factory devstack.app:create_dev_app`` (started by scripts/dev.sh).
 
 The application is ``platform_core.wiring.create_app`` with the deployment's modules (``apps.modules()``): health,
-sign-in, Problem Details and the catalog API. The dev stack adds a home page, a stand-in for the SPA's
-``/auth/failed`` route, ``GET /api/v1/me`` and one CSRF probe. Configuration comes only from the environment that
+sign-in, Problem Details, ``/app-config`` and the catalog API. The dev stack adds a home page, a stand-in for the
+SPA's ``/auth/failed`` route and one CSRF probe. Configuration comes only from the environment that
 dev.sh passes; the host ``.env`` files are never read. Tests build the same app with injected engines, clock, IdP.
 """
 
@@ -35,8 +35,9 @@ def settings_from_env() -> AppSettings:
                         ca_file=env.get("PLATFORM_OIDC_CA_FILE") or None)
     sessions = SessionConfig(idle=timedelta(seconds=int(env.get("PLATFORM_SESSION_IDLE_SECONDS", 1800))),
                              absolute=timedelta(seconds=int(env.get("PLATFORM_SESSION_ABSOLUTE_SECONDS", 43200))))
+    tag_key = env.get("PLATFORM_ACTOR_TAG_KEY")  # hex; dev.sh makes one per stack
     return AppSettings(database_url=env["PLATFORM_DATABASE_URL"], base_url=base, service_name="platform_dev",
-                       oidc=oidc, sessions=sessions)
+                       oidc=oidc, sessions=sessions, actor_tag_key=bytes.fromhex(tag_key) if tag_key else None)
 
 
 def create_dev_app(settings: AppSettings | None = None, *, engine: AsyncEngine | None = None,
@@ -58,11 +59,6 @@ def create_dev_app(settings: AppSettings | None = None, *, engine: AsyncEngine |
         """Stand-in for the SPA route of the same name (PR 4)."""
         body = f"<!doctype html><title>Sign-in failed</title><p>Sign-in failed. Reference: {html.escape(cid)}</p>"
         return HTMLResponse(body, headers={"Cache-Control": "no-store"})
-
-    @app.get("/api/v1/me", include_in_schema=False)
-    async def me(ctx: Ctx) -> dict:
-        held = await wiring.checker.permissions.of(ctx.actor)
-        return {"id": ctx.actor.id, "display_name": ctx.actor.name, "permissions": sorted(held)}
 
     @app.post("/api/v1/dev/echo", include_in_schema=False)
     async def echo(ctx: Ctx) -> dict:

@@ -5,6 +5,10 @@ Every non-2xx answer the application produces is ``application/problem+json`` wi
 ``findings``; ``correlationId`` always equals the ``X-Correlation-ID`` response header, which every response
 carries. Sign-in, session and CSRF refusals use the same handler as the resource routes. Input values, stack
 traces and driver text are never sent.
+
+Every response the application produces also carries ``X-Api-Compat`` (contract §8.6), and every response
+produced after the principal was resolved carries ``X-Actor`` (contract §8.2): the Principal stores the tag in
+``request.state.actor_tag`` before the CSRF check, so a 403 ``auth.csrf`` carries it and a 401 does not.
 """
 
 from __future__ import annotations
@@ -28,6 +32,8 @@ from platform_core.records import wire_name
 log = logging.getLogger("platform.http")
 
 CORRELATION_HEADER = "X-Correlation-ID"
+ACTOR_HEADER = "X-Actor"
+COMPAT_HEADER = "X-Api-Compat"
 CORRELATION_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 PROBLEM_TYPE = "application/problem+json"
 
@@ -89,12 +95,14 @@ def correlation_id_of(request: Request) -> str:
 
 
 class CorrelationMiddleware:
-    """Pure ASGI: accepts or makes the correlation id before anything runs, and writes it on every response;
-    ``Cache-Control: no-store`` on every answer under the API prefix that sets none (contract §8.1)."""
+    """Pure ASGI: accepts or makes the correlation id before anything runs, and writes it on every response,
+    with ``X-Api-Compat`` and, once the principal is resolved, ``X-Actor``; ``Cache-Control: no-store`` on every
+    answer under the API prefix that sets none (contract §8.1)."""
 
-    def __init__(self, app: ASGIApp, *, api_prefix: str):
+    def __init__(self, app: ASGIApp, *, api_prefix: str, compat: int = 1):
         self.app = app
         self.api_prefix = api_prefix.rstrip("/") + "/"
+        self.compat = str(compat).encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -102,7 +110,8 @@ class CorrelationMiddleware:
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", ())}
         cid = accept_correlation(headers.get("x-correlation-id"))
-        scope.setdefault("state", {})["correlation_id"] = cid
+        state = scope.setdefault("state", {})
+        state["correlation_id"] = cid
         under_api = scope.get("path", "").startswith(self.api_prefix)
 
         async def send_with_id(message: Message) -> None:
@@ -111,6 +120,11 @@ class CorrelationMiddleware:
                 names = {k.lower() for k, _ in raw}
                 if b"x-correlation-id" not in names:
                     raw.append((b"x-correlation-id", cid.encode()))
+                if b"x-api-compat" not in names:
+                    raw.append((b"x-api-compat", self.compat))
+                tag = state.get("actor_tag")
+                if tag and b"x-actor" not in names:
+                    raw.append((b"x-actor", tag.encode()))
                 if under_api and b"cache-control" not in names:
                     raw.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": raw}
@@ -139,11 +153,14 @@ def _findings(exc: PlatformError) -> list[dict[str, Any]]:
 def problem(request: Request, status: int, code: str, *, errors: list[dict[str, Any]] | None = None,
             findings: list[dict[str, Any]] | None = None, headers: Mapping[str, str] | None = None) -> JSONResponse:
     cid = correlation_id_of(request)
+    extra = {COMPAT_HEADER: str(compat)} if (compat := getattr(request.app.state, "api_compat", None)) else {}
+    if tag := getattr(request.state, "actor_tag", None):
+        extra[ACTOR_HEADER] = tag
     body = {"type": f"urn:problem-type:{code}", "title": title_of(code), "status": status, "detail": None,
             "instance": request.url.path, "code": code, "correlationId": cid, "errors": errors or [],
             "findings": findings or []}
     return JSONResponse(body, status_code=status, media_type=PROBLEM_TYPE,
-                        headers={"Cache-Control": "no-store", CORRELATION_HEADER: cid, **(headers or {})})
+                        headers={"Cache-Control": "no-store", CORRELATION_HEADER: cid, **extra, **(headers or {})})
 
 
 def install_problem_handlers(app: FastAPI) -> None:

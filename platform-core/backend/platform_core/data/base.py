@@ -14,7 +14,7 @@ from sqlalchemy.orm import relationship as _relationship
 from sqlalchemy.orm.properties import MappedColumn
 
 from platform_core.kernel import bound_args
-from platform_core.records import collect_record_spec
+from platform_core.records import FieldKind, collect_record_spec
 
 from .columns import LiveUnique, RefColumn
 from .entity import Composite, Entity, SoftDelete
@@ -149,7 +149,8 @@ def _resolve_ref(cls: type, base: Any, name: str, ref: RefColumn, own_key: Any, 
         key_type, pk, fullname = _key_type(target), pks[0].name, target.__table__.fullname
     checks = ((("{c}_range", f"{{c}} BETWEEN 1 AND {JS_MAX}"),) if key_type is int else ())
     return mapped_column(ref_type_for(key_type), ForeignKey(f"{fullname}.{pk}", ondelete="RESTRICT"),
-                         nullable=ref.nullable, index=True, info={"kind": "ref", "ref": ref.target, "checks": checks})
+                         nullable=ref.nullable, index=True,
+                         info={"kind": FieldKind.REF, "ref": ref.target, "checks": checks})
 
 
 def _live_index(cls: type, spec: LiveUnique) -> Index:

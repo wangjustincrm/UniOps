@@ -4,10 +4,10 @@ from enum import StrEnum
 
 
 class RecordKind(StrEnum):
-    MASTER = "master"
-    CONFIG = "config"
-    DOCUMENT = "document"
-    ENTRY = "entry"
-    LOG = "log"
-    PART = "part"
-    READ_MODEL = "read_model"
+    MASTER = "MASTER"
+    CONFIG = "CONFIG"
+    DOCUMENT = "DOCUMENT"
+    ENTRY = "ENTRY"
+    LOG = "LOG"
+    PART = "PART"
+    READ_MODEL = "READ_MODEL"

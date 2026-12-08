@@ -17,6 +17,7 @@ from sqlalchemy import text
 from modules.catalog.contracts import MANAGE
 from platform_core.http import CSRF_COOKIE, CSRF_HEADER
 
+from ..conftest import db_url
 from .test_auth import ADMIN_SUB, BASE, VIEWER_SUB, client, clock, idp, sign_in, users  # noqa: F401 (fixtures)
 
 pytestmark = pytest.mark.db
@@ -61,7 +62,7 @@ async def create(c: httpx.AsyncClient, code_: str, name: str = "Name", correlati
 
 async def test_viewer_create_is_refused_before_any_write(client, idp, engine):
     await sign_in(client, idp, VIEWER_SUB)
-    viewer = (await client.get("/api/v1/me")).json()["id"]
+    viewer = (await client.get("/api/v1/app-config")).json()["actor"]["id"]
     c, corr = code(), cid()
     r = await create(client, c, correlation=corr)
     body = assert_problem(r, 403, "permission.denied")
@@ -75,7 +76,7 @@ async def test_viewer_create_is_refused_before_any_write(client, idp, engine):
 
 async def test_admin_create_stores_the_row_and_its_audit_row(client, idp, engine):
     await sign_in(client, idp, ADMIN_SUB)
-    admin = (await client.get("/api/v1/me")).json()["id"]
+    admin = (await client.get("/api/v1/app-config")).json()["actor"]["id"]
     c, corr = code(), cid()
     r = await create(client, c, "First", correlation=corr)
     assert r.status_code == 201, r.text
@@ -192,3 +193,33 @@ async def test_unknown_route_and_method_use_the_problem_shape(client, idp):
     await sign_in(client, idp, ADMIN_SUB)
     r = await client.put(f"{RT}/{uuid.uuid4()}", json={}, headers=write_headers(client))
     assert_problem(r, 405, "route.method_not_allowed")
+
+
+async def test_the_published_body_schemas_are_what_the_server_accepts(client, idp):
+    """The OpenAPI request schemas carry the column limits and the reserved members; the server enforces exactly
+    those (contract §7, §12.4): a body using every published member is accepted, each limit is refused by name."""
+    from apps import modules
+    from platform_core.wiring import AppSettings, create_app
+    doc = create_app(AppSettings(database_url=db_url(), base_url=BASE), modules()).openapi()
+    schemas = doc["components"]["schemas"]
+    create_s, update_s = schemas["CreateCategoryIn"], schemas["UpdateCategoryIn"]
+    assert create_s["properties"]["name"]["maxLength"] == 200 and update_s["required"] == ["version"]
+
+    await sign_in(client, idp, ADMIN_SUB)
+    h = write_headers(client)
+    full_create = {"code": code(), "name": "n" * 200, "_acks": [], "_reason": "imported"}
+    assert set(full_create) == set(create_s["properties"])
+    r = await client.post(RT, json=full_create, headers=h)
+    assert r.status_code == 201, r.text
+    path = f"{RT}/{r.json()['id']}"
+    full_update = {"version": 1, "code": code(), "name": "m", "_acks": [], "_reason": "renamed"}
+    assert set(full_update) == set(update_s["properties"])
+    assert (await client.patch(path, json=full_update, headers=h)).status_code == 200
+    assert_problem(await client.post(RT, json={"code": code(), "name": "n" * 201}, headers=h), 422,
+                   "field.too_long", [(["name"], "field.too_long")])
+    assert_problem(await client.post(RT, json={"code": "C" * 65, "name": "n"}, headers=h), 422,
+                   "field.too_long", [(["code"], "field.too_long")])
+    assert_problem(await client.post(RT, json={"code": "ok\n", "name": "n"}, headers=h), 422,
+                   "field.invalid", [(["code"], "field.invalid")])
+    assert_problem(await client.post(RT, json={"code": code(), "name": "n", "_reason": ""}, headers=h), 422,
+                   "field.required", [(["_reason"], "field.required")])

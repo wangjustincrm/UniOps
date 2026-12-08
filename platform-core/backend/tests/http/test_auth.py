@@ -97,12 +97,13 @@ async def test_sign_in_sets_host_cookies_and_opens_a_new_session(client, idp, en
     assert {"secure", "httponly", "path=/", "samesite=lax", f"max-age={int(ABSOLUTE.total_seconds())}"} <= session_attrs
     assert {"secure", "path=/", "samesite=strict"} <= csrf_attrs and "httponly" not in csrf_attrs
     assert not any(a.startswith("domain") for a in session_attrs | csrf_attrs)
-    me = await client.get("/api/v1/me")
-    assert me.status_code == 200 and me.json()["display_name"] == f"N {ADMIN_SUB}" and MANAGE in me.json()["permissions"]
+    me = await client.get("/api/v1/app-config")
+    assert me.status_code == 200 and me.json()["actor"]["displayName"] == f"N {ADMIN_SUB}"
+    assert MANAGE in me.json()["permissions"]
     raw = client.cookies.get(SESSION_COOKIE)
     assert await scalar(engine, "SELECT count(*) FROM platform.user_session WHERE id_hash = :h", h=digest(raw)) == 1
     assert await scalar(engine, "SELECT count(*) FROM platform.user_session WHERE id_hash = :h", h=raw) == 0
-    uid = me.json()["id"]
+    uid = me.json()["actor"]["id"]
     assert await scalar(engine, "SELECT count(*) FROM platform.security_event WHERE kind = 'login_succeeded' "
                                 "AND actor_id = :u", u=uid) >= 1
 
@@ -110,7 +111,7 @@ async def test_sign_in_sets_host_cookies_and_opens_a_new_session(client, idp, en
     assert client.cookies.get(SESSION_COOKIE) != raw
     assert await scalar(engine, "SELECT revoked_reason FROM platform.user_session WHERE id_hash = :h",
                         h=digest(raw)) == "rotated"
-    replay = await client.get("/api/v1/me", headers={"Cookie": f"{SESSION_COOKIE}={raw}"})
+    replay = await client.get("/api/v1/app-config", headers={"Cookie": f"{SESSION_COOKIE}={raw}"})
     assert replay.status_code == 401
 
 
@@ -153,7 +154,7 @@ def test_return_to_is_a_relative_path_or_root(given, kept):
 
 async def test_unsafe_method_needs_the_csrf_token_and_a_known_origin(client, idp):
     await sign_in(client, idp, ADMIN_SUB)
-    assert (await client.get("/api/v1/me")).status_code == 200  # safe method: no token needed
+    assert (await client.get("/api/v1/app-config")).status_code == 200  # safe method: no token needed
     cases = {
         "no token": {"Origin": BASE},
         "foreign token": {"Origin": BASE, CSRF_HEADER: "forged"},
@@ -174,9 +175,9 @@ async def test_idle_and_absolute_expiry_and_background_requests(client, idp, clo
     start = clock.now()
     await sign_in(client, idp, ADMIN_SUB)
     clock.set(start + IDLE - timedelta(minutes=1))
-    assert (await client.get("/api/v1/me", headers={"X-Request-Kind": "background"})).status_code == 200
+    assert (await client.get("/api/v1/app-config", headers={"X-Request-Kind": "background"})).status_code == 200
     clock.set(start + IDLE + timedelta(seconds=1))  # the background request did not move the idle expiry
-    r = await client.get("/api/v1/me")
+    r = await client.get("/api/v1/app-config")
     assert (r.status_code, r.json()["code"]) == (401, "auth.required")
 
     start = clock.now()
@@ -185,9 +186,9 @@ async def test_idle_and_absolute_expiry_and_background_requests(client, idp, clo
     while t + IDLE - timedelta(minutes=1) < start + ABSOLUTE:  # interactive requests keep it alive ...
         t += IDLE - timedelta(minutes=1)
         clock.set(t)
-        assert (await client.get("/api/v1/me")).status_code == 200
+        assert (await client.get("/api/v1/app-config")).status_code == 200
     clock.set(start + ABSOLUTE)  # ... but never past the absolute expiry
-    assert (await client.get("/api/v1/me")).status_code == 401
+    assert (await client.get("/api/v1/app-config")).status_code == 401
 
 
 async def test_logout_needs_csrf_revokes_and_clears_cookies(client, idp, engine):
@@ -196,12 +197,12 @@ async def test_logout_needs_csrf_revokes_and_clears_cookies(client, idp, engine)
     assert (await client.get("/auth/logout")).status_code == 405
     refused = await client.post("/auth/logout", headers={"Origin": BASE})
     assert (refused.status_code, refused.json()["code"]) == (403, "auth.csrf")
-    assert (await client.get("/api/v1/me")).status_code == 200  # still signed in
+    assert (await client.get("/api/v1/app-config")).status_code == 200  # still signed in
     r = await client.post("/auth/logout", headers=unsafe_headers(client))
     assert r.status_code == 204 and r.headers["clear-site-data"] == '"cache"'
     assert "max-age=0" in cookie_attrs(r, SESSION_COOKIE) and "max-age=0" in cookie_attrs(r, CSRF_COOKIE)
     assert client.cookies.get(SESSION_COOKIE) is None
-    assert (await client.get("/api/v1/me", headers={"Cookie": f"{SESSION_COOKIE}={raw}"})).status_code == 401  # replay: revoked
+    assert (await client.get("/api/v1/app-config", headers={"Cookie": f"{SESSION_COOKIE}={raw}"})).status_code == 401  # replay: revoked
     assert await scalar(engine, "SELECT revoked_reason FROM platform.user_session WHERE id_hash = :h",
                         h=digest(raw)) == "logout"
     again = await client.post("/auth/logout")  # no valid session: only clears cookies
@@ -209,11 +210,11 @@ async def test_logout_needs_csrf_revokes_and_clears_cookies(client, idp, engine)
 
 
 async def test_cookie_with_authorization_is_ambiguous_and_no_cookie_is_required(client, idp):
-    r = await client.get("/api/v1/me")
+    r = await client.get("/api/v1/app-config")
     assert (r.status_code, r.json()["code"]) == (401, "auth.required")
     await sign_in(client, idp, ADMIN_SUB)
     for value in ("Bearer x", "ApiKey p.s"):
-        r = await client.get("/api/v1/me", headers={"Authorization": value})
+        r = await client.get("/api/v1/app-config", headers={"Authorization": value})
         assert (r.status_code, r.json()["code"]) == (401, "auth.ambiguous")
 
 
@@ -221,11 +222,11 @@ async def test_a_deactivated_user_loses_the_open_session(client, idp, engine):
     sub = f"tmp-{uuid.uuid4().hex[:8]}"
     create_user(sub, "catalog.viewer")
     await sign_in(client, idp, sub)
-    uid = (await client.get("/api/v1/me")).json()["id"]
+    uid = (await client.get("/api/v1/app-config")).json()["actor"]["id"]
     async with engine.begin() as conn:
         await conn.execute(text('UPDATE platform."user" SET active = false, deactivated_at = now() '
                                 "WHERE id = CAST(:u AS uuid)"), {"u": uid})
-    assert (await client.get("/api/v1/me")).status_code == 401
+    assert (await client.get("/api/v1/app-config")).status_code == 401
 
 
 async def session_row(engine, raw: str):
@@ -268,11 +269,11 @@ async def test_a_refused_request_does_not_move_the_idle_expiry(client, idp, engi
 
 async def test_auth_refusals_use_the_problem_shape_with_one_correlation_id(client, idp):
     cid = f"t-{uuid.uuid4().hex[:12]}"
-    for r in [await client.get("/api/v1/me", headers={"X-Correlation-ID": cid})]:
+    for r in [await client.get("/api/v1/app-config", headers={"X-Correlation-ID": cid})]:
         body = r.json()
         assert r.headers["content-type"] == "application/problem+json"
         assert body == {"type": "urn:problem-type:auth.required", "title": "Sign-in required", "status": 401,
-                        "detail": None, "instance": "/api/v1/me", "code": "auth.required", "correlationId": cid,
+                        "detail": None, "instance": "/api/v1/app-config", "code": "auth.required", "correlationId": cid,
                         "errors": [], "findings": []}
         assert r.headers["x-correlation-id"] == cid
     await sign_in(client, idp, ADMIN_SUB)

@@ -14,6 +14,8 @@ from typing import Any
 from sqlalchemy import String, TypeDecorator
 from sqlalchemy.orm import mapped_column
 
+from platform_core.records import FieldKind
+
 CODE_PATTERN = r"^[A-Za-z0-9_.:-]+$"
 MAX_CODE_LENGTH = 64
 
@@ -36,16 +38,30 @@ def text_column(n: int, *, nullable: bool = True) -> Any:
     """TEXT: varchar(n), NFC on write."""
     if not isinstance(n, int) or n < 1:
         raise TypeError("field.length_missing: text_column(n) needs a positive length")
-    return mapped_column(NfcString(n), nullable=nullable, info={"kind": "text"})
+    return mapped_column(NfcString(n), nullable=nullable, info={"kind": FieldKind.TEXT})
 
 
 def code_column(n: int = MAX_CODE_LENGTH, *, pattern: str | None = None, nullable: bool = True) -> Any:
     """CODE: varchar(n) COLLATE "C", n ≤ 64; generated ``<c>_pattern`` and ``<c>_nfc`` CHECKs."""
     if not isinstance(n, int) or not 1 <= n <= MAX_CODE_LENGTH:
         raise TypeError(f"field.length_invalid: code_column(n) takes 1..{MAX_CODE_LENGTH}")
-    checks = (("{c}_pattern", "{c} ~ " + _sql_string(pattern or CODE_PATTERN)),
+    pattern = pattern or CODE_PATTERN
+    checks = (("{c}_pattern", "{c} ~ " + _sql_string(pattern)),
               ("{c}_nfc", "{c} IS NFC NORMALIZED"))
-    return mapped_column(NfcString(n, collation="C"), nullable=nullable, info={"kind": "code", "checks": checks})
+    return mapped_column(NfcString(n, collation="C"), nullable=nullable,
+                         info={"kind": FieldKind.CODE, "pattern": pattern, "checks": checks})
+
+
+def column_constraints(column: Any) -> dict[str, Any]:
+    """The input limits a column implies, in JSON Schema words (``maxLength``, ``pattern``). The one source for
+    the published request schemas and for the service's input check, so the two never differ."""
+    out: dict[str, Any] = {}
+    length = getattr(column.type, "length", None)
+    if isinstance(length, int):
+        out["maxLength"] = length
+    if column.info.get("pattern"):
+        out["pattern"] = column.info["pattern"]
+    return out
 
 
 @dataclass(frozen=True)

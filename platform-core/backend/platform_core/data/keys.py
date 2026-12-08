@@ -10,6 +10,8 @@ from typing import Any, Literal
 from sqlalchemy import BigInteger, Identity, Uuid
 from sqlalchemy.orm import mapped_column
 
+from platform_core.records import FieldKind
+
 from .columns import NfcString
 
 JS_MAX = 9007199254740991  # 2^53 - 1: the largest integer a JSON number carries exactly
@@ -30,14 +32,15 @@ def key_column(key_type: type, key_wire: Literal["number", "string"] = "number")
         if key_wire == "number":
             return mapped_column(BigInteger, Identity(start=1, increment=1, maxvalue=JS_MAX, cycle=False),
                                  primary_key=True, sort_order=-100,
-                                 info={"kind": "int", "checks": (("{c}_range", f"{{c}} BETWEEN 1 AND {JS_MAX}"),)})
+                                 info={"kind": FieldKind.INT,
+                                       "checks": (("{c}_range", f"{{c}} BETWEEN 1 AND {JS_MAX}"),)})
         return mapped_column(BigInteger, Identity(start=1, increment=1, cycle=False), primary_key=True,
-                             sort_order=-100, info={"kind": "int", "checks": (("{c}_range", "{c} >= 1"),)})
+                             sort_order=-100, info={"kind": FieldKind.INT, "checks": (("{c}_range", "{c} >= 1"),)})
     if key_type is uuid.UUID:
-        return mapped_column(Uuid, primary_key=True, default=uuid7, sort_order=-100, info={"kind": "uuid"})
+        return mapped_column(Uuid, primary_key=True, default=uuid7, sort_order=-100, info={"kind": FieldKind.TEXT})
     if key_type is str:
         return mapped_column(NfcString(64, collation="C"), primary_key=True, sort_order=-100,
-                             info={"kind": "code", "checks": (("{c}_nfc", "{c} IS NFC NORMALIZED"),)})
+                             info={"kind": FieldKind.CODE, "checks": (("{c}_nfc", "{c} IS NFC NORMALIZED"),)})
     raise TypeError(f"no key column for {key_type!r}")
 
 

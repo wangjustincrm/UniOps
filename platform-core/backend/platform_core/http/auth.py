@@ -8,6 +8,7 @@ handler (``problems.py``), so they carry the same shape and correlation id as ev
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import secrets
 import unicodedata
@@ -80,13 +81,29 @@ def user_actor(session: LiveSession) -> Actor:
     return Actor(id=str(session.user_id), name=session.display_name, kind=ActorKind.USER)
 
 
+class ActorTags:
+    """``X-Actor`` (contract §8.2): the first 16 lowercase hex characters of HMAC-SHA256(key, kind ":" id). No
+    session id, issuer or subject enters it, so one actor has one tag across sessions and re-sign-ins. The key is
+    one deployment-wide secret shared by every service behind the origin."""
+
+    def __init__(self, key: bytes):
+        if len(key) < 32:
+            raise ValueError("actor_tag_key needs at least 32 bytes")
+        self._key = key
+
+    def __call__(self, actor: Actor) -> str:
+        msg = f"{actor.kind.value}:{actor.id}".encode()
+        return hmac.new(self._key, msg, hashlib.sha256).hexdigest()[:16]
+
+
 class Principal:
     """Resolves the actor of an authenticated route (CORE §4.8 step 4)."""
 
-    def __init__(self, sessions: Sessions, csrf: Csrf, contexts: RequestContexts):
+    def __init__(self, sessions: Sessions, csrf: Csrf, contexts: RequestContexts, tags: ActorTags):
         self.sessions = sessions
         self.csrf = csrf
         self.contexts = contexts
+        self.tags = tags
 
     async def resolve(self, request: Request) -> tuple[Actor, LiveSession]:
         cookie = request.cookies.get(SESSION_COOKIE)
@@ -98,10 +115,13 @@ class Principal:
         session = await self.sessions.peek(cookie, now)  # read first: a refused request never extends the session
         if session is None:
             raise auth_required()
+        actor = user_actor(session)
+        request.state.actor_tag = self.tags(actor)  # resolved: every answer from here on carries X-Actor
         self.verify_csrf(request, session)
         if request.headers.get(KIND_HEADER, "").lower() != "background":
             session = await self.sessions.extend(session, now)
             if session is None:
+                request.state.actor_tag = None
                 raise auth_required()
         return user_actor(session), session
 

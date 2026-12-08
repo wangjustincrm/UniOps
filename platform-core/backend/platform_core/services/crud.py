@@ -11,6 +11,7 @@ idempotency, acks and findings, masking, ``_refs`` labels, the S3 class checks b
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Generic, TypeVar, final
@@ -19,7 +20,7 @@ from sqlalchemy import Select, and_, inspect, or_
 from sqlalchemy.exc import IntegrityError
 
 from platform_core.access import PermissionChecker
-from platform_core.data import ConstraintCodes, Deactivatable, UnitOfWork
+from platform_core.data import ConstraintCodes, Deactivatable, UnitOfWork, column_constraints
 from platform_core.domain import ReadOnlyRepository, Repository, sort_columns
 from platform_core.kernel import Actor, Clock, InvalidInput, PlatformError, bound_args
 from platform_core.query import COUNT_CAP, ListFields, QuerySpec, QuerySpecIn, validate_spec
@@ -218,6 +219,11 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
         return out
 
 
+def _python_pattern(pattern: str) -> str:
+    """PostgreSQL ``~`` and ECMA ``$`` match only at the end; Python's also before a final newline."""
+    return pattern[:-1] + r"\Z" if pattern.endswith("$") and not pattern.endswith("\\$") else pattern
+
+
 def key_text_or_value(entity: Any) -> Any:
     keys = entity.get_keys()
     return keys[0] if len(keys) == 1 else dict(zip(type(entity).__key_fields__, keys))
@@ -268,6 +274,7 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     @final
     async def create(self, input: TCreateInput) -> TGetOutputDto:
         await self.check_create_policy()
+        self.check_input(input)
         entity = await self.map_to_entity(input)
         await self.on_creating(entity, input)
         await self._save(self.repository.insert(entity))
@@ -278,6 +285,7 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     @final
     async def update(self, id: TKey, input: TUpdateInput, *, version: int | None) -> TGetOutputDto:
         await self.check_update_policy()
+        self.check_input(input)
         entity = await self.repository.get_for(id, "write", version=version)
         changed = await self.map_to_existing_entity(input, entity)
         await self.on_updating(entity, input)
@@ -301,6 +309,23 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
 
     async def check_update_policy(self) -> None:
         await self.authorize(_offered(self.update_policy_name, "update"), ref_type=self.resource)
+
+    def check_input(self, input: Any) -> None:
+        """Every sent text member against its column's limits (``column_constraints``, the same source as the
+        published request schema): too long → ``field.too_long``, pattern → ``field.invalid``; all at once."""
+        columns = inspect(self.entity).columns
+        errors = []
+        for name in sorted(input.model_fields_set):
+            value, col = getattr(input, name), columns.get(name)
+            if not isinstance(value, str) or col is None:
+                continue
+            limits = column_constraints(col)
+            if "maxLength" in limits and len(value) > limits["maxLength"]:
+                errors.append(((wire_name(name),), "field.too_long", {"max": limits["maxLength"]}))
+            elif "pattern" in limits and not re.search(_python_pattern(limits["pattern"]), value):
+                errors.append(((wire_name(name),), "field.invalid", {}))
+        if errors:
+            raise InvalidInput(errors)
 
     async def map_to_entity(self, input: TCreateInput) -> TEntity:
         return self.entity(**input.model_dump(exclude_unset=True))  # type: ignore[attr-defined]
