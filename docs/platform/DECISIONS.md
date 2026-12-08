@@ -240,3 +240,8 @@ Stage-0 decisions (owner, 2026-12-08, later the same day):
 - **D0-7**: the three-way UI-base spike runs beside PR 1 and 2.
 - **D0-9**: class map accepted for further design. Final OK for implementation depends on three corrections, applied in the design files the same day: (1) every `IntegrationService` method declares `@authorize` or `@internal_only(callers=…)`; a use-case permission in one module never implies a read in another; (2) flow 1 uses the contract path `/api/v1/catalog.category/{id}`; flow 2 checks the category in `RequestAppService`, with check-time meaning (no cross-module lock); (3) list transient state keyed by instance id, saved layout per placement (A-7 corrected).
 - **PR 1 may start**: disposable stack, `/health`, Dex reachability, teardown. Full sign-in, cookie and session tests belong to PR 3a. Each correction is closed before the part that uses it is built.
+
+## Earlier M1 questions and PR 2 additions (owner, 2026-12-08)
+- Approved: `get_keys()` is final and `Repository.delete` takes no reason (two ABP deviations); the small defaults (LONGTEXT 100,000, CODE pattern `^[A-Za-z0-9_.:-]+$`, …); severity spelled `reason_required`.
+- PR 2 tests added at the owner's request: reactivation after the code was reused is refused and the row stays inactive; every Category test runs on a database built from empty by the real migration chains, and `migrate --check` proves no difference between models and migrations.
+- D0-7 spike criterion extended: among the candidates that pass accessibility and CSP, prefer the one whose second use of a form (page → dialog) changes only placement settings, not focus, error or submit logic.
