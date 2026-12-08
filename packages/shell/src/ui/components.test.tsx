@@ -174,6 +174,24 @@ describe('Table', () => {
     expect(container.querySelectorAll('td')[0].className).toContain('px-4')
     expect(container.querySelector('tbody tr')!.hasAttribute('data-interactive')).toBe(false)
   })
+
+  it('every header cell draws its own bottom line, so a coloured header row keeps it (ISS-0337)', () => {
+    const line = /(^| )shadow-\[inset_0_-1px_0_var\(--color-line\)\]/
+    const { container } = render(
+      <Table fit><THead><Tr className="bg-surface-subtle">
+        <SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} />
+        <Th align="right">Amount</Th>
+        <Th className="border-b-2 border-line-strong">Own border</Th>
+        <Th pin="end">Actions</Th>
+      </Tr></THead><TBody><Tr><Td>A</Td><Td>1</Td><Td>x</Td><Td pin="end">Open</Td></Tr></TBody></Table>,
+    )
+    const [sortTh, th, own, pinned] = Array.from(container.querySelectorAll('th'))
+    expect(sortTh.className).toMatch(line)
+    expect(th.className).toMatch(line)
+    expect(pinned.className).toMatch(line)           // same line as the others, no extra one
+    expect(own.className).not.toMatch(line)          // its own border only: no double line
+    expect(container.querySelector('td')!.className).not.toMatch(/(^| )shadow-/)
+  })
 })
 
 describe('Select', () => {

@@ -179,6 +179,16 @@ export function thClass(density: Density = 'normal', align?: Align, fit = false)
   )
 }
 
+/** Every header cell draws its own bottom line (ISS-0337). A page that colours
+ *  the header row (<Tr className="bg-…">) paints over the THead inset line, and
+ *  then only the pinned Actions header, which draws its own, kept a line. A
+ *  cell that sets its own bottom border (border-b…) keeps just that one, so
+ *  there is never a double line. Used by Th and SortTh. */
+const HEAD_RULE = 'shadow-[inset_0_-1px_0_var(--color-line)]'
+export function headRule(className?: string) {
+  return /(^|\s)border-b(-|\s|$)/.test(className ?? '') ? undefined : HEAD_RULE
+}
+
 /** The pinned actions column (pin="end"): stays on the right while the table
  *  scrolls sideways. Opaque, so the columns sliding underneath do not show
  *  through; the thin rule on its left edge shows only while the table is too
@@ -206,7 +216,7 @@ export interface ThProps extends React.ThHTMLAttributes<HTMLTableCellElement> {
 export const Th = React.forwardRef<HTMLTableCellElement, ThProps>(function Th({ align, pin, className, children, ...props }, ref) {
   const density = useContext(DensityCtx)
   const fit = useContext(FitCtx)
-  return <th ref={ref} scope="col" className={cn(thClass(density, align, fit), pin === 'end' && PIN_END_HEAD, className)} {...props}>{children}</th>
+  return <th ref={ref} scope="col" className={cn(thClass(density, align, fit), headRule(className), pin === 'end' && PIN_END_HEAD, className)} {...props}>{children}</th>
 })
 
 export interface TdProps extends React.TdHTMLAttributes<HTMLTableCellElement> {

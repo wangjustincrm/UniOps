@@ -27,7 +27,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { thClass, useTableDensity, useTableFit } from './table'
+import { headRule, thClass, useTableDensity, useTableFit } from './table'
 
 export type SortDir = 'asc' | 'desc'
 export interface Sort<K extends string = string> { key: K; dir: SortDir }
@@ -143,7 +143,7 @@ export function SortTh<K extends string>({
   const Icon = !active ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown
   const text = children ?? label
   return (
-    <th scope="col" className={cn(thClass(density, align, fit), className)}
+    <th scope="col" className={cn(thClass(density, align, fit), headRule(className), className)}
         colSpan={colSpan} rowSpan={rowSpan}
         aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => onSort(sortKey)}
