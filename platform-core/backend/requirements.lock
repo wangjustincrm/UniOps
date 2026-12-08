@@ -1,13 +1,23 @@
 # Full resolved set for Python 3.12 (pip freeze of .venv-docker). Top-level pins: requirements.txt.
 alembic==1.14.0
+annotated-doc==0.0.7
 annotated-types==0.8.0
+anyio==4.16.0
 asyncpg==0.30.0
 attrs==26.1.0
+certifi==2026.11.20
+click==8.5.1
+fastapi==0.165.2
 greenlet==3.1.1
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
 hypothesis==6.122.3
+idna==3.21
 iniconfig==2.3.1
 Mako==1.4.3
 MarkupSafe==3.0.4
+opentelemetry-api==1.46.1
 packaging==26.4
 pglast==7.25
 pluggy==1.7.0
@@ -19,6 +29,8 @@ pytest-asyncio==0.24.0
 python-dotenv==1.2.4
 sortedcontainers==2.4.0
 SQLAlchemy==2.0.36
+starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 tzdata==2024.2
+uvicorn==0.56.0

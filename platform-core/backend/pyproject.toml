@@ -11,12 +11,14 @@ dependencies = [
     "alembic==1.14.0",
     "pydantic==2.11.10",
     "pglast==7.25",
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
     "pydantic-settings==2.7.0",
     "tzdata==2024.2",
 ]
 
 [project.optional-dependencies]
-test = ["pytest==8.3.4", "pytest-asyncio==0.24.0", "hypothesis==6.122.3"]
+test = ["pytest==8.3.4", "pytest-asyncio==0.24.0", "hypothesis==6.122.3", "httpx==0.29.0"]
 
 [tool.setuptools.packages.find]
 include = ["platform_core*"]
