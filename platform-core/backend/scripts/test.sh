@@ -21,9 +21,12 @@ trap cleanup EXIT INT TERM
 echo "[test.sh] stack $ID"
 docker network create "$NET" >/dev/null
 export POSTGRES_PASSWORD="$PGPASS"  # passed by name (-e VAR), so the value never appears in argv
-docker run -d --name "$PG" --network "$NET" -e POSTGRES_PASSWORD -e POSTGRES_DB=pcore \
+# ICU database (DSC: new databases use the ICU provider, root locale) and csvlog (statement evidence for later checks).
+export POSTGRES_INITDB_ARGS="--locale-provider=icu --icu-locale=und --locale=C.UTF-8"
+docker run -d --name "$PG" --network "$NET" -e POSTGRES_PASSWORD -e POSTGRES_DB=pcore -e POSTGRES_INITDB_ARGS \
   --tmpfs /var/lib/postgresql/data:rw postgres:15 \
-  -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+  -c logging_collector=on -c log_destination=csvlog -c log_directory=log >/dev/null
 
 # ready only when the final server accepts TCP (the init server listens on the socket only)
 timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres -d pcore -q; do sleep 0.5; done"
