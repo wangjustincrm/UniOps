@@ -1,0 +1,38 @@
+{
+  "_about": "Frozen wire encodings (API contract 2.3; DSC 1.2, 1.9, 1.10, 1.22). A change here is a breaking change: never edit a sample, only add.",
+  "keys": [
+    {"types": ["int"], "parts": [1], "text": "1"},
+    {"types": ["int"], "parts": [9007199254740991], "text": "9007199254740991"},
+    {"types": ["uuid"], "parts": ["0193a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"], "text": "0193a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"},
+    {"types": ["str"], "parts": ["EA"], "text": "EA"},
+    {"types": ["str"], "parts": ["a,b%c"], "text": "a,b%c"},
+    {"types": ["str", "int"], "parts": ["a,b%c", 7], "text": "a%2Cb%25c,7"},
+    {"types": ["int", "str"], "parts": [42, "x"], "text": "42,x"}
+  ],
+  "key_text_invalid": [
+    {"types": ["int"], "text": "01"},
+    {"types": ["int"], "text": "-1"},
+    {"types": ["uuid"], "text": "0193A1B2-C3D4-7E5F-8A6B-7C8D9E0F1A2B"},
+    {"types": ["int", "str"], "text": "42"}
+  ],
+  "nfc": [
+    {"input": "Café", "stored": "Café"},
+    {"input": "Å", "stored": "Å"},
+    {"input": "plain", "stored": "plain"}
+  ],
+  "instants": [
+    {"input": "2026-12-08T15:30:00-05:00", "text": "2026-12-08T20:30:00Z"},
+    {"input": "2026-12-08T20:30:00.000120+00:00", "text": "2026-12-08T20:30:00.000120Z"},
+    {"input": "2026-03-08T02:30:00.500000-05:00", "text": "2026-03-08T07:30:00.500000Z"}
+  ],
+  "decimals": [
+    {"input": "3.50", "text": "3.5"},
+    {"input": "100", "text": "100"},
+    {"input": "1E+2", "text": "100"},
+    {"input": "0.000", "text": "0"},
+    {"input": "-0", "text": "0"},
+    {"input": "-12.3400", "text": "-12.34"},
+    {"input": "0.0001", "text": "0.0001"},
+    {"input": "123456789012345.1234", "text": "123456789012345.1234"}
+  ]
+}
