@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# PR 1 acceptance, repeatable: up → check → down, and `down` must leave an unrelated pcore-* container alone.
+# Dev-stack acceptance, repeatable: up (HTTPS, short idle expiry) → check → browser sign-in check (PR 3a) → down;
+# `down` must leave an unrelated pcore-* container alone. A failing step still runs `down`.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SENTINEL="pcore-sentinel-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
-trap 'docker rm -f "$SENTINEL" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$SENTINEL" >/dev/null 2>&1 || true; [ ! -e "$HERE/.devstack" ] || "$HERE/scripts/dev.sh" down' EXIT
 
 docker run -d --name "$SENTINEL" python:3.12-slim sleep 600 >/dev/null
-"$HERE/scripts/dev.sh" up
+PCORE_DEV_SESSION_IDLE_SECONDS=20 "$HERE/scripts/dev.sh" up
 "$HERE/scripts/dev.sh" check
+"$HERE/scripts/dev_browser.sh"
 ID="$(sed -n 's/^ID=//p' "$HERE/.devstack/stack.env")"
 "$HERE/scripts/dev.sh" down
 

@@ -9,3 +9,4 @@ __pycache__/
 .env
 .env.*
 .devstack/
+devstack/browser/node_modules/

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the dev-stack API container: (re)builds .venv-docker when the pins change (same rule as
-# in_container.sh), then serves devstack.app with uvicorn.
+# in_container.sh); migrates, seeds and binds the two Dex test users (all idempotent); then serves
+# devstack.app over TLS with uvicorn.
 set -euo pipefail
 VENV=/work/.venv-docker
 REQ=requirements.lock
@@ -12,4 +13,12 @@ if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.pins.sha256" 2>/dev/null)" !=
   "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r "$REQ"
   echo "$WANT" > "$VENV/.pins.sha256"
 fi
-exec "$VENV/bin/python" -m uvicorn --factory devstack.app:create_dev_app --host 0.0.0.0 --port 8000 --no-access-log
+PY="$VENV/bin/python"
+"$PY" manage.py migrate
+"$PY" manage.py seed
+"$PY" manage.py create-admin --issuer "$PLATFORM_OIDC_ISSUER" --subject "$PCORE_DEV_ADMIN_SUBJECT" \
+  --display-name "Dev Admin" --email admin@example.test --role catalog.admin
+"$PY" manage.py create-admin --issuer "$PLATFORM_OIDC_ISSUER" --subject "$PCORE_DEV_VIEWER_SUBJECT" \
+  --display-name "Dev Viewer" --email viewer@example.test --role catalog.viewer
+exec "$PY" -m uvicorn --factory devstack.app:create_dev_app --host 0.0.0.0 --port 8000 --no-access-log \
+  --ssl-certfile "$PLATFORM_TLS_CERT" --ssl-keyfile "$PLATFORM_TLS_KEY"
