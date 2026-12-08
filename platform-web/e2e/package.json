@@ -1,0 +1,6 @@
+{
+  "name": "platform-web-e2e",
+  "private": true,
+  "type": "module",
+  "dependencies": { "axe-core": "4.14.1", "playwright-core": "1.50.0" }
+}

@@ -1,0 +1,2247 @@
+{
+  "components": {
+    "schemas": {
+      "ActorKind": {
+        "enum": [
+          "user",
+          "service"
+        ],
+        "type": "string"
+      },
+      "AppConfigActorOut": {
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActorKind"
+          },
+          "onBehalfOf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnBehalfOfOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "displayName",
+          "onBehalfOf"
+        ],
+        "title": "AppConfigActorOut",
+        "type": "object"
+      },
+      "AppConfigOut": {
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/AppConfigActorOut"
+          },
+          "businessZone": {
+            "title": "Businesszone",
+            "type": "string"
+          },
+          "currencies": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CurrencyOut"
+            },
+            "title": "Currencies",
+            "type": "object"
+          },
+          "displayZone": {
+            "title": "Displayzone",
+            "type": "string"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "locale": {
+            "title": "Locale",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "preferences": {
+            "additionalProperties": true,
+            "title": "Preferences",
+            "type": "object"
+          },
+          "preferencesVersion": {
+            "title": "Preferencesversion",
+            "type": "integer"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "actor",
+          "permissions",
+          "features",
+          "locale",
+          "displayZone",
+          "businessZone",
+          "currencies",
+          "preferences",
+          "preferencesVersion",
+          "settings"
+        ],
+        "title": "AppConfigOut",
+        "type": "object"
+      },
+      "CategoryDto": {
+        "properties": {
+          "_allowed": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Allowed",
+            "type": "object"
+          },
+          "_masked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked",
+            "type": "array"
+          },
+          "_refs": {
+            "additionalProperties": true,
+            "title": "Refs",
+            "type": "object"
+          },
+          "_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "object"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdby"
+          },
+          "createdByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdbyname"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "successorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Successorid"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
+          "updatedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedby"
+          },
+          "updatedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedbyname"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "createdAt",
+          "code",
+          "name",
+          "active"
+        ],
+        "title": "CategoryDto",
+        "type": "object",
+        "x-platform-fields": {
+          "active": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "BOOL",
+            "labelKey": "catalog.category.active",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "active",
+            "nullable": false,
+            "ops": [
+              "="
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "code": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "CODE",
+            "labelKey": "catalog.category.code",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": true,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "code",
+            "nullable": false,
+            "ops": [
+              "=",
+              "!=",
+              "in",
+              "not_in"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": true,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "createdAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "catalog.category.created_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdAt",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "catalog.category.created_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "createdBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "catalog.category.created_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "id": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "catalog.category.id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "id",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "name": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "catalog.category.name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": true,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 200,
+            "name": "name",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": true,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "successorId": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "REF",
+            "labelKey": "catalog.category.successor_id",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "successorId",
+            "nullable": true,
+            "ops": [
+              "=",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": "catalog.category",
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "catalog.category.updated_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "catalog.category.updated_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "updatedBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "catalog.category.updated_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "version": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INT",
+            "labelKey": "catalog.category.version",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "version",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "version",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "number",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          }
+        },
+        "x-platform-record": {
+          "attachable": null,
+          "capabilities": [],
+          "feature": null,
+          "gates": [],
+          "key": {
+            "type": "uuid",
+            "wire": "string"
+          },
+          "kind": "MASTER",
+          "labelKey": "catalog.category.label",
+          "labelPluralKey": "catalog.category.label_plural",
+          "machines": [],
+          "numberField": null,
+          "parent": null,
+          "parts": [],
+          "permissions": {
+            "delete": null,
+            "read": "catalog.category.read",
+            "write": "catalog.category.manage"
+          },
+          "resource": "catalog.category",
+          "statusFields": [],
+          "titleField": "name"
+        }
+      },
+      "CreateCategoryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "CreateCategoryIn",
+        "type": "object"
+      },
+      "CurrencyOut": {
+        "properties": {
+          "minor": {
+            "title": "Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor"
+        ],
+        "title": "CurrencyOut",
+        "type": "object"
+      },
+      "FieldError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "loc": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "type": "array"
+          },
+          "params": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "loc",
+          "code",
+          "params"
+        ],
+        "type": "object"
+      },
+      "FieldKind": {
+        "enum": [
+          "TEXT",
+          "LONGTEXT",
+          "INT",
+          "DECIMAL",
+          "MONEY",
+          "QTY",
+          "PERCENT",
+          "DATE",
+          "INSTANT",
+          "LOCAL_DATETIME",
+          "TIME",
+          "BOOL",
+          "ENUM",
+          "CODE",
+          "REF",
+          "TREE",
+          "JSON",
+          "FILE",
+          "EMAIL",
+          "PHONE",
+          "URL"
+        ],
+        "type": "string"
+      },
+      "FilterOp": {
+        "enum": [
+          "=",
+          "!=",
+          "<",
+          "<=",
+          ">",
+          ">=",
+          "between",
+          "in",
+          "not_in",
+          "empty",
+          "child_of"
+        ],
+        "type": "string"
+      },
+      "FindingOut": {
+        "properties": {
+          "ack": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": "object"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "params",
+          "field",
+          "key",
+          "ack"
+        ],
+        "type": "object"
+      },
+      "KeyType": {
+        "enum": [
+          "int",
+          "uuid",
+          "str",
+          "composite"
+        ],
+        "type": "string"
+      },
+      "KeyWire": {
+        "enum": [
+          "number",
+          "string",
+          "object"
+        ],
+        "type": "string"
+      },
+      "LifecycleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "_reason"
+        ],
+        "type": "object"
+      },
+      "OnBehalfOfOut": {
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "displayName"
+        ],
+        "title": "OnBehalfOfOut",
+        "type": "object"
+      },
+      "OpName": {
+        "enum": [
+          "list",
+          "query",
+          "get",
+          "create",
+          "update",
+          "delete",
+          "deactivate",
+          "reactivate",
+          "reveal",
+          "export",
+          "action",
+          "custom",
+          "history",
+          "activity",
+          "transitions",
+          "related",
+          "attachments",
+          "attachment_add",
+          "attachment_get",
+          "attachment_remove",
+          "print",
+          "approval",
+          "app_config",
+          "job_get",
+          "jobs",
+          "job_outcomes",
+          "job_cancel",
+          "file_get",
+          "work",
+          "work_claim",
+          "import_upload",
+          "imports",
+          "import_get",
+          "import_rows",
+          "import_commit",
+          "report_run",
+          "metric_get",
+          "badges"
+        ],
+        "type": "string"
+      },
+      "PagedResultDto_CategoryDto_": {
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Groups"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryDto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nextafter"
+          },
+          "totalCapped": {
+            "default": false,
+            "title": "Totalcapped",
+            "type": "boolean"
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcount"
+          },
+          "totals": {
+            "additionalProperties": true,
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "PagedResultDto[CategoryDto]",
+        "type": "object"
+      },
+      "Problem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array"
+          },
+          "instance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code",
+          "correlationId",
+          "errors",
+          "findings"
+        ],
+        "type": "object"
+      },
+      "RecordKind": {
+        "enum": [
+          "MASTER",
+          "CONFIG",
+          "DOCUMENT",
+          "ENTRY",
+          "LOG",
+          "PART",
+          "READ_MODEL"
+        ],
+        "type": "string"
+      },
+      "RefusalCode": {
+        "enum": [
+          "permission.denied",
+          "record.not_active",
+          "record.locked",
+          "approval.pending",
+          "workflow.edge_not_allowed",
+          "sod.same_actor",
+          "action.not_applicable",
+          "feature.disabled"
+        ],
+        "type": "string"
+      },
+      "RouteClass": {
+        "enum": [
+          "authenticated",
+          "public",
+          "signature"
+        ],
+        "type": "string"
+      },
+      "Sensitivity": {
+        "enum": [
+          "NORMAL",
+          "PERSONAL",
+          "CONFIDENTIAL",
+          "SECRET"
+        ],
+        "type": "string"
+      },
+      "Severity": {
+        "enum": [
+          "block",
+          "reason_required",
+          "confirm",
+          "warn"
+        ],
+        "type": "string"
+      },
+      "UpdateCategoryIn": {
+        "additionalProperties": false,
+        "description": "PATCH: only the members sent are applied; ``version`` travels beside them (contract §7.2).",
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "UpdateCategoryIn",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "platform",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/app-config": {
+      "get": {
+        "operationId": "platform__app_config__get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppConfigOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "platform.app_config"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "get",
+          "op": "app_config",
+          "permission": null,
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "platform.app_config"
+      }
+    },
+    "/api/v1/catalog.category": {
+      "get": {
+        "operationId": "catalog__category__list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultDto_CategoryDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "catalog.category"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "list",
+          "op": "list",
+          "permission": "catalog.category.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "catalog.category",
+        "x-platform-source": {
+          "defaultSort": [
+            {
+              "desc": false,
+              "field": "code"
+            }
+          ],
+          "fields": {
+            "$ref": "#/components/schemas/CategoryDto"
+          },
+          "filter": [
+            "active",
+            "code",
+            "successorId"
+          ],
+          "group": [],
+          "keyset": false,
+          "limits": {
+            "countCap": 10000,
+            "defaultPageSize": 50,
+            "maxFilters": 20,
+            "maxIn": 500,
+            "maxOffset": 10000,
+            "maxPageSize": 200,
+            "maxQ": 200,
+            "maxSort": 3,
+            "pageSizes": [
+              25,
+              50,
+              100,
+              200
+            ]
+          },
+          "offset": true,
+          "presets": [],
+          "search": true,
+          "sort": [
+            "code",
+            "createdAt",
+            "name",
+            "updatedAt"
+          ],
+          "total": []
+        }
+      },
+      "post": {
+        "operationId": "catalog__category__create",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "catalog.category"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "none"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "create",
+          "op": "create",
+          "permission": "catalog.category.manage",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "catalog.category"
+      }
+    },
+    "/api/v1/catalog.category/{id}": {
+      "get": {
+        "operationId": "catalog__category__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "catalog.category"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "get",
+          "op": "get",
+          "permission": "catalog.category.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "catalog.category"
+      },
+      "patch": {
+        "operationId": "catalog__category__update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "catalog.category"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "update",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "update",
+          "op": "update",
+          "permission": "catalog.category.manage",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "catalog.category"
+      }
+    },
+    "/api/v1/catalog.category/{id}/deactivate": {
+      "post": {
+        "operationId": "catalog__category__deactivate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "catalog.category"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "deactivate",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "required",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "deactivate",
+          "op": "deactivate",
+          "permission": "catalog.category.manage",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "catalog.category"
+      }
+    },
+    "/api/v1/catalog.category/{id}/reactivate": {
+      "post": {
+        "operationId": "catalog__category__reactivate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "catalog.category"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "reactivate",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "required",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "reactivate",
+          "op": "reactivate",
+          "permission": "catalog.category.manage",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "catalog.category"
+      }
+    }
+  },
+  "x-platform-errors": {
+    "auth.ambiguous": {
+      "status": 401,
+      "title": "More than one credential was sent"
+    },
+    "auth.csrf": {
+      "status": 403,
+      "title": "The request could not be verified"
+    },
+    "auth.required": {
+      "status": 401,
+      "title": "Sign-in required"
+    },
+    "db.constraint_unmapped": {
+      "status": 500,
+      "title": "The request could not be completed"
+    },
+    "field.invalid": {
+      "status": 422,
+      "title": "A value is not valid"
+    },
+    "field.mask_token": {
+      "status": 422,
+      "title": "A masked value cannot be sent back"
+    },
+    "field.not_normalized": {
+      "status": 422,
+      "title": "A value is not in normal form"
+    },
+    "field.out_of_range": {
+      "status": 422,
+      "title": "A value is out of range"
+    },
+    "field.required": {
+      "status": 422,
+      "title": "A required value is missing"
+    },
+    "field.too_long": {
+      "status": 422,
+      "title": "A value is too long"
+    },
+    "field.unknown": {
+      "status": 422,
+      "title": "Unknown member"
+    },
+    "field.value_unknown": {
+      "status": 422,
+      "title": "A value is not one of the allowed values"
+    },
+    "internal.error": {
+      "status": 500,
+      "title": "The request could not be completed"
+    },
+    "needs_decision": {
+      "status": 409,
+      "title": "Confirmation needed"
+    },
+    "permission.denied": {
+      "status": 403,
+      "title": "You do not have permission for this"
+    },
+    "query.field_not_queryable": {
+      "status": 422,
+      "title": "This field cannot be used here"
+    },
+    "query.limit": {
+      "status": 422,
+      "title": "The page is too far; narrow the list"
+    },
+    "query.op_not_allowed": {
+      "status": 422,
+      "title": "This operator is not allowed for the field"
+    },
+    "query.unsupported": {
+      "status": 422,
+      "title": "This list option is not available yet"
+    },
+    "query.value_invalid": {
+      "status": 422,
+      "title": "A filter value is not valid"
+    },
+    "record.already_active": {
+      "status": 409,
+      "title": "The record is already active"
+    },
+    "record.not_active": {
+      "status": 409,
+      "title": "The record is not active"
+    },
+    "record.not_found": {
+      "status": 404,
+      "title": "The record was not found"
+    },
+    "record.stale_version": {
+      "status": 409,
+      "title": "The record was changed by someone else"
+    },
+    "record.version_required": {
+      "status": 422,
+      "title": "The record version is required"
+    },
+    "request.invalid": {
+      "status": 422,
+      "title": "The request is not valid"
+    },
+    "request.malformed": {
+      "status": 422,
+      "title": "The request body is not valid JSON"
+    },
+    "request.media_type": {
+      "status": 415,
+      "title": "The request must be JSON"
+    },
+    "request.too_large": {
+      "status": 413,
+      "title": "The request is too large"
+    },
+    "route.method_not_allowed": {
+      "status": 405,
+      "title": "Method not allowed"
+    },
+    "route.not_found": {
+      "status": 404,
+      "title": "Not found"
+    }
+  },
+  "x-platform-permissions": [
+    {
+      "feature": null,
+      "key": "catalog.category.manage",
+      "labelKey": "catalog.category.manage.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "catalog.category.read",
+      "labelKey": "catalog.category.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "platform.audit.read",
+      "labelKey": "platform.audit.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "platform.role.manage",
+      "labelKey": "platform.role.manage.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "platform.role.read",
+      "labelKey": "platform.role.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "platform.security.read",
+      "labelKey": "platform.security.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "platform.user.manage",
+      "labelKey": "platform.user.manage.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "platform.user.read",
+      "labelKey": "platform.user.read.label",
+      "parent": null
+    }
+  ],
+  "x-platform-service": {
+    "compat": 1,
+    "name": "platform",
+    "prefix": "/api/v1"
+  }
+}

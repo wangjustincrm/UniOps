@@ -178,6 +178,14 @@ DEX_EOF
 
   timeout 90 bash -c "until docker exec '$ID-pg' pg_isready -h 127.0.0.1 -U postgres -d pcore -q; do sleep 0.5; done"
 
+  # The SPA (platform-web/dist, built by `npm run build` there) is served by the API with the csp.json policy.
+  web=()
+  WEB="$(cd "$HERE/../../platform-web" 2>/dev/null && pwd || true)"
+  if [ -n "$WEB" ] && [ -f "$WEB/dist/index.html" ]; then
+    web=(-v "$WEB:/web:ro" -e PLATFORM_WEB_DIR=/web)
+  else
+    echo "[dev.sh] note: no platform-web/dist; the API serves its plain home page"
+  fi
   PLATFORM_DATABASE_URL="postgresql+asyncpg://postgres:${pg_pass}@${ID}-pg:5432/pcore" \
   PLATFORM_OIDC_ISSUER="$ISSUER" PLATFORM_OIDC_CLIENT_SECRET="$client_secret" PLATFORM_BASE_URL="$API_URL" \
   PCORE_DEV_ADMIN_SUBJECT="$(dex_subject 7f6c2b1e-0d1a-4c55-9a7e-000000000001)" \
@@ -192,6 +200,7 @@ DEX_EOF
     -e PLATFORM_TLS_CERT=/tls/server.crt -e PLATFORM_TLS_KEY=/tls/server.key \
     -e PCORE_DEV_ADMIN_SUBJECT -e PCORE_DEV_VIEWER_SUBJECT \
     -e PLATFORM_SESSION_IDLE_SECONDS -e PLATFORM_SESSION_ABSOLUTE_SECONDS -e PLATFORM_ACTOR_TAG_KEY \
+    "${web[@]}" \
     -p "$host:$api_port:8000" -v "$HERE:/work" -v "$STATE/tls:/tls:ro" -w /work python:3.12-slim bash scripts/dev_api.sh >/dev/null
   # The issuer URL uses the host address, so the browser and the API resolve the same issuer (D0-8). This host's
   # firewall admits traffic to the host address from Docker's default bridge only, not from a private network;

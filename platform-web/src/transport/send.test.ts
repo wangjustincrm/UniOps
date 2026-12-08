@@ -1,0 +1,99 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { actorFence } from '../session/fence'
+import { compatState } from './compat'
+import { ApiProblem, ClientRefusal, buildUrl, keySegment, send } from './send'
+
+const OP = { operationId: 'catalog__category__update', method: 'PATCH', path: '/api/v1/catalog.category/{id}',
+  routeClass: 'authenticated' }
+const GET = { ...OP, method: 'GET', operationId: 'catalog__category__get' }
+
+function answer(status: number, body: unknown, headers: Record<string, string> = {}) {
+  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
+}
+
+let fetchMock: ReturnType<typeof vi.fn>
+beforeEach(() => {
+  fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  actorFence.clear()
+  actorFence.adopt('aaaaaaaaaaaaaaaa')
+  compatState.configure(1)
+  document.cookie = '__Host-csrf=tok%2B1; path=/; secure'
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('send (cookieCsrf)', () => {
+  it('sends the CSRF cookie value on unsafe methods and the background kind when asked', async () => {
+    fetchMock.mockResolvedValue(answer(200, { id: 'x' }, { 'X-Actor': 'aaaaaaaaaaaaaaaa', 'X-Api-Compat': '1' }))
+    await send(OP, { path: { id: 'x' }, body: { version: 1 }, background: true })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/v1/catalog.category/x')
+    expect(init.headers['X-CSRF-Token']).toBe('tok+1')
+    expect(init.headers['X-Request-Kind']).toBe('background')
+    expect(init.credentials).toBe('same-origin')
+    expect(JSON.parse(init.body)).toEqual({ version: 1 })
+  })
+
+  it('a 2xx without X-Actor is client.actor_tag_missing', async () => {
+    fetchMock.mockResolvedValue(answer(200, {}, { 'X-Api-Compat': '1' }))
+    await expect(send(GET, { path: { id: 'x' } })).rejects.toMatchObject({ code: 'client.actor_tag_missing' })
+  })
+
+  it('an answer for another actor trips the fence and is dropped', async () => {
+    const events: string[] = []
+    const off = actorFence.subscribe((e) => events.push(e))
+    fetchMock.mockResolvedValue(answer(200, { id: 'x' }, { 'X-Actor': 'bbbbbbbbbbbbbbbb' }))
+    await expect(send(GET, { path: { id: 'x' } })).rejects.toBeInstanceOf(ClientRefusal)
+    expect(events).toEqual(['tripped'])
+    expect(actorFence.current()).toBeNull()
+    off()
+  })
+
+  it('a late answer of the previous actor is dropped without tripping again', async () => {
+    let resolve!: (r: Response) => void
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { resolve = r }))
+    const late = send(GET, { path: { id: 'x' } })            // sent as actor a
+    actorFence.adopt('cccccccccccccccc')                        // the tab learned of a switch to c
+    const events: string[] = []
+    const off = actorFence.subscribe((e) => events.push(e))
+    resolve(answer(200, { secret: 1 }, { 'X-Actor': 'aaaaaaaaaaaaaaaa' }))
+    await expect(late).rejects.toMatchObject({ code: 'client.actor_changed' })
+    expect(events).toEqual([])
+    expect(actorFence.current()).toBe('cccccccccccccccc')
+    off()
+  })
+
+  it('the bootstrap read adopts the tag', async () => {
+    actorFence.clear()
+    fetchMock.mockResolvedValue(answer(200, {}, { 'X-Actor': 'dddddddddddddddd' }))
+    await send(GET, { path: { id: 'x' }, adoptActor: true })
+    expect(actorFence.current()).toBe('dddddddddddddddd')
+  })
+
+  it('a Problem becomes an ApiProblem with its field errors and correlation id', async () => {
+    fetchMock.mockResolvedValue(answer(422, { code: 'field.too_long', title: 'A value is too long', correlationId: 'c1',
+      errors: [{ loc: ['name'], code: 'field.too_long', params: { max: 200 } }] }, { 'X-Actor': 'aaaaaaaaaaaaaaaa' }))
+    const e = (await send(OP, { path: { id: "x" }, body: {} }).catch((x: unknown) => x)) as ApiProblem
+    expect(e).toBeInstanceOf(ApiProblem)
+    expect([e.status, e.code, e.correlationId, e.errors[0].loc]).toEqual([422, 'field.too_long', 'c1', ['name']])
+  })
+
+  it('another X-Api-Compat marks the service skewed; a missing header changes nothing', async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, {}, { 'X-Actor': 'aaaaaaaaaaaaaaaa' }))
+    await send(GET, { path: { id: 'x' } })
+    expect(compatState.isSkewed()).toBe(false)
+    fetchMock.mockResolvedValueOnce(answer(200, {}, { 'X-Actor': 'aaaaaaaaaaaaaaaa', 'X-Api-Compat': '2' }))
+    await send(GET, { path: { id: 'x' } })
+    expect(compatState.isSkewed()).toBe(true)
+  })
+})
+
+describe('paths', () => {
+  it('encodes key segments; "-" travels as %2D (contract §2.1)', () => {
+    expect(keySegment('-')).toBe('%2D')
+    expect(keySegment('a/b c')).toBe('a%2Fb%20c')
+    expect(buildUrl(GET, { path: { id: 'a,b' }, query: { q: 'x y', filter: ['code:=:"A"'], page: 2, size: 25 } }))
+      .toBe('/api/v1/catalog.category/a%2Cb?q=x+y&filter=code%3A%3D%3A%22A%22&page=2&size=25')
+  })
+})

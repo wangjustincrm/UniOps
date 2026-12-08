@@ -1,0 +1,56 @@
+/* platform-web tokens and primitives: one static stylesheet (CSP style-src 'self'); logical properties only. */
+:root {
+  --c-text: #1b1f24; --c-muted: #57606a; --c-border: #c4ccd5; --c-bg: #ffffff; --c-surface: #f6f8fa;
+  --c-accent: #0b5cad; --c-accent-text: #ffffff; --c-danger: #b3261e; --c-success: #1a7f37; --c-focus: #0b5cad;
+  --radius: 6px; --space: 0.5rem;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--c-text); background: var(--c-bg);
+  line-height: 1.4;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.app-header { display: flex; flex-wrap: wrap; gap: calc(var(--space) * 2); align-items: center; padding-block: var(--space);
+  padding-inline: calc(var(--space) * 2); border-block-end: 1px solid var(--c-border); }
+.app-header nav { flex: 1; }
+.who { display: flex; gap: var(--space); align-items: center; }
+.page { padding: calc(var(--space) * 2); max-inline-size: 72rem; margin-inline: auto; }
+h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
+.link { color: var(--c-accent); text-decoration: underline; cursor: pointer; }
+.link[data-focus-visible], .button[data-focus-visible], input[data-focus-visible], [data-focus-visible] {
+  outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.mono { font-family: ui-monospace, monospace; }
+.button { font: inherit; border-radius: var(--radius); padding-block: 0.4rem; padding-inline: 0.9rem; cursor: pointer;
+  border: 1px solid var(--c-accent); }
+.button.primary { background: var(--c-accent); color: var(--c-accent-text); }
+.button.secondary { background: var(--c-bg); color: var(--c-accent); }
+.button[data-disabled] { opacity: 0.55; cursor: default; }
+.field { display: flex; flex-direction: column; gap: 0.25rem; margin-block-end: 0.25rem; max-inline-size: 32rem; }
+.field label { font-weight: 600; }
+.field input { font: inherit; padding: 0.45rem; border: 1px solid var(--c-border); border-radius: var(--radius); inline-size: 100%; }
+.field input[aria-invalid="true"] { border-color: var(--c-danger); }
+/* the error line's space is always reserved: an error appearing or clearing never moves the buttons */
+.field-error-slot { min-block-size: 1.4em; color: var(--c-danger); font-size: 0.9rem; }
+.field-help { color: var(--c-muted); font-size: 0.9rem; }
+.form-actions { display: flex; gap: var(--space); margin-block-start: var(--space); }
+.record-form { display: block; }
+.notice { padding: var(--space); border-radius: var(--radius); margin-block-end: var(--space); border: 1px solid; }
+.notice.error { color: var(--c-danger); border-color: var(--c-danger); }
+.notice.success { color: var(--c-success); border-color: var(--c-success); }
+.notice.info { border-color: var(--c-border); background: var(--c-surface); }
+.list-toolbar { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; margin-block-end: var(--space); }
+.search input { font: inherit; padding: 0.4rem; border: 1px solid var(--c-border); border-radius: var(--radius); }
+.table { inline-size: 100%; border-collapse: collapse; }
+.table th, .table td { text-align: start; padding: 0.45rem; border-block-end: 1px solid var(--c-border); }
+.table th { background: var(--c-surface); }
+.table [role="row"][data-focus-visible], .table [role="gridcell"][data-focus-visible] { outline: 2px solid var(--c-focus); outline-offset: -2px; }
+.pager { display: flex; gap: var(--space); align-items: center; margin-block-start: var(--space); }
+.details { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+.details dt { font-weight: 600; }
+.modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); display: flex; align-items: center;
+  justify-content: center; padding: var(--space); z-index: 10; }
+.modal { background: var(--c-bg); border-radius: var(--radius); max-inline-size: 36rem; inline-size: 100%;
+  max-block-size: 90vh; overflow: auto; }
+.dialog { padding: calc(var(--space) * 2); outline: none; }
+.dialog-title { font-size: 1.25rem; margin-block: 0 var(--space); }
+@media (max-width: 480px) {
+  .table th:nth-child(n+3), .table td:nth-child(n+3) { display: none; }
+}

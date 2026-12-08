@@ -1,0 +1,19 @@
+{
+  "comment": "The deployment CSP of the SPA (DECISIONS row 58): every server that serves dist/ sends exactly this policy. styleHashes are checked against the installed packages by scripts/csp-hashes.mjs --check.",
+  "directives": {
+    "default-src": ["'self'"],
+    "script-src": ["'self'"],
+    "style-src": ["'self'"],
+    "img-src": ["'self'", "data:"],
+    "font-src": ["'self'"],
+    "connect-src": ["'self'"],
+    "object-src": ["'none'"],
+    "base-uri": ["'none'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'none'"]
+  },
+  "styleHashes": {
+    "react-aria/usePress": "sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=",
+    "react-aria/usePreventScroll": "sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg="
+  }
+}

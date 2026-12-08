@@ -1,0 +1,129 @@
+// F4 `ui` (FD-7 winner: React Aria Components, owner 2026-12-08). The only module that imports
+// react-aria-components; the rest of the library and every app use these primitives. Styling: one static
+// stylesheet (`styles.css`), no style injection; the two <style> elements React Aria may still create are allowed
+// by their SHA-256 hashes in the deployment CSP (`csp.json`, DECISIONS row 58).
+import type { ReactNode, Ref } from 'react'
+import {
+  Button as AriaButton, Cell, Column, Dialog as AriaDialog, FieldError, Heading, Input, Label, Link as AriaLink,
+  Modal, ModalOverlay, Row, SearchField, Table, TableBody, TableHeader, Text, TextField as AriaTextField,
+  type ButtonProps, type SortDescriptor,
+} from 'react-aria-components'
+
+export { RouterProvider } from 'react-aria-components'
+export type { SortDescriptor }
+
+export function Button({ variant = 'primary', ...props }: ButtonProps & { variant?: 'primary' | 'secondary' }) {
+  return <AriaButton {...props} className={`button ${variant}`} />
+}
+
+export function Link({ href, children }: { href: string; children: ReactNode }) {
+  return <AriaLink href={href} className="link">{children}</AriaLink>
+}
+
+export interface TextFieldProps {
+  readonly name: string
+  readonly label: string
+  readonly value: string
+  readonly onChange: (v: string) => void
+  readonly onBlur?: () => void
+  readonly error?: string
+  readonly isRequired?: boolean
+  readonly maxLength?: number
+  readonly description?: string
+  readonly inputRef?: Ref<HTMLInputElement>
+  readonly autoFocus?: boolean
+}
+
+/** A text input with its label and an error line whose space is always reserved, so showing or clearing an
+ *  error never moves what is below it (the spike's lost-click finding). Validation is ours (aria behaviour). */
+export function TextField(p: TextFieldProps) {
+  return (
+    <AriaTextField name={p.name} value={p.value} onChange={p.onChange} onBlur={p.onBlur} isRequired={p.isRequired}
+      isInvalid={Boolean(p.error)} validationBehavior="aria" maxLength={p.maxLength} autoFocus={p.autoFocus}
+      className="field">
+      <Label>{p.label}</Label>
+      <Input ref={p.inputRef} />
+      {p.description ? <Text slot="description" className="field-help">{p.description}</Text> : null}
+      <div className="field-error-slot"><FieldError>{p.error}</FieldError></div>
+    </AriaTextField>
+  )
+}
+
+export function Search({ label, value, onSubmit }: { label: string; value: string; onSubmit: (v: string) => void }) {
+  return (
+    <SearchField aria-label={label} defaultValue={value} onSubmit={onSubmit} onClear={() => onSubmit('')}
+      className="search">
+      <Input placeholder={label} />
+    </SearchField>
+  )
+}
+
+export interface DialogProps {
+  readonly title: string
+  readonly isOpen: boolean
+  readonly onOpenChange: (open: boolean) => void
+  readonly children: ReactNode
+}
+
+/** A modal dialog; focus moves in on open and back to the opener on every close path (React Aria). */
+export function Dialog({ title, isOpen, onOpenChange, children }: DialogProps) {
+  return (
+    <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable className="modal-overlay">
+      <Modal className="modal">
+        <AriaDialog className="dialog">
+          <Heading slot="title" className="dialog-title">{title}</Heading>
+          {children}
+        </AriaDialog>
+      </Modal>
+    </ModalOverlay>
+  )
+}
+
+export interface DataTableColumn<T> {
+  readonly id: string
+  readonly label: string
+  readonly sortable: boolean
+  readonly isRowHeader?: boolean
+  readonly render: (row: T) => ReactNode
+}
+
+export interface DataTableProps<T> {
+  readonly label: string
+  readonly columns: readonly DataTableColumn<T>[]
+  readonly rows: readonly T[]
+  readonly rowKey: (row: T) => string
+  readonly sort?: SortDescriptor
+  readonly onSortChange?: (s: SortDescriptor) => void
+  readonly empty: ReactNode
+}
+
+/** The FD-7 winner's keyboard table (arrows, Home/End, cell navigation); sort through the header. */
+export function DataTable<T>(p: DataTableProps<T>) {
+  return (
+    <Table aria-label={p.label} sortDescriptor={p.sort} onSortChange={p.onSortChange} className="table">
+      <TableHeader>
+        {p.columns.map((c) => (
+          <Column key={c.id} id={c.id} isRowHeader={c.isRowHeader} allowsSorting={c.sortable}>
+            {({ sortDirection }) => (
+              <span className="column-head">
+                {c.label}
+                {sortDirection ? <span aria-hidden="true">{sortDirection === 'ascending' ? ' ▲' : ' ▼'}</span> : null}
+              </span>
+            )}
+          </Column>
+        ))}
+      </TableHeader>
+      <TableBody items={p.rows.map((r) => ({ id: p.rowKey(r), row: r }))} renderEmptyState={() => p.empty}>
+        {(item) => (
+          <Row id={item.id}>
+            {p.columns.map((c) => <Cell key={c.id}>{c.render(item.row)}</Cell>)}
+          </Row>
+        )}
+      </TableBody>
+    </Table>
+  )
+}
+
+export function Notice({ tone, children }: { tone: 'info' | 'error' | 'success'; children: ReactNode }) {
+  return <div role={tone === 'error' ? 'alert' : 'status'} className={`notice ${tone}`}>{children}</div>
+}

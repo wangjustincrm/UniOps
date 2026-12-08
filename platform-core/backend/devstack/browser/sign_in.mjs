@@ -38,7 +38,7 @@ async function signIn(browser, email, password) {
     await page.fill('#password', password)
     await page.click('#submit-login')
   }
-  await page.waitForURL(API + '/')
+  await page.waitForURL((u) => u.href.startsWith(API + '/'))
   return { context, page }
 }
 

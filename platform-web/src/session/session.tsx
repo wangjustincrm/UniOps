@@ -1,0 +1,163 @@
+// Session and bootstrap (FE §4.2.1, contract §10): `/app-config` first, then the app.
+//
+// The bootstrap read adopts the tab's actor tag. When the fence trips (an answer for another actor), every query is
+// cancelled and the whole cache cleared before `/app-config` is read again, so nothing of the previous account is
+// shown or reused. Focus revalidation reads `/app-config` as a background request: it never extends the session,
+// but it is how a tab learns that another tab signed in as someone else.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createContext, Fragment, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+
+import { ApiProblem, ClientRefusal, type SendOptions } from '../transport/send'
+import { compatState } from '../transport/compat'
+import { actorFence } from './fence'
+
+export interface AppConfigLike {
+  readonly actor: { readonly kind: string; readonly id: string; readonly displayName: string }
+  readonly permissions: readonly string[]
+  readonly businessZone: string
+  readonly displayZone: string
+  readonly locale: string
+}
+
+export type SessionState<C extends AppConfigLike = AppConfigLike> =
+  | { readonly status: 'loading' }
+  | { readonly status: 'signed_out' }
+  | { readonly status: 'error'; readonly code: string }
+  | { readonly status: 'ready'; readonly config: C; readonly actorTag: string; readonly generation: number }
+
+type Loader<C> = (options: SendOptions) => Promise<C>
+
+export class SessionStore<C extends AppConfigLike = AppConfigLike> {
+  private state: SessionState<C> = { status: 'loading' }
+  private listeners = new Set<() => void>()
+  private generation = 0
+
+  constructor(readonly queryClient: QueryClient, private readonly load: Loader<C>) {
+    actorFence.subscribe((event) => {
+      if (event === 'tripped') void this.restart()
+    })
+  }
+
+  get = (): SessionState<C> => this.state
+  subscribe = (l: () => void): (() => void) => {
+    this.listeners.add(l)
+    return () => this.listeners.delete(l)
+  }
+
+  private set(s: SessionState<C>): void {
+    this.state = s
+    for (const l of [...this.listeners]) l()
+  }
+
+  async bootstrap(background = false): Promise<void> {
+    try {
+      const config = await this.load({ adoptActor: true, background })
+      const tag = actorFence.current()
+      if (!tag) throw new ClientRefusal('client.actor_tag_missing')
+      const prev = this.state.status === 'ready' ? this.state.actorTag : null
+      if (prev !== null && prev !== tag) await this.dropEverything()
+      this.generation += prev === tag ? 0 : 1
+      this.set({ status: 'ready', config, actorTag: tag, generation: this.generation })
+    } catch (e) {
+      if (e instanceof ApiProblem && e.status === 401) {
+        actorFence.clear()
+        await this.dropEverything()
+        this.set({ status: 'signed_out' })
+      } else if (e instanceof ClientRefusal && e.code === 'client.actor_changed') {
+        // another tab switched accounts during this read: the fence already restarted
+      } else {
+        this.set({ status: 'error', code: e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network' })
+      }
+    }
+  }
+
+  /** The fence tripped: nothing of the previous actor survives, then the new actor is bootstrapped. */
+  async restart(): Promise<void> {
+    await this.dropEverything()
+    this.set({ status: 'loading' })
+    await this.bootstrap()
+  }
+
+  /** A 401 on an interactive request: the session ended (expiry or sign-out elsewhere). */
+  async signedOut(): Promise<void> {
+    actorFence.clear()
+    await this.dropEverything()
+    this.set({ status: 'signed_out' })
+  }
+
+  private async dropEverything(): Promise<void> {
+    await this.queryClient.cancelQueries()
+    this.queryClient.clear()
+  }
+}
+
+const SessionContext = createContext<SessionStore | null>(null)
+
+export function createPlatformQueryClient(onUnauthorized: () => void): QueryClient {
+  const isUnauthorized = (e: unknown) => e instanceof ApiProblem && e.status === 401
+  const qc: QueryClient = new QueryClient({
+    defaultOptions: {
+      // FD-5: the transport decides; no retry, no refetch on focus (the session revalidates instead)
+      queries: { retry: false, networkMode: 'always', refetchOnWindowFocus: false, staleTime: 0 },
+      mutations: { retry: false, networkMode: 'always' },
+    },
+  })
+  qc.getQueryCache().config.onError = (e) => { if (isUnauthorized(e)) onUnauthorized() }
+  qc.getMutationCache().config.onError = (e) => { if (isUnauthorized(e)) onUnauthorized() }
+  return qc
+}
+
+export interface PlatformProviderProps<C extends AppConfigLike> {
+  readonly loadConfig: Loader<C>
+  readonly compat: number
+  readonly children: ReactNode
+}
+
+export function PlatformProvider<C extends AppConfigLike>({ loadConfig, compat, children }: PlatformProviderProps<C>) {
+  const store = useMemo(() => {
+    compatState.configure(compat)
+    let s: SessionStore<C> | null = null
+    const qc = createPlatformQueryClient(() => void s?.signedOut())
+    s = new SessionStore<C>(qc, loadConfig)
+    return s
+  }, [loadConfig, compat])
+  useEffect(() => {
+    void store.bootstrap()
+    const revalidate = () => { if (store.get().status === 'ready') void store.bootstrap(true) }
+    window.addEventListener('focus', revalidate)
+    return () => window.removeEventListener('focus', revalidate)
+  }, [store])
+  return (
+    <SessionContext.Provider value={store as unknown as SessionStore}>
+      <QueryClientProvider client={store.queryClient}><ActorBoundary store={store}>{children}</ActorBoundary></QueryClientProvider>
+    </SessionContext.Provider>
+  )
+}
+
+/** A new actor remounts everything below: no component state of the previous account survives (the query cache
+ *  is already cleared). Keyed by the session generation, which changes only when the actor tag changes. */
+function ActorBoundary({ store, children }: { store: SessionStore<AppConfigLike>; children: ReactNode }) {
+  const state = useSyncExternalStore(store.subscribe, store.get)
+  return <Fragment key={state.status === 'ready' ? state.generation : 0}>{children}</Fragment>
+}
+
+export function useSessionStore(): SessionStore {
+  const s = useContext(SessionContext)
+  if (!s) throw new Error('PlatformProvider is missing')
+  return s
+}
+
+export function useSession<C extends AppConfigLike = AppConfigLike>(): SessionState<C> {
+  const s = useSessionStore()
+  return useSyncExternalStore(s.subscribe, s.get) as SessionState<C>
+}
+
+/** `<Can>`/`useCan` (FE §4.7): hides only; the server decides. */
+export function useCan(permission: string | null | undefined): boolean {
+  const s = useSession()
+  return !permission || (s.status === 'ready' && s.config.permissions.includes(permission))
+}
+
+export function useCompatSkewed(): boolean {
+  return useSyncExternalStore(compatState.subscribe, compatState.isSkewed)
+}
