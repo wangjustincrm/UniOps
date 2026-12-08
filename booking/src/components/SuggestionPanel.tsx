@@ -98,6 +98,7 @@ export function SuggestionPanel({ conflicts, occurrenceConflicts, suggestions, o
                 key={i}
                 variant="outline"
                 size="xs"
+                type="button"
                 onClick={() => onPickSlot(slot.starts_at, slot.ends_at)}
               >
                 <CheckCircle2 className="h-3 w-3" />
