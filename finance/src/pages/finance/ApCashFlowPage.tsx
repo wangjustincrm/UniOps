@@ -338,7 +338,7 @@ export default function ApCashFlowPage() {
             <TableScroll scroll="x" bare className="rounded-lg border border-line">
               <Table density="compact" fit className="min-w-[420px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <Th>Horizon</Th>
                     <Th align="right">Bills</Th>
                     <Th align="right">Amount</Th>
@@ -386,7 +386,7 @@ export default function ApCashFlowPage() {
             <TableScroll scroll="x" bare className="rounded-lg border border-line">
               <Table density="compact" fit className="min-w-[420px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <Th>Age</Th>
                     <Th align="right">Bills</Th>
                     <Th align="right">Amount</Th>
@@ -446,7 +446,7 @@ export default function ApCashFlowPage() {
             <TableScroll scroll="x" bare className="rounded-lg border border-line">
               <Table density="compact" fit className="min-w-[900px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <SortTh label="AP no." sortKey="bill_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Supplier" sortKey="supplier" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Invoice no." sortKey="invoice_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
@@ -565,7 +565,7 @@ export default function ApCashFlowPage() {
             <TableScroll scroll="x" bare className="rounded-lg border border-line">
               <Table density="compact" fit className="min-w-[720px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <SortTh label="Supplier" sortKey="supplier" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="What is missing" sortKey="reason" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Bills" sortKey="bills" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />

@@ -2500,7 +2500,7 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
             <div>
               <p className="text-xs font-semibold text-fg-secondary mb-1">Temporary passwords (copy now — not shown again):</p>
               <Table density="compact" fit className="border border-line">
-                <THead><Tr className="bg-surface-subtle">
+                <THead><Tr>
                   <Th>Email</Th>
                   <Th>Temp password</Th>
                 </Tr></THead>

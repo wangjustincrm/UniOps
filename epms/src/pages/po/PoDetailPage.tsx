@@ -889,7 +889,7 @@ export default function PoDetailPage() {
                   <div className="overflow-x-auto">
                     <Table>
                       <THead>
-                        <Tr className="bg-surface-subtle">
+                        <Tr>
                           <Th className="w-10">#</Th>
                           <Th>Description</Th>
                           {hasMaterial && (

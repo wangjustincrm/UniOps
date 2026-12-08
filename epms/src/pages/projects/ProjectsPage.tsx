@@ -503,7 +503,7 @@ export default function ProjectsPage() {
         <div className="overflow-x-auto">
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="Department" sortKey="owner_dept" sort={sort} onSort={onSort} className={PROJECT_TH} />

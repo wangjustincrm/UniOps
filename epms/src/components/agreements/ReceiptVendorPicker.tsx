@@ -237,6 +237,7 @@ export function ReceiptVendorPicker({
   // not in the vendor list), and a wrong binding is worse than none.
   const keys = usePickerKeys(options, pick, {
     open: open && !disabled && !isFetching && pending === null,
+    onOpen: () => { if (!disabled) setOpen(true) },
     onClose: () => setOpen(false),
     arrowsFirst: true,
   })
@@ -266,6 +267,7 @@ export function ReceiptVendorPicker({
           onFocus={() => { if (!disabled) setOpen(true) }}
           onChange={(e) => typed(e.target.value)}
           onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           className="pl-9 pr-9"
         />
         {value.vendorName !== '' && !disabled && (
@@ -281,7 +283,7 @@ export function ReceiptVendorPicker({
       </div>
 
       {open && !disabled && anchorRect && (
-        <DropdownPortal anchorRect={anchorRect} onClose={() => setOpen(false)}>
+        <DropdownPortal panelRef={keys.listRef} anchorRect={anchorRect} onClose={() => setOpen(false)}>
           {options.map((v, i) => (
             <MenuItem
               key={v.id}

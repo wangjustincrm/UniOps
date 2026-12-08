@@ -1009,7 +1009,7 @@ export default function PaDetailPage() {
                     <div className="overflow-x-auto">
                       <Table>
                         <THead>
-                          <Tr className="bg-surface-subtle">
+                          <Tr>
                             <Th className="w-8">#</Th>
                             <Th>Description</Th>
                             <Th align="right" className="w-20">Qty</Th>
@@ -1316,7 +1316,7 @@ function FreightCostAllocation({ pa }: { pa: ApiPa }) {
         <div className="overflow-x-auto">
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 {['Invoice', 'Department', 'Cost Center', 'Budget Code', 'Amount', 'Tax'].map((h) => (
                   <Th key={h} className={cn('px-4 py-3 text-xs font-semibold text-fg-muted', ['Amount', 'Tax'].includes(h) ? 'text-right' : 'text-left')}>{h}</Th>
                 ))}

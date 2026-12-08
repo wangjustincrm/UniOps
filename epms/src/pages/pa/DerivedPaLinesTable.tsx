@@ -22,7 +22,7 @@ export function DerivedPaLinesTable({ lines, currency, fromInvoiceLines = false 
       <div className="rounded-lg border border-line overflow-hidden">
         <Table density="compact">
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <Th>Description</Th>
               <Th align="right" className="w-20">Qty</Th>
               <Th align="right" className="w-24">Unit Price</Th>

@@ -404,7 +404,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
           <div className="overflow-x-auto">
             <Table density="compact">
               <THead>
-                <Tr className="bg-surface-subtle">
+                <Tr>
                   {['#', 'Type', 'Tracking No', 'Other packages', 'Reference', 'Date', 'Description', 'Amount', 'Tax', ''].map((h) => (
                     <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax'].includes(h) && 'text-right')}>{h}</Th>
                   ))}

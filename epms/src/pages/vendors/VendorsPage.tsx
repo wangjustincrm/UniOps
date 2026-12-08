@@ -744,7 +744,7 @@ export default function VendorsPage() {
         <div className="overflow-x-auto">
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="POID" sortKey="code" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="ERP ID" sortKey="erp_id" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={VENDOR_TH} />

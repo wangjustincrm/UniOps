@@ -121,7 +121,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
             {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
             <Table fit>
               <THead>
-                <Tr className="bg-surface-subtle">
+                <Tr>
                   <SortTh label="Carrier" sortKey="carrier" sort={sort} onSort={onSort} className={TH_CLS} />
                   <SortTh label="Tracking No" sortKey="tracking_no" sort={sort} onSort={onSort} className={TH_CLS} />
                   <SortTh label="Direction" sortKey="direction" sort={sort} onSort={onSort} className={TH_CLS} />

@@ -75,7 +75,7 @@ export function ImportedPoLineItems({
       <div className="overflow-x-auto rounded-lg border border-line">
         <Table density="compact" className="min-w-[980px]">
           <THead>
-            <Tr className="bg-surface-subtle text-left text-xs text-fg-muted">
+            <Tr>
               <Th className="w-10">#</Th>
               <Th>Description</Th>
               <Th className="w-32">Material ID</Th>

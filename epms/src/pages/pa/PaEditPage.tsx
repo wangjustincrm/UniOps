@@ -737,7 +737,7 @@ function PoPaEditPage() {
                 <div className="rounded-lg border border-line overflow-hidden">
                   <Table density="compact">
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <Th className="w-8"></Th>
                         <Th>Description</Th>
                         <Th align="right" className="w-20">Ordered</Th>

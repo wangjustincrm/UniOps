@@ -1,7 +1,7 @@
 import React from 'react'
 import {
   AlertTriangle, ArrowLeft, Ban, CalendarPlus, Check, CheckCheck, CheckCircle2, Copy, CornerUpLeft,
-  CreditCard, Download, ExternalLink, GitMerge, KeyRound, Landmark, Lock, LockOpen, LogIn,
+  CreditCard, Download, ExternalLink, GitBranch, GitMerge, History, KeyRound, Landmark, Lock, LockOpen, LogIn,
   LogOut, Mail, Pencil, Plus, Power, PowerOff, Printer, RefreshCw, RotateCcw, Save, Send, ShoppingCart,
   Trash2, Truck, Undo2, Upload, UserPlus, Warehouse, Wrench, X, XCircle, type LucideIcon,
 } from 'lucide-react'
@@ -38,6 +38,7 @@ const ACTIONS = {
   cancel: { icon: XCircle, variant: 'danger-outline' },
   delete: { icon: Trash2, variant: 'danger-outline' },
   reverse: { icon: Undo2, variant: 'danger-outline' },
+  revise: { icon: GitBranch, variant: 'primary' },
   // decisions
   approve: { icon: Check, variant: 'success' },
   reject: { icon: X, variant: 'danger-outline' },
@@ -52,6 +53,7 @@ const ACTIONS = {
   // follow-on documents and links
   create: { icon: Plus, variant: 'primary' },
   open: { icon: ExternalLink, variant: 'secondary' },
+  history: { icon: History, variant: 'secondary' },
   copy: { icon: Copy, variant: 'secondary' },
   match: { icon: GitMerge, variant: 'secondary' },
   assign: { icon: UserPlus, variant: 'secondary' },

@@ -79,11 +79,12 @@ export function TravelerPicker({ value, onChange }: {
   // Enter picks the highlighted match, arrows move it (ISS-0336).
   const keys = usePickerKeys(results, add, {
     open: open && !!pos && resultsFor === q.trim(),
+    onOpen: () => setOpen(true),
     onClose: () => setOpen(false),
   })
 
   const dropdown = open && pos && results.length > 0 ? createPortal(
-    <div ref={overlayRef} className="z-[9999] rounded-lg border border-line bg-surface shadow-lg"
+    <div ref={(el) => { overlayRef.current = el; keys.listRef.current = el }} className="z-[9999] rounded-lg border border-line bg-surface shadow-lg"
       style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: 240, overflowY: 'auto' }}>
       {results.map((u, i) => (
         <MenuItem type="button" key={u.id} active={i === keys.active} onMouseDown={e => e.preventDefault()} onClick={() => add(u)}
@@ -110,6 +111,7 @@ export function TravelerPicker({ value, onChange }: {
         <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-fg-muted" />
         <Input value={q} onFocus={() => setOpen(true)} onChange={e => { setQ(e.target.value); setOpen(true) }}
           onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           placeholder="Search employees by name or email…"
           className="w-full pl-9 pr-3" />
       </div>

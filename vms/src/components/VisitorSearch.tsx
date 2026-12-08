@@ -19,6 +19,9 @@ interface Props {
 
 export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
   const [query, setQuery] = useState('')
+  // Escape hides the result list but keeps what was typed (Shell picker rule);
+  // typing again or a click in the field shows it again.
+  const [dismissed, setDismissed] = useState(false)
   const { data, isLoading, isFetching } = useVisitors(query)
   const items = data?.items ?? []
 
@@ -40,8 +43,9 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
   // already added are skipped; nothing is picked while the search is running.
   const pickable = items.filter((v) => !pickedIds.has(v.id))
   const keys = usePickerKeys(pickable, addVisitor, {
-    open: query.length > 0 && !isFetching,
-    onClose: () => setQuery(''),
+    open: query.length > 0 && !dismissed && !isFetching,
+    onOpen: () => setDismissed(false),
+    onClose: () => setDismissed(true),
   })
 
   const removeVisitor = (id: string) => {
@@ -86,15 +90,16 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
         <Input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setDismissed(false) }}
           onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           placeholder="Start typing…"
           className="w-full pl-8 pr-3"
         />
       </div>
 
-      {query.length > 0 && (
-        <Card inset className="mt-2 max-h-64 overflow-y-auto">
+      {query.length > 0 && !dismissed && (
+        <Card ref={keys.listRef} inset className="mt-2 max-h-64 overflow-y-auto">
           {isLoading && <p className="px-3 py-2 text-xs text-fg-muted">Searching…</p>}
           {!isLoading && items.length === 0 && (
             <div className="flex items-center justify-between px-3 py-2 text-xs">

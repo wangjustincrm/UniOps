@@ -167,6 +167,7 @@ export default function PrEditPage() {
     // Nothing typed yet: Enter closes the list and picks nothing, so an empty
     // field never silently takes the first vendor of the whole list.
     arrowsFirst: !vendorQuery.trim(),
+    onOpen: () => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') },
     onClose: () => setVendorOpen(false),
   })
   const ownerKeys = usePickerKeys(owners, (u) => {
@@ -176,6 +177,7 @@ export default function PrEditPage() {
     // Nothing typed yet: Enter keeps the current owner instead of replacing it
     // with the first person in the directory.
     arrowsFirst: !ownerQuery.trim(),
+    onOpen: () => { setOwnerOpen(true); setOwnerQuery('') },
     onClose: () => { setOwnerOpen(false); setOwnerQuery('') },
   })
 
@@ -439,6 +441,7 @@ export default function PrEditPage() {
                   onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
                   onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setVendorOpen(true) }}
                   onKeyDown={vendorKeys.onKeyDown}
+                  onClick={vendorKeys.onClick}
                   className="w-full pl-9 pr-3"
                 />
                 {selectedVendor && (
@@ -452,7 +455,7 @@ export default function PrEditPage() {
                 )}
                 {vendorOpen && !selectedVendor && vendorRect && (
                   <>
-                    <DropdownPortal anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-56 overflow-y-auto">
+                    <DropdownPortal panelRef={vendorKeys.listRef} anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-56 overflow-y-auto">
                       {vendors.map((v, i) => (
                         <MenuItem
                           key={v.id}
@@ -723,11 +726,12 @@ export default function PrEditPage() {
                     onFocus={() => { setOwnerOpen(true); setOwnerQuery('') }}
                     onChange={(e) => { setOwnerQuery(e.target.value); setOwnerOpen(true) }}
                     onKeyDown={ownerKeys.onKeyDown}
+                    onClick={ownerKeys.onClick}
                     className="w-full pl-9 pr-3"
                   />
                 </div>
                 {ownerOpen && ownerRect && (
-                  <DropdownPortal anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
+                  <DropdownPortal panelRef={ownerKeys.listRef} anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
                     {owners.map((u, i) => (
                       <MenuItem
                         key={u.id}

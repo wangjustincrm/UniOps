@@ -105,7 +105,7 @@ export function ScheduleTable({
       <div className="overflow-x-auto">
         <Table density="compact">
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <Th>#</Th>
               {scheduleType === 'period' ? (
                 <>

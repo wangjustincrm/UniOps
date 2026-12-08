@@ -1348,7 +1348,7 @@ export default function InvoiceDetailPage() {
                   <Card className="overflow-hidden">
                     <Table>
                       <THead>
-                        <Tr className="bg-surface-subtle">
+                        <Tr>
                           <Th>Document</Th>
                           <Th>Reference</Th>
                           <Th align="right">Amount (pre-tax)</Th>
@@ -1463,7 +1463,7 @@ export default function InvoiceDetailPage() {
                       </div>
                       <Table>
                         <THead>
-                          <Tr className="bg-surface-subtle">
+                          <Tr>
                             <Th>PO</Th>
                             <Th>PO Line</Th>
                             <Th align="right">Allocated</Th>

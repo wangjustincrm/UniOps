@@ -1317,7 +1317,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
               <div className="rounded-lg border border-line overflow-hidden">
                 <Table density="compact">
                   <THead>
-                    <Tr className="bg-surface-subtle">
+                    <Tr>
                       <Th>Description</Th>
                       <Th align="right" className="w-14">Qty</Th>
                       <Th className="w-16">Unit</Th>
@@ -1468,7 +1468,7 @@ function UnmatchedTab() {
         <TableScroll scroll="x" bare>
         <Table fit>
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className={TH} />
@@ -1641,7 +1641,7 @@ function ExceptionsTab() {
         <TableScroll scroll="x" bare>
         <Table fit>
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className={TH} />
@@ -1816,7 +1816,7 @@ function AllInvoicesTab() {
           <TableScroll scroll="x" bare>
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Ref" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Invoice #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />

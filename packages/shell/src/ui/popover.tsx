@@ -25,7 +25,7 @@ export function useAnchorRect<T extends HTMLElement>(open: boolean, anchorRef: R
   return rect
 }
 
-export function DropdownPortal({ anchorRect, onClose, children, className, align = 'start', width, flipHeight }: {
+export function DropdownPortal({ anchorRect, onClose, children, className, align = 'start', width, flipHeight, panelRef }: {
   anchorRect: DOMRect
   onClose: () => void
   children: React.ReactNode
@@ -37,6 +37,8 @@ export function DropdownPortal({ anchorRect, onClose, children, className, align
   /** Expected panel height in px. When set, the panel opens upward if that much
       does not fit below the anchor but does fit above it. */
   flipHeight?: number
+  /** The scrolling panel (a picker's usePickerKeys().listRef). */
+  panelRef?: React.Ref<HTMLElement>
 }) {
   const w = width ?? anchorRect.width
   const rawLeft = align === 'end' ? anchorRect.right - w : anchorRect.left
@@ -59,6 +61,7 @@ export function DropdownPortal({ anchorRect, onClose, children, className, align
           its dialog is inserted before it), so the layer is explicitly higher. */}
       <div className="fixed inset-0 z-[60]" data-testid="dropdown-dismiss" onClick={onClose} />
       <div
+        ref={panelRef as React.Ref<HTMLDivElement>}
         style={{ position: 'fixed', ...vertical, left, width: w }}
         className={cn('z-[60] max-h-64 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-md', className)}
       >

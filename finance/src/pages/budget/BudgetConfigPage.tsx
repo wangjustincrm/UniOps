@@ -890,7 +890,7 @@ function CostCentersSection() {
           <TableScroll scroll="x" bare>
           <Table density="compact" fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                 <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                 <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />

@@ -442,7 +442,7 @@ export default function GrDetailPage() {
                 <div className="overflow-x-auto">
                   <Table>
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <Th className="w-8">#</Th>
                         <Th>Description</Th>
                         <Th align="right" className="w-24">Ordered</Th>

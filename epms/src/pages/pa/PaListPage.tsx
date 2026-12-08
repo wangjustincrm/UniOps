@@ -211,7 +211,7 @@ export default function PaListPage() {
           <TableScroll scroll="x" bare>
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 {COLUMNS.map(({ label, key }) => (
                   <SortTh key={key} label={label} sortKey={key} sort={sort} onSort={onSort}
                     align={key === 'payment_amount' ? 'right' : 'left'}

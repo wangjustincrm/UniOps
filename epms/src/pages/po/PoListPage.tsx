@@ -201,7 +201,7 @@ export default function PoListPage() {
         <div className="overflow-x-auto">
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />

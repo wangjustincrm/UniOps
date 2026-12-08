@@ -129,7 +129,7 @@ export default function GrListPage() {
           <TableScroll scroll="x" bare>
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th label="GR Number" sortKey="number" sort={sort} onSort={onSort} />
                 <Th label="PO Reference" sortKey="po_number" sort={sort} onSort={onSort} />
                 <Th label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />

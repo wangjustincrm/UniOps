@@ -194,7 +194,7 @@ export default function JvValidationPage() {
           <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
             <Table density="compact" fit>
               <THead>
-                <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                <Tr>
                   <Th>Finding</Th>
                   <Th align="right">Lines</Th>
                   <Th align="right">Vouchers</Th>
@@ -257,7 +257,7 @@ export default function JvValidationPage() {
           <TableScroll scroll="x" bare>
             <Table density="compact" fit>
               <THead>
-                <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Voucher" sortKey="jv_number" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Account" sortKey="account_code" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Debit" sortKey="debit" sort={sort} onSort={onSort} align="right" className="px-3 py-2 font-medium" />

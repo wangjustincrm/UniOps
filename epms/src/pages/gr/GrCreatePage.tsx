@@ -573,7 +573,7 @@ export default function GrCreatePage() {
             <div className="overflow-x-auto">
               <Table density="compact">
                 <THead>
-                  <Tr className="bg-surface-subtle">
+                  <Tr>
                     <Th className="w-8">#</Th>
                     <Th>Description</Th>
                     <Th align="right" className="w-24">Ordered</Th>

@@ -913,7 +913,7 @@ function EmailTemplates() {
         {showVars && (
           <div className="rounded-xl border border-line overflow-hidden">
             <Table density="compact">
-              <THead><Tr className="bg-surface-subtle">
+              <THead><Tr>
                 <Th className="w-52">Variable</Th>
                 <Th>Description</Th>
               </Tr></THead>
@@ -1216,7 +1216,7 @@ function ImportPanel({ rows, existingEmails, onConfirm, onCancel }: {
       {/* Row table */}
       <Card inset className="max-h-72 overflow-y-auto">
         <Table density="compact">
-          <THead><Tr className="bg-surface-subtle sticky top-0">
+          <THead><Tr>
             <Th className="w-10">#</Th>
             <Th>Name</Th>
             <Th>Email</Th>
@@ -1434,7 +1434,7 @@ function UserManagement() {
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
-            <THead><Tr className="bg-surface-subtle">
+            <THead><Tr>
               {['Name', 'Email', 'Role', 'Department', 'Teams Account', 'Status', ''].map((h, i) => (
                 <Th key={i}>{h}</Th>
               ))}

@@ -483,7 +483,7 @@ export default function CoaConfigPage() {
                 <TableScroll scroll="x" bare>
                 <Table density="compact" fit>
                   <THead>
-                    <Tr className="bg-surface-subtle">
+                    <Tr>
                       <SortTh label="Code" sortKey="code" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                       <SortTh label="Name" sortKey="name" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                       <SortTh label="Type" sortKey="type" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
@@ -630,7 +630,7 @@ function AuxTypesTab({ auxTypes, canManage }: { auxTypes: AuxType[]; canManage: 
       <TableScroll scroll="x" bare>
       <Table density="compact" fit>
         <THead>
-          <Tr className="bg-surface-subtle">
+          <Tr>
             <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
             <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
             <SortTh label="Storage" sortKey="storage" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />

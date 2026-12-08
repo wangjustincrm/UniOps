@@ -138,7 +138,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
           <TableScroll scroll="x" bare>
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className={cn(TH_CLS, 'w-10')}>
                   <Checkbox aria-label="Select all"
                     checked={ready.length > 0 && ready.every((i) => selected.has(i.id))}

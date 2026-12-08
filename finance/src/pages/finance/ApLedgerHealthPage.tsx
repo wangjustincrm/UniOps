@@ -962,7 +962,7 @@ function BillsByDate({ currency }: { currency: string }) {
       <TableScroll scroll="x" bare className="rounded-lg border border-line">
         <Table density="compact" fit className="min-w-[980px]">
           <THead>
-            <Tr className="bg-surface-subtle text-xs text-fg-muted">
+            <Tr>
               <Th className="w-8">
                 <Checkbox aria-label="Select all shown"
                        checked={pageAllPicked}
@@ -1293,7 +1293,7 @@ export default function ApLedgerHealthPage() {
           <TableScroll scroll="x" bare className="rounded-lg border border-line">
             <Table density="compact" fit className="min-w-[880px]">
               <THead>
-                <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Bill" sortKey="bill_no" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Date" sortKey="bill_date" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Supplier" sortKey="supplier" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
@@ -1345,7 +1345,7 @@ export default function ApLedgerHealthPage() {
         <TableScroll scroll="x" bare className="rounded-lg border border-line">
           <Table density="compact" fit className="min-w-[820px]">
             <THead>
-              <Tr className="bg-surface-subtle text-xs text-fg-muted">
+              <Tr>
                 <SortTh label="Supplier" sortKey="supplier" sort={supSort} onSort={onSupSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Billed" sortKey="billed" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Paid" sortKey="paid" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />

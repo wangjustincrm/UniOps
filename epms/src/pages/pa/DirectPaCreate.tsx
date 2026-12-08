@@ -195,7 +195,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
           <TableScroll scroll="x" bare>
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className={cn(TH_CLS, 'w-10')} />
                 {['Invoice #', 'Vendor', 'Invoice Date', 'Due Date', 'Amount', 'Tax', 'Total'].map((h) => (
                   <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax', 'Total'].includes(h) && 'text-right')}>{h}</Th>

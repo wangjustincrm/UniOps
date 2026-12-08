@@ -95,29 +95,32 @@ export function useConfirmDialog() {
     setPending({ kind: 'notice', options, resolve })
   }), [])
 
-  const settle = useCallback((ok: boolean) => {
-    setPending((p) => {
-      if (p?.kind === 'confirm') p.resolve(ok)
-      else if (p?.kind === 'notice') p.resolve()
-      return null
-    })
+  // Answer and close only the dialog the button belongs to. ConfirmDialog calls
+  // onConfirm, then onClose a moment later; by then the caller may already have
+  // opened the next dialog (`if (await dlg.confirm(…)) await dlg.notify(…)`),
+  // and that one must stay open.
+  const settle = useCallback((p: Pending, ok: boolean) => {
+    if (p.kind === 'confirm') p.resolve(ok)
+    else if (p.kind === 'notice') p.resolve()
+    setPending((cur) => (cur === p ? null : cur))
   }, [])
 
   let dialog: ReactNode = null
-  if (pending?.kind === 'notice') {
-    dialog = <NoticeDialog {...pending.options} stacked onClose={() => settle(true)} />
-  } else if (pending) {
-    const { onConfirm, failureFallback, ...rest } = pending.kind === 'ask'
-      ? pending.options
-      : { ...pending.options, onConfirm: undefined, failureFallback: undefined }
+  const p = pending
+  if (p?.kind === 'notice') {
+    dialog = <NoticeDialog {...p.options} stacked onClose={() => settle(p, true)} />
+  } else if (p) {
+    const { onConfirm, failureFallback, ...rest } = p.kind === 'ask'
+      ? p.options
+      : { ...p.options, onConfirm: undefined, failureFallback: undefined }
     dialog = (
       <ConfirmDialog
         {...rest}
         stacked
         failureFallback={failureFallback ?? 'The action failed'}
         // confirm(): answer yes first, so the close that follows answers nothing.
-        onConfirm={pending.kind === 'ask' ? onConfirm! : () => settle(true)}
-        onClose={() => settle(false)}
+        onConfirm={p.kind === 'ask' ? onConfirm! : () => settle(p, true)}
+        onClose={() => settle(p, false)}
       />
     )
   }

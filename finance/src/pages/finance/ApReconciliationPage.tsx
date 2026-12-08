@@ -323,7 +323,7 @@ export default function ApReconciliationPage() {
           <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
             <Table density="compact" fit className="min-w-[640px]">
               <THead>
-                <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                <Tr>
                   <Th>Category</Th>
                   <Th align="right">Invoices</Th>
                   <Th align="right">Our total</Th>
@@ -369,7 +369,7 @@ export default function ApReconciliationPage() {
         <TableScroll scroll="x" bare className="rounded-lg border border-line">
           <Table density="compact" fit className="min-w-[900px]">
             <THead>
-              <Tr className="bg-surface-subtle text-xs text-fg-muted">
+              <Tr>
                 <SortTh label="AP No." sortKey="ap_invoice_number" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Our invoice no." sortKey="vendor_invoice_number" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
@@ -510,7 +510,7 @@ export default function ApReconciliationPage() {
               <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
                 <Table density="compact" fit className="min-w-[860px]">
                   <THead>
-                    <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                    <Tr>
                       <SortTh label="AP No." sortKey="ap_invoice_number" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Vendor" sortKey="vendor" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Invoice no." sortKey="invoice" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
@@ -592,7 +592,7 @@ export default function ApReconciliationPage() {
               <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
                 <Table density="compact" fit className="min-w-[720px]">
                   <THead>
-                    <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                    <Tr>
                       <SortTh label="AP No." sortKey="ap_invoice_number" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Vendor" sortKey="vendor" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Invoice no." sortKey="invoice" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />

@@ -95,6 +95,56 @@ describe('useConfirmDialog', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Yes' })) })
     expect(onSubmit).not.toHaveBeenCalled()
   })
+
+  it('a dialog opened right after confirm() answers stays open', async () => {
+    // ConfirmDialog closes itself a moment after onConfirm; that close must not
+    // shut the notice the caller has already opened in the same slot.
+    const after = vi.fn()
+    function Chain() {
+      const dlg = useConfirmDialog()
+      return (
+        <>
+          <button type="button" onClick={async () => {
+            if (!(await dlg.confirm({ title: 'Post', message: 'Post it?', confirmLabel: 'Post', tone: 'primary' }))) return
+            await dlg.notify({ title: 'Posted', message: 'Posted with 1 warning' })
+            after()
+          }}>open</button>
+          {dlg.dialog}
+        </>
+      )
+    }
+    render(<Chain />)
+    fireEvent.click(screen.getByText('open'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post' })) })
+    expect(screen.getByRole('dialog')).toHaveTextContent('Posted with 1 warning')
+    expect(after).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    expect(after).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('Cancel after a chained dialog still answers false once', async () => {
+    const answers: boolean[] = []
+    function Twice() {
+      const dlg = useConfirmDialog()
+      return (
+        <>
+          <button type="button" onClick={async () => {
+            answers.push(await dlg.confirm({ title: 'A', message: 'First?', confirmLabel: 'Go' }))
+            answers.push(await dlg.confirm({ title: 'B', message: 'Second?', confirmLabel: 'Go' }))
+          }}>open</button>
+          {dlg.dialog}
+        </>
+      )
+    }
+    render(<Twice />)
+    fireEvent.click(screen.getByText('open'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go' })) })
+    expect(screen.getByRole('dialog')).toHaveTextContent('Second?')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })) })
+    expect(answers).toEqual([true, false])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
 })
 
 describe('useNoticeDialog', () => {

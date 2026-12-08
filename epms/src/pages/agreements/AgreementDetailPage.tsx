@@ -791,7 +791,7 @@ export default function AgreementDetailPage() {
                 <div className="overflow-x-auto">
                   <Table density="compact">
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <SortTh label="Invoice" sortKey="internal_ref" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                         <SortTh label="Vendor Invoice #" sortKey="vendor_invoice_number" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                         <SortTh label="Amount" sortKey="total_amount" sort={invSort} onSort={onInvSort} align="right"

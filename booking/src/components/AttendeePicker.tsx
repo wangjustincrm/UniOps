@@ -135,12 +135,13 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
   // search is still running: the list would still be the last query's.
   const keys = usePickerKeys(results, select, {
     open: open && !!dropPos && !loading && query === debouncedQuery,
+    onOpen: () => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } },
     onClose: () => setOpen(false),
   })
 
   const dropdown = open && dropPos ? createPortal(
     <div
-      ref={overlayRef}
+      ref={(el) => { overlayRef.current = el; keys.listRef.current = el }}
       className="z-[9999] overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
       style={{
         position: 'fixed',
@@ -209,6 +210,7 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           onFocus={() => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } }}
           placeholder={value.length > 0 ? 'Add more attendees…' : 'Search by name or email…'}
           className="pl-8 pr-3"

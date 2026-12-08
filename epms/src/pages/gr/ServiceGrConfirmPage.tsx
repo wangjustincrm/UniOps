@@ -169,7 +169,7 @@ export default function ServiceGrConfirmPage() {
         <div className="mt-4 rounded-lg border border-line overflow-hidden">
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th>#</Th>
                 <Th>Description</Th>
                 <Th align="right">Delivered</Th>

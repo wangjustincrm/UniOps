@@ -175,7 +175,7 @@ export function ReceiptTable({ agreementId, receipts, users, currency, canWrite,
         <div className="overflow-x-auto">
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Date" sortKey="receipt_date" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="Reference #" sortKey="receipt_ref" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                 {/* Renders total_amount (tax-inclusive) — ReceiptEntryForm labels the

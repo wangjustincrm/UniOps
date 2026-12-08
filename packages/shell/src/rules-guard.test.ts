@@ -78,4 +78,35 @@ describe('rules-guard', () => {
     expect(rules('VALUE = 1\n', 'svc-api/app/crud/_numbering.py')).toEqual(['NUM-001'])
     expect(rules('def number_of_lines(x):\n    return len(x)\n')).toEqual([])
   })
+
+  it('NUM-001: a number put together by hand, wherever it is (08/12)', async () => {
+    const guard = await load()
+    const hits = (src: string) => (guard.backendHits(src, 'svc-api/app/crud/doc.py') as (Hit & { fn?: string })[])
+      .map((h) => `${h.rule} ${h.fn}`)
+    expect(hits('    doc = Doc(pr_number=f"PR-{year}-{n:04d}", title=t)')).toEqual(['NUM-001 pr_number=PR-'])
+    expect(hits('    row = {"jv_number": f"JV-{p}-{n:04d}"}')).toEqual(['NUM-001 jv_number=JV-'])
+    expect(hits('    doc.claim_no = f"EXP{n:05d}"')).toEqual(['NUM-001 claim_no=EXP'])
+    // the shared helper and plain labels are fine
+    expect(hits('    pr_number = await next_number(db, PR.pr_number, f"PR-{yy}-", 4)')).toEqual([])
+    expect(hits('    title = f"PR-{n}"')).toEqual([])
+    expect(hits('    period = f"{y}-{m:02d}"')).toEqual([])
+  })
+
+  it('UI-BTN-002 one level down: a component in a form that draws an untyped button (08/12)', async () => {
+    const guard = await load()
+    const components = guard.componentButtons([
+      ['x/Footer.tsx', 'export function FormFooter() {\n  return <div><Button variant="secondary">Cancel</Button></div>\n}'],
+      ['x/Ok.tsx', 'export function OkFooter() {\n  return <Button type="button">Cancel</Button>\n}'],
+      ['x/Icon.tsx', 'export const IconBtn = forwardRef((props, ref) => <Button ref={ref} {...props} />)'],
+      ['x/Own.tsx', 'export function OwnForm() {\n  return <form><Button type="submit">Save</Button></form>\n}'],
+    ])
+    const rules = (src: string) => (guard.frontendHits(src, 'x/Page.tsx', components) as Hit[]).map((h) => h.text)
+    const footer = rules('<form><FormFooter /></form>')
+    expect(footer).toHaveLength(1)
+    expect(footer[0]).toMatch(/^<FormFooter> draws a button without a type \(.*x\/Footer\.tsx:2\)$/)
+    expect(rules('<form><IconBtn label="Show" onClick={t} /></form>')).toEqual(['<IconBtn> needs a type here (it hands its props to a button)'])
+    expect(rules('<form><IconBtn type="button" label="Show" onClick={t} /><OkFooter /><OwnForm /></form>')).toEqual([])
+    // outside a form nothing is asked
+    expect(rules('<div><FormFooter /><IconBtn label="x" /></div>')).toEqual([])
+  })
 })

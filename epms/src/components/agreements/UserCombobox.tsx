@@ -68,6 +68,7 @@ export function UserCombobox(props: {
     open: open && !selected && !isFetching,
     // Nothing typed yet: Enter picks nobody (it used to take the first person).
     arrowsFirst: !query.trim(),
+    onOpen: () => { setOpen(true); if (selected) setQuery('') },
     onClose: () => setOpen(false),
   })
 
@@ -87,6 +88,7 @@ export function UserCombobox(props: {
           onFocus={() => { setOpen(true); if (selected) setQuery('') }}
           onChange={(e) => { setQuery(e.target.value); onChange(''); setOpen(true) }}
           onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           error={invalid}
           className="pl-9 pr-9"
         />
@@ -102,7 +104,7 @@ export function UserCombobox(props: {
         )}
       </div>
       {open && !selected && rect && (
-        <DropdownPortal anchorRect={rect} onClose={() => setOpen(false)}>
+        <DropdownPortal panelRef={keys.listRef} anchorRect={rect} onClose={() => setOpen(false)}>
           {results.map((u, i) => (
             <MenuItem
               key={u.id}

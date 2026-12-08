@@ -20,7 +20,7 @@
  * The guard is installed once when the Shell is imported, so a new module gets
  * it without doing anything.
  */
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 
 /** Input types where Enter means "press this control", not "submit the form". */
 const PRESS_TYPES = new Set(['button', 'submit', 'reset', 'image', 'file'])
@@ -57,6 +57,12 @@ export interface PickerKeys {
   setActive: (i: number) => void
   /** Put on the picker's search <Input>. */
   onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void
+  /** Put on the same <Input>: a click opens the list again after Enter or
+   *  Escape closed it while the field kept focus (onFocus does not fire then). */
+  onClick: () => void
+  /** Put on the element that scrolls the match list (DropdownPortal panelRef,
+   *  or the list box itself): the arrows keep the highlighted row in view. */
+  listRef: React.RefObject<HTMLElement | null>
 }
 
 export interface PickerKeysOptions {
@@ -64,6 +70,9 @@ export interface PickerKeysOptions {
   open?: boolean
   /** Close the list (Escape; Enter with nothing highlighted). */
   onClose?: () => void
+  /** Open the list again (a click in the field, or ArrowDown, while it is closed).
+   *  Do what the field's onFocus does. */
+  onOpen?: () => void
   /** Nothing is highlighted until the user moves with the arrows, so Enter alone
    *  never picks. For a field that may also keep free text (a receipt's vendor
    *  name): there, picking the first match by itself could bind the wrong one. */
@@ -71,13 +80,16 @@ export interface PickerKeysOptions {
 }
 
 /**
- * Keyboard for a search picker: ArrowDown / ArrowUp move the highlight, Enter
- * picks the highlighted match (the first one until the user moves, unless
- * arrowsFirst), Escape closes. With nothing to pick, Enter does nothing.
+ * Keyboard for a search picker: ArrowDown / ArrowUp move the highlight (the
+ * list scrolls to keep it in view), Enter picks the highlighted match (the first
+ * one until the user moves, unless arrowsFirst), Escape closes. With nothing to
+ * pick, Enter does nothing. While the list is closed, a click in the field or
+ * ArrowDown opens it again (onOpen).
  *
- *   const keys = usePickerKeys(results, pick, { open, onClose: () => setOpen(false) })
- *   <Input onKeyDown={keys.onKeyDown} … />
- *   {results.map((r, i) => <MenuItem active={i === keys.active} onClick={() => pick(r)} …/>)}
+ *   const keys = usePickerKeys(results, pick, { open, onOpen: () => setOpen(true), onClose: () => setOpen(false) })
+ *   <Input onKeyDown={keys.onKeyDown} onClick={keys.onClick} … />
+ *   <DropdownPortal panelRef={keys.listRef} …>
+ *     {results.map((r, i) => <MenuItem active={i === keys.active} onClick={() => pick(r)} …/>)}
  */
 export function usePickerKeys<T>(
   items: readonly T[],
@@ -86,23 +98,38 @@ export function usePickerKeys<T>(
 ): PickerKeys {
   const start = opts.arrowsFirst ? -1 : 0
   const [raw, setActive] = useState(start)
-  // A new match list (the user typed on) starts from the top again, so Enter
-  // never picks a row because of where the highlight was in the old list.
-  useEffect(() => { setActive(start) }, [items.length, items[0], start])
-  const active = items.length === 0 ? -1 : Math.min(raw, items.length - 1)
   const open = opts.open ?? true
+  // A new match list (the user typed on), or the list opening or closing,
+  // starts from the top again, so Enter never picks a row because of where the
+  // highlight was before (arrows, Escape, then a click to open it again).
+  useEffect(() => { setActive(start) }, [items.length, items[0], start, open])
+  const active = items.length === 0 ? -1 : Math.min(raw, items.length - 1)
+  const listRef = useRef<HTMLElement | null>(null)
+  // Set by an arrow key only, so a list that opens or reloads never scrolls by itself.
+  const moved = useRef(false)
+  useEffect(() => {
+    if (!moved.current) return
+    moved.current = false
+    scrollActiveIntoView(listRef.current)
+  }, [active])
+  const move = (to: number) => { moved.current = to !== active; setActive(to) }
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Escape') {
       if (open && opts.onClose) { e.preventDefault(); opts.onClose() }
       return
     }
+    if (!open && e.key === 'ArrowDown' && opts.onOpen) {
+      e.preventDefault()
+      opts.onOpen()
+      return
+    }
     if (!open || items.length === 0) {
       if (e.key === 'Enter') e.preventDefault()
       return
     }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(active + 1, items.length - 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(active - 1, 0)) }
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(Math.min(active + 1, items.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(Math.max(active - 1, 0)) }
     else if (e.key === 'Enter') {
       e.preventDefault()
       if (active < 0) { opts.onClose?.(); return }
@@ -110,5 +137,17 @@ export function usePickerKeys<T>(
       setActive(start)
     }
   }
-  return { active, setActive, onKeyDown }
+  const onClick = () => { if (!open) opts.onOpen?.() }
+  return { active, setActive, onKeyDown, onClick, listRef }
+}
+
+/** Scroll the list box (only it, never the page) so its highlighted row
+ *  (MenuItem active → data-active) is fully visible. */
+export function scrollActiveIntoView(list: HTMLElement | null): void {
+  const row = list?.querySelector<HTMLElement>('[data-active]')
+  if (!list || !row) return
+  const r = row.getBoundingClientRect()
+  const b = list.getBoundingClientRect()
+  if (r.top < b.top) list.scrollTop -= b.top - r.top
+  else if (r.bottom > b.bottom) list.scrollTop += r.bottom - b.bottom
 }

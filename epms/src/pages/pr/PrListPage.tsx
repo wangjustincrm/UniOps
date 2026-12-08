@@ -235,7 +235,7 @@ export default function PrListPage() {
         <div className="overflow-x-auto">
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className="w-10" />
                 {columns.map(([field, label]) => (
                   <SortTh key={field} label={label} sortKey={field} sort={sort} onSort={onSort}

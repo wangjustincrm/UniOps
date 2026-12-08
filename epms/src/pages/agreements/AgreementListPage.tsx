@@ -180,7 +180,7 @@ export default function AgreementListPage() {
         <div className="overflow-x-auto">
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Number" sortKey="number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />

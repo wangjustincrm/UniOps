@@ -415,7 +415,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
       <div className="hidden md:block overflow-x-auto rounded-lg border border-line">
         <Table density="compact" className={cn('w-full text-sm', isType3 ? 'min-w-[740px]' : 'min-w-[860px]')}>
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <Th className="w-8">#</Th>
               <Th className={cn('px-3 py-2.5 text-left text-xs font-semibold text-fg-secondary', isType3 ? 'min-w-[220px]' : 'min-w-[180px]')}>
                 Description <span className="text-danger-fg">*</span>

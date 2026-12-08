@@ -89,7 +89,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
         <div className="flex-1 overflow-auto">
           <Table density="compact" fit>
             <THead className="sticky top-0 z-10">
-              <Tr className="bg-surface-subtle/95 text-xs font-medium text-fg-secondary backdrop-blur">
+              <Tr>
                 <SortTh label="Voucher" sortKey="voucher" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
                 <SortTh label="Account" sortKey="account" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
                 <SortTh label="Dept" sortKey="dept" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />

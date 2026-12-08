@@ -17,21 +17,26 @@
  *               type. Without one it is a submit button: a click (or Enter in
  *               a field) saves, submits or cancels by accident. (ISS-0325,
  *               ISS-0326, ISS-0331, ISS-0335, ISS-0336)
+ *               Also one level down (08/12): a component used inside a form
+ *               may not draw a button without a type itself, and a component
+ *               that hands its props to a button (IconButton) needs a type
+ *               where the form uses it.
  *   UI-HDR-001  A detail page (…Detail.tsx / …DetailPage.tsx) draws its header
  *               with DetailHeader / DocAction from @uniops/shell, not its own
  *               <h1>. (ISS-0340)
  *   NUM-001     A backend service issues document numbers only through
  *               uniops_numbering.next_number (packages/numbering): no own
- *               numbering module, and every next-number function calls it.
+ *               numbering module, every next-number function calls it, and
+ *               no number is put together by hand (`pr_number = f"PR-…"`).
  *               (ISS-0328, ISS-0332, ISS-0333, ISS-0334)
  *
  * The table header row rule (UI-TBL-003: no page-made background on a <THead>
- * row, ISS-0337) is the ui-guard metric 'thead-row-bg', a ratchet, because 43
- * files still had one when it was added.
+ * row, ISS-0337) is the ui-guard metric 'thead-row-bg'. Its baseline is 0
+ * since 08/12, so any new one fails there too.
  *
- * Limits: the checks read source text. A button rendered by a child component
- * inside a form is not seen (the Shell form-keys guard still stops Enter); a
- * numbering function with another name is not seen.
+ * Limits: the checks read source text. Components are matched by name and only
+ * one level down; a number built in two steps (prefix in one variable, counter
+ * in another) is not seen. The Shell form-keys guard still stops Enter.
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, resolve, dirname, basename } from 'node:path'
@@ -48,6 +53,10 @@ export const EXCEPTIONS = {
   'mrp-api/app/services/numbering.py': 'MRP timestamp numbers (owner design)',
   'mrp-api/app/services/numbering.py:next_timestamped_no': 'MRP timestamp numbers (owner design)',
   'mrp-api/app/api/v1/mps.py:_next_run_no': 'MRP timestamp numbers (owner design)',
+  // Numbers put together by hand that are not issued here (08/12):
+  'finance-api/app/services/nc_sync.py:jv_number=JV-': 'NC import keeps the voucher number NC gave',
+  'finance-api/app/crud/gl.py:source_doc_number=OPEN-': 'label of the opening entry (one per date), not a counter',
+  'finance-api/app/crud/gl.py:source_doc_number=CLOSE-': 'label of the year-end close (one per year), not a counter',
 }
 
 // One JSX opening tag: attribute text, with {…} values up to three levels deep
@@ -62,6 +71,37 @@ export const RULES = {
   'UI-HDR-001': /<h1\b/g,
   // def _next_number / next_jv_number / _next_batch_number / _next_run_no …
   'NUM-001': /^([ \t]*)(?:async[ \t]+)?def[ \t]+(_?(?:next|new|gen|generate|make|alloc|allocate)_\w*?(?:number|_no))[ \t]*\(/gm,
+}
+
+/** A number field given an f-string that starts with a code: jv_number=f"JV-…",
+ *  "po_number": f"PO-…". Group 1 = field, group 2 = the code. */
+const HAND_NUMBER = /\b([a-z_]*(?:number|_no))["']?\s*[=:]\s*f["']([A-Z]{2,}[-_]?)/g
+
+// Component definitions: function Name( / const Name = forwardRef(( …
+const COMPONENT = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:function[ \t]+([A-Z]\w*)[ \t]*[(<]|const[ \t]+([A-Z]\w*)[ \t]*(?::[^=\n]+)?=)/gm
+const FORM = /<form\b[\s\S]*?<\/form>/g
+const hasType = (tag) => /\btype\s*=/.test(tag)
+
+/** What each component (by name) draws: `fixed` = a button without a type of
+ *  its own (a submit button wherever it lands), `passes` = it hands its props
+ *  to a button (IconButton): then the caller must give the type. Buttons inside
+ *  the component's own <form> are checked there already. */
+export function componentButtons(sources) {
+  const map = new Map()
+  for (const [file, src] of sources) {
+    const defs = [...src.matchAll(COMPONENT)].map((m) => ({ name: m[1] || m[2], i: m.index }))
+    defs.forEach((d, k) => {
+      const body = src.slice(d.i, k + 1 < defs.length ? defs[k + 1].i : src.length).replace(FORM, blank)
+      for (const b of body.matchAll(RULES['UI-BTN-002'])) {
+        if (hasType(b[0])) continue
+        const entry = map.get(d.name) ?? { fixed: [], passes: false }
+        if (/\{\s*\.\.\.\w+\s*\}/.test(b[0])) entry.passes = true
+        else entry.fixed.push(`${rel(file)}:${lineOf(src, d.i + b.index)}`)
+        map.set(d.name, entry)
+      }
+    })
+  }
+  return map
 }
 
 function walk(dir, test, out = []) {
@@ -90,18 +130,25 @@ const lineOf = (src, i) => src.slice(0, i).split('\n').length
 const isTest = (name) => /\.(test|spec|stories)\.[jt]sx?$/.test(name)
 
 /** Hits in one front-end source text (comments already stripped). */
-export function frontendHits(src, file) {
+export function frontendHits(src, file, components = new Map()) {
   const out = []
   const name = basename(file)
   for (const m of src.matchAll(RULES['UI-DLG-001'])) {
     out.push({ rule: 'UI-DLG-001', line: lineOf(src, m.index), text: m[0] })
   }
   if (!name.endsWith('.tsx')) return out
-  for (const form of src.matchAll(/<form\b[\s\S]*?<\/form>/g)) {
+  for (const form of src.matchAll(FORM)) {
     for (const b of form[0].matchAll(RULES['UI-BTN-002'])) {
-      if (!/\btype\s*=/.test(b[0])) {
+      if (!hasType(b[0])) {
         out.push({ rule: 'UI-BTN-002', line: lineOf(src, form.index + b.index), text: b[0].replace(/\s+/g, ' ').slice(0, 80) })
       }
+    }
+    for (const t of form[0].matchAll(new RegExp(String.raw`<([A-Z]\w*)\b${TAG}>`, 'g'))) {
+      const c = components.get(t[1])
+      if (!c || t[1] === 'Button') continue
+      const line = lineOf(src, form.index + t.index)
+      if (c.fixed.length) out.push({ rule: 'UI-BTN-002', line, text: `<${t[1]}> draws a button without a type (${c.fixed[0]})` })
+      else if (c.passes && !hasType(t[0])) out.push({ rule: 'UI-BTN-002', line, text: `<${t[1]}> needs a type here (it hands its props to a button)` })
     }
   }
   if (/Detail(?:Page)?\.tsx$/.test(name)) {
@@ -133,16 +180,25 @@ export function backendHits(src, file) {
       out.push({ rule: 'NUM-001', line: start, text: `def ${m[2]} does not call uniops_numbering.next_number`, fn: m[2] })
     }
   }
+  for (const m of src.matchAll(HAND_NUMBER)) {
+    const fn = `${m[1]}=${m[2]}`
+    out.push({ rule: 'NUM-001', line: lineOf(src, m.index), text: `${m[1]} put together by hand (f"${m[2]}…"): use uniops_numbering.next_number`, fn })
+  }
   return out
 }
 
 export function check() {
   const hits = []
   const front = [...apps().map((a) => join(ROOT, a, 'src')), join(ROOT, 'packages/shell/src')]
+  const sources = new Map()
   for (const dir of front) {
     for (const f of walk(dir, (n) => /\.tsx?$/.test(n) && !n.endsWith('.d.ts') && !isTest(n))) {
-      for (const h of frontendHits(strip(readFileSync(f, 'utf8')), f)) hits.push({ file: rel(f), ...h })
+      sources.set(f, strip(readFileSync(f, 'utf8')))
     }
+  }
+  const components = componentButtons([...sources].filter(([f]) => f.endsWith('.tsx')))
+  for (const [f, src] of sources) {
+    for (const h of frontendHits(src, f, components)) hits.push({ file: rel(f), ...h })
   }
   const services = readdirSync(ROOT).filter((d) => d.endsWith('-api') && existsSync(join(ROOT, d, 'app')))
   const used = new Set()

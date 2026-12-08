@@ -10,8 +10,7 @@ import { useState, useMemo, useRef, memo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, Layers, Lock, Send, RotateCcw, CheckCircle2, XCircle, Copy,
-  GitBranch, History, X, Download, Upload,
+  Layers, Lock, GitBranch, History, X,
 } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Button } from '@/components/ui/button'
@@ -27,7 +26,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { budgetService, type ApiAccountPlanRow, type PlanImportResult } from '@/services/budget'
 import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
-import { ActionMessage, useConfirmDialog } from '@uniops/shell'
+import { ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
 const MONTHS = [
@@ -232,121 +231,101 @@ export default function BudgetPlanEditPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Top nav */}
-      <div className="flex items-center gap-3">
-        <BackLink to="/budget/plans">
-          <Button variant="ghost" size="sm">
-            <ArrowLeft className="h-4 w-4" /> Back
-          </Button>
-        </BackLink>
-      </div>
-
-      {/* Plan header card */}
-      <Card className="p-5">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">Budget Plan FY {plan.fiscal_year}</h1>
-              <StatusBadge status={plan.status as DocumentStatus} />
-              <Badge variant="outline" size="sm" className="font-mono">
-                <GitBranch className="h-3 w-3" />
-                v{plan.version}
-              </Badge>
-              {plan.is_current ? (
-                <Badge variant="accent" size="sm">
-                  Current
-                </Badge>
-              ) : plan.status === 'approved' ? (
-                <Badge size="sm">
-                  Superseded
-                </Badge>
-              ) : null}
-            </div>
-            <p className="text-sm text-fg-secondary mt-1">Cost Center: <span className="font-medium">{ccLabel}</span></p>
-            {plan.notes && <p className="text-xs text-fg-muted mt-1">Notes: {plan.notes}</p>}
-            {plan.revision_notes && (
-              <p className="text-xs text-fg-muted mt-1">
-                <span className="font-semibold">Revision:</span> {plan.revision_notes}
-              </p>
-            )}
+      {/* Plan header: the Shell detail header (same as every document page). */}
+      <DetailHeader
+        back={<BackLink to="/budget/plans"><DetailBackButton>Back</DetailBackButton></BackLink>}
+        title={<>Budget Plan FY {plan.fiscal_year}</>}
+        status={<>
+          <StatusBadge status={plan.status as DocumentStatus} />
+          <Badge variant="outline" size="sm" className="font-mono">
+            <GitBranch className="h-3 w-3" />
+            v{plan.version}
+          </Badge>
+          {plan.is_current ? (
+            <Badge variant="accent" size="sm">
+              Current
+            </Badge>
+          ) : plan.status === 'approved' ? (
+            <Badge size="sm">
+              Superseded
+            </Badge>
+          ) : null}
+        </>}
+        subtitle={<>
+          <p>Cost Center: <span className="font-medium">{ccLabel}</span></p>
+          {plan.notes && <p className="text-xs text-fg-muted mt-1">Notes: {plan.notes}</p>}
+          {plan.revision_notes && (
             <p className="text-xs text-fg-muted mt-1">
-              Grand Total: <span className="font-mono font-semibold text-fg-secondary">{formatAmount(grand_total, 'CAD')}</span>
-              {' '}· {flatRows.filter(r => r.kind === 'account').length} accounts
+              <span className="font-semibold">Revision:</span> {plan.revision_notes}
             </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="ghost" size="sm"
-              onClick={() => setHistoryOpen(true)}
-              title="Show version history"
-            >
-              <History className="h-3.5 w-3.5" /> History
-            </Button>
-            {canEdit && plan.status === 'approved' && plan.is_current && (
-              openRevision ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => navigate(`/budget/plans/${openRevision.id}`)}
-                  title={`A draft revision v${openRevision.version} is already in progress — click to open it`}
-                >
-                  <GitBranch className="h-3.5 w-3.5" />
-                  Open Draft v{openRevision.version}
-                </Button>
-              ) : (
-                <Button size="sm" onClick={() => setReviseOpen(true)} disabled={reviseMut.isPending}>
-                  <GitBranch className="h-3.5 w-3.5" />
-                  Revise Plan
-                </Button>
-              )
-            )}
-            <Button variant="secondary" size="sm" onClick={handleExport}>
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </Button>
-            {editable && (
-              <>
-                <Button
-                  variant="secondary" size="sm"
-                  onClick={() => importInputRef.current?.click()}
-                  disabled={importMut.isPending}
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  {importMut.isPending ? 'Importing…' : 'Import CSV'}
-                </Button>
-                <FileInput
-                  ref={importInputRef} accept=".csv,text/csv"
-                  className="hidden" onChange={handleImportFile}
-                />
-              </>
-            )}
-            {editable && (
-              <Button variant="secondary" size="sm" onClick={handleCopyPrev} disabled={copyPrev.isPending}>
-                <Copy className="h-3.5 w-3.5" />
-                Copy FY {plan.fiscal_year - 1}
-              </Button>
-            )}
-            {editable && (
-              <Button size="sm" onClick={() => handleAction('submit')} disabled={planAction.isPending}>
-                <Send className="h-3.5 w-3.5" /> Submit
-              </Button>
-            )}
-            {canApprove && (
-              <>
-                <Button size="sm" onClick={() => handleAction('approve')} disabled={planAction.isPending}>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => handleAction('return')} disabled={planAction.isPending}>
-                  <RotateCcw className="h-3.5 w-3.5" /> Return
-                </Button>
-                <Button size="sm" variant="destructive" onClick={() => handleAction('reject')} disabled={planAction.isPending}>
-                  <XCircle className="h-3.5 w-3.5" /> Reject
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </Card>
+          )}
+          <p className="text-xs text-fg-muted mt-1">
+            Grand Total: <span className="font-mono font-semibold text-fg-secondary">{formatAmount(grand_total, 'CAD')}</span>
+            {' '}· {flatRows.filter(r => r.kind === 'account').length} accounts
+          </p>
+        </>}
+        actions={<>
+          <DocAction action="history" onClick={() => setHistoryOpen(true)} title="Show version history">
+            History
+          </DocAction>
+          {canEdit && plan.status === 'approved' && plan.is_current && (
+            openRevision ? (
+              <DocAction
+                action="open"
+                onClick={() => navigate(`/budget/plans/${openRevision.id}`)}
+                title={`A draft revision v${openRevision.version} is already in progress — click to open it`}
+              >
+                Open Draft v{openRevision.version}
+              </DocAction>
+            ) : (
+              <DocAction action="revise" onClick={() => setReviseOpen(true)} disabled={reviseMut.isPending}>
+                Revise Plan
+              </DocAction>
+            )
+          )}
+          <DocAction action="download" onClick={handleExport}>
+            Export CSV
+          </DocAction>
+          {editable && (
+            <>
+              <DocAction
+                action="upload"
+                onClick={() => importInputRef.current?.click()}
+                disabled={importMut.isPending}
+              >
+                {importMut.isPending ? 'Importing…' : 'Import CSV'}
+              </DocAction>
+              <FileInput
+                ref={importInputRef} accept=".csv,text/csv"
+                className="hidden" onChange={handleImportFile}
+              />
+            </>
+          )}
+          {editable && (
+            <DocAction action="copy" onClick={handleCopyPrev} disabled={copyPrev.isPending}>
+              Copy FY {plan.fiscal_year - 1}
+            </DocAction>
+          )}
+          {editable && (
+            <DocAction action="submit" onClick={() => handleAction('submit')} disabled={planAction.isPending}>
+              Submit
+            </DocAction>
+          )}
+          {canApprove && (
+            <>
+              <DocAction action="approve" onClick={() => handleAction('approve')} disabled={planAction.isPending}>
+                Approve
+              </DocAction>
+              <DocAction action="return" onClick={() => handleAction('return')} disabled={planAction.isPending}>
+                Return
+              </DocAction>
+              <DocAction action="reject" onClick={() => handleAction('reject')} disabled={planAction.isPending}>
+                Reject
+              </DocAction>
+            </>
+          )}
+        </>}
+      />
 
       {/* Draft-revision-in-progress banner (visible when viewing the approved
           parent of an active draft revision). */}

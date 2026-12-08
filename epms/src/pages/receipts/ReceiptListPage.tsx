@@ -209,7 +209,7 @@ export default function ReceiptListPage() {
         ) : (
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortHead label="Date" sortKey="receipt_date" sort={sort} onSort={onSort} />
                 <SortHead label="Type" sortKey="receipt_type" sort={sort} onSort={onSort} />
                 <SortHead label="Reference #" sortKey="receipt_ref" sort={sort} onSort={onSort} />

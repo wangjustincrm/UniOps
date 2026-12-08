@@ -141,7 +141,7 @@ export function MilestoneEditor(props: {
       <div className="overflow-x-auto rounded-lg border border-line">
         <Table density="compact" className="min-w-[640px]">
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <Th className="w-8">#</Th>
               <Th>
                 Stage name <span className="text-danger-fg">*</span>

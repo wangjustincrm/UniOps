@@ -126,7 +126,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
               that was clicked), so it has to stay on screen while the reader
               scrolls the rows that make it up. */}
           <THead className="sticky top-0 z-10">
-            <Tr className="bg-surface-subtle/95 text-xs font-medium text-fg-secondary backdrop-blur">
+            <Tr>
               <Th>Budget account</Th>
               <Th align="right">Plan {windowLabel}</Th>
               <Th align="right">Actual {windowLabel}</Th>

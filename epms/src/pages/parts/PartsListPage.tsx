@@ -599,7 +599,7 @@ export default function PartsListPage() {
         <div className="overflow-x-auto">
           <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className="w-12" />
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Category" sortKey="category" sort={sort} onSort={onSort} className={PART_TH} />

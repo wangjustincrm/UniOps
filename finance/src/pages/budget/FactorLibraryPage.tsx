@@ -225,7 +225,7 @@ function FactorLibrary() {
           <TableScroll scroll="x" bare>
           <Table density="compact" fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className="w-8" />
                 <SortTh label="Code" sortKey="code" sort={tplSort.sort} onSort={tplSort.onSort} className="px-3 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                 <SortTh label="Name" sortKey="name" sort={tplSort.sort} onSort={tplSort.onSort} className="px-3 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
