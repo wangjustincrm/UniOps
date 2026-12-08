@@ -14,11 +14,13 @@ The domain-free application platform core described in `docs/platform/CORE_DESIG
 backend/
   platform_core/      # the core (the design's `platform/`; renamed, see backend/M0_NOTES.md)
     _layers.py        # rank table read by the layer guard
-    kernel/ [0.1]  records/ [1.1]  data/ [2.1]  auditing/ [3.2]  http/ [8.1]
+    kernel/ [0.1]  records/ [1.1]  data/ [2.1]  auditing/ [3.2]  schema/ [3.5]  http/ [8.1]
   migrations/         # Alembic env + versions (one chain)
   manage.py           # M0 CLI: migrate [--check] [--partitions N]
   tests/              # kernel, records, data, spikes (1 and 2), evidence, architecture
   devstack/           # the dev-stack API process (not part of the library)
+  modules/catalog/    # the stage-1 reference business module (schema `catalog`, its own migration chain)
+  apps.py             # composition root: the business modules, in migration order
   scripts/test.sh     # the one command: disposable network + postgres:15 (ICU) + python:3.12-slim
   scripts/dev.sh      # disposable dev stack: up | check | down (PostgreSQL, Dex, API)
 ```

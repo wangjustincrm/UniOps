@@ -62,3 +62,25 @@ Migrations, and the partition creation they run, use a separate owner role. The 
 
 - The database-role split above (M2 deployment and the retention job).
 - Nothing in M0 checks the naive-timestamp guard against `FieldDef.kind == LOCAL_DATETIME`, because `install()` does not exist yet. The function takes an explicit allowlist.
+
+## Stage 1, PR 2 (2026-12-08): choices and deviations
+
+35. **Stage-1 subset of M1 §2.4–§2.5.** Built: `Entity[TKey]` and the key columns, the audited family,
+    `PartitionedEntity`, generated CHECKs for keys, `*_by_kind`, deactivation and version, `code_column`,
+    `text_column`, `ref_column` and `live_unique`. Not yet: `fields_of`/`FieldDef` inference, the full S1 storage
+    rules per kind, `check_models` (S6), `MIXIN_SCHEMA`, `RecordSpec`/`RecordIndex`; each arrives with the stage that
+    first needs it. `migrate --check` (`alembic check` plus CHECK names, per chain) is the model ↔ migration guard
+    until `check_models` exists.
+36. **Aggregate events are not built yet.** `AggregateRoot` has no `add_local_event` or `add_distributed_event`
+    until their drain into `items` exists (stage 3/4), so an event can never be added and silently lost.
+37. **`make_library_base(None)`** keeps the M0 evidence tables and the spike test tables in the default schema.
+    The evidence tables move to schema `platform` in PR 3a. Data is synthetic before stage 4, so 0001 may be
+    rewritten (DELIVERY_PLAN decision 2).
+38. **Chains.** The platform chain keeps `public.alembic_version`; each module chain keeps `<schema>.alembic_version`
+    and shares `migrations/env.py` (only `version_locations` differ). `manage.py migrate` creates the module's
+    schema before its chain (alembic writes the version table first) and records it in `platform.app_registry`.
+    `apps.py` is the composition root: the module list, in order.
+39. **`live_unique`** makes a partial unique index whose predicate is the class's live condition: `active` for
+    `Deactivatable`, `deleted_at IS NULL` for `SoftDelete`, both when both apply. A reactivation that would make two
+    live rows share a code is refused by the database (409 through `ConstraintCodes`, with `field`).
+40. **`SoftDelete.is_deleted`** is a Python property, not a `column_property` (no query use yet).

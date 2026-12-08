@@ -120,7 +120,8 @@ async def test_migrate_check_on_an_empty_database():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "migrate --check: OK alembic check (no autogenerate difference)" in proc.stdout
         assert "migrate --check: OK downgrade newest revision" in proc.stdout
-        assert "migrate --check: PASSED at head 0001_platform_evidence" in proc.stdout
+        assert "migrate --check: PASSED at heads platform=0002_platform_schema, catalog=c0001_catalog_category" \
+            in proc.stdout
         again = run_manage("migrate", "--check", url=url)  # refuses a database that is not empty
         assert again.returncode == 2 and "not empty" in again.stdout
         # negative control: the same `alembic check` reports drift when the schema lacks an index
@@ -144,7 +145,7 @@ async def test_migrate_check_on_an_empty_database():
         await eng.dispose()
         probe = subprocess.run([sys.executable, "-c", "import os, manage; u = os.environ['PLATFORM_DATABASE_URL']; "
                                 "print(manage.check_constraint_problems(u)); "
-                                "print(manage.readiness(u, '0001_platform_evidence'))"],
+                                "print(manage.readiness(u))"],
                                cwd=BACKEND, env={**os.environ, "PLATFORM_DATABASE_URL": url},
                                capture_output=True, text=True, timeout=120)
         assert probe.returncode == 0, probe.stderr

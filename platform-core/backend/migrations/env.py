@@ -1,21 +1,29 @@
-"""Alembic environment: one version chain, platform tables first; async engine with TimeZone=UTC."""
+"""Alembic environment for every chain (platform and each business module); async engine with TimeZone=UTC.
+
+The chain comes from ``config.attributes["chain"]`` (set by manage.py); without it, the platform chain.
+Each chain compares only its own schemas, so a module's tables are never "extra" to another chain.
+"""
 
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import pool
 
-from platform_core.auditing import EVIDENCE_TABLES, PlatformBase, is_partition_name
+from platform_core.auditing import EVIDENCE_TABLES, is_partition_name
 from platform_core.data import make_engine
 from platform_core.kernel import SecretRef
+from platform_core.schema import Chain, platform_chain
 
 config = context.config
-target_metadata = PlatformBase.metadata
+chain: Chain = config.attributes.get("chain") or platform_chain(Path(__file__).resolve().parent / "versions")
 
 
 def include_name(name: str | None, type_: str, parent_names: dict) -> bool:
+    if type_ == "schema":
+        return name in chain.schemas
     # monthly partitions are created by ensure_partitions, not declared in MetaData
     if type_ == "table" and name is not None:
         return not is_partition_name(name, EVIDENCE_TABLES)
@@ -23,7 +31,8 @@ def include_name(name: str | None, type_: str, parent_names: dict) -> bool:
 
 
 def _configure(connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata, include_name=include_name,
+    context.configure(connection=connection, target_metadata=list(chain.metadata), include_name=include_name,
+                      include_schemas=True, version_table_schema=chain.version_table_schema,
                       compare_type=True, compare_server_default=True)
     with context.begin_transaction():
         context.run_migrations()
