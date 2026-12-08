@@ -68,3 +68,19 @@ class ConfigError(PlatformError):
     """Startup configuration refusal (config.*)."""
 
     status = 500
+
+
+FieldErrorItem = tuple[tuple[str | int, ...], str, Mapping[str, Primitive]]
+
+
+class InvalidInput(BusinessError):
+    """422 with field errors (contract §5.2): each ``(loc, code, params)``; ``loc`` in wire names, relative to the
+    body, or starting with ``"$query"``. The code is the errors' shared code, else ``request.invalid``."""
+
+    MAX = 50
+
+    def __init__(self, errors: list[FieldErrorItem] | tuple[FieldErrorItem, ...]):
+        errors = tuple(errors)[: self.MAX]
+        codes = {code for _, code, _ in errors}
+        super().__init__(codes.pop() if len(codes) == 1 else "request.invalid")
+        self.errors = errors

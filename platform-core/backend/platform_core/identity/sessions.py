@@ -114,12 +114,20 @@ class Sessions:
         await self._sink.security(ctx, "login_succeeded", ip=client_ip(ip), user_agent=user_agent)
         return cookie
 
-    async def touch(self, cookie: str, now: datetime, *, interactive: bool = True) -> LiveSession | None:
+    async def peek(self, cookie: str, now: datetime) -> LiveSession | None:
         """The live session named by ``cookie``, or None (unknown, revoked, idle- or absolute-expired, user
-        inactive or deleted: the caller answers 401). Only an interactive request moves the idle expiry (G43)."""
-        params = {"h": digest(cookie), "now": now, "idle_until": now + self.config.idle}
+        inactive or deleted: the caller answers 401). Never moves the idle expiry: the caller first checks the
+        request (CSRF), then calls ``extend`` for an interactive request (contract §8.3, §8.5)."""
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(text(PEEK), {"h": digest(cookie), "now": now})).one_or_none()
+        return LiveSession(*row) if row is not None else None
+
+    async def extend(self, session: LiveSession, now: datetime) -> LiveSession | None:
+        """Moves the idle expiry of a session that is still live (never past the absolute expiry); None when it
+        ended meanwhile (revoked, expired, user deactivated)."""
+        params = {"h": session.id_hash, "now": now, "idle_until": now + self.config.idle}
         async with self._engine.begin() as conn:
-            row = (await conn.execute(text(TOUCH if interactive else PEEK), params)).one_or_none()
+            row = (await conn.execute(text(TOUCH), params)).one_or_none()
         return LiveSession(*row) if row is not None else None
 
     async def revoke(self, id_hash: str, now: datetime, *, reason: str) -> bool:

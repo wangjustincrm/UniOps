@@ -15,7 +15,11 @@ LAYERS: dict[str, str] = {
     "platform_core.schema": "3.5",
     "platform_core.identity": "4.1",
     "platform_core.access": "4.2",
+    "platform_core.domain": "4.3",
+    "platform_core.query": "6.1",
+    "platform_core.services": "6.2",
     "platform_core.http": "8.1",
+    "platform_core.wiring": "8.3",
 }
 
 API_RANK = "8.2"

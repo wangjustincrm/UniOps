@@ -252,6 +252,19 @@ def create_admin(url: str, *, issuer: str, subject: str, display_name: str, emai
     return asyncio.run(_with_uow(url, work))
 
 
+def export_openapi() -> str:
+    """The OpenAPI document of the deployment's routes (contract §12): no database is touched (the engines are
+    created but never connect), and the text is deterministic."""
+    from platform_core.http import openapi_json
+    from platform_core.wiring import AppSettings, create_app
+
+    from apps import modules
+    settings = AppSettings(database_url="postgresql+asyncpg://export@127.0.0.1:1/none", base_url="https://export.invalid",
+                           service_name="platform")
+    app = create_app(settings, modules())
+    return openapi_json(app.openapi())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="manage.py")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -259,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--check", action="store_true")
     m.add_argument("--partitions", type=int, default=DEFAULT_PARTITIONS_AHEAD, metavar="N")
     sub.add_parser("seed")
+    e = sub.add_parser("export-openapi", help="write the OpenAPI document (no database)")
+    e.add_argument("--out", metavar="FILE", help="default: stdout")
     a = sub.add_parser("create-admin", help="bind (issuer, subject) to a user holding the given roles")
     a.add_argument("--issuer", required=True)
     a.add_argument("--subject", required=True)
@@ -267,6 +282,13 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--role", action="append", dest="roles", metavar="KEY",
                    help="repeatable; default platform.admin")
     args = parser.parse_args(argv)
+    if args.cmd == "export-openapi":
+        doc = export_openapi()
+        if args.out:
+            Path(args.out).write_text(doc, encoding="utf-8")
+        else:
+            sys.stdout.write(doc)
+        return 0
     if args.cmd == "seed":
         r = seed(_url())
         print(f"seed: {len(r.added)} added, {len(r.updated)} updated, {len(r.roles_added)} roles added, "

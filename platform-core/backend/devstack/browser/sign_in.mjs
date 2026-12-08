@@ -88,15 +88,23 @@ try {
   check('after logout GET /api/v1/me → 401 auth.required', me.status === 401 && me.json.code === 'auth.required')
   await context.close()
 
-  // 4. A refused write as the viewer: the shell checks the database afterwards.
+  // 4. The real catalog API: the viewer's create is refused, the admin's is stored (the shell checks the database).
   ;({ context, page } = await signIn(browser, 'viewer@example.test', process.env.VIEWER_PASSWORD))
-  const cid = 'browser-' + Date.now()
-  const code = 'B' + Date.now().toString(36).toUpperCase()
-  r = await call(page, '/api/v1/dev/probe-write',
-    { method: 'POST', csrf: true, headers: { 'X-Correlation-Id': cid }, body: { code, name: 'refused' } })
-  check('viewer write → 403 permission.denied', r.status === 403 && r.json.code === 'permission.denied',
+  const refused = { cid: 'browser-v-' + Date.now(), code: 'BV' + Date.now().toString(36).toUpperCase() }
+  r = await call(page, '/api/v1/catalog.category',
+    { method: 'POST', csrf: true, headers: { 'X-Correlation-ID': refused.cid }, body: { code: refused.code, name: 'refused' } })
+  check('viewer create → 403 permission.denied, correlationId = X-Correlation-ID',
+    r.status === 403 && r.json.code === 'permission.denied' && r.json.correlationId === refused.cid, `${r.status}`)
+  r = await call(page, '/api/v1/catalog.category')
+  check('viewer list → 200', r.status === 200, `${r.status}`)
+  await context.close()
+  ;({ context, page } = await signIn(browser, 'admin@example.test', process.env.ADMIN_PASSWORD))
+  const stored = { cid: 'browser-a-' + Date.now(), code: 'BA' + Date.now().toString(36).toUpperCase() }
+  r = await call(page, '/api/v1/catalog.category',
+    { method: 'POST', csrf: true, headers: { 'X-Correlation-ID': stored.cid }, body: { code: stored.code, name: 'stored' } })
+  check('admin create → 201 with version 1', r.status === 201 && r.json.version === 1 && r.json.code === stored.code,
     `${r.status}`)
-  console.log(JSON.stringify({ refused: { cid, code } }))
+  console.log(JSON.stringify({ writes: { refused, stored } }))
   await context.close()
 
   // 5. Idle expiry: background requests do not keep the session alive; interactive ones do.

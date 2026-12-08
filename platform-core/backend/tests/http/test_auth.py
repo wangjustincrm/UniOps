@@ -13,11 +13,12 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from devstack.app import DevSettings, create_dev_app
+from devstack.app import create_dev_app
 from modules.catalog.contracts import MANAGE
 from platform_core.http import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, safe_return_to
 from platform_core.identity import OidcSettings, SessionConfig, digest
 from platform_core.kernel import FixedClock
+from platform_core.wiring import AppSettings
 
 from ..conftest import db_url, run_manage
 from ..identity.fake_idp import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdp
@@ -54,7 +55,7 @@ def idp(clock) -> FakeIdp:
 
 @pytest.fixture
 async def client(engine, clock, idp):
-    settings = DevSettings(database_url=db_url(), base_url=BASE, sessions=SessionConfig(IDLE, ABSOLUTE),
+    settings = AppSettings(database_url=db_url(), base_url=BASE, sessions=SessionConfig(IDLE, ABSOLUTE),
                            oidc=OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
                                              redirect_uri=f"{BASE}/auth/callback"))
     app = create_dev_app(settings, engine=engine, clock=clock, idp_transport=idp.transport())
@@ -227,26 +228,54 @@ async def test_a_deactivated_user_loses_the_open_session(client, idp, engine):
     assert (await client.get("/api/v1/me")).status_code == 401
 
 
-async def test_refused_write_is_rolled_back_and_leaves_exactly_one_denied_row(client, idp, engine):
-    """Owner's PR 3a check over HTTP: the probe writes first, then authorizes. The viewer's 403 must leave no
-    category and exactly one ``denied`` row; the admin's request stores the category and no denied row."""
-    await sign_in(client, idp, VIEWER_SUB)
-    viewer = (await client.get("/api/v1/me")).json()["id"]
-    code, cid = f"V{uuid.uuid4().hex[:8]}", f"t-{uuid.uuid4().hex[:12]}"
-    r = await client.post("/api/v1/dev/probe-write", json={"code": code, "name": "refused"},
-                          headers=unsafe_headers(client, **{"X-Correlation-Id": cid}))
-    assert (r.status_code, r.json()["code"], r.json()["correlation_id"]) == (403, "permission.denied", cid)
-    assert await scalar(engine, "SELECT count(*) FROM catalog.catalog_category WHERE code = :c", c=code) == 0
+async def session_row(engine, raw: str):
     async with engine.connect() as conn:
-        rows = (await conn.execute(text("SELECT action, result, actor_id, ref_type FROM platform.audit_log "
-                                        "WHERE correlation_id = :c"), {"c": cid})).all()
-    assert rows == [(MANAGE, "denied", viewer, "catalog.category")]
+        return (await conn.execute(text("SELECT last_seen_at, idle_expires_at FROM platform.user_session "
+                                        "WHERE id_hash = :h"), {"h": digest(raw)})).one()
 
+
+async def test_csrf_header_must_equal_the_csrf_cookie(client, idp):
+    """Contract §8.3: the header must echo this browser's ``__Host-csrf`` cookie, not only hash to the session."""
     await sign_in(client, idp, ADMIN_SUB)
-    code, cid = f"A{uuid.uuid4().hex[:8]}", f"t-{uuid.uuid4().hex[:12]}"
-    r = await client.post("/api/v1/dev/probe-write", json={"code": code, "name": "stored"},
-                          headers=unsafe_headers(client, **{"X-Correlation-Id": cid}))
-    assert r.status_code == 201, r.text
-    assert await scalar(engine, "SELECT count(*) FROM catalog.catalog_category WHERE code = :c", c=code) == 1
-    assert await scalar(engine, "SELECT count(*) FROM platform.audit_log WHERE correlation_id = :c "
-                                "AND result = 'denied'", c=cid) == 0
+    token = client.cookies.get(CSRF_COOKIE)
+    session = client.cookies.get(SESSION_COOKIE)
+    cookie_absent = {"Cookie": f"{SESSION_COOKIE}={session}"}  # the right header, no CSRF cookie
+    r = await client.post("/api/v1/dev/echo", headers={"Origin": BASE, CSRF_HEADER: token, **cookie_absent})
+    assert (r.status_code, r.json()["code"]) == (403, "auth.csrf")
+    other = {"Cookie": f"{SESSION_COOKIE}={session}; {CSRF_COOKIE}=another-value"}  # cookie differs from header
+    r = await client.post("/api/v1/dev/echo", headers={"Origin": BASE, CSRF_HEADER: token, **other})
+    assert (r.status_code, r.json()["code"]) == (403, "auth.csrf")
+    both_foreign = {"Cookie": f"{SESSION_COOKIE}={session}; {CSRF_COOKIE}=forged"}  # equal, but not the session's
+    r = await client.post("/api/v1/dev/echo", headers={"Origin": BASE, CSRF_HEADER: "forged", **both_foreign})
+    assert (r.status_code, r.json()["code"]) == (403, "auth.csrf")
+    assert (await client.post("/api/v1/dev/echo", headers=unsafe_headers(client))).status_code == 200
+
+
+async def test_a_refused_request_does_not_move_the_idle_expiry(client, idp, engine, clock):
+    start = clock.now()
+    await sign_in(client, idp, ADMIN_SUB)
+    raw = client.cookies.get(SESSION_COOKIE)
+    before = await session_row(engine, raw)
+    clock.set(start + timedelta(minutes=10))
+    for headers in ({"Origin": BASE}, {"Origin": "https://evil.example", CSRF_HEADER: client.cookies.get(CSRF_COOKIE)}):
+        r = await client.post("/api/v1/dev/echo", headers=headers)
+        assert r.status_code == 403
+    assert await session_row(engine, raw) == before  # neither last_seen_at nor idle_expires_at moved
+    assert (await client.post("/api/v1/dev/echo", headers=unsafe_headers(client))).status_code == 200
+    after = await session_row(engine, raw)
+    assert after.idle_expires_at == start + timedelta(minutes=10) + IDLE  # the accepted one did
+
+
+async def test_auth_refusals_use_the_problem_shape_with_one_correlation_id(client, idp):
+    cid = f"t-{uuid.uuid4().hex[:12]}"
+    for r in [await client.get("/api/v1/me", headers={"X-Correlation-ID": cid})]:
+        body = r.json()
+        assert r.headers["content-type"] == "application/problem+json"
+        assert body == {"type": "urn:problem-type:auth.required", "title": "Sign-in required", "status": 401,
+                        "detail": None, "instance": "/api/v1/me", "code": "auth.required", "correlationId": cid,
+                        "errors": [], "findings": []}
+        assert r.headers["x-correlation-id"] == cid
+    await sign_in(client, idp, ADMIN_SUB)
+    r = await client.post("/api/v1/dev/echo", headers={"Origin": BASE, "X-Correlation-ID": "bad id!"})
+    assert r.json()["code"] == "auth.csrf"
+    assert r.json()["correlationId"] == r.headers["x-correlation-id"] != "bad id!"

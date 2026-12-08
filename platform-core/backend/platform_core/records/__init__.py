@@ -9,10 +9,11 @@ from .protocols import (AuditEntry, CatalogView, JobRequest, SeedContributor, Se
                         UowView)
 from .record import Capability, Record, collect_record_spec
 from .refs import RecordRef
+from .wire import Instant, WireIn, WireModel, wire_name
 
 __all__ = [
     "AuditEntry", "Capability", "CatalogView", "Condition", "Criteria", "Definition", "FieldDef", "FieldKind",
     "JobRequest", "MAX_CONDITIONS", "OPS", "Op", "Record", "RecordKind", "RecordRef", "SeedContributor",
     "Sensitivity", "SessionHook", "StatementFilter", "UowView", "canonical_decimal", "collect_record_spec",
-    "format_instant", "is_placeholder", "key_text", "parse_key_text",
+    "format_instant", "is_placeholder", "key_text", "parse_key_text", "Instant", "WireIn", "WireModel", "wire_name",
 ]

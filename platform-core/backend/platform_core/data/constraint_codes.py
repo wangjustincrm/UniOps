@@ -15,6 +15,13 @@ from platform_core.records import CatalogView
 log = logging.getLogger("platform.data")
 
 UNIQUE_VIOLATION = "23505"
+NOT_NULL_VIOLATION = "23502"
+CHECK_VIOLATION = "23514"
+# Platform-generated CHECKs ``ck_<table>_<column>_<suffix>`` map without a ConstraintCode (M1 §2.6 check_models).
+GENERATED_CHECKS = {"range": "field.out_of_range", "scale": "field.out_of_range", "canonical": "field.not_canonical",
+                    "values": "field.value_unknown", "nfc": "field.not_normalized", "pattern": "field.invalid",
+                    "format": "field.invalid", "scheme": "field.invalid", "len": "field.too_long",
+                    "zone_pair": "field.zone_missing"}
 
 
 @dataclass(frozen=True)
@@ -35,7 +42,13 @@ class ConstraintCode:
 
 def _diag(exc: BaseException) -> tuple[str | None, str | None]:
     """(sqlstate, constraint name) from the DBAPI error or its driver cause."""
-    sqlstate = constraint = None
+    sqlstate, constraint, _, _ = _diag_full(exc)
+    return sqlstate, constraint
+
+
+def _diag_full(exc: BaseException) -> tuple[str | None, str | None, str | None, str | None]:
+    """(sqlstate, constraint, table, column) from the DBAPI error or its driver cause."""
+    sqlstate = constraint = table = column = None
     seen: list[Any] = [getattr(exc, "orig", None)]
     if seen[0] is not None:
         seen.append(getattr(seen[0], "__cause__", None))
@@ -44,10 +57,24 @@ def _diag(exc: BaseException) -> tuple[str | None, str | None]:
             continue
         sqlstate = sqlstate or getattr(err, "sqlstate", None) or getattr(err, "pgcode", None)
         constraint = constraint or getattr(err, "constraint_name", None)
+        table = table or getattr(err, "table_name", None)
+        column = column or getattr(err, "column_name", None)
         diag = getattr(err, "diag", None)
         if diag is not None:
             constraint = constraint or getattr(diag, "constraint_name", None)
-    return sqlstate, constraint
+    return sqlstate, constraint, table, column
+
+
+def generated_check(constraint: str | None, table: str | None) -> tuple[str, str] | None:
+    """(code, column) for a platform-generated CHECK of ``table``; None otherwise."""
+    prefix = f"ck_{table}_"
+    if not constraint or not table or not constraint.startswith(prefix):
+        return None
+    rest = constraint[len(prefix):]
+    for suffix in sorted(GENERATED_CHECKS, key=len, reverse=True):
+        if rest.endswith("_" + suffix) and len(rest) > len(suffix) + 1:
+            return GENERATED_CHECKS[suffix], rest[: -len(suffix) - 1]
+    return None
 
 
 class ConstraintCodes:
@@ -63,10 +90,15 @@ class ConstraintCodes:
         return found.key if found else None
 
     def translate(self, exc: IntegrityError) -> PlatformError:
-        """Unique -> 409, other constraints -> 422; unmapped -> 500 db.constraint_unmapped.
+        """Unique -> 409, other constraints -> 422; NOT NULL -> 422 field.required; a platform-generated CHECK ->
+        its field code (422); unmapped -> 500 db.constraint_unmapped.
         Driver text and the constraint name never reach the client (the name is logged)."""
-        sqlstate, name = _diag(exc)
+        sqlstate, name, table, column = _diag_full(exc)
         found = self._by_name.get(name) if name else None
+        if found is None and sqlstate == NOT_NULL_VIOLATION and column:
+            return BusinessError("field.required", field=column)
+        if found is None and sqlstate == CHECK_VIOLATION and (gen := generated_check(name, table)) is not None:
+            return BusinessError(gen[0], field=gen[1])
         if found is None:
             log.error("unmapped constraint violation sqlstate=%s constraint=%s", sqlstate, name)
             return PlatformError("db.constraint_unmapped")

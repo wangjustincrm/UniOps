@@ -1,0 +1,380 @@
+"""ApplicationService, ReadOnlyAppService, CrudAppService (CORE §4.6 *Application services*), stage-1 subset.
+
+Template methods are final; hooks carry ABP names. The service runs in the caller's unit of work (owned by the
+route or the job runner) and never commits. Every write is authorized BEFORE anything is read for update or
+written: a refusal leaves no row and exactly one ``denied`` AuditLog row (AuditSink, out of band). Every
+successful write appends one ``AuditEntry`` that ``AuditWriter`` stores in the same transaction as the change.
+
+Stage 1: list, get, create, update, deactivate, reactivate. Not yet: delete, actions, export, reveal, history,
+idempotency, acks and findings, masking, ``_refs`` labels, the S3 class checks beyond the DTO ones below.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, ClassVar, Generic, TypeVar, final
+
+from sqlalchemy import Select, and_, inspect, or_
+from sqlalchemy.exc import IntegrityError
+
+from platform_core.access import PermissionChecker
+from platform_core.data import ConstraintCodes, Deactivatable, UnitOfWork
+from platform_core.domain import ReadOnlyRepository, Repository, sort_columns
+from platform_core.kernel import Actor, Clock, InvalidInput, PlatformError, bound_args
+from platform_core.query import COUNT_CAP, ListFields, QuerySpec, QuerySpecIn, validate_spec
+from platform_core.records import AuditEntry, RecordRef, WireIn, key_text, wire_name
+
+from .dtos import ENVELOPE, PagedResultDto
+
+TEntity = TypeVar("TEntity")
+TGetOutputDto = TypeVar("TGetOutputDto")
+TGetListOutputDto = TypeVar("TGetListOutputDto")
+TKey = TypeVar("TKey")
+TGetListInput = TypeVar("TGetListInput")
+TCreateInput = TypeVar("TCreateInput")
+TUpdateInput = TypeVar("TUpdateInput")
+
+MAX_REASON = 2000
+
+
+@dataclass(frozen=True)
+class ServiceDeps:
+    """What a service needs beside its UoW; built once by the composition root (``Wiring``)."""
+
+    checker: PermissionChecker
+    user_names: Callable[[Iterable[str | None]], Awaitable[Mapping[str, str]]]
+    constraint_codes: ConstraintCodes
+
+
+class ApplicationService:
+    def __init__(self, uow: UnitOfWork, deps: ServiceDeps) -> None:
+        self.uow = uow
+        self.deps = deps
+        self._held: frozenset[str] | None = None
+
+    @property
+    def current_actor(self) -> Actor:
+        return self.uow.ctx.actor
+
+    @property
+    def clock(self) -> Clock:
+        return self.uow.ctx.clock
+
+    async def held_permissions(self) -> frozenset[str]:
+        """The actor's effective permissions, read once per service call (never cached across requests)."""
+        if self._held is None:
+            self._held = await self.deps.checker.permissions.of(self.current_actor)
+        return self._held
+
+    async def authorize(self, *keys: str, ref_type: str | None = None, ref_id: str | None = None) -> None:
+        """All keys required. A refusal: one ``denied`` row through the AuditSink, then 403 ``permission.denied``."""
+        for key in keys:
+            await self.deps.checker.authorize(self.uow.ctx, key, ref_type=ref_type, ref_id=ref_id)
+
+
+def _check_dto(service: str, dto: Any, entity: type, role: str) -> None:
+    if not (isinstance(dto, type) and issubclass(dto, WireIn)):
+        raise TypeError(f"{service}: dto.not_write_dto ({role})")
+    columns = set(inspect(entity).columns.keys()) if hasattr(entity, "__table__") else set()
+    for name in dto.model_fields:
+        if name.startswith("_"):
+            raise TypeError(f"{service}: dto.reserved_name ({role}.{name})")
+        if name not in columns:
+            raise TypeError(f"{service}: field.dto_not_subset ({role}.{name})")
+        if name in SYSTEM_FIELDS:
+            raise TypeError(f"{service}: dto.system_field ({role}.{name})")
+
+
+SYSTEM_FIELDS = frozenset({"id", "version", "active", "created_at", "created_by", "created_by_kind", "updated_at",
+                           "updated_by", "updated_by_kind", "deactivated_at", "deactivated_by",
+                           "deactivated_by_kind", "deleted_at", "deleted_by", "deleted_by_kind"})
+
+
+class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGetListOutputDto, TKey, TGetListInput]):
+    repository_class: ClassVar[type[ReadOnlyRepository]] = ReadOnlyRepository
+    get_policy_name: ClassVar[str]
+    get_list_policy_name: ClassVar[str | None] = None
+    default_sort: ClassVar[tuple[tuple[str, bool], ...]] = ()  # (Python attribute, desc)
+    sortable: ClassVar[tuple[str, ...]] = ()
+    filterable: ClassVar[Mapping[str, tuple[str, ...]]] = {}
+    searchable: ClassVar[tuple[str, ...]] = ()
+    # bound by __init_subclass__
+    entity: ClassVar[type]
+    get_output_dto: ClassVar[type]
+    get_list_output_dto: ClassVar[type]
+    key_type: ClassVar[type]
+    resource: ClassVar[str]
+    list_fields: ClassVar[ListFields]
+
+    def __init_subclass__(cls, **kw: Any) -> None:
+        super().__init_subclass__(**kw)
+        args = bound_args(cls, ReadOnlyAppService)
+        if any(isinstance(a, TypeVar) for a in args):
+            return
+        cls.entity, cls.get_output_dto, cls.get_list_output_dto, cls.key_type, list_input = args
+        if not (isinstance(list_input, type) and issubclass(list_input, QuerySpecIn)) or \
+                set(list_input.model_fields) != set(QuerySpecIn.model_fields):
+            raise TypeError(f"{cls.__name__}: query.input_wire_member")  # contract §6: one list input
+        cls.resource = cls.entity.__record_spec__["key"]
+        columns = set(inspect(cls.entity).columns.keys())
+        for attr in (*cls.sortable, *cls.filterable, *cls.searchable, *(a for a, _ in cls.default_sort)):
+            if attr not in columns:
+                raise TypeError(f"{cls.__name__}: query.field_unknown ({attr})")
+        cls.list_fields = ListFields(
+            sort={wire_name(a): a for a in cls.sortable},
+            filter={wire_name(a): (a, frozenset(ops)) for a, ops in cls.filterable.items()},
+            search=cls.searchable)
+        for name in cls.__dict__:
+            if name in _TEMPLATES and cls not in (ReadOnlyAppService, CrudAppService):
+                raise TypeError(f"{cls.__name__}: service.template_override ({name})")
+
+    @property
+    def repository(self) -> Any:
+        repo = self.__dict__.get("_repository")
+        if repo is None:
+            repo = self.repository_class[self.entity, self.key_type](self.uow)
+            self.__dict__["_repository"] = repo
+        return repo
+
+    # ── templates ─────────────────────────────────────────────────────────────────────────────────
+    @final
+    async def get(self, id: TKey) -> TGetOutputDto:
+        await self.check_get_policy()
+        entity = await self.get_entity_by_id(id)
+        return (await self._envelopes([entity], self.get_output_dto))[0]
+
+    @final
+    async def get_list(self, input: TGetListInput) -> PagedResultDto:
+        await self.check_get_list_policy()
+        spec = validate_spec(input, self.list_fields, default_sort=self.default_sort)  # type: ignore[arg-type]
+        query = await self.create_filtered_query(input)
+        query = self._apply_spec(query, spec)
+        count = await self.repository.get_count(query, cap=COUNT_CAP)
+        query = await self.apply_sorting(query, spec)
+        rows = await self.repository.get_page(query, offset=spec.offset, limit=spec.limit)
+        items = await self._envelopes(rows, self.get_list_output_dto)
+        return PagedResultDto[self.get_list_output_dto](  # type: ignore[name-defined]
+            items=items, total_count=min(count, COUNT_CAP), total_capped=count > COUNT_CAP)
+
+    # ── hooks ─────────────────────────────────────────────────────────────────────────────────────
+    async def check_get_policy(self) -> None:
+        await self.authorize(self.get_policy_name, ref_type=self.resource)
+
+    async def check_get_list_policy(self) -> None:
+        await self.authorize(self.get_list_policy_name or self.get_policy_name, ref_type=self.resource)
+
+    async def get_entity_by_id(self, id: TKey) -> TEntity:
+        return await self.repository.get(id)
+
+    async def create_filtered_query(self, input: TGetListInput) -> Select:
+        return self.repository.query()
+
+    async def apply_sorting(self, query: Select, spec: QuerySpec) -> Select:
+        return query.order_by(*sort_columns(self.entity, spec.sort))
+
+    async def allowed_for(self, entity: TEntity, held: frozenset[str]) -> dict[str, bool]:
+        """``_allowed`` of one record (contract §3.4); read-only services offer no record operation."""
+        return {}
+
+    async def map_to_get_output_dto(self, entity: TEntity, values: dict[str, Any]) -> TGetOutputDto:
+        return self.get_output_dto.model_validate(values)
+
+    # ── internals ─────────────────────────────────────────────────────────────────────────────────
+    def _apply_spec(self, query: Select, spec: QuerySpec) -> Select:
+        conditions = []
+        for attr, op, value in spec.filters:
+            col = getattr(self.entity, attr)
+            if op == "empty":
+                conditions.append(col.is_(None) if value else col.is_not(None))
+            elif op in ("in", "not_in"):
+                values = [_coerce(col, v, attr) for v in value]
+                conditions.append(col.in_(values) if op == "in" else and_(col.is_not(None), col.not_in(values)))
+            else:
+                v = _coerce(col, value, attr)
+                conditions.append(col == v if op == "=" else and_(col.is_not(None), col != v))
+        if spec.q and self.searchable:
+            pattern = "%" + spec.q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            conditions.append(or_(*(getattr(self.entity, a).ilike(pattern, escape="\\") for a in self.searchable)))
+        return query.where(*conditions) if conditions else query
+
+    async def _envelopes(self, rows: Sequence[TEntity], dto: type) -> list[Any]:
+        held = await self.held_permissions()
+        name_fields = [n for n in dto.model_fields if n.endswith("_by_name")]
+        ids = [getattr(r, n[: -len("_name")], None) for r in rows for n in name_fields]
+        names = await self.deps.user_names(ids) if ids else {}
+        out = []
+        for row in rows:
+            values: dict[str, Any] = {"id": key_text_or_value(row)}
+            for name in dto.model_fields:
+                if name in ENVELOPE:
+                    continue
+                if name in name_fields:
+                    values[name] = names.get(getattr(row, name[: -len("_name")], None) or "")
+                else:
+                    values[name] = getattr(row, name)
+            values["_allowed"] = await self.allowed_for(row, held)
+            out.append(await self.map_to_get_output_dto(row, values))
+        return out
+
+
+def key_text_or_value(entity: Any) -> Any:
+    keys = entity.get_keys()
+    return keys[0] if len(keys) == 1 else dict(zip(type(entity).__key_fields__, keys))
+
+
+def _coerce(col: Any, value: Any, attr: str) -> Any:
+    """A filter value as the column's Python type; anything else → 422 query.value_invalid."""
+    try:
+        typ = col.type.python_type
+    except NotImplementedError:
+        return value
+    if typ is bool:
+        ok = isinstance(value, bool)
+    elif typ is int:
+        ok = isinstance(value, int) and not isinstance(value, bool)
+    elif typ is str:
+        ok = isinstance(value, str)
+    else:
+        try:
+            value = value if isinstance(value, typ) else typ(value)
+            ok = True
+        except (TypeError, ValueError):
+            ok = False
+    if not ok:
+        raise InvalidInput([(("$query", "filter"), "query.value_invalid", {"field": wire_name(attr)})])
+    return value
+
+
+class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDto, TKey, TGetListInput],
+                     Generic[TEntity, TGetOutputDto, TGetListOutputDto, TKey, TGetListInput, TCreateInput,
+                             TUpdateInput]):
+    repository_class: ClassVar[type[Repository]] = Repository
+    create_policy_name: ClassVar[str | None] = None  # None → the operation is not offered
+    update_policy_name: ClassVar[str | None] = None  # also deactivate and reactivate (the record's write key)
+    create_input: ClassVar[type]
+    update_input: ClassVar[type]
+
+    def __init_subclass__(cls, **kw: Any) -> None:
+        super().__init_subclass__(**kw)
+        args = bound_args(cls, CrudAppService)
+        if any(isinstance(a, TypeVar) for a in args):
+            return
+        cls.create_input, cls.update_input = args[5], args[6]
+        _check_dto(cls.__name__, cls.create_input, cls.entity, "create")
+        _check_dto(cls.__name__, cls.update_input, cls.entity, "update")
+
+    # ── templates ─────────────────────────────────────────────────────────────────────────────────
+    @final
+    async def create(self, input: TCreateInput) -> TGetOutputDto:
+        await self.check_create_policy()
+        entity = await self.map_to_entity(input)
+        await self.on_creating(entity, input)
+        await self._save(self.repository.insert(entity))
+        self._audit("create", entity, {"version": getattr(entity, "version", None)})
+        await self.on_created(entity)
+        return (await self._envelopes([entity], self.get_output_dto))[0]
+
+    @final
+    async def update(self, id: TKey, input: TUpdateInput, *, version: int | None) -> TGetOutputDto:
+        await self.check_update_policy()
+        entity = await self.repository.get_for(id, "write", version=version)
+        changed = await self.map_to_existing_entity(input, entity)
+        await self.on_updating(entity, input)
+        await self._save(self.repository.update(entity))
+        self._audit("update", entity, {"version": getattr(entity, "version", None),
+                                       "fields": ",".join(sorted(wire_name(f) for f in changed))})
+        await self.on_updated(entity)
+        return (await self._envelopes([entity], self.get_output_dto))[0]
+
+    @final
+    async def deactivate(self, id: TKey, *, version: int | None, reason: str) -> TGetOutputDto:
+        return await self._lifecycle("deactivate", id, version=version, reason=reason)
+
+    @final
+    async def reactivate(self, id: TKey, *, version: int | None, reason: str) -> TGetOutputDto:
+        return await self._lifecycle("reactivate", id, version=version, reason=reason)
+
+    # ── hooks ─────────────────────────────────────────────────────────────────────────────────────
+    async def check_create_policy(self) -> None:
+        await self.authorize(_offered(self.create_policy_name, "create"), ref_type=self.resource)
+
+    async def check_update_policy(self) -> None:
+        await self.authorize(_offered(self.update_policy_name, "update"), ref_type=self.resource)
+
+    async def map_to_entity(self, input: TCreateInput) -> TEntity:
+        return self.entity(**input.model_dump(exclude_unset=True))  # type: ignore[attr-defined]
+
+    async def map_to_existing_entity(self, input: TUpdateInput, entity: TEntity) -> list[str]:
+        """Sets the members the client sent (PATCH); ``null`` on a NOT NULL column → 422 ``field.required``.
+        Returns the attributes whose value changed."""
+        columns = inspect(self.entity).columns
+        errors, changed = [], []
+        for name in sorted(input.model_fields_set):  # type: ignore[attr-defined]
+            value = getattr(input, name)
+            if value is None and not columns[name].nullable:
+                errors.append(((wire_name(name),), "field.required", {}))
+            elif getattr(entity, name) != value:
+                setattr(entity, name, value)
+                changed.append(name)
+        if errors:
+            raise InvalidInput(errors)
+        return changed
+
+    async def allowed_for(self, entity: TEntity, held: frozenset[str]) -> dict[str, bool]:
+        allowed: dict[str, bool] = {}
+        write = self.update_policy_name is not None and self.update_policy_name in held
+        if self.update_policy_name is not None:
+            allowed["update"] = write
+            if isinstance(entity, Deactivatable):
+                allowed["deactivate"] = write and entity.active
+                allowed["reactivate"] = write and not entity.active
+        return allowed
+
+    async def on_creating(self, entity: TEntity, input: TCreateInput) -> None: ...
+    async def on_created(self, entity: TEntity) -> None: ...
+    async def on_updating(self, entity: TEntity, input: TUpdateInput) -> None: ...
+    async def on_updated(self, entity: TEntity) -> None: ...
+
+    # ── internals ─────────────────────────────────────────────────────────────────────────────────
+    async def _lifecycle(self, op: str, id: TKey, *, version: int | None, reason: str) -> TGetOutputDto:
+        await self.check_update_policy()
+        reason = check_reason(reason)
+        entity = await self.repository.get_for(id, "write", version=version)
+        if not isinstance(entity, Deactivatable):
+            raise PlatformError("record.lifecycle_unsupported", status=404)
+        getattr(entity, op)(self.uow)  # 409 record.not_active / record.already_active
+        await self._save(self.repository.update(entity))
+        self._audit(op, entity, {"version": getattr(entity, "version", None), "reason": reason})
+        return (await self._envelopes([entity], self.get_output_dto))[0]
+
+    async def _save(self, step: Awaitable[Any]) -> None:
+        try:
+            await step
+            await self.uow.flush()
+        except IntegrityError as exc:
+            raise self.deps.constraint_codes.translate(exc) from None
+
+    def _audit(self, op: str, entity: TEntity, safe: Mapping[str, Any]) -> None:
+        ref = RecordRef(self.resource, key_text(entity))
+        self.uow.items["audit"].append(AuditEntry(f"{self.resource}.{op}", ref, "success",
+                                                  {k: v for k, v in safe.items() if v is not None}))
+
+
+def _offered(policy: str | None, op: str) -> str:
+    if policy is None:
+        raise PlatformError("route.not_found", {"op": op}, status=404)
+    return policy
+
+
+def check_reason(reason: str | None) -> str:
+    """``_reason``: 1–2000 characters after trimming (contract §1.2, §7.3)."""
+    text = (reason or "").strip()
+    if not text:
+        raise InvalidInput([(("_reason",), "field.required", {})])
+    if len(text) > MAX_REASON:
+        raise InvalidInput([(("_reason",), "field.too_long", {"max": MAX_REASON})])
+    return text
+
+
+_TEMPLATES = frozenset({"get", "get_list", "create", "update", "deactivate", "reactivate"})

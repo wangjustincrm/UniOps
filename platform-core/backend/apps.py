@@ -15,3 +15,9 @@ MODULE_CHAINS: tuple[Chain, ...] = (
 
 # Each module's seeds: PERMISSIONS (PermissionDefs) and ROLES ({role key: permission keys}).
 MODULE_SEEDS = (catalog_seeds,)
+
+
+def modules():
+    """The ModuleDefs for ``create_app`` (imported lazily: the CLI's migrate needs no web stack)."""
+    from modules.catalog.module import MODULE as catalog_module
+    return (catalog_module,)

@@ -1,9 +1,9 @@
 """Sign-in routes, the cookie Principal and the request context (CORE §4.8 *Sign-in routes*, *Session and actor*,
 *Cookies*; contract §8.3–§8.4, §9).
 
-Stage 1 (PR 3a) scope: the cookie strategy only (no Bearer, no API key: those answer ``auth.ambiguous`` when they
-come with a cookie, and ``auth.required`` otherwise). Problem bodies here are the minimal stage-1 shape; PR 3b's
-pipeline replaces ``install_problem_handler`` with the full Problem Details.
+Stage 1 scope: the cookie strategy only (no Bearer, no API key: those answer ``auth.ambiguous`` when they come
+with a cookie, and ``auth.required`` otherwise). Refusals are PlatformErrors rendered by the one Problem Details
+handler (``problems.py``), so they carry the same shape and correlation id as every other route.
 """
 
 from __future__ import annotations
@@ -16,23 +16,23 @@ from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from platform_core.auditing import AuditSink
 from platform_core.identity import (Csrf, LiveSession, LoginState, OidcClient, OidcError, Pkce, Sessions, client_ip,
                                     digest, new_token)
-from platform_core.kernel import (Actor, ActorKind, Clock, ExecutionContext, Locale, Origin, PlatformError,
-                                  accept_correlation_id)
+from platform_core.kernel import Actor, ActorKind, Clock, ExecutionContext, Locale, Origin, PlatformError
+
+from .problems import correlation_id_of
 
 SESSION_COOKIE = "__Host-session"
 CSRF_COOKIE = "__Host-csrf"
 LOGIN_COOKIE = "__Host-login"
 CSRF_HEADER = "X-CSRF-Token"
 KIND_HEADER = "X-Request-Kind"
-CORRELATION_HEADER = "X-Correlation-Id"
 MAX_RETURN_TO = 2000
 
 
@@ -67,32 +67,13 @@ class RequestContexts:
         self.clock = clock
         self.locale = locale
 
-    def correlation_id(self, request: Request) -> str:
-        cid = getattr(request.state, "correlation_id", None)
-        if cid is None:
-            cid = accept_correlation_id(request.headers.get(CORRELATION_HEADER))
-            request.state.correlation_id = cid
-        return cid
-
     def __call__(self, request: Request, actor: Actor) -> ExecutionContext:
-        return ExecutionContext(actor=actor, correlation_id=self.correlation_id(request), causation_id=None,
+        return ExecutionContext(actor=actor, correlation_id=correlation_id_of(request), causation_id=None,
                                 clock=self.clock, locale=self.locale, origin=Origin.REQUEST)
 
 
 def auth_required() -> PlatformError:
     return PlatformError("auth.required", status=401)
-
-
-def install_problem_handler(app: FastAPI, contexts: RequestContexts) -> None:
-    """Stage-1 Problem body: code, status and correlation id only; no params, no driver text."""
-
-    @app.exception_handler(PlatformError)
-    async def _problem(request: Request, exc: PlatformError) -> JSONResponse:
-        cid = contexts.correlation_id(request)
-        body = {"type": "about:blank", "title": exc.code, "status": exc.status, "code": exc.code,
-                "correlation_id": cid}
-        return JSONResponse(body, status_code=exc.status, media_type="application/problem+json",
-                            headers={"Cache-Control": "no-store", CORRELATION_HEADER: cid})
 
 
 def user_actor(session: LiveSession) -> Actor:
@@ -113,13 +94,21 @@ class Principal:
             raise PlatformError("auth.ambiguous", status=401)  # no precedence rule (X-12)
         if not cookie:
             raise auth_required()
-        interactive = request.headers.get(KIND_HEADER, "").lower() != "background"
-        session = await self.sessions.touch(cookie, self.contexts.clock.now(), interactive=interactive)
+        now = self.contexts.clock.now()
+        session = await self.sessions.peek(cookie, now)  # read first: a refused request never extends the session
         if session is None:
             raise auth_required()
-        self.csrf.verify(method=request.method, csrf_hash=session.csrf_hash, token=request.headers.get(CSRF_HEADER),
-                         origin=request.headers.get("origin"), referer=request.headers.get("referer"))
+        self.verify_csrf(request, session)
+        if request.headers.get(KIND_HEADER, "").lower() != "background":
+            session = await self.sessions.extend(session, now)
+            if session is None:
+                raise auth_required()
         return user_actor(session), session
+
+    def verify_csrf(self, request: Request, session: LiveSession) -> None:
+        self.csrf.verify(method=request.method, csrf_hash=session.csrf_hash, token=request.headers.get(CSRF_HEADER),
+                         cookie=request.cookies.get(CSRF_COOKIE), origin=request.headers.get("origin"),
+                         referer=request.headers.get("referer"))
 
     def dependency(self) -> Callable[[Request], Awaitable[ExecutionContext]]:
         """A FastAPI dependency giving the request's ExecutionContext for the signed-in user."""
@@ -225,10 +214,9 @@ def auth_router(*, oidc: OidcClient, principal: Principal, sink: AuditSink, engi
     async def logout(request: Request) -> Response:
         """With a valid session: CSRF required, the session is revoked. Always: cookies cleared, 204."""
         cookie = request.cookies.get(SESSION_COOKIE)
-        session = await sessions.touch(cookie, contexts.clock.now(), interactive=False) if cookie else None
+        session = await sessions.peek(cookie, contexts.clock.now()) if cookie else None
         if session is not None:
-            csrf.verify(method="POST", csrf_hash=session.csrf_hash, token=request.headers.get(CSRF_HEADER),
-                        origin=request.headers.get("origin"), referer=request.headers.get("referer"))
+            principal.verify_csrf(request, session)
             ip, ua = meta(request)
             await sessions.logout(contexts(request, user_actor(session)), session, ip=ip, user_agent=ua)
         res = Response(status_code=204, headers={"Clear-Site-Data": '"cache"', "Cache-Control": "no-store"})

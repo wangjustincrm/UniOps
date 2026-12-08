@@ -1,10 +1,17 @@
-"""L8.1 HTTP (CORE_DESIGN §4.8). Stage 1: the health route (PR 1); sign-in routes, the cookie Principal and the
-request context (PR 3a)."""
+"""L8.1 HTTP (CORE_DESIGN §4.8): health, sign-in routes and the cookie Principal, Problem Details and the
+correlation id, PlatformRouter / crud_routes / owned_uow, and the OpenAPI document (stage-1 subset)."""
 
-from .auth import (CORRELATION_HEADER, CSRF_COOKIE, CSRF_HEADER, KIND_HEADER, LOGIN_COOKIE, SESSION_COOKIE,
-                   AuthSettings, Principal, RequestContexts, auth_router, install_problem_handler, safe_return_to)
+from .auth import (CSRF_COOKIE, CSRF_HEADER, KIND_HEADER, LOGIN_COOKIE, SESSION_COOKIE, AuthSettings, Principal,
+                   RequestContexts, auth_router, safe_return_to)
 from .health import HEALTH_PATH, health_router
+from .openapi import build_openapi, openapi_json
+from .problems import (CORRELATION_HEADER, ERRORS, CorrelationMiddleware, correlation_id_of, install_problem_handlers,
+                       problem)
+from .routes import (OPS, HttpRuntime, ModuleRuntime, PlatformRouter, RouteMeta, crud_routes, include_api,
+                     owned_uow, read_json_object, take_reserved)
 
-__all__ = ["AuthSettings", "CORRELATION_HEADER", "CSRF_COOKIE", "CSRF_HEADER", "HEALTH_PATH", "KIND_HEADER",
-           "LOGIN_COOKIE", "Principal", "RequestContexts", "SESSION_COOKIE", "auth_router", "health_router",
-           "install_problem_handler", "safe_return_to"]
+__all__ = ["AuthSettings", "CORRELATION_HEADER", "CSRF_COOKIE", "CSRF_HEADER", "CorrelationMiddleware", "ERRORS",
+           "HEALTH_PATH", "HttpRuntime", "KIND_HEADER", "LOGIN_COOKIE", "ModuleRuntime", "OPS", "PlatformRouter",
+           "Principal", "RequestContexts", "RouteMeta", "SESSION_COOKIE", "auth_router", "build_openapi",
+           "correlation_id_of", "crud_routes", "health_router", "include_api", "install_problem_handlers",
+           "openapi_json", "owned_uow", "problem", "read_json_object", "safe_return_to", "take_reserved"]
