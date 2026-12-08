@@ -5,8 +5,8 @@ The domain-free, ABP-aligned platform library: backend `platform_core` (Python) 
 end (data, service, API, UI).
 
 **Status (2026-12-08): stage 1.** PR 1, PR 2, PR 3a and PR 3b are done (local commits on `feat/platform-structure`,
-not pushed). PR 4 (list and form, end to end) is in progress: its backend part (client-ready OpenAPI, `X-Actor`,
-`X-Api-Compat`, `/app-config`) is committed; `platform-web` and the UI-base spike (D0-7) follow.
+not pushed). PR 4 (list and form, end to end) is done: backend (client-ready OpenAPI, `X-Actor`, `X-Api-Compat`,
+`/app-config`) and `platform-web` (see its README; `scripts/acceptance.sh`). FD-7: React Aria Components.
 
 ## Which document decides what
 
