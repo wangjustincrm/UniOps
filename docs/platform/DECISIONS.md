@@ -160,3 +160,83 @@ Design: CORE_DESIGN_v10_20261207.md (copied here as docs/platform/CORE_DESIGN.md
   66 MVP `q` on name only, with a trigram GIN index (pg_trgm required); email not searchable;
   67 UniqueEmail CONFIRM disclosure accepted: code only, no record id/title, documented.
 - Design phase complete. Next: M0 (kernel, data, UoW, migrations) + week-1 spikes, coded in this worktree only with the user's OK.
+
+## Direction change by the user (2026-12-07): base-class library, not an installable framework
+- User: "I don't want to install anything; I want to use these base classes and concepts in programming to make it organized and easier to handle and support."
+- Chosen: **base-class library** (developers inherit Entity/Audited/Versioned/UnitOfWork/Service/ListQuery/StateMachine…; explicit routers; no module registry, no generated routes, only a small startup check) living in **one shared package `platform_core` in the repo** that Sales, EPMS and other services import.
+- The concepts and rules of CORE_DESIGN v10 (time model, UoW, scope/404 contract, findings, masking, write rules, etc.) stay; the framework machinery (install()/Catalog/Module manifest, ~60 install refusal codes, generated CRUD routes, /meta-driven generic pages) is to be re-scoped before M1. M0 (9a158d9c) is library-style and is kept.
+
+## Frontend designed like the backend (user, 2026-12-07)
+- The frontend gets its own full, domain-free core design, same process as the backend (layers → independent review per layer → owner decisions). Current Sales `platform-ui` is used for ideas only — not copied, not a constraint.
+- Goal stated by the user: define once (resources, fields, lists, forms, records) and reuse with configuration; the frontend knows the backend/API through definitions.
+
+## v11 review round + ABP alignment (user, 2026-12-07)
+- v11 (`backups-amir/CORE_DESIGN_v11_20261207.md`) re-scoped v10 to the library: manifest/Catalog/install()/generated routes removed, every guarantee re-homed (63-row table), gaps G1–G51 in one series from the frontend design and its three independent reviews (F0–F2, F3–F5, F6–F8, each 1 blocker). v11 open rows 68–81 are superseded by v12 where listed below; the rest stay pending.
+- User principle: **the library offers choices through inheritance; it does not impose them.** Security and data-integrity rules are guaranteed by the base classes; everything else is a default the developer changes by inheritance or an option.
+  - Row 68 revised: no forced string ids. Key type is the developer's choice via `Entity[TKey]` (int → JSON number, UUID/str → string, composite → object); `RecordRef.id` stays text because it spans types.
+  - Rows 71/76/77 revised: `tel:` links, ordering ops on TEXT/BOOL, `''`→NULL become per-field options with safe defaults. Row 79 (gated edges never in bulk) stays fixed (security).
+- User: **follow ABP Framework's model.** Approved:
+  - `Entity` (composite keys via `get_keys()`) and `Entity[TKey]`, plus `CreationAuditedEntity/AuditedEntity/FullAuditedEntity[TKey]`, `AggregateRoot[TKey]`, `EntityDto[TKey]` and ABP-style paged DTOs (spike: works on SQLAlchemy 2);
+  - (a) generic `Repository[TEntity, TKey]` comes back (reverses v11 §1 rule 10 / DAT-15), with the data filters and scope enforced inside it;
+  - (b) `CrudAppService[...]` is the main service base, with CommandService/ListQuery underneath;
+  - (c) a `new-entity` command that writes explicit, editable files (P1);
+  - (d) frontend v2 follows ABP's extensible-UI pattern (entity props, entity actions, toolbar actions, form props).
+  - Also to add: method decorators (authorize, unit of work, disable auditing), domain service (Manager) and value-object guidance, object extensions, distributed lock, entity cache, generated client proxy (row 75).
+  - Deliberately not taken from ABP: AbpModule/DependsOn (= install), Auto API Controllers (routes stay explicit, one-line helper instead), multi-tenancy (single organization), DI container.
+- Next: backend v12 (v11 + ABP alignment + the revised rows) and frontend v2 (three reviews' findings + ABP extensible UI), then an independent cross-document review.
+
+## Cross-review v12 ↔ frontend v2 decisions (user, 2026-12-07)
+- Cross-review (`backups-amir/CROSS_REVIEW_v12_v2_20261207.md`): 2 blockers, 18 major, 16 minor; architecture agrees, wire contract does not. Approved:
+  1. JSON members are **camelCase on the wire** (ABP style); Python stays snake_case via a Pydantic alias generator; the frontend writes no wire DTO by hand, everything is generated from OpenAPI (row 82, FD-16).
+  2. **One `generate-proxy`**, on the frontend side, reading OpenAPI only; the backend only produces OpenAPI with complete `x-platform-*` metadata (fixes X-2, X-4).
+  3. `X-Actor` = actor kind + id only, no session id; a same-user re-sign-in reloads nothing (X-9).
+  4. Bearer strategy uses `credentials: "omit"`; the backend refuses a request carrying both a session cookie and a Bearer token (X-12, FD-21).
+  5. Lint: only security/data-integrity rules are mandatory; the rest are defaults an area can switch off (X-20, the choices principle).
+  6. Soft delete (row 90): filter and guard in the MVP; no delete action in the MVP Contact routes until restore has a UI.
+  7. Version skew (row 97): a compatibility epoch that changes only on breaking releases, compared with the epoch baked into each generated client; no hash-per-deploy reload notice.
+- All other rows 82–97 and FD-16..22: the documents' recommendations as amended by the cross-review.
+- Next: one author revises both documents together around a single shared "API contract" section (backend v13, frontend v3), then a short contract-only review.
+
+## Data-layer stability + existing systems set aside (user, 2026-12-07)
+- User: "after we start the project, changing design and developing should not affect the data layer … version by version add more features." Adopted as: **after M1, design changes and new features never break, rewrite or move existing data; schema changes are additive only.** Rules to be designed in a data-stability contract before M1: core data shapes frozen at v1 (keys, audit/version/soft-delete columns, time/money/decimal storage, naming, platform tables); expand/contract in two releases for any drop/rename/type change; a CI migration check refusing destructive operations without an explicit second-phase marker; statuses and kinds stored as text, not PG enums; ExtraProperties (JSONB) for late fields; evidence (audit/history/logs) append-only and readable across versions.
+- User: **ignore existing systems for now; design the best system.** Adoption/legacy-table mapping is out of scope; existing systems move toward this design later. Completeness decision "A" (legacy tables) is dropped.
+- Design files moved to `/srv/uniops/backups-amir/platform-design/` (README there; superseded versions in `history/`, reviews in `reviews/`). Older paths cited above now resolve inside those folders.
+- Next (proposed): data-layer design + independent review (field kinds and storage, platform tables and where they live, additive-only rules and migration check, "five future versions" test) → M1 build spec + the 24 readiness contradictions → final readiness check.
+
+## Data-stability contract v1 review decisions (user, 2026-12-07)
+- Contract v1 (`platform-design/DATA_STABILITY_CONTRACT_v1_20261207.md`) and adversarial review (`platform-design/reviews/DATA_CONTRACT_REVIEW_v1_20261207.md`: 3 blockers, 21 major, 14 minor; 21 future-feature scenarios). Approved:
+  1. **Topology B2b for v1:** one database; shared `platform` schema (identity, org, roles, permissions, shared reference data) with real FKs; one schema per application; runtime tables (audit, history, outbox/inbox, jobs, idempotency, numbering, work items, files, settings) per application schema or platform as the contract specifies. The `platform` schema shape is identical to the B3 shape, so moving an application to its own server later (B3 via PostgreSQL logical replication) is operational, not a data-shape change. The per-row outbox/inbox replica design of v1 §3.6 is dropped.
+  2. **PERSONAL values in history/evidence:** default = never stored in clear; history records "changed" + a keyed hash. Crypto-shredding (per-subject keys) may be added later as an opt-in for new fields.
+  3. **Field encryption:** no application-level encryption in v1 (database/disk encryption only). A field that needs application-level encryption must be declared so when it is created; this rule is frozen. Encrypting an existing field later is a documented non-additive limit.
+- Next: contract v2 fixing all 38 findings and the non-additive scenarios (fix or state as a known limit), closing every linter bypass.
+
+## Data-stability contract v2 open questions (user, 2026-12-08)
+- Q1 (evidence names): evidence stores actor ids; **users are soft-deleted, never hard-deleted**, so the name is resolved from the (possibly soft-deleted) user row at read time. A later erasure duty anonymises the personal fields of the user row (a platform row, not evidence); evidence is never rewritten.
+- Q2 (IP in security_event): "do not be strict, but keep it safe" → the clear IP/user agent is kept for a limited, configurable retention in a restricted table (read needs a dedicated permission, every read audited), then replaced by the keyed hash; the hash is kept long term. Default retention short (e.g. 90 days), configurable.
+- Q3–Q12: approved as recommended (runtime tables per application schema; minimal-scale decimals; open sets on the client for kinds/states/codes; physical drop only with owner approval and at least two releases after retirement; rich text as Markdown with one shared sanitiser; retired members stay on the wire until the next compatibility epoch; grants/memberships revoked not deleted; production rewrite/drop guard; ICU locale for new databases; separate `*_by_kind` columns and plain numeric with CHECKs).
+
+## Scope split after data-contract v2 review (user, 2026-12-08)
+- User: we are designing the base engine. Agreed split: **now (frozen in M1)** = table/column shapes of the base classes, field kinds and storage, the additive-only rule and the migration check (an engine tool), the `platform` schema tables. **Later, an "Operations stage"** = concurrent deploys of several applications, backup/restore runbooks, exact database role grants, the production guard. Operations items are listed, not lost.
+- Applied as recommended defaults, pending the owner's explicit confirmation: (1) a recorded "definition sync" path may update labels of seeded definitions but never change or delete a key (DV-10); (2) separate HMAC keys per purpose, IPv4/phone enumerability stated as a known limit (DV-11); (3) no table stores actor names, except an explicit "name at the time" PERSONAL field on documents that must be reproduced or are sent outside, erased with the person (DV-8).
+- Keyed hashes (user, 2026-12-08): keep for API-key secrets and for security_event IP/user agent (attack correlation); **remove from history of PERSONAL fields**: history records only "field changed" (who, when), no value and no hash. DV-10 definition sync and per-purpose keys confirmed.
+
+## Delivery approach and stage-1 decisions (owner, 2026-12-08)
+
+Design files: `/srv/uniops/backups-amir/platform-design/DELIVERY_PLAN_v1_20261208.md` (the plan, replaces the M1 build spec as a plan) and `CLASS_STRUCTURE_v1_20261208.md` (class map, to be approved in stage 0).
+
+1. **Delivery in small runnable stages.** The architecture is fixed from the start; every stage proves one capability from data and service to UI. Stage 1 = module `catalog` end to end with real identity.
+2. **Start of the data-stability commitment:** the first deployment that holds real data to be kept, even a trial one. Stages 1–3 use synthetic, rebuildable data and follow the frozen type, naming and CHECK rules from day 1; golden samples for keys and formats come with the first implementation; the full migration linter, expand/contract and the upgrade test are ready in stage 4, before real data.
+3. **Identity is real in stage 1:** users, roles, permission definitions, user→role and role→permission assignments, real sessions (secure cookie, expiry, logout, CSRF on unsafe methods); first users and roles from the seed path. Stage 3 tests a permission revoked during an open session.
+4. **References to partitioned (ENTRY/LOG) rows carry `(id, created_at)`** in API, events and storage; reads use the pair (option A).
+5. **Event consumers (A-2):** the consumer writes its changes and `processed_message(consumer, message_id)` in one transaction; the sender records the outcome separately; an external effect declares an idempotency key or a reconciliation read per target.
+6. **Administrator-maintained lists** (the stage-1 flat list): `Entity[UUID]` + unique editable `code` + deactivation; `Entity[str]` only for developer-owned code lists.
+7. Direction: ABP for module and service boundaries, shadcn/ui for composing and distributing UI components (one shared package owns the component source).
+
+Stage-0 decisions (owner, 2026-12-08, later the same day):
+- **D0-1 approved.** A business module = its own schema + one write path; other modules use only its public contract (`contracts`, events, `rv_*` views). A separate database role per module is the default, not a requirement (a deployment may relax it with a reason). Platform modules share schema `platform` with explicit **per-table ownership**.
+- **D0-3 approved** for resources that explicitly declare global access: `AllScope` is a per-resource choice, never a fallback; a `Scoped` type without a valid scope policy is refused by `check_app`.
+- **D0-4 approved.** One outer unit of work per application operation in the owning module; inner calls of the same module join it; a call into another module runs in that module's own unit of work; "only after the first commits" = an event under A-2.
+- **D0-8 approved** for the disposable stack: Dex with static test users; seeded users bound to roles by `(issuer, subject)`; PR 1 checks the same issuer is reachable from the browser and the API container. Idle 30 min / absolute 12 h are configurable trial values; production values are set before the first real deployment.
+- **D0-7**: the three-way UI-base spike runs beside PR 1 and 2.
+- **D0-9**: class map accepted for further design. Final OK for implementation depends on three corrections, applied in the design files the same day: (1) every `IntegrationService` method declares `@authorize` or `@internal_only(callers=…)`; a use-case permission in one module never implies a read in another; (2) flow 1 uses the contract path `/api/v1/catalog.category/{id}`; flow 2 checks the category in `RequestAppService`, with check-time meaning (no cross-module lock); (3) list transient state keyed by instance id, saved layout per placement (A-7 corrected).
+- **PR 1 may start**: disposable stack, `/health`, Dex reachability, teardown. Full sign-in, cookie and session tests belong to PR 3a. Each correction is closed before the part that uses it is built.
