@@ -297,7 +297,7 @@ export function Assistant({
           )}
         </div>
 
-        <form
+        <form data-enter-submits
           className="border-t border-line p-3"
           onSubmit={(e) => {
             e.preventDefault()

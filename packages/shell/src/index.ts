@@ -29,6 +29,11 @@ export type {
 // Shared UI primitives (generic; domain wrappers like StatusBadge stay in apps).
 export * from './ui'
 
+// Enter in a one-line field never submits a document form (ISS-0336). Installed
+// here, on import, so every module (and every new one) has it.
+import { installFormEnterGuard } from './ui/form-keys'
+installFormEnterGuard()
+
 // Dates and times (UI-DATE-002): one format, the plant's time zone.
 export {
   DEFAULT_TIME_ZONE, setDisplayTimeZone, displayTimeZone, loadDisplayTimeZone,

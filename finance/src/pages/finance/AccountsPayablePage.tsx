@@ -295,7 +295,7 @@ export default function AccountsPayablePage() {
                 <option value="">All statuses</option>
                 {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
               </Select>
-              <form className="flex items-center gap-1"
+              <form role="search" className="flex items-center gap-1"
                     onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); resetPage() }}>
                 <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
                        placeholder="Vendor / vendor inv #…" className="w-52" />

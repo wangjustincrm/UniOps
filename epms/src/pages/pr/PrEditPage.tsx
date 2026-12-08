@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, Card } from '@uniops/shell'
+import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -104,7 +104,7 @@ export default function PrEditPage() {
   const ownerRect = useAnchorRect(ownerOpen, ownerAnchorRef)
   const [ownerQuery, setOwnerQuery] = useState('')
   const [selectedOwner, setSelectedOwner] = useState<ApiUserBrief | null>(null)
-  const { data: ownersData } = useQuery({
+  const { data: ownersData, isFetching: ownersFetching } = useQuery({
     queryKey: ['users', 'directory', ownerQuery],
     queryFn: () => userService.directory({ search: ownerQuery || undefined }),
     enabled: ownerOpen,
@@ -151,12 +151,21 @@ export default function PrEditPage() {
   // Only active accounts are selectable; keep the current selection even if it went inactive.
   const ccL2Accounts = (selectedL1Obj?.accounts ?? []).filter((a) => a.is_active || a.code === selectedL2)
 
-  const { data: vendorsData } = useVendors({
+  const { data: vendorsData, isFetching: vendorsFetching } = useVendors({
     active_only: true,
     search: vendorQuery || undefined,
     page_size: 50,
   })
   const vendors = vendorsData?.items ?? []
+
+  // Enter in the vendor / owner search picks the highlighted match, arrows move
+  // it (ISS-0336). Nothing is picked while a search is still loading.
+  const vendorKeys = usePickerKeys(vendors, (v) => {
+    setSelectedVendor(v); setVendorOpen(false); setVendorQuery('')
+  }, { open: vendorOpen && !selectedVendor && !vendorsFetching, onClose: () => setVendorOpen(false) })
+  const ownerKeys = usePickerKeys(owners, (u) => {
+    setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('')
+  }, { open: ownerOpen && !ownersFetching, onClose: () => { setOwnerOpen(false); setOwnerQuery('') } })
 
   // ── initialize from PR ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -417,6 +426,7 @@ export default function PrEditPage() {
                   value={selectedVendor ? selectedVendor.name : vendorQuery}
                   onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
                   onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setVendorOpen(true) }}
+                  onKeyDown={vendorKeys.onKeyDown}
                   className="w-full pl-9 pr-3"
                 />
                 {selectedVendor && (
@@ -431,9 +441,10 @@ export default function PrEditPage() {
                 {vendorOpen && !selectedVendor && vendorRect && (
                   <>
                     <DropdownPortal anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-56 overflow-y-auto">
-                      {vendors.map((v) => (
+                      {vendors.map((v, i) => (
                         <MenuItem
                           key={v.id}
+                          active={i === vendorKeys.active}
                           type="button"
                           onClick={() => { setSelectedVendor(v); setVendorOpen(false); setVendorQuery('') }}
                         >
@@ -699,14 +710,16 @@ export default function PrEditPage() {
                     value={ownerOpen ? ownerQuery : (selectedOwner?.full_name ?? '')}
                     onFocus={() => { setOwnerOpen(true); setOwnerQuery('') }}
                     onChange={(e) => { setOwnerQuery(e.target.value); setOwnerOpen(true) }}
+                    onKeyDown={ownerKeys.onKeyDown}
                     className="w-full pl-9 pr-3"
                   />
                 </div>
                 {ownerOpen && ownerRect && (
                   <DropdownPortal anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
-                    {owners.map((u) => (
+                    {owners.map((u, i) => (
                       <MenuItem
                         key={u.id}
+                        active={i === ownerKeys.active}
                         type="button"
                         className="justify-between"
                         onClick={() => { setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('') }}

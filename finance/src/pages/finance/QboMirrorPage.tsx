@@ -187,7 +187,7 @@ function QboTabs() {
       <Tabs items={ENTITY_TABS.map((t) => ({ key: t.slug, label: t.label }))} value={tab} onChange={switchTab} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <form className="flex items-center gap-1"
+        <form role="search" className="flex items-center gap-1"
           onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); setPage(1) }}>
           <Input
             value={qInput}

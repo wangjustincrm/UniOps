@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { Search, UserPlus, X } from 'lucide-react'
 import { useVisitors, type Visitor } from '@/services/api'
 
-import { Button, Input, MenuItem, Card } from '@uniops/shell'
+import { Button, Input, MenuItem, Card, usePickerKeys } from '@uniops/shell'
 interface Props {
   primary: Visitor | null
   additional: Visitor[]
@@ -19,7 +19,7 @@ interface Props {
 
 export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
   const [query, setQuery] = useState('')
-  const { data, isLoading } = useVisitors(query)
+  const { data, isLoading, isFetching } = useVisitors(query)
   const items = data?.items ?? []
 
   const pickedIds = new Set<string>(
@@ -35,6 +35,14 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
     }
     setQuery('')
   }
+
+  // Enter picks the highlighted visitor, arrows move it (ISS-0336). Visitors
+  // already added are skipped; nothing is picked while the search is running.
+  const pickable = items.filter((v) => !pickedIds.has(v.id))
+  const keys = usePickerKeys(pickable, addVisitor, {
+    open: query.length > 0 && !isFetching,
+    onClose: () => setQuery(''),
+  })
 
   const removeVisitor = (id: string) => {
     if (primary?.id === id) {
@@ -79,6 +87,7 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={keys.onKeyDown}
           placeholder="Start typing…"
           className="w-full pl-8 pr-3"
         />
@@ -106,6 +115,7 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
               <MenuItem
                 key={v.id}
                 disabled={already}
+                active={!already && v === pickable[keys.active]}
                 onClick={() => addVisitor(v)}
                 className="block border-b border-line-subtle disabled:opacity-40 disabled:hover:bg-transparent"
               >

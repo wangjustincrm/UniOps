@@ -84,7 +84,7 @@ function LoginForm({ onMfaRequired }: { onMfaRequired: (token: string) => void }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form data-enter-submits onSubmit={handleSubmit} className="flex flex-col gap-5">
       <FormField label="Email" htmlFor="login-email">
         <Input
           id="login-email"
@@ -172,7 +172,7 @@ function MfaForm({ mfaToken, onBack }: { mfaToken: string; onBack: () => void })
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form data-enter-submits onSubmit={handleSubmit} className="flex flex-col gap-5">
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium text-fg-secondary">Code</legend>
         <div className="grid grid-cols-6 gap-2">

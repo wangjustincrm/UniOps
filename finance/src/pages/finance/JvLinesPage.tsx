@@ -173,7 +173,7 @@ export default function JvLinesPage() {
           <datalist id="jv-lines-aux-values">
             {(auxValues?.items ?? []).map((v) => <option key={v} value={v} />)}
           </datalist>
-          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); reset() }}>
+          <form role="search" className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); reset() }}>
             <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
                    placeholder="Voucher no. / line summary…" className="w-60" />
             <Button variant="secondary" size="md" type="submit"><Search className="h-4 w-4" /></Button>

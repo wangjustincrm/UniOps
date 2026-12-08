@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom'
 import { X, Search } from 'lucide-react'
 import { api } from '@/lib/api'
 
-import { Input, Button, MenuItem } from '@uniops/shell'
+import { Input, Button, MenuItem, usePickerKeys } from '@uniops/shell'
 export interface Traveler { user_id: string; user_name: string }
 interface DirectoryUser { id: string; full_name: string; email?: string }
 
@@ -26,6 +26,8 @@ export function TravelerPicker({ value, onChange }: {
   // Filtering happens client-side in `results` below so that chip add/remove doesn't
   // trigger a redundant network request.
   const [rawResults, setRawResults] = useState<DirectoryUser[]>([])
+  // The query the shown results belong to; Enter waits until they match q.
+  const [resultsFor, setResultsFor] = useState('')
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
@@ -37,7 +39,7 @@ export function TravelerPicker({ value, onChange }: {
     let cancelled = false
     const h = setTimeout(async () => {
       const rows = await api.get<DirectoryUser[]>(`/api/v1/users/directory?q=${encodeURIComponent(q.trim())}`)
-      if (!cancelled) setRawResults(rows)
+      if (!cancelled) { setRawResults(rows); setResultsFor(q.trim()) }
     }, 300)
     return () => { clearTimeout(h); cancelled = true }
   }, [q])
@@ -74,12 +76,17 @@ export function TravelerPicker({ value, onChange }: {
     onChange([...value, { user_id: u.id, user_name: u.full_name }]); setQ(''); setRawResults([]); setOpen(false)
   }
   const remove = (id: string) => onChange(value.filter(v => v.user_id !== id))
+  // Enter picks the highlighted match, arrows move it (ISS-0336).
+  const keys = usePickerKeys(results, add, {
+    open: open && !!pos && resultsFor === q.trim(),
+    onClose: () => setOpen(false),
+  })
 
   const dropdown = open && pos && results.length > 0 ? createPortal(
     <div ref={overlayRef} className="z-[9999] rounded-lg border border-line bg-surface shadow-lg"
       style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: 240, overflowY: 'auto' }}>
-      {results.map(u => (
-        <MenuItem type="button" key={u.id} onMouseDown={e => e.preventDefault()} onClick={() => add(u)}
+      {results.map((u, i) => (
+        <MenuItem type="button" key={u.id} active={i === keys.active} onMouseDown={e => e.preventDefault()} onClick={() => add(u)}
          >
           <span className="font-medium text-fg">{u.full_name}</span>
           {u.email && <span className="text-xs text-fg-muted">{u.email}</span>}
@@ -102,6 +109,7 @@ export function TravelerPicker({ value, onChange }: {
       <div ref={triggerRef} className="relative">
         <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-fg-muted" />
         <Input value={q} onFocus={() => setOpen(true)} onChange={e => { setQ(e.target.value); setOpen(true) }}
+          onKeyDown={keys.onKeyDown}
           placeholder="Search employees by name or email…"
           className="w-full pl-9 pr-3" />
       </div>

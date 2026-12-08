@@ -187,7 +187,7 @@ export default function MaterialTracePage() {
       <div className="mx-auto max-w-7xl">
         <SyncBar />
 
-        <form className="mb-5 flex flex-wrap items-center gap-2 text-sm"
+        <form role="search" className="mb-5 flex flex-wrap items-center gap-2 text-sm"
               onSubmit={(e) => { e.preventDefault(); apply() }}>
           <Input inputSize="sm" list="cost-material-picks" value={draft} onChange={(e) => setDraft(e.target.value)}
                  placeholder="Material code, e.g. CR0059"

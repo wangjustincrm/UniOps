@@ -199,7 +199,7 @@ export default function CostChainPage() {
                         subtitle="AI Financial Analysis · a product's cost, level by level, down to purchased materials">
       <div className="mx-auto max-w-7xl">
         <SyncBar />
-        <form className="mb-5 flex flex-wrap items-center gap-2 text-sm"
+        <form role="search" className="mb-5 flex flex-wrap items-center gap-2 text-sm"
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c) navigate(`/finance/analysis/chain/${encodeURIComponent(c)}?period=${dPeriod}`) }}>
           <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Finished good, e.g. S0104"
                  className="w-56 font-mono" />

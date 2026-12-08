@@ -129,7 +129,7 @@ export default function CheckOutPage() {
         {mode === 'scan' ? (
           <QrScanner onDecode={onDecoded} />
         ) : (
-          <form
+          <form data-enter-submits
             onSubmit={(e) => { e.preventDefault(); void lookupVisit(input) }}
             className={cn(cardClass({ inset: true }), 'p-4')}
           >

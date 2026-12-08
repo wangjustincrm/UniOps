@@ -143,7 +143,7 @@ export default function StandardCostPage() {
                         subtitle="AI Financial Analysis · a suggested standard cost model — nothing is written to NC">
       <div className="mx-auto max-w-7xl">
         <SyncBar />
-        <form className="mb-2 flex flex-wrap items-center gap-2 text-sm"
+        <form role="search" className="mb-2 flex flex-wrap items-center gap-2 text-sm"
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c && dFrom <= dTo) navigate(`/finance/analysis/standard/${encodeURIComponent(c)}?from=${dFrom}&to=${dTo}`) }}>
           <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Product, e.g. S0104" className="w-56 font-mono" />
           <label className="text-xs text-fg-muted">From</label>

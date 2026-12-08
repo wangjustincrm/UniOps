@@ -58,7 +58,7 @@ function TraceStart() {
           balances, pairing and the first point where the two stop agreeing.
         </p>
       </header>
-      <form onSubmit={submit}
+      <form role="search" onSubmit={submit}
         className={cn(cardClass({ inset: true }), 'flex flex-wrap items-end gap-3 px-3 py-3')}>
         <div className="flex flex-col gap-1 text-xs text-fg-secondary">
           <label htmlFor="trace-material">Material</label>

@@ -128,7 +128,7 @@ export default function AuditLogPage() {
       </p>
 
       {/* Filters */}
-      <form
+      <form role="search"
         onSubmit={(e) => { e.preventDefault(); apply() }}
         className={cn(cardClass({ inset: true }), 'mt-5 grid grid-cols-1 gap-3 p-4 md:grid-cols-3')}
       >

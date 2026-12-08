@@ -13,7 +13,7 @@ import { Search, X, Loader2 } from 'lucide-react'
 import { directoryService } from '@/services/api'
 import type { DirectoryUserOut } from '@/lib/types'
 
-import { Button, Input, MenuItem } from '@uniops/shell'
+import { Button, Input, MenuItem, usePickerKeys } from '@uniops/shell'
 interface Props {
   value: DirectoryUserOut[]
   onChange: (users: DirectoryUserOut[])  => void
@@ -131,6 +131,13 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
     onChange(value.filter((u) => u.id !== id))
   }
 
+  // Enter picks the highlighted match, arrows move it (ISS-0336). Not while a
+  // search is still running: the list would still be the last query's.
+  const keys = usePickerKeys(results, select, {
+    open: open && !!dropPos && !loading && query === debouncedQuery,
+    onClose: () => setOpen(false),
+  })
+
   const dropdown = open && dropPos ? createPortal(
     <div
       ref={overlayRef}
@@ -153,9 +160,10 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
       {!loading && results.length === 0 && debouncedQuery.length >= 2 && (
         <p className="px-3 py-2 text-xs text-fg-muted">No matches.</p>
       )}
-      {results.map((u) => (
+      {results.map((u, i) => (
         <MenuItem
           key={u.id}
+          active={i === keys.active}
           onMouseDown={(e) => e.preventDefault()} // prevent blur before click
           onClick={() => select(u)}
           className="block border-b border-line-subtle last:border-0"
@@ -200,6 +208,7 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={keys.onKeyDown}
           onFocus={() => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } }}
           placeholder={value.length > 0 ? 'Add more attendees…' : 'Search by name or email…'}
           className="pl-8 pr-3"

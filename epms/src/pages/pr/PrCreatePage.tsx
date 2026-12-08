@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card } from '@uniops/shell'
+import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -150,7 +150,7 @@ export default function PrCreatePage() {
   const ownerRect = useAnchorRect(ownerOpen, ownerAnchorRef)
   const [ownerQuery, setOwnerQuery] = useState('')
   const [selectedOwner, setSelectedOwner] = useState<ApiUserBrief | null>(null)
-  const { data: ownersData } = useQuery({
+  const { data: ownersData, isFetching: ownersFetching } = useQuery({
     queryKey: ['users', 'directory', ownerQuery],
     queryFn: () => userService.directory({ search: ownerQuery || undefined }),
     enabled: ownerOpen,
@@ -188,7 +188,7 @@ export default function PrCreatePage() {
   const [copyDeptApplied, setCopyDeptApplied] = useState(false)
   const [copyDeptNote, setCopyDeptNote] = useState<string | null>(null)
 
-  const { data: vendorsData } = useVendors({
+  const { data: vendorsData, isFetching: vendorsFetching } = useVendors({
     active_only: true,
     search: vendorQuery || undefined,
     page_size: 50,
@@ -368,6 +368,15 @@ export default function PrCreatePage() {
   const isHardBlock = isOverBudget && overBudgetMode === 'hard_block'
 
   const filteredVendors = vendors
+
+  // Enter in the vendor / owner search picks the highlighted match, arrows move
+  // it (ISS-0336). Nothing is picked while a search is still loading.
+  const vendorKeys = usePickerKeys(filteredVendors, (v) => {
+    setSelectedVendor(v); setVendorOpen(false); setVendorQuery(''); setVendorError(null)
+  }, { open: vendorOpen && !selectedVendor && !vendorsFetching, onClose: () => setVendorOpen(false) })
+  const ownerKeys = usePickerKeys(owners, (u) => {
+    setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('')
+  }, { open: ownerOpen && !ownersFetching, onClose: () => { setOwnerOpen(false); setOwnerQuery('') } })
 
   const onSubmit = async (data: unknown) => {
     const formData = data as { title: string; requiredBy: string; deliveryAddress?: string; notes?: string; fixedAssetId?: string; projectCode?: string; serviceCompletionDate?: string; prepaymentRequired?: boolean; justification?: string }
@@ -652,6 +661,7 @@ export default function PrCreatePage() {
                           value={selectedVendor ? selectedVendor.name : vendorQuery}
                           onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
                           onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setCopyVendorId(null); setVendorOpen(true) }}
+                          onKeyDown={vendorKeys.onKeyDown}
                           error={!!(vendorError && !selectedVendor)}
                           className="pl-9 pr-3"
                         />
@@ -668,9 +678,10 @@ export default function PrCreatePage() {
                       {vendorOpen && !selectedVendor && vendorRect && (
                         <>
                           <DropdownPortal anchorRect={vendorRect} onClose={() => setVendorOpen(false)}>
-                            {filteredVendors.map((v) => (
+                            {filteredVendors.map((v, i) => (
                               <MenuItem
                                 key={v.id}
+                                active={i === vendorKeys.active}
                                 type="button"
                                 onClick={() => { setSelectedVendor(v); setVendorOpen(false); setVendorQuery(''); setVendorError(null) }}
                               >
@@ -901,14 +912,16 @@ export default function PrCreatePage() {
                           value={ownerOpen ? ownerQuery : (selectedOwner?.full_name ?? '')}
                           onFocus={() => { setOwnerOpen(true); setOwnerQuery('') }}
                           onChange={(e) => { setOwnerQuery(e.target.value); setOwnerOpen(true) }}
+                          onKeyDown={ownerKeys.onKeyDown}
                           className="w-full pl-9 pr-3"
                         />
                       </div>
                       {ownerOpen && ownerRect && (
                         <DropdownPortal anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
-                          {owners.map((u) => (
+                          {owners.map((u, i) => (
                             <MenuItem
                               key={u.id}
+                              active={i === ownerKeys.active}
                               type="button"
                               className="justify-between"
                               onClick={() => { setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('') }}
