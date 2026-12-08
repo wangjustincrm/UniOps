@@ -9,14 +9,14 @@ from decimal import Decimal
 from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from platform_core.data import (AppendOnly, Audited, Deactivatable, Entity, IntKey, PartOf, UuidKey, Versioned,
-                                make_base, relationship)
+from platform_core.data import (AppendOnly, AuditedAggregateRoot, Deactivatable, Entity, HasCreationTime, PartOf,
+                                make_library_base, relationship)
 from platform_core.records import FieldDef, FieldKind, Record, RecordKind
 
-SpikeBase = make_base()
+SpikeBase = make_library_base(None)  # public schema: the M0 spike tests address tables by bare name
 
 
-class SpikeDoc(IntKey, Audited, Versioned, Deactivatable, SpikeBase):
+class SpikeDoc(AuditedAggregateRoot[int], Deactivatable, SpikeBase):
     __tablename__ = "spike_doc"
     __table_args__ = (UniqueConstraint("title"), CheckConstraint("amount >= 0", name="amount_positive"))
     unit_id: Mapped[int] = mapped_column(Integer, index=True)
@@ -26,7 +26,7 @@ class SpikeDoc(IntKey, Audited, Versioned, Deactivatable, SpikeBase):
     lines: Mapped[list["SpikeLine"]] = relationship("SpikeLine")
 
 
-class SpikeNote(IntKey, Entity, SpikeBase):
+class SpikeNote(HasCreationTime, Entity[int], SpikeBase):
     __tablename__ = "spike_note"
     doc_id: Mapped[int] = mapped_column(ForeignKey("spike_doc.id"), index=True)
     unit_id: Mapped[int] = mapped_column(Integer, index=True)
@@ -34,7 +34,7 @@ class SpikeNote(IntKey, Entity, SpikeBase):
     doc: Mapped[SpikeDoc] = relationship(SpikeDoc, back_populates="notes")
 
 
-class SpikeLine(IntKey, Entity, SpikeBase):
+class SpikeLine(HasCreationTime, Entity[int], SpikeBase):
     __tablename__ = "spike_line"
     doc_id: Mapped[int] = mapped_column(ForeignKey("spike_doc.id"), index=True)
     qty: Mapped[int] = mapped_column(Integer)
@@ -43,32 +43,32 @@ class SpikeLine(IntKey, Entity, SpikeBase):
 SpikeLine.__part_of__ = PartOf(SpikeDoc, "doc_id")
 
 
-class SpikeEntry(Record, IntKey, AppendOnly, Entity, SpikeBase, record_type="spike.entry", label="Entry",
+class SpikeEntry(Record, AppendOnly, HasCreationTime, Entity[int], SpikeBase, record_type="spike.entry", label="Entry",
                  kind=RecordKind.ENTRY, read="spike.read", append_only={"mutable": ("note",)}):
     __tablename__ = "spike_entry"
     amount: Mapped[int] = mapped_column(Integer)
     note: Mapped[str | None] = mapped_column(String(100))
 
 
-class UuidThing(UuidKey, Entity, SpikeBase):
+class UuidThing(HasCreationTime, Entity[uuid.UUID], SpikeBase):
     __tablename__ = "spike_uuid_thing"
     name: Mapped[str] = mapped_column(String(50))
 
 
-class NaturalThing(Entity, SpikeBase):
+class NaturalThing(HasCreationTime, Entity[str], SpikeBase):
     __tablename__ = "spike_natural_thing"
     code: Mapped[str] = mapped_column(String(20), primary_key=True)
     name: Mapped[str] = mapped_column(String(50))
 
 
-class SpikeEvent(IntKey, Entity, SpikeBase):
+class SpikeEvent(HasCreationTime, Entity[int], SpikeBase):
     """Written by a test before_commit hook (round loop)."""
 
     __tablename__ = "spike_event"
     name: Mapped[str] = mapped_column(String(100))
 
 
-class CritRow(IntKey, SpikeBase):
+class CritRow(Entity[int], SpikeBase):
     """Spike 2: one column per value kind, all nullable; amount is MONEY with its currency column."""
 
     __tablename__ = "spike_crit_row"

@@ -6,11 +6,11 @@ from .fields import FieldDef, FieldKind, Sensitivity
 from .kinds import RecordKind
 from .protocols import (AuditEntry, CatalogView, JobRequest, SeedContributor, SessionHook, StatementFilter,
                         UowView)
-from .record import Capability, Record
+from .record import Capability, Record, collect_record_spec
 from .refs import RecordRef
 
 __all__ = [
     "AuditEntry", "Capability", "CatalogView", "Condition", "Criteria", "Definition", "FieldDef", "FieldKind",
     "JobRequest", "MAX_CONDITIONS", "OPS", "Op", "Record", "RecordKind", "RecordRef", "SeedContributor",
-    "Sensitivity", "SessionHook", "StatementFilter", "UowView", "is_placeholder",
+    "Sensitivity", "SessionHook", "StatementFilter", "UowView", "collect_record_spec", "is_placeholder",
 ]

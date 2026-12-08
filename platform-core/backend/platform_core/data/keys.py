@@ -1,16 +1,18 @@
-"""Key mixins (CORE_DESIGN §4.2). No base declares a primary key; each entity picks one."""
+"""Key columns from TKey (M1 §2.4 KEY_COLUMNS, DSC §1.2) and uuid7."""
 
 from __future__ import annotations
 
 import os
 import time
 import uuid
-from datetime import datetime
+from typing import Any, Literal
 
-from sqlalchemy import BigInteger, DateTime, Identity, Uuid
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import BigInteger, Identity, Uuid
+from sqlalchemy.orm import mapped_column
 
-from .entity import Entity
+from .columns import NfcString
+
+JS_MAX = 9007199254740991  # 2^53 - 1: the largest integer a JSON number carries exactly
 
 
 def uuid7() -> uuid.UUID:
@@ -22,17 +24,29 @@ def uuid7() -> uuid.UUID:
     return uuid.UUID(int=value)
 
 
-class IntKey:
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+def key_column(key_type: type, key_wire: Literal["number", "string"] = "number") -> Any:
+    """The ``id`` column the data Base adds when a class declares no primary key."""
+    if key_type is int:
+        if key_wire == "number":
+            return mapped_column(BigInteger, Identity(start=1, increment=1, maxvalue=JS_MAX, cycle=False),
+                                 primary_key=True, sort_order=-100,
+                                 info={"kind": "int", "checks": (("{c}_range", f"{{c}} BETWEEN 1 AND {JS_MAX}"),)})
+        return mapped_column(BigInteger, Identity(start=1, increment=1, cycle=False), primary_key=True,
+                             sort_order=-100, info={"kind": "int", "checks": (("{c}_range", "{c} >= 1"),)})
+    if key_type is uuid.UUID:
+        return mapped_column(Uuid, primary_key=True, default=uuid7, sort_order=-100, info={"kind": "uuid"})
+    if key_type is str:
+        return mapped_column(NfcString(64, collation="C"), primary_key=True, sort_order=-100,
+                             info={"kind": "code", "checks": (("{c}_nfc", "{c} IS NFC NORMALIZED"),)})
+    raise TypeError(f"no key column for {key_type!r}")
 
 
-class UuidKey:
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
-
-
-class PartitionedKey(Entity):
-    """Month-partitioned evidence tables: primary key (id, created_at), because PostgreSQL requires the
-    partition key in every unique constraint. id stays unique through its identity; by-id reads use id."""
-
-    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+def ref_type_for(key_type: type) -> Any:
+    """Column type of a reference to a key of ``key_type``."""
+    if key_type is int:
+        return BigInteger()
+    if key_type is uuid.UUID:
+        return Uuid()
+    if key_type is str:
+        return NfcString(64, collation="C")
+    raise TypeError(f"no reference type for {key_type!r}")

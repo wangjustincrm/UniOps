@@ -17,7 +17,8 @@ class PlatformError(Exception):
 
     status: int = 500
 
-    def __init__(self, code: str, params: Mapping[str, Primitive] | None = None, *, status: int | None = None):
+    def __init__(self, code: str, params: Mapping[str, Primitive] | None = None, *, status: int | None = None,
+                 field: str | None = None):
         if not code or not isinstance(code, str):
             raise TypeError("PlatformError.code must be a non-empty str")
         params = dict(params or {})
@@ -26,6 +27,7 @@ class PlatformError(Exception):
                 raise TypeError(f"PlatformError param {key!r} must be a primitive (str, int, bool, None)")
         self.code = code
         self.params: Mapping[str, Primitive] = MappingProxyType(params)
+        self.field = field  # the Python field name the refusal is about; the wire seam converts it (M1 §2.2)
         if status is not None:
             self.status = status
         super().__init__(code)

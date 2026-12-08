@@ -10,7 +10,7 @@ from platform_core.kernel import BusinessError
 from platform_core.records import UowView
 
 from .append_only import AppendOnly
-from .entity import Audited, CreationAudited, Entity
+from .entity import Audited, CreationAudited, HasCreationTime, stamp_actor
 from .markers import integrity_options
 
 BEFORE_FLUSH = range(10, 41)
@@ -55,26 +55,25 @@ class HookBase:
 
 
 class ProvenanceHook(HookBase):
-    """Rank 10: created_at (always uow.now, overriding any value set by the caller), created_by on new rows,
-    updated_* on modified Audited rows; one instant per UoW."""
+    """Rank 10: created_at (always uow.now, overriding any value set by the caller), created_by and
+    created_by_kind on new rows, updated_* on modified Audited rows; one instant per UoW. The ``*_by`` id is
+    stored for USER and SERVICE only, NULL for SYSTEM and ANONYMOUS (DSC §1.4); no names are stored."""
 
     name = "platform.provenance"
     rank = 10
 
     def before_flush(self, uow: UowView) -> None:
-        actor = uow.ctx.actor
+        by, kind = stamp_actor(uow.ctx.actor)
         session = uow.session
         for obj in session.new:
-            if isinstance(obj, Entity):  # always the UoW's instant: evidence rows cannot be backdated
+            if isinstance(obj, HasCreationTime):  # always the UoW's instant: evidence rows cannot be backdated
                 obj.created_at = uow.now
             if isinstance(obj, CreationAudited):
-                obj.created_by = actor.id
-                obj.created_by_name = actor.name
+                obj.created_by, obj.created_by_kind = by, kind
         for obj in session.dirty:
             if isinstance(obj, Audited) and session.is_modified(obj, include_collections=False):
                 obj.updated_at = uow.now
-                obj.updated_by = actor.id
-                obj.updated_by_name = actor.name
+                obj.updated_by, obj.updated_by_kind = by, kind
 
 
 def changed_columns(obj: Any) -> set[str]:

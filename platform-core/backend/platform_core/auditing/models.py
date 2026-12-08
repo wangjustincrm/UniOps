@@ -11,10 +11,12 @@ from sqlalchemy import CheckConstraint, Index, String, text
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from platform_core.data import AppendOnly, PartitionedKey, make_base
+from platform_core.data import AppendOnly, PartitionedEntity, make_library_base
 from platform_core.records import Record, RecordKind
 
-PlatformBase = make_base()  # the platform's own tables; modules bring their own MetaData (M0_NOTES.md)
+# The platform's own tables. The M0 evidence tables stay outside schema `platform` until PR 3a moves them
+# (synthetic data only before stage 4, so the move rewrites 0001; DELIVERY_PLAN decision 2).
+PlatformBase = make_library_base(None)
 
 PARTITION_BY = "RANGE (created_at)"
 EVIDENCE_TABLES = ("platform_audit_log", "platform_security_event")
@@ -25,7 +27,7 @@ def _partitioned(*args: Any) -> tuple[Any, ...]:
     return (*args, {"postgresql_partition_by": PARTITION_BY})
 
 
-class AuditLog(Record, AppendOnly, PartitionedKey, PlatformBase, kind=RecordKind.LOG, read="platform.audit.read",
+class AuditLog(Record, AppendOnly, PartitionedEntity, PlatformBase, kind=RecordKind.LOG, read="platform.audit.read",
                retention="keep_forever"):
     __tablename__ = "platform_audit_log"
     __table_args__ = _partitioned(
@@ -51,7 +53,7 @@ class AuditLog(Record, AppendOnly, PartitionedKey, PlatformBase, kind=RecordKind
     safe_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
 
 
-class SecurityEvent(Record, AppendOnly, PartitionedKey, PlatformBase, kind=RecordKind.LOG,
+class SecurityEvent(Record, AppendOnly, PartitionedEntity, PlatformBase, kind=RecordKind.LOG,
                     read="platform.security.read", retention="platform.security"):
     __tablename__ = "platform_security_event"
     __table_args__ = _partitioned(

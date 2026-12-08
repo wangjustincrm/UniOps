@@ -2,16 +2,19 @@
 reads, checks, the criteria compiler, placeholders, constraint codes and the time guard."""
 
 from .append_only import AppendOnly
-from .base import NAMING, make_base, make_engine, make_sessionmaker, relationship
+from .base import NAMING, DefinitionError, make_base, make_library_base, make_engine, make_sessionmaker, relationship
+from .columns import CODE_PATTERN, NfcString, code_column, live_unique, ref_column, text_column
 from .checks import Ack, Check, bind_digest, run_checks, unresolved
 from .constraint_codes import ConstraintCode, ConstraintCodes
 from .criteria_sql import admits, compile_criteria
-from .entity import Audited, CreationAudited, Entity
+from .entity import (AggregateRoot, Audited, AuditedAggregateRoot, AuditedEntity, BasicAggregateRoot, Composite,
+                     CreationAudited, CreationAuditedAggregateRoot, CreationAuditedEntity, Entity, FullAudited,
+                     FullAuditedAggregateRoot, FullAuditedEntity, HasCreationTime, PartitionedEntity, SoftDelete)
 from .hooks import (AppendOnlyGuard, HookBase, PartVersionHook, ProvenanceHook, changed_columns,
                     default_data_hooks, phase_of)
 from .integrity import IntegrityReads
 from .items import AppendList, Items
-from .keys import IntKey, PartitionedKey, UuidKey, uuid7
+from .keys import JS_MAX, uuid7
 from .lifecycle import Deactivatable
 from .markers import is_integrity, is_unscoped, unscoped
 from .parts import PartOf
@@ -22,11 +25,15 @@ from .uow import JoinedUnitOfWork, UnitOfWork, UnitOfWorkFactory, commit_shielde
 from .versioned import Versioned
 
 __all__ = [
-    "Ack", "AppendList", "AppendOnly", "AppendOnlyGuard", "Audited", "Check", "ConstraintCode", "ConstraintCodes",
-    "CreationAudited", "Deactivatable", "Entity", "HookBase", "IntKey", "IntegrityReads", "Items",
-    "JoinedUnitOfWork", "NAMING", "PartOf", "PartVersionHook", "PartitionedKey", "PlaceholderDef",
-    "ProvenanceHook", "SAFE_LITERALS", "ScopeBuilder", "TODAY", "TextRefused", "UnitOfWork", "UnitOfWorkFactory",
-    "UuidKey", "Versioned", "admits", "bind_digest", "changed_columns", "check_zone_safe", "commit_shielded",
+    "Ack", "AggregateRoot", "AppendList", "AppendOnly", "AppendOnlyGuard", "Audited", "AuditedAggregateRoot",
+    "AuditedEntity", "BasicAggregateRoot", "CODE_PATTERN", "Check", "Composite", "ConstraintCode", "ConstraintCodes",
+    "CreationAudited", "CreationAuditedAggregateRoot", "CreationAuditedEntity", "Deactivatable", "DefinitionError",
+    "Entity", "FullAudited", "FullAuditedAggregateRoot", "FullAuditedEntity", "HasCreationTime", "HookBase",
+    "IntegrityReads", "Items", "JS_MAX", "JoinedUnitOfWork", "NAMING", "NfcString", "PartOf", "PartVersionHook",
+    "PartitionedEntity", "PlaceholderDef", "ProvenanceHook", "SAFE_LITERALS", "ScopeBuilder", "SoftDelete", "TODAY",
+    "TextRefused", "UnitOfWork", "UnitOfWorkFactory", "Versioned", "code_column", "live_unique", "make_library_base",
+    "ref_column",
+    "text_column", "admits", "bind_digest", "changed_columns", "check_zone_safe", "commit_shielded",
     "compile_criteria", "default_data_hooks", "make_base", "make_engine", "make_sessionmaker",
     "naive_timestamp_columns", "phase_of", "refuse_raw_sql", "relationship", "resolve_placeholders", "run_checks",
     "scope_statement", "unresolved", "uuid7", "is_integrity", "is_unscoped", "unscoped",

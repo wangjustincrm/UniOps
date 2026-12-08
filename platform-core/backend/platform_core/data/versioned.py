@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Integer
+from sqlalchemy import Integer, text
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 from platform_core.kernel import Conflict
 
 
 class Versioned:
-    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"),
+                                         info={"checks": (("version_positive", "{c} >= 1"),)})
 
     @declared_attr.directive
     def __mapper_args__(cls) -> dict[str, Any]:

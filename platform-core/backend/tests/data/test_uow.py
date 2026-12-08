@@ -127,7 +127,7 @@ async def test_too_many_events(engine):
     log: list = []
     factory = build(engine, log, max_events=3)
     async with factory(make_ctx()) as uow:
-        uow.session.add_all([SpikeDoc(id=i, unit_id=1, title=f"t{i}") for i in range(5)])
+        uow.session.add_all([SpikeDoc(id=i, unit_id=1, title=f"t{i}") for i in range(1, 6)])
         with pytest.raises(BusinessError) as e:
             await uow.commit()
         assert e.value.code == "uow.too_many_events" and e.value.status == 422
@@ -199,12 +199,12 @@ async def test_one_now_per_uow_and_provenance(factory, fixed_ctx):
     async with factory(fixed_ctx) as uow:
         docs = (await uow.session.scalars(select(SpikeDoc).order_by(SpikeDoc.id))).all()
         assert {d.created_at for d in docs} == {fixed_ctx.clock.now()}
-        assert (docs[0].created_by, docs[0].created_by_name, docs[0].updated_at) == ("u1", "User One", None)
+        assert (docs[0].created_by, docs[0].created_by_kind, docs[0].updated_at) == ("u1", "user", None)
         docs[0].title = "changed"
         await uow.commit()
     async with factory(make_ctx(actor_id="u2")) as uow:
         d = await uow.session.get(SpikeDoc, 1)
-        assert d.updated_by == "u1" and d.updated_at == fixed_ctx.clock.now() and d.version == 2
+        assert (d.updated_by, d.updated_by_kind) == ("u1", "user") and d.updated_at == fixed_ctx.clock.now() and d.version == 2
 
 
 async def test_after_rollback_hook_runs(engine):

@@ -10,7 +10,7 @@ from sqlalchemy import DateTime, select
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm.exc import StaleDataError
 
-from platform_core.data import NAMING, IntKey, make_base, uuid7
+from platform_core.data import NAMING, Entity, make_base, uuid7
 from platform_core.kernel import BusinessError, Conflict, PlatformError
 
 from ..conftest import make_ctx
@@ -18,21 +18,21 @@ from ..models import NaturalThing, SpikeDoc, SpikeEntry, SpikeLine, UuidThing
 
 
 def test_make_base_naming_and_timestamptz():
-    Base = make_base()
+    Base = make_base("t_schema")
 
-    class T(IntKey, Base):
+    class T(Entity[int], Base):
         __tablename__ = "t_x"
         at: Mapped[datetime]
 
     assert all(Base.metadata.naming_convention[k] == v for k, v in NAMING.items())
     assert isinstance(T.__table__.c.at.type, DateTime) and T.__table__.c.at.type.timezone
     assert T.__table__.primary_key.name == "pk_t_x"
-    assert make_base().metadata is not Base.metadata  # one per application; tests make their own
+    assert make_base("t_schema").metadata is not Base.metadata  # one per application; tests make their own
 
 
 def test_no_base_declares_a_key():
-    from platform_core.data import Audited, Deactivatable, Entity, Versioned
-    for mixin in (Entity, Audited, Versioned, Deactivatable):
+    from platform_core.data import Audited, Deactivatable, Entity, HasCreationTime, Versioned
+    for mixin in (Entity, HasCreationTime, Audited, Versioned, Deactivatable):
         assert not hasattr(mixin, "id")
 
 
@@ -81,7 +81,7 @@ async def test_deactivatable(factory):
         await uow.flush()
         assert doc.active
         doc.deactivate(uow)
-        assert (doc.active, doc.deactivated_by, doc.deactivated_at) == (False, "u1", uow.now)
+        assert (doc.active, doc.deactivated_by, doc.deactivated_by_kind, doc.deactivated_at) == (False, "u1", "user", uow.now)
         with pytest.raises(Conflict) as e:
             doc.deactivate(uow)
         assert e.value.code == "record.not_active"
