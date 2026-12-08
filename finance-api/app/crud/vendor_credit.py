@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.number_counter import FinanceNumberCounter
 from app.models.mirrors import User
 from app.models.vendor_credit import (
     AVAILABLE, EXHAUSTED, PENDING_REVIEW, SOURCE_UPLOAD, VOID, VendorCredit,
@@ -98,7 +99,7 @@ async def create(db: AsyncSession, *, payload: VendorCreditCreate,
     # containers run UTC, so date.today() would stamp tomorrow's date on
     # anything created after ~19:00/20:00 in Toronto. uploaded_at stays UTC.
     number = await next_number(
-        db, VendorCredit.credit_number, f"VC-{plant_today():%Y%m%d}-", 4)
+        db, VendorCredit.credit_number, f"VC-{plant_today():%Y%m%d}-", 4, counter=FinanceNumberCounter)
 
     vc = VendorCredit(
         credit_number=number,

@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now, plant_today
 from app.crud import agreement_schedule
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.models.agreement import PurchaseAgreement
 from app.schemas.agreement import (
     AgreementCreate,
@@ -25,7 +26,7 @@ EDITABLE_STATUSES = ("draft", "returned")
 
 async def _next_number(db: AsyncSession) -> str:
     ym = plant_now().strftime("%Y%m")
-    return await next_number(db, PurchaseAgreement.number, f"AGR-{ym}-", width=4)
+    return await next_number(db, PurchaseAgreement.number, f"AGR-{ym}-", width=4, counter=DocumentCounter)
 
 
 async def get_by_id(db: AsyncSession, agreement_id: uuid.UUID) -> PurchaseAgreement | None:

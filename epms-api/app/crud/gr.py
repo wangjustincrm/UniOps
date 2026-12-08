@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now
 from app.core.ontology import scope_gr
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.pr_owner import get_pr_owner_id
 from app.crud.signatories import gr_signatories, resolve_user_names
 from app.models.config import CompanyConfig
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 async def _next_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
     prefix = f"GR-{today}-"
-    return await next_number(db, GoodsReceipt.number, prefix, width=4)
+    return await next_number(db, GoodsReceipt.number, prefix, width=4, counter=DocumentCounter)
 
 
 async def _actor_name(db: AsyncSession, actor_id: uuid.UUID) -> str:

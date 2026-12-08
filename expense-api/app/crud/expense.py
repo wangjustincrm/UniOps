@@ -9,7 +9,8 @@ from sqlalchemy.orm import selectinload
 # NOTE: BudgetAccount mirror removed — expense-api no longer writes directly to
 # budget_accounts. Actual spend is now reported to budget-api via /book-expense.
 from app.core.plant_time import plant_today
-from app.crud._numbering import next_number_never_reused
+from uniops_numbering import next_number
+from app.models.number_counter import ExpenseNumberCounter
 from app.models.expense import (
     ExpenseApprovalEvent, ExpenseAttachment, ExpenseClaim,
     ExpenseLineItem, ExpenseTraveler, ExpenseTripItem,
@@ -26,7 +27,8 @@ async def _next_number(db: AsyncSession, claim_type: str) -> str:
     # The plant's date, not UTC (an evening claim in Toronto is still today).
     # Never reused, not even after the newest claim of the day is deleted (ISS-0328).
     today = plant_today().strftime("%Y%m%d")
-    return await next_number_never_reused(db, ExpenseClaim.claim_number, f"{claim_type}-{today}-", width=4)
+    return await next_number(db, ExpenseClaim.claim_number, f"{claim_type}-{today}-", width=4,
+                             counter=ExpenseNumberCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────

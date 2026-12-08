@@ -14,6 +14,9 @@ RUN pip install --no-cache-dir /packages/authz
 COPY packages/assistant-query /packages/assistant-query
 RUN pip install --no-cache-dir /packages/assistant-query
 
+COPY packages/numbering /packages/numbering
+RUN pip install --no-cache-dir /packages/numbering
+
 COPY finance-api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

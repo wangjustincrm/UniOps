@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now
 from app.core.ontology import scope_pr
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.current_step import status_step_sort_keys
 from app.crud.pr_owner import owner_id_of
 from app.models.approval import ApprovalEvent
@@ -31,7 +32,7 @@ from app.services.task_titles import fit_title
 async def _next_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
     prefix = f"PR-{today}-"
-    return await next_number(db, PurchaseRequest.number, prefix, width=4)
+    return await next_number(db, PurchaseRequest.number, prefix, width=4, counter=DocumentCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────

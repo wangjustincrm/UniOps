@@ -311,9 +311,10 @@ async def _next_ref(db: AsyncSession) -> str:
     """INV-YYYY-NNNN: the year it was entered, then the next number never used
     in that year — a deleted invoice's number is not handed out again (see
     app.models.document_counter). Shared with the Freight upload."""
-    from app.crud._numbering import next_number_never_reused
+    from uniops_numbering import next_number
+    from app.models.document_counter import DocumentCounter
     year = plant_now().strftime("%Y")
-    return await next_number_never_reused(db, Invoice.internal_ref, f"INV-{year}-", width=4)
+    return await next_number(db, Invoice.internal_ref, f"INV-{year}-", width=4, counter=DocumentCounter)
 
 
 # ── Reads ──────────────────────────────────────────────────────────────────────

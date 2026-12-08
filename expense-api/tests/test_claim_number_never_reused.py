@@ -75,3 +75,9 @@ async def test_tra_numbers_are_not_reused_either():
     await _hard_delete(first_id)
     second, _ = await _new_claim("TRA")
     assert _seq(second) == _seq(first) + 1
+
+
+def test_no_local_copy_of_the_allocator_is_left():
+    """One shared allocator (packages/numbering); the per-service copy is gone."""
+    import importlib.util
+    assert importlib.util.find_spec("app.crud._numbering") is None

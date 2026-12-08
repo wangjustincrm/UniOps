@@ -15,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import fmt_date, plant_now
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud import invoice_dedup
 from app.models.config import CompanyConfig
 from app.models.cost_center import CostCenter
@@ -1058,7 +1059,7 @@ async def delete_invoice(db: AsyncSession, inv: Invoice) -> None:
 
 async def _next_pa_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
-    return await next_number(db, PaymentApplication.pa_number, f"PA-{today}-", width=4)
+    return await next_number(db, PaymentApplication.pa_number, f"PA-{today}-", width=4, counter=DocumentCounter)
 
 
 async def create_pa(db: AsyncSession, payload, user_id: uuid.UUID) -> PaymentApplication:

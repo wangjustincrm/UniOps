@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
 from app.crud import payment_execute
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.number_counter import FinanceNumberCounter
 from app.crud.payment_execute import PaymentPermissionError
 from app.models.mirrors import ExpenseClaim, ExpenseInvoice, Invoice
 from app.models.pa import PaymentApplication
@@ -24,7 +25,7 @@ async def _next_batch_number(db: AsyncSession) -> str:
     # number whenever the day's sequence has a gap, and two concurrent runs
     # would read the same count.
     today = plant_today().strftime("%Y%m%d")
-    return await next_number(db, PaymentBatch.batch_number, f"BP-{today}-", width=4)
+    return await next_number(db, PaymentBatch.batch_number, f"BP-{today}-", width=4, counter=FinanceNumberCounter)
 
 
 async def vendor_inv_no_map(db: AsyncSession,

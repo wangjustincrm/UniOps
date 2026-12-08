@@ -82,6 +82,7 @@ services:
       - ./epms-api:/app
       - ./packages/authz:/packages/authz
       - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
     environment:
       ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       ASSISTANT_API_URL: ${ASSISTANT_API_URL:-}
@@ -282,6 +283,7 @@ services:
       - ./finance-api:/app
       - ./packages/authz:/packages/authz
       - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
       # QBO credentials (gitignored, outside the repo). Mounted read-WRITE so the
       # containerized finance-api can read them AND persist the rotated refresh
       # token back (QBO rotates it every ~24-26h). QBO_CONN_ENV below points the
@@ -366,6 +368,7 @@ services:
     volumes:
       - ./expense-api:/app
       - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
     environment:
       ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
