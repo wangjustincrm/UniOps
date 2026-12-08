@@ -66,6 +66,8 @@ export function UserCombobox(props: {
   const pick = (u: ApiUserBrief) => { onChange(u.id); setOpen(false); setQuery('') }
   const keys = usePickerKeys(results, pick, {
     open: open && !selected && !isFetching,
+    // Nothing typed yet: Enter picks nobody (it used to take the first person).
+    arrowsFirst: !query.trim(),
     onClose: () => setOpen(false),
   })
 

@@ -162,10 +162,22 @@ export default function PrEditPage() {
   // it (ISS-0336). Nothing is picked while a search is still loading.
   const vendorKeys = usePickerKeys(vendors, (v) => {
     setSelectedVendor(v); setVendorOpen(false); setVendorQuery('')
-  }, { open: vendorOpen && !selectedVendor && !vendorsFetching, onClose: () => setVendorOpen(false) })
+  }, {
+    open: vendorOpen && !selectedVendor && !vendorsFetching,
+    // Nothing typed yet: Enter closes the list and picks nothing, so an empty
+    // field never silently takes the first vendor of the whole list.
+    arrowsFirst: !vendorQuery.trim(),
+    onClose: () => setVendorOpen(false),
+  })
   const ownerKeys = usePickerKeys(owners, (u) => {
     setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('')
-  }, { open: ownerOpen && !ownersFetching, onClose: () => { setOwnerOpen(false); setOwnerQuery('') } })
+  }, {
+    open: ownerOpen && !ownersFetching,
+    // Nothing typed yet: Enter keeps the current owner instead of replacing it
+    // with the first person in the directory.
+    arrowsFirst: !ownerQuery.trim(),
+    onClose: () => { setOwnerOpen(false); setOwnerQuery('') },
+  })
 
   // ── initialize from PR ─────────────────────────────────────────────────────
   useEffect(() => {
