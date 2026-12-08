@@ -12,4 +12,4 @@ if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.pins.sha256" 2>/dev/null)" !=
   "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r "$REQ"
   echo "$WANT" > "$VENV/.pins.sha256"
 fi
-exec "$VENV/bin/python" -m uvicorn devstack.app:app --host 0.0.0.0 --port 8000 --no-access-log
+exec "$VENV/bin/python" -m uvicorn --factory devstack.app:create_dev_app --host 0.0.0.0 --port 8000 --no-access-log

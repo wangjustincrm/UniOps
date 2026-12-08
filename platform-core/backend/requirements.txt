@@ -13,3 +13,5 @@ pytest==8.3.4
 pytest-asyncio==0.24.0
 hypothesis==6.122.3
 httpx==0.29.0
+PyJWT==2.15.1
+cryptography==51.0.1

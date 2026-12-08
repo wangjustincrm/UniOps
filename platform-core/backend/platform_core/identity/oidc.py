@@ -1,0 +1,172 @@
+"""OidcClient (CORE §4.8 *Sign-in routes*): authorization code flow with PKCE (S256), ``state`` and ``nonce``.
+
+Discovery is read once and must name exactly the configured issuer. The ID token is verified here: signature
+against the issuer's JWKS (refetched once for an unknown ``kid``), ``iss``, ``aud`` (and ``azp`` when several
+audiences), ``nonce`` (constant time), ``exp``/``iat`` against the platform clock with a small leeway.
+Every refusal is ``OidcError`` with a short ``reason``; the reason goes to the ``login_failed`` SecurityEvent,
+never to the browser. ``ca_file`` trusts a private CA (the HTTPS dev stack); the default is the system store.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+
+from platform_core.kernel import PlatformError
+
+ALGORITHMS = ("RS256", "ES256", "PS256")
+
+
+class OidcError(PlatformError):
+    """Sign-in refused; never sent as a body (G47)."""
+
+    status = 401
+
+    def __init__(self, reason: str):
+        super().__init__("auth.login_failed", {"reason": reason})
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class OidcSettings:
+    issuer: str
+    client_id: str
+    client_secret: str = field(repr=False)
+    redirect_uri: str
+    scopes: tuple[str, ...] = ("openid", "email", "profile")
+    ca_file: str | None = None
+    leeway: timedelta = timedelta(seconds=60)
+    timeout: float = 10.0
+
+
+@dataclass(frozen=True)
+class Claims:
+    issuer: str
+    subject: str
+    email: str | None
+    name: str | None
+
+
+@dataclass(frozen=True)
+class Pkce:
+    verifier: str
+    challenge: str
+
+    @classmethod
+    def new(cls) -> "Pkce":
+        verifier = secrets.token_urlsafe(48)  # 64 chars, inside RFC 7636's 43..128
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        return cls(verifier, challenge)
+
+
+class OidcClient:
+    def __init__(self, settings: OidcSettings, *, transport: httpx.AsyncBaseTransport | None = None):
+        self.settings = settings
+        self._transport = transport
+        self._metadata: dict[str, Any] | None = None
+        self._jwks: jwt.PyJWKSet | None = None
+
+    def _http(self) -> httpx.AsyncClient:
+        verify: Any = self.settings.ca_file or True
+        return httpx.AsyncClient(transport=self._transport, verify=verify, timeout=self.settings.timeout,
+                                 follow_redirects=False)
+
+    async def _get_json(self, url: str) -> dict[str, Any]:
+        try:
+            async with self._http() as client:
+                res = await client.get(url)
+        except httpx.HTTPError:
+            raise OidcError("idp_unreachable") from None
+        if res.status_code != 200:
+            raise OidcError("idp_unreachable")
+        return res.json()
+
+    async def metadata(self) -> dict[str, Any]:
+        if self._metadata is None:
+            doc = await self._get_json(self.settings.issuer.rstrip("/") + "/.well-known/openid-configuration")
+            if doc.get("issuer") != self.settings.issuer:
+                raise OidcError("issuer_mismatch")
+            self._metadata = doc
+        return self._metadata
+
+    async def authorization_url(self, *, state: str, nonce: str, pkce: Pkce) -> str:
+        meta = await self.metadata()
+        query = urlencode({"response_type": "code", "client_id": self.settings.client_id,
+                           "redirect_uri": self.settings.redirect_uri, "scope": " ".join(self.settings.scopes),
+                           "state": state, "nonce": nonce, "code_challenge": pkce.challenge,
+                           "code_challenge_method": "S256"})
+        return f"{meta['authorization_endpoint']}?{query}"
+
+    async def exchange(self, code: str, verifier: str) -> str:
+        """The ID token of the code exchange (client_secret_basic)."""
+        meta = await self.metadata()
+        form = {"grant_type": "authorization_code", "code": code, "redirect_uri": self.settings.redirect_uri,
+                "code_verifier": verifier}
+        try:
+            async with self._http() as client:
+                res = await client.post(meta["token_endpoint"], data=form,
+                                        auth=(self.settings.client_id, self.settings.client_secret))
+        except httpx.HTTPError:
+            raise OidcError("idp_unreachable") from None
+        if res.status_code != 200:
+            raise OidcError("code_rejected")
+        token = res.json().get("id_token")
+        if not isinstance(token, str):
+            raise OidcError("no_id_token")
+        return token
+
+    async def _key(self, kid: str | None, *, refresh: bool) -> Any:
+        if self._jwks is None or refresh:
+            meta = await self.metadata()
+            try:
+                self._jwks = jwt.PyJWKSet.from_dict(await self._get_json(meta["jwks_uri"]))
+            except jwt.PyJWTError:
+                raise OidcError("jwks_invalid") from None
+        for key in self._jwks.keys:
+            if kid is None or key.key_id == kid:
+                return key
+        return None
+
+    async def verify(self, id_token: str, *, nonce: str, now: datetime) -> Claims:
+        try:
+            header = jwt.get_unverified_header(id_token)
+        except jwt.PyJWTError:
+            raise OidcError("token_malformed") from None
+        if header.get("alg") not in ALGORITHMS:
+            raise OidcError("token_algorithm")
+        key = await self._key(header.get("kid"), refresh=False) or await self._key(header.get("kid"), refresh=True)
+        if key is None:
+            raise OidcError("token_key_unknown")
+        s = self.settings
+        try:
+            claims = jwt.decode(id_token, key=key, algorithms=list(ALGORITHMS), audience=s.client_id,
+                                issuer=s.issuer, options={"require": ["iss", "sub", "aud", "exp", "iat"],
+                                                          "verify_exp": False, "verify_iat": False,
+                                                          "verify_nbf": False})
+        except jwt.PyJWTError:
+            raise OidcError("token_invalid") from None
+        stamp, leeway = now.timestamp(), s.leeway.total_seconds()
+        if not isinstance(claims["exp"], (int, float)) or claims["exp"] + leeway <= stamp:
+            raise OidcError("token_expired")
+        if not isinstance(claims["iat"], (int, float)) or claims["iat"] - leeway > stamp:
+            raise OidcError("token_not_yet_valid")
+        aud = claims["aud"]
+        if isinstance(aud, list) and len(aud) > 1 and claims.get("azp") != s.client_id:
+            raise OidcError("token_azp")
+        got = claims.get("nonce")
+        if not isinstance(got, str) or not hmac.compare_digest(got.encode(), nonce.encode()):
+            raise OidcError("nonce_mismatch")
+        subject = claims["sub"]
+        if not isinstance(subject, str) or not subject or len(subject) > 255:
+            raise OidcError("subject_invalid")
+        email = claims.get("email") if claims.get("email_verified", False) is True else None
+        return Claims(issuer=s.issuer, subject=subject, email=email, name=claims.get("name"))
