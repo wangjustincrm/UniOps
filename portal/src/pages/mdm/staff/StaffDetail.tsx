@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Pencil } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@uniops/shell'
-import { Checkbox, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
 } from './shared'
@@ -127,26 +127,26 @@ export default function StaffDetail() {
 
   return (
     <StaffShell permission="employee.view">
-      <Link to="/mdm/staff" className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
-        <ArrowLeft className="h-4 w-4" />Staff
-      </Link>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-fg">{e.display_name}</h1>
-        <span className="font-mono text-sm text-fg-muted">{e.employee_number}</span>
-        <StatusPill status={e.status} />
-        <div className="ml-auto flex gap-2">
+      <DetailHeader
+        className="mb-4"
+        back={<Link to="/mdm/staff"><DetailBackButton>Back to Staff</DetailBackButton></Link>}
+        title={e.display_name}
+        status={<>
+          <span className="font-mono text-sm text-fg-muted">{e.employee_number}</span>
+          <StatusPill status={e.status} />
+        </>}
+        actions={<>
           {admin && !e.user && e.status !== 'left' && (
-            <Button size="md" onClick={() => navigate(`/mdm/users?from_employee=${e.id}`)}>Create user</Button>
+            <DocAction action="create" onClick={() => navigate(`/mdm/users?from_employee=${e.id}`)}>Create user</DocAction>
           )}
-          {editable && e.status !== 'left' && <Button variant="secondary" size="md" onClick={() => setLeaving(true)}>Mark as Left</Button>}
+          {editable && e.status !== 'left' && <DocAction action="deactivate" onClick={() => setLeaving(true)}>Mark as Left</DocAction>}
           {editable && e.status === 'left' && (
-            <Button variant="secondary" size="md" disabled={busy} onClick={() => run(() => mdmApi.post(`/staff/${e.id}/reinstate`))}>Reinstate</Button>
+            <DocAction action="activate" disabled={busy} onClick={() => run(() => mdmApi.post(`/staff/${e.id}/reinstate`))}>Reinstate</DocAction>
           )}
-          {admin && <Button variant="secondary" size="md" onClick={() => setCorrecting(true)}>Correct number</Button>}
-        </div>
-      </div>
-
-      {error && <p className="mb-3 text-sm text-danger-fg">{error}</p>}
+          {admin && <DocAction action="edit" onClick={() => setCorrecting(true)}>Correct number</DocAction>}
+        </>}
+        error={error}
+      />
 
       {leaving && (
         <Card inset className="mb-4 flex flex-wrap items-center gap-3 p-3">

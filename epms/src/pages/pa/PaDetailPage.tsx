@@ -6,9 +6,9 @@ import { NotFoundState } from '@/components/shared/NotFoundState'
 import { useQuery } from '@tanstack/react-query'
 import { financeApi } from '@/lib/api'
 import {
-  ArrowLeft, CheckCircle2, Clock, AlertTriangle, ChevronDown,
-  CreditCard, FileText, ExternalLink, Landmark, X,
-  RotateCcw, XCircle, Pencil, MessageSquare, SkipForward,
+  CheckCircle2, Clock, AlertTriangle, ChevronDown,
+  CreditCard, ExternalLink, X,
+  RotateCcw, XCircle, MessageSquare, SkipForward,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -41,7 +41,7 @@ import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
 import { DEPOSIT_SETTLED_STEP, depositRefundSteps } from '@/lib/depositSteps'
 
-import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<PaStatus, { label: string; variant: BadgeTone }> = {
@@ -737,42 +737,43 @@ export default function PaDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6 p-6', canApprove && 'pb-16')}>
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div className="flex items-center gap-3">
-          <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => navigate('/pa')}>
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{pa.pa_number}</h1>
-              <PaStatusBadge status={pa.status} />
-              {pa.pa_type === 'prepayment' && (
-                <Badge variant="blue">Prepayment</Badge>
-              )}
-            </div>
-            <p className="text-sm text-fg-muted mt-0.5">
-              {pa.title}
-              <span className="ml-2 text-fg-muted">·</span>
-              {(() => {
-                const n = isFreight || isDirect ? pa.invoice_ids.length : linkedInvoices.length
-                return <span className="ml-2 text-fg-muted">{n} invoice{n !== 1 ? 's' : ''}</span>
-              })()}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
+      <DetailHeader
+        back={<DetailBackButton onClick={() => navigate('/pa')}>Back to PA List</DetailBackButton>}
+        title={pa.pa_number}
+        status={
+          <>
+            <PaStatusBadge status={pa.status} />
+            {pa.pa_type === 'prepayment' && (
+              <Badge variant="blue">Prepayment</Badge>
+            )}
+          </>
+        }
+        subtitle={
+          <p className="text-fg-muted">
+            {pa.title}
+            <span className="ml-2 text-fg-muted">·</span>
+            {(() => {
+              const n = isFreight || isDirect ? pa.invoice_ids.length : linkedInvoices.length
+              return <span className="ml-2 text-fg-muted">{n} invoice{n !== 1 ? 's' : ''}</span>
+            })()}
+          </p>
+        }
+        // Refused header actions (Submit / Recall / Withdraw), under the header
+        // rather than inside the button bar (ISS-0166 retest).
+        error={paHeaderAction.isError
+          ? (paHeaderAction.error instanceof Error ? paHeaderAction.error.message : 'The action was refused')
+          : (createSubmitError && pa.status === 'draft' ? createSubmitError : null)}
+        actions={
+        <>
           {(['draft', 'returned'] as PaStatus[]).includes(pa.status) && (
-            <Button variant="secondary" onClick={() => navigate(`/pa/${pa.id}/edit`)} className="gap-2">
-              <Pencil className="h-4 w-4" />
+            <DocAction action="edit" onClick={() => navigate(`/pa/${pa.id}/edit`)}>
               Edit
-            </Button>
+            </DocAction>
           )}
           {canSubmitFreight && (
-            <Button onClick={handleSubmitFreight} disabled={paHeaderAction.isPending} className="gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+            <DocAction action="submit" onClick={handleSubmitFreight} disabled={paHeaderAction.isPending}>
               {paHeaderAction.isPending ? 'Submitting…' : 'Submit for Approval'}
-            </Button>
+            </DocAction>
           )}
           {submitLeftToCreator && (
             <p className="self-center text-xs text-fg-muted">
@@ -780,77 +781,59 @@ export default function PaDetailPage() {
             </p>
           )}
           {canRecall && (
-            <Button
-              variant="secondary"
-              className="gap-2"
+            <DocAction
+              action="recall"
               disabled={paHeaderAction.isPending}
               onClick={() => setConfirmHeader('recall')}
             >
-              <RotateCcw className="h-4 w-4" />
               Recall
-            </Button>
+            </DocAction>
           )}
           {canWithdraw && (
-            <Button
-              variant="secondary"
-              className="border-danger-line text-danger-fg hover:bg-danger-soft"
+            <DocAction
+              action="withdraw"
               disabled={paHeaderAction.isPending}
               onClick={() => setConfirmHeader('cancel')}
             >
               Withdraw
-            </Button>
+            </DocAction>
           )}
           {/* Approval actions moved to fixed bottom bar */}
           {pa.status === 'approved' && canProcess && (
-            <Button
+            <DocAction
+              action="complete"
+              variant="primary"
               onClick={() => { paAction.reset(); setProcessOpen(true) }}
               disabled={paAction.isPending}
-              className="gap-2"
             >
-              <Landmark className="h-4 w-4" />
               {paAction.isPending ? 'Processing…' : 'Mark as Processed'}
-            </Button>
+            </DocAction>
           )}
           {canRecordRefund && (
-            <Button onClick={() => setRecordingRefund(true)} variant="secondary" className="gap-2">
-              <FileText className="h-4 w-4" />
+            <DocAction action="pay" onClick={() => setRecordingRefund(true)}>
               Record Refund
-            </Button>
+            </DocAction>
           )}
           {recordingRefund && (
             <RecordRefundDialog deposit={pa} onClose={() => setRecordingRefund(false)} />
           )}
           {!depositPa && pa.status === 'processed' && pa.pa_type === 'prepayment' && pa.settlement_status === 'pending' && canSettle && (
-            <Button onClick={() => navigate(`/pa/new?settleFrom=${pa.id}`)} variant="secondary" className="gap-2">
-              <FileText className="h-4 w-4" />
+            <DocAction action="settle" onClick={() => navigate(`/pa/new?settleFrom=${pa.id}`)}>
               Settle Prepayment
-            </Button>
+            </DocAction>
           )}
           {!depositRefund && pa.pa_type === 'settlement' && pa.status === 'submitted' && Number(pa.payment_amount) === 0 && canProcess && (
-            <Button
+            <DocAction
+              action="confirm"
               onClick={() => confirmSettlement.mutate()}
               disabled={confirmSettlement.isPending}
-              className="gap-2"
             >
-              <CheckCircle2 className="h-4 w-4" />
               {confirmSettlement.isPending ? 'Confirming…' : 'Confirm Settlement'}
-            </Button>
+            </DocAction>
           )}
-        </div>
-      </div>
-
-      {/* Refused header actions (Submit / Recall / Withdraw). Its own row: a long
-          reason inside the button bar squeezed the header (ISS-0166 retest). */}
-      {paHeaderAction.isError && (
-        <p role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {paHeaderAction.error instanceof Error ? paHeaderAction.error.message : 'The action was refused'}
-        </p>
-      )}
-      {createSubmitError && pa.status === 'draft' && !paHeaderAction.isError && (
-        <p role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {createSubmitError}
-        </p>
-      )}
+        </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Main content */}

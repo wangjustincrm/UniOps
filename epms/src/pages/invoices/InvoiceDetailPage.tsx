@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { useBack, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
-import { ArrowLeft, FileText, ExternalLink, CheckCircle2, AlertTriangle, GitMerge, TrendingUp, Trash2, Pencil, X, Plus, Save, Upload, UserPlus, Unlink, Info, Check } from 'lucide-react'
+import { FileText, ExternalLink, CheckCircle2, AlertTriangle, TrendingUp, X, Plus, Save, Upload, Unlink, Info, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
@@ -30,7 +30,7 @@ import { CourierInvoiceView } from './CourierInvoiceView'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
-import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<InvoiceStatus, { label: string; variant: BadgeTone }> = {
@@ -222,7 +222,7 @@ export default function InvoiceDetailPage() {
   const [activeTab, setActiveTab] = useState<'details' | 'match' | 'history'>('details')
   // Every recorded step (ISS-0170), fetched when the History tab is opened.
   const { data: historyRows, error: historyError } = useInvoiceHistory(id ?? '', activeTab === 'history')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const deleteDlg = useConfirmDialog()
   const [editing, setEditing] = useState(false)
   const [showAssignDialog, setShowAssignDialog] = useState(false)
   const [showMatchPanel, setShowMatchPanel] = useState(false)
@@ -484,15 +484,12 @@ export default function InvoiceDetailPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      {deleteDlg.dialog}
       {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div className="flex items-start gap-4">
-          <Link to="/invoices" className="mt-1 text-fg-muted hover:text-fg-secondary transition-colors">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-semibold text-fg font-mono">{inv.internal_ref}</h1>
+      <DetailHeader
+        back={<Link to="/invoices"><DetailBackButton>Back to Invoices</DetailBackButton></Link>}
+        title={inv.internal_ref}
+        status={<>
               <InvoiceStatusBadge status={inv.status} />
               {sla && (
                 <Badge variant={sla.status === 'overdue' ? 'danger' : sla.status === 'warning' ? 'warning' : 'success'}>
@@ -503,83 +500,53 @@ export default function InvoiceDetailPage() {
                   {sla.status === 'overdue' ? `Match overdue · unmatched ${sla.days}d` : sla.status === 'warning' ? 'Match due soon' : 'Match on time'}
                 </Badge>
               )}
-            </div>
-            <p className="mt-1 text-sm text-fg-muted">
-              {inv.vendor_name} · Vendor ref: {inv.vendor_invoice_number}{inv.uploaded_at ? ` · Uploaded ${formatDate(inv.uploaded_at)}` : ''}
-            </p>
-          </div>
-        </div>
-
-        {/* Header actions */}
-        <div className="flex items-center gap-2 flex-wrap">
+        </>}
+        subtitle={<>{inv.vendor_name} · Vendor ref: {inv.vendor_invoice_number}{inv.uploaded_at ? ` · Uploaded ${formatDate(inv.uploaded_at)}` : ''}</>}
+        actions={<>
           {!!inv && (inv.status === 'unmatched' || inv.status === 'exception') && !editing &&
             (isAp || inv.uploaded_by === user?.id || (inv.match_assignee_id != null && inv.match_assignee_id === user?.id)) && (
-            <Button size="sm" className="gap-1.5" onClick={() => setShowMatchPanel((v) => !v)}>
-              <GitMerge className="h-3.5 w-3.5" />
+            <DocAction action="match" variant="primary" onClick={() => setShowMatchPanel((v) => !v)}>
               Match Invoice
-            </Button>
+            </DocAction>
           )}
           {isAp && !!inv && (inv.status === 'unmatched' || inv.status === 'exception') && !editing && (
-            <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => setShowAssignDialog(true)}>
-              <UserPlus className="h-3.5 w-3.5" />
+            <DocAction action="assign" onClick={() => setShowAssignDialog(true)}>
               {inv.match_assignee_name ? `Reassign (${inv.match_assignee_name})` : 'Assign'}
-            </Button>
+            </DocAction>
           )}
           {isDirectRoute && inv.status === 'matched' && !directPa && canCreatePa && !editing && (
-            <Button size="sm" className="gap-1.5" onClick={createDirectPa}>
-              <FileText className="h-3.5 w-3.5" />
+            <DocAction action="create" onClick={createDirectPa}>
               Create Direct PA
-            </Button>
+            </DocAction>
           )}
           {canEdit && !editing && (
-            <Button variant="secondary" size="sm" className="gap-1.5" onClick={startEdit}>
-              <Pencil className="h-3.5 w-3.5" />
+            <DocAction action="edit" onClick={startEdit}>
               Edit
-            </Button>
+            </DocAction>
           )}
           {canDelete && !editing && (
-            <>
-              {deleteInvoice.isError && (
-                <span className="text-xs text-danger-fg">
-                  {deleteInvoice.error instanceof Error ? deleteInvoice.error.message : 'Delete failed'}
-                </span>
-              )}
-              {confirmDelete ? (
-                <>
-                  <span className="text-xs text-danger-fg font-medium">Delete this invoice?</span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={deleteInvoice.isPending}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="bg-danger-solid hover:bg-danger-700 text-white gap-1.5"
-                    onClick={handleDelete}
-                    disabled={deleteInvoice.isPending}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {deleteInvoice.isPending ? 'Deleting…' : 'Confirm Delete'}
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="gap-1.5 text-danger-fg border-danger-line hover:bg-danger-soft"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </Button>
-              )}
-            </>
+            // Asked in the in-page dialog like every other delete (ISS-0340;
+            // was an inline "Delete this invoice?" + Cancel / Confirm Delete).
+            // A refusal shows under the header.
+            <DocAction
+              action="delete"
+              loading={deleteInvoice.isPending}
+              onClick={() => deleteDlg.ask({
+                title: 'Delete invoice',
+                subtitle: inv.internal_ref,
+                message: 'Delete this invoice?',
+                confirmLabel: 'Delete',
+                onConfirm: () => { void handleDelete() },
+              })}
+            >
+              Delete
+            </DocAction>
           )}
-        </div>
-      </div>
+        </>}
+        error={canDelete && !editing && deleteInvoice.isError
+          ? (deleteInvoice.error instanceof Error ? deleteInvoice.error.message : 'Delete failed')
+          : undefined}
+      />
 
       {/* Inline match panel — Task Inbox / email links land on this page */}
       {showMatchPanel && !!inv && (inv.status === 'unmatched' || inv.status === 'exception') && (

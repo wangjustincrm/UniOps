@@ -19,7 +19,7 @@ import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 import { DayTimeline } from '@/components/DayTimeline'
 import { WeekStrip } from '@/components/WeekStrip'
 import { AuthImage } from '@/components/AuthImage'
-import { Button, Badge, Card } from '@uniops/shell'
+import { Badge, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 
 // ── Equipment icon map ────────────────────────────────────────────────────────
 
@@ -118,54 +118,48 @@ export default function RoomDetailPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="max-w-4xl space-y-6">
-          {/* Back nav */}
-          <BackLink to="/rooms"
-            className="flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Rooms
-          </BackLink>
-
-          {/* Room header card */}
-          <Card className="p-6">
-            <div className="flex items-start justify-between gap-4 flex-wrap">
-              <div className="min-w-0">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <h1 className="text-2xl font-semibold text-fg">{room.name}</h1>
-                  <Badge variant="outline" className="font-mono">
-                    {room.code}
-                  </Badge>
-                </div>
-                {locationParts.length > 0 && (
-                  <p className="mt-1 text-sm text-fg-muted">{locationParts.join(' · ')}</p>
-                )}
-              </div>
-              {/* Status badge */}
+          {/* Room header */}
+          <DetailHeader
+            back={<BackLink to="/rooms"><DetailBackButton>Back to Rooms</DetailBackButton></BackLink>}
+            title={room.name}
+            status={<>
+              <Badge variant="outline" className="font-mono">
+                {room.code}
+              </Badge>
               <Badge variant={ROOM_STATUS_TONE[room.status_now]}>
                 {ROOM_STATUS_LABEL[room.status_now]}
               </Badge>
-            </div>
-
-            {/* Capacity + next meeting */}
-            <div className="mt-4 flex flex-wrap gap-4">
-              <div className="flex items-center gap-1.5 text-sm text-fg-secondary">
-                <Users className="h-4 w-4 text-fg-muted" />
-                Capacity: {room.capacity}
+            </>}
+            subtitle={<>
+              {locationParts.length > 0 && (
+                <p className="text-sm text-fg-muted">{locationParts.join(' · ')}</p>
+              )}
+              {/* Capacity + next meeting */}
+              <div className="mt-2 flex flex-wrap gap-4">
+                <div className="flex items-center gap-1.5 text-sm text-fg-secondary">
+                  <Users className="h-4 w-4 text-fg-muted" />
+                  Capacity: {room.capacity}
+                </div>
+                {nextTime && (
+                  <div className="flex items-center gap-1.5 text-sm text-fg-muted">
+                    <Clock className="h-4 w-4 text-fg-muted" />
+                    Next meeting: {nextTime}
+                  </div>
+                )}
+                {room.open_time_start && room.open_time_end && (
+                  <div className="flex items-center gap-1.5 text-sm text-fg-muted">
+                    <Clock className="h-4 w-4 text-fg-muted" />
+                    Open: {room.open_time_start.slice(0, 5)}–{room.open_time_end.slice(0, 5)}
+                  </div>
+                )}
               </div>
-              {nextTime && (
-                <div className="flex items-center gap-1.5 text-sm text-fg-muted">
-                  <Clock className="h-4 w-4 text-fg-muted" />
-                  Next meeting: {nextTime}
-                </div>
-              )}
-              {room.open_time_start && room.open_time_end && (
-                <div className="flex items-center gap-1.5 text-sm text-fg-muted">
-                  <Clock className="h-4 w-4 text-fg-muted" />
-                  Open: {room.open_time_start.slice(0, 5)}–{room.open_time_end.slice(0, 5)}
-                </div>
-              )}
-            </div>
-
+            </>}
+            actions={
+              <DocAction action="book" onClick={handleBook} disabled={!isBookable}>
+                {isBookable ? 'Book this room' : 'Room unavailable for booking'}
+              </DocAction>
+            }
+          >
             {/* Equipment */}
             {room.equipment.length > 0 && (
               <div className="mt-4 flex flex-wrap gap-2">
@@ -207,18 +201,7 @@ export default function RoomDetailPage() {
                 ))}
               </div>
             )}
-
-            {/* Book button */}
-            <div className="mt-6">
-              <Button
-                size="lg"
-                onClick={handleBook}
-                disabled={!isBookable}
-              >
-                {isBookable ? 'Book this room' : 'Room unavailable for booking'}
-              </Button>
-            </div>
-          </Card>
+          </DetailHeader>
 
           {/* Timeline card */}
           <Card className="p-6 space-y-4">

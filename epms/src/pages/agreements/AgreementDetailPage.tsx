@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Pencil, CreditCard, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, type BadgeTone, Card } from '@uniops/shell'
+import { CheckCircle2, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
+import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, type BadgeTone, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -496,44 +496,47 @@ export default function AgreementDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {/* Page header */}
-      <Card inset className="px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/agreements">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Agreements
-            </Button>
+            <DetailBackButton>Back to Agreements</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{agreement.number}</h1>
-              <StatusBadge status={agreement.status as DocumentStatus} />
-              <Badge variant="neutral">{TYPE_LABELS[agreement.agreement_type]}</Badge>
-              {legacySettlementCount > 0 && (
-                <span title="Invoices settled against this agreement with no receipt evidence — recorded deliberately, with a stated reason, when no receipt exists to reconcile against.">
-                  <Badge variant="warning">{legacySettlementCount} settled without receipt</Badge>
-                </span>
-              )}
-            </div>
-            <p className="mt-1 text-fg-secondary">{agreement.title} — {agreement.vendor_name}</p>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+        }
+        title={agreement.number}
+        status={
+          <>
+            <StatusBadge status={agreement.status as DocumentStatus} />
+            <Badge variant="neutral">{TYPE_LABELS[agreement.agreement_type]}</Badge>
+            {legacySettlementCount > 0 && (
+              <span title="Invoices settled against this agreement with no receipt evidence — recorded deliberately, with a stated reason, when no receipt exists to reconcile against.">
+                <Badge variant="warning">{legacySettlementCount} settled without receipt</Badge>
+              </span>
+            )}
+          </>
+        }
+        subtitle={<p>{agreement.title} — {agreement.vendor_name}</p>}
+        // Refusals of the header actions (Submit / Cancel / Recall), one per line.
+        error={[
+          agreementRecall.isError
+            ? (agreementRecall.error instanceof Error ? agreementRecall.error.message : 'Could not recall the agreement')
+            : null,
+          agreementAction.isError
+            ? (agreementAction.error instanceof Error ? agreementAction.error.message : 'The agreement action failed')
+            : (createSubmitError && agreement.status === 'draft' ? createSubmitError : null),
+        ].filter(Boolean).join('\n') || null}
+        actions={
+          <>
             {canEdit && (
               <Link to={`/agreements/${agreement.id}/edit`}>
-                <Button variant="secondary" size="sm">
-                  <Pencil className="h-3.5 w-3.5" />
+                <DocAction action="edit">
                   Edit
-                </Button>
+                </DocAction>
               </Link>
             )}
             {canSubmit && (
               <>
-                <Button
-                  variant="secondary"
-                  size="sm"
+                <DocAction
+                  action="submit"
                   onClick={() => { agreementAction.reset(); agreementAction.mutate({ action: 'submit' }) }}
                   disabled={agreementAction.isPending || missingOwner || missingDepositAttachment}
                   title={missingOwner ? 'Set an Owner on this agreement before submitting it'
@@ -541,7 +544,7 @@ export default function AgreementDetailPage() {
                     : undefined}
                 >
                   Submit for Approval
-                </Button>
+                </DocAction>
                 {missingOwner && (
                   <span className="text-xs text-danger-fg">
                     Set an Owner (Edit) before submitting — the owner confirms each period.
@@ -560,46 +563,36 @@ export default function AgreementDetailPage() {
               </span>
             )}
             {canRecall && (
-              <Button
-                variant="secondary"
-                size="sm"
+              <DocAction
+                action="recall"
                 onClick={() => confirmDlg.ask({
                   title: 'Recall Agreement',
                   subtitle: agreement.number,
                   message: `Recall ${agreement.number}? It will be moved back to Draft; the next submit starts from the first approval step.`,
                   confirmLabel: 'Recall',
                   tone: 'primary',
-                  // Closes at once; a refusal shows beside the Recall button.
+                  // Closes at once; a refusal shows under the header.
                   onConfirm: () => agreementRecall.mutate({ action: 'recall' }),
                 })}
                 disabled={agreementRecall.isPending}
               >
-                <RotateCcw className="h-3.5 w-3.5" />
                 Recall
-              </Button>
-            )}
-            {agreementRecall.isError && (
-              <span className="text-xs text-danger-fg">
-                {agreementRecall.error instanceof Error ? agreementRecall.error.message : 'Could not recall the agreement'}
-              </span>
+              </DocAction>
             )}
             {canCancel && (
-              <Button
-                variant="secondary"
-                size="sm"
+              <DocAction
+                action="cancel"
                 onClick={() => { agreementAction.reset(); agreementAction.mutate({ action: 'cancel' }) }}
                 disabled={agreementAction.isPending}
               >
-                <XCircle className="h-3.5 w-3.5" />
                 Cancel
-              </Button>
+              </DocAction>
             )}
             {canCreatePa && (
               <Link to={`/pa/new?agreement_id=${agreement.id}`}>
-                <Button size="sm">
-                  <CreditCard className="h-3.5 w-3.5" />
+                <DocAction action="create" variant="primary">
                   Create PA
-                </Button>
+                </DocAction>
               </Link>
             )}
             {/* Shown disabled rather than hidden when something is matched but
@@ -607,23 +600,14 @@ export default function AgreementDetailPage() {
                 is missing. */}
             {!isDeposit && !canCreatePa && canCreatePaPerm && blockedReason && (
               <span title={blockedReason}>
-                <Button size="sm" disabled>
-                  <CreditCard className="h-3.5 w-3.5" />
+                <DocAction action="create" variant="primary" disabled>
                   Create PA
-                </Button>
+                </DocAction>
               </span>
             )}
-          </div>
-        </div>
-      </Card>
-
-      {(agreementAction.isError || (createSubmitError && agreement.status === 'draft')) && (
-        <p role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {agreementAction.isError
-            ? (agreementAction.error instanceof Error ? agreementAction.error.message : 'The agreement action failed')
-            : createSubmitError}
-        </p>
-      )}
+          </>
+        }
+      />
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

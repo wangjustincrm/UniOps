@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
 import {
-  ArrowLeft, CheckCircle2, Clock, Truck, Paperclip,
+  CheckCircle2, Clock, Truck, Paperclip,
   AlertTriangle, Package, ExternalLink, X, RotateCcw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,7 +20,7 @@ import { canCancelGr } from '@/lib/documentActions'
 import { linesNotedAtCollection, serviceHasIssues } from '@/lib/grNotes'
 import { useConfirmDialog } from '@uniops/shell'
 
-import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // Statuses the backend accepts for POST /gr/{id}/attachments/regenerate-pdf
 // (anything from the acknowledge step onward, excluding cancelled).
 const GR_PDF_REGENERATABLE_STATUSES: GrStatus[] = ['collection_pending', 'collected', 'confirmed', 'discrepancy']
@@ -256,44 +256,30 @@ export default function GrDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div className="flex items-start gap-4">
-          <Link to="/gr" className="mt-1 text-fg-muted hover:text-fg-secondary transition-colors">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-semibold text-fg font-mono">{gr.number}</h1>
-              <GrStatusBadge status={gr.status} />
-            </div>
-            <p className="mt-1 text-sm text-fg-muted">
-              {gr.title} · {gr.vendor_name} · Received {formatDate(gr.received_at)}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+      <DetailHeader
+        back={<Link to="/gr"><DetailBackButton>Back to GR List</DetailBackButton></Link>}
+        title={gr.number}
+        status={<GrStatusBadge status={gr.status} />}
+        subtitle={<>{gr.title} · {gr.vendor_name} · Received {formatDate(gr.received_at)}</>}
+        actions={<>
           {canAcknowledge && (
-            <Button onClick={() => setShowAckModal(true)} className="gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+            <DocAction action="confirm" onClick={() => setShowAckModal(true)}>
               Acknowledge Receipt
-            </Button>
+            </DocAction>
           )}
           {canConfirmService && (
-            <Button onClick={() => navigate(`/gr/${gr.id}/service-confirm`)} className="gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+            <DocAction action="confirm" onClick={() => navigate(`/gr/${gr.id}/service-confirm`)}>
               Confirm Service Completion
-            </Button>
+            </DocAction>
           )}
           {canCollect && (
-            <Button onClick={() => navigate(`/gr/${gr.id}/collect`)} variant="secondary" className="gap-2 border-warning-400 text-warning-fg hover:bg-warning-soft">
-              <Truck className="h-4 w-4" />
+            <DocAction action="collect" onClick={() => navigate(`/gr/${gr.id}/collect`)}>
               Confirm Collection
-            </Button>
+            </DocAction>
           )}
           {canCancel && (
-            <Button
-              variant="secondary"
-              className="gap-2 border-danger-line text-danger-fg hover:bg-danger-soft"
+            <DocAction
+              action="cancel"
               disabled={grCancel.isPending}
               onClick={() => confirmDlg.ask({
                 title: 'Cancel GR',
@@ -305,14 +291,12 @@ export default function GrDetailPage() {
                 onConfirm: () => grCancel.mutate({ action: 'cancel' }),
               })}
             >
-              <X className="h-4 w-4" />
               Cancel GR
-            </Button>
+            </DocAction>
           )}
           {canFlagDiscrepancy && (
-            <Button
-              variant="secondary"
-              className="gap-2 border-danger-line text-danger-fg hover:bg-danger-soft"
+            <DocAction
+              action="flag"
               disabled={grCancel.isPending}
               onClick={() => confirmDlg.ask({
                 title: 'Flag Discrepancy',
@@ -325,17 +309,14 @@ export default function GrDetailPage() {
                 onConfirm: () => grCancel.mutate({ action: 'discrepancy' }),
               })}
             >
-              <AlertTriangle className="h-4 w-4" />
               Flag Discrepancy
-            </Button>
+            </DocAction>
           )}
-          {grCancel.isError && (
-            <span className="text-xs text-danger-fg">
-              {grCancel.error instanceof Error ? grCancel.error.message : 'Could not cancel the GR'}
-            </span>
-          )}
-        </div>
-      </div>
+        </>}
+        error={grCancel.isError
+          ? (grCancel.error instanceof Error ? grCancel.error.message : 'Could not cancel the GR')
+          : undefined}
+      />
 
       {/* Discrepancy warning */}
       {gr.status === 'discrepancy' && (

@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, CheckCircle2, XCircle, RotateCcw, Pencil, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, Loader2, CreditCard, SearchX, Factory,
+  CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, Loader2, SearchX, Factory,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -39,7 +39,7 @@ import { canWithdrawDocument } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
 import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
-import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
   1: 'Raw Mat./Pack.',
   2: 'Consumables',
@@ -668,32 +668,31 @@ export default function PoDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {/* Page header */}
-      <Card inset className="px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/po">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to PO List
-            </Button>
+            <DetailBackButton>Back to PO List</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{po.number}</h1>
-              <StatusBadge status={po.status as DocumentStatus} />
-              {po.source === 'nc' && (
-                <span title="This PO was mirrored from NC ERP — read-only origin context">
-                  <Badge variant="neutral">Synced from NC ERP</Badge>
-                </span>
-              )}
-              {po.is_prepaid && (
-                <Badge variant="warning">
-                  Prepayment
-                </Badge>
-              )}
-            </div>
-            <p className="mt-1 text-fg-secondary">{po.title} — {po.vendor_name}</p>
+        }
+        title={po.number}
+        status={
+          <>
+            <StatusBadge status={po.status as DocumentStatus} />
+            {po.source === 'nc' && (
+              <span title="This PO was mirrored from NC ERP — read-only origin context">
+                <Badge variant="neutral">Synced from NC ERP</Badge>
+              </span>
+            )}
+            {po.is_prepaid && (
+              <Badge variant="warning">
+                Prepayment
+              </Badge>
+            )}
+          </>
+        }
+        subtitle={
+          <>
+            <p>{po.title} — {po.vendor_name}</p>
             {po.pr_number && (
               <Link
                 to={`/pr/${po.pr_id}`}
@@ -703,74 +702,63 @@ export default function PoDetailPage() {
                 <ExternalLink className="h-3 w-3" />
               </Link>
             )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+          </>
+        }
+        error={poWithdraw.isError
+          ? (poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO')
+          : null}
+        actions={
+          <>
             {canEdit && (
-              <Button variant="secondary" size="sm" onClick={() => navigate(`/po/${po.id}/edit`)}>
-                <Pencil className="h-3.5 w-3.5" />
+              <DocAction action="edit" onClick={() => navigate(`/po/${po.id}/edit`)}>
                 Edit
-              </Button>
+              </DocAction>
             )}
             {canEditImported && (
-              <Button variant="secondary" size="sm" onClick={() => navigate(`/po/${po.id}/edit-imported`)}>
-                <Pencil className="h-3.5 w-3.5" />
+              <DocAction action="edit" onClick={() => navigate(`/po/${po.id}/edit-imported`)}>
                 Edit Details
-              </Button>
+              </DocAction>
             )}
             {canWithdraw && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="border-danger-line text-danger-fg hover:bg-danger-soft"
+              <DocAction
+                action="withdraw"
                 onClick={() => confirmDlg.ask({
                   title: 'Withdraw PO',
                   subtitle: po.number,
                   message: `Withdraw ${po.number}? This will cancel the PO.`,
                   confirmLabel: 'Withdraw',
-                  // Closes at once; a refusal shows beside the button.
+                  // Closes at once; a refusal shows under the header.
                   onConfirm: () => poWithdraw.mutate({ action: 'cancel' }),
                 })}
                 disabled={poWithdraw.isPending}
               >
                 Withdraw
-              </Button>
-            )}
-            {poWithdraw.isError && (
-              <span className="text-xs text-danger-fg">
-                {poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO'}
-              </span>
+              </DocAction>
             )}
             {canPlaceOrder && (
-              <Button size="sm"
+              <DocAction action="order" variant="primary"
                 onClick={() => setShowPlaceOrder(true)}
-               
               >
-                <ShoppingCart className="h-3.5 w-3.5" />
                 Place Order
-              </Button>
+              </DocAction>
             )}
             {canCreateGr && (
-              <Button variant="success" size="sm"
+              <DocAction action="receive" variant="primary"
                 onClick={() => navigate(`/gr/new?poId=${po.id}`)}
-               
               >
-                <Warehouse className="h-3.5 w-3.5" />
                 {po.type === 4 ? 'Confirm Service' : po.type === 6 ? 'Confirm Completion' : 'Create GR'}
-              </Button>
+              </DocAction>
             )}
             {canCreatePa && (
-              <Button variant="outline" size="sm"
+              <DocAction action="create" variant="secondary"
                 onClick={() => navigate(`/pa/new?poId=${po.id}`)}
-               
               >
-                <CreditCard className="h-3.5 w-3.5" />
                 Create PA
-              </Button>
+              </DocAction>
             )}
-          </div>
-        </div>
-      </Card>
+          </>
+        }
+      />
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

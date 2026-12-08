@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, XCircle, RotateCcw, MessageSquare, Pencil, ChevronDown, SearchX } from 'lucide-react'
+import { CheckCircle2, XCircle, RotateCcw, MessageSquare, ChevronDown, SearchX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -27,7 +27,7 @@ import { generatePrHtml } from '@/lib/pr-document'
 import { downloadPdf } from '@/lib/pdf-utils'
 import { useConfirmDialog } from '@uniops/shell'
 
-import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card } from '@uniops/shell'
+import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
   1: 'Raw Mat./Pack.',
   2: 'Consumables',
@@ -305,38 +305,34 @@ export default function PrDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {/* Page header */}
-      <Card inset className="px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/pr">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to PR List
-            </Button>
+            <DetailBackButton>Back to PR List</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{pr.number}</h1>
-              <StatusBadge status={pr.status} />
-            </div>
-            <p className="mt-1 text-fg-secondary">{pr.title} — {pr.vendor_name || '—'}</p>
-            <p className="mt-0.5 text-sm text-fg-muted">Submitted {formatDate(pr.submitted_at ?? '')}</p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
+        }
+        title={pr.number}
+        status={<StatusBadge status={pr.status} />}
+        subtitle={
+          <>
+            <p>{pr.title} — {pr.vendor_name || '—'}</p>
+            <p className="mt-0.5 text-fg-muted">Submitted {formatDate(pr.submitted_at ?? '')}</p>
+          </>
+        }
+        error={actionError}
+        actions={
+          <>
             {['draft', 'returned', 'submitted', 'in_review'].includes(pr.status) && !isCurrentApprover && isRequesterOrAdmin && (
               <>
                 {['draft', 'returned'].includes(pr.status) ? (
                   <Link to={`/pr/${pr.id}/edit`}>
-                    <Button variant="secondary" size="sm">
-                      <Pencil className="h-3.5 w-3.5" />
+                    <DocAction action="edit">
                       Edit
-                    </Button>
+                    </DocAction>
                   </Link>
                 ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
+                  <DocAction
+                    action="recall"
                     onClick={() => confirmDlg.ask({
                       title: 'Recall PR',
                       subtitle: pr.number,
@@ -354,17 +350,14 @@ export default function PrDetailPage() {
                     })}
                     disabled={prAction.isPending}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
                     Recall to Edit
-                  </Button>
+                  </DocAction>
                 )}
                 {/* The engine cancels a PR only while draft / returned / submitted
                     (valid_cancel, PRD §3.3.3); on in_review it always refused. */}
                 {['draft', 'returned', 'submitted'].includes(pr.status) && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="border-danger-line text-danger-fg hover:bg-danger-soft"
+                <DocAction
+                  action="withdraw"
                   onClick={() => confirmDlg.ask({
                     title: 'Withdraw PR',
                     subtitle: pr.number,
@@ -378,7 +371,7 @@ export default function PrDetailPage() {
                   disabled={prAction.isPending}
                 >
                   Withdraw
-                </Button>
+                </DocAction>
                 )}
               </>
             )}
@@ -386,22 +379,17 @@ export default function PrDetailPage() {
             {pr.status === 'approved' && !pr.po_id &&
               (user?.role === 'procurement_officer' || user?.role === 'procurement_manager' || user?.role === 'system_admin') && (
               <Link to={`/po/new?prId=${pr.id}`}>
-                <Button size="sm">Create PO</Button>
+                <DocAction action="create" variant="primary">Create PO</DocAction>
               </Link>
             )}
             {pr.po_id && (
               <Link to={`/po/${pr.po_id}`}>
-                <Button variant="secondary" size="sm">View PO: {pr.po_number}</Button>
+                <DocAction action="open">View PO: {pr.po_number}</DocAction>
               </Link>
             )}
-          </div>
-        </div>
-        {actionError && (
-          <div role="alert" className="mt-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            {actionError}
-          </div>
-        )}
-      </Card>
+          </>
+        }
+      />
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

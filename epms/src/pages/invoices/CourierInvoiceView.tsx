@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft, Loader2, RefreshCw, CheckCircle2, RotateCcw, Trash2, CreditCard, AlertTriangle, UserPlus,
+  Loader2, RefreshCw, CheckCircle2, RotateCcw, Trash2, CreditCard, AlertTriangle, UserPlus,
   FileText, ExternalLink, Upload, Link2,
 } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
@@ -27,7 +27,7 @@ import { useConfirmDialog } from '@uniops/shell'
 import { linkChoices, notOnThisInvoice } from './courierPending'
 import { otherPackages, trackingChangeNotice, trackingEdit } from './courierTracking'
 
-import { FileInput, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { FileInput, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, DetailHeader, DetailBackButton } from '@uniops/shell'
 /** What would free an invoice from its PA, by the PA's status. Only a draft /
  *  returned PA can be cancelled; one in approval must first be recalled or
  *  returned; an approved / processed one can no longer let go of it (PRD
@@ -174,29 +174,21 @@ export function CourierInvoiceView({ id }: { id: string }) {
     <div className="flex flex-col gap-6">
       {confirmDlg.dialog}
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <BackLink to="/invoices" className="p-2 rounded-lg hover:bg-surface-sunken text-fg-muted" aria-label="Back to Invoices">
-            <ArrowLeft className="h-5 w-5" />
-          </BackLink>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl font-semibold text-fg">{inv.vendor_name} · {inv.vendor_invoice_number}</h1>
-              <FreightInvoiceStatusBadge status={inv.status} />
-            </div>
-            <p className="text-sm text-fg-muted mt-0.5">
-              <span className="font-mono">{inv.internal_ref}</span>
-              <span className="mx-2 text-fg-faint">·</span>
-              {inv.lines.length} charge{inv.lines.length !== 1 ? 's' : ''}
-              {inv.uploaded_by_name && <><span className="mx-2 text-fg-faint">·</span>uploaded by {inv.uploaded_by_name} {formatDateTime(inv.created_at)}</>}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {actionError && (
-        <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-2.5 text-sm text-danger-fg">{actionError}</div>
-      )}
+      {/* Shared detail header (ISS-0340). The invoice's actions (Finalize,
+          Create PA, Reopen, Delete) stay in the action card below; a refusal
+          of any of them shows here, under the header, as before. */}
+      <DetailHeader
+        back={<BackLink to="/invoices"><DetailBackButton>Back to Invoices</DetailBackButton></BackLink>}
+        title={<>{inv.vendor_name} · {inv.vendor_invoice_number}</>}
+        status={<FreightInvoiceStatusBadge status={inv.status} />}
+        subtitle={<p className="text-fg-muted">
+          <span className="font-mono">{inv.internal_ref}</span>
+          <span className="mx-2 text-fg-faint">·</span>
+          {inv.lines.length} charge{inv.lines.length !== 1 ? 's' : ''}
+          {inv.uploaded_by_name && <><span className="mx-2 text-fg-faint">·</span>uploaded by {inv.uploaded_by_name} {formatDateTime(inv.created_at)}</>}
+        </p>}
+        error={actionError}
+      />
 
       <div className="grid grid-cols-1 gap-6 2xl:grid-cols-4">
         <div className="2xl:col-span-3 min-w-0 flex flex-col gap-5">

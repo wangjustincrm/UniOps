@@ -2,7 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useDocTabTitle } from '@/components/BackLink'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, useRef } from 'react'
-import { ArrowLeft, CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText, Ban } from 'lucide-react'
+import { CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText, Ban } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
 import { STATUS, ACTION, isEditable, isInApproval } from '@/lib/status'
@@ -13,7 +13,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -594,109 +594,84 @@ export default function ExpenseDetailPage() {
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl">
-      {/* Back + header */}
-      <div>
-        <Button variant="subtle" size="xs"
-          onClick={() => navigate(backHref)}
-          className="mb-4 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          {backLabel}
-        </Button>
-        {/* Wraps on a narrow (phone) screen: the buttons drop below the title
-            instead of running off the right edge (ISS-0330). Same as the EPMS
-            PR / PO detail headers. */}
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-semibold text-fg">{claim.claim_number}</h1>
-              <StatusBadge status={claim.status} />
-              {claim.is_over_budget && (
-                <Badge variant="warning" className="flex">
-                  <AlertTriangle className="h-3 w-3" />
-                  Over Budget
-                </Badge>
-              )}
-            </div>
-            <p className="mt-1 text-sm text-fg-muted">
-              {typeLabel} · {claim.employee_name} · {claim.department_name}
-            </p>
-          </div>
-
-          {/* Action buttons */}
-          <div className="flex gap-2 flex-wrap">
-            {/* Returned claims need Submit as well as Edit: Save Changes leaves the
-                claim `returned` (approval-api accepts submit from draft or
-                returned), and with only Edit here a returned claim could be
-                changed but never sent back into approval. */}
-            {isEditable(claim.status) && canSubmit && (
-              <Button size="md"
-                onClick={() => setActiveAction(ACTION.SUBMIT)}
-                disabled={missingAttachment}
-                title={missingAttachment ? 'Attach at least one receipt before submitting' : undefined}
-               
+      {/* Back + header. On a narrow (phone) screen the buttons drop below the
+          title instead of running off the right edge (ISS-0330). */}
+      <DetailHeader
+        back={<DetailBackButton onClick={() => navigate(backHref)}>Back to {backLabel}</DetailBackButton>}
+        title={claim.claim_number}
+        status={<>
+          <StatusBadge status={claim.status} />
+          {claim.is_over_budget && (
+            <Badge variant="warning" className="flex">
+              <AlertTriangle className="h-3 w-3" />
+              Over Budget
+            </Badge>
+          )}
+        </>}
+        subtitle={<>{typeLabel} · {claim.employee_name} · {claim.department_name}</>}
+        actions={<>
+          {/* Returned claims need Submit as well as Edit: Save Changes leaves the
+              claim `returned` (approval-api accepts submit from draft or
+              returned), and with only Edit here a returned claim could be
+              changed but never sent back into approval. */}
+          {isEditable(claim.status) && canSubmit && (
+            <DocAction action="submit" variant="primary"
+              onClick={() => setActiveAction(ACTION.SUBMIT)}
+              disabled={missingAttachment}
+              title={missingAttachment ? 'Attach at least one receipt before submitting' : undefined}
+            >
+              Submit
+            </DocAction>
+          )}
+          {isEditable(claim.status) && canEdit && (
+            <DocAction action="edit"
+              onClick={() => navigate(`/expenses/${claim.id}/edit`)}
+            >
+              Edit
+            </DocAction>
+          )}
+          {isInApproval(claim.status) && canApprove && (
+            <>
+              <DocAction action="return"
+                onClick={() => setActiveAction(ACTION.RETURN)}
               >
-                Submit
-              </Button>
-            )}
-            {isEditable(claim.status) && canEdit && (
-              <Button variant="secondary" size="md"
-                onClick={() => navigate(`/expenses/${claim.id}/edit`)}
-               
+                Return
+              </DocAction>
+              <DocAction action="reject"
+                onClick={() => setActiveAction(ACTION.REJECT)}
               >
-                Edit
-              </Button>
-            )}
-            {isInApproval(claim.status) && canApprove && (
-              <>
-                <Button variant="warning-outline" size="md"
-                  onClick={() => setActiveAction(ACTION.RETURN)}
-                 
-                >
-                  Return
-                </Button>
-                <Button variant="danger-outline" size="md"
-                  onClick={() => setActiveAction(ACTION.REJECT)}
-                 
-                >
-                  Reject
-                </Button>
-                <Button variant="success" size="md"
-                  onClick={() => setActiveAction(ACTION.APPROVE)}
-                 
-                >
-                  Approve
-                </Button>
-              </>
-            )}
-            {claim.status === STATUS.APPROVED && canPay && (
-              <Button variant="success" size="md"
-                onClick={() => setActiveAction(ACTION.PAY)}
-               
+                Reject
+              </DocAction>
+              <DocAction action="approve"
+                onClick={() => setActiveAction(ACTION.APPROVE)}
               >
-                Mark as Processed
-              </Button>
-            )}
-            {canCancel && (
-              <Button type="button" variant="danger-outline" size="md"
-                onClick={() => { setCancelError(''); setConfirmingCancel(true) }}
-              >
-                <Ban className="h-4 w-4" />
-                Withdraw
-              </Button>
-            )}
-            {canDelete && (
-              <Button variant="danger-outline" size="md"
-                onClick={() => { setDeleteError(''); setConfirmingDelete(true) }}
-               
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
+                Approve
+              </DocAction>
+            </>
+          )}
+          {claim.status === STATUS.APPROVED && canPay && (
+            <DocAction action="complete" variant="primary"
+              onClick={() => setActiveAction(ACTION.PAY)}
+            >
+              Mark as Processed
+            </DocAction>
+          )}
+          {canCancel && (
+            <DocAction action="withdraw"
+              onClick={() => { setCancelError(''); setConfirmingCancel(true) }}
+            >
+              Withdraw
+            </DocAction>
+          )}
+          {canDelete && (
+            <DocAction action="delete"
+              onClick={() => { setDeleteError(''); setConfirmingDelete(true) }}
+            >
+              Delete
+            </DocAction>
+          )}
+        </>}
+      />
 
       {/* Two columns, as on the EPMS document pages: the claim on the left,
           its approval chain and history on the right. */}

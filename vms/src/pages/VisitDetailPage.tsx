@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  AlertCircle, ArrowLeft, Calendar, Check, Clock, Eye, HardHat, Loader2, LogOut, Pencil, Printer, RotateCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, Undo2, Users, X,
+  AlertCircle, ArrowLeft, Calendar, Check, Clock, Eye, HardHat, Loader2, Pencil, RotateCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, Undo2, Users,
 } from 'lucide-react'
 import {
   useVisit, useVisitor, useUserBrief, useCancelVisit, useVerifyVisitorId,
@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Textarea, Badge, cardClass, useConfirmDialog } from '@uniops/shell'
+import { Button, Checkbox, Modal, Textarea, Badge, cardClass, useConfirmDialog, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function getRole(): string | null {
   try {
@@ -170,31 +170,76 @@ export default function VisitDetailPage() {
   return (
     <div className="max-w-3xl">
       {dlg.dialog}
-      <BackLink to="/" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg-secondary">
-        <ArrowLeft className="h-3 w-3" />
-        Back
-      </BackLink>
-
-      <div className="mt-2 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-fg">
-            {visitor ? `${visitor.first_name} ${visitor.last_name}` : `Visit #${visit.id.slice(0, 8)}`}
-            {visit.additional_visitors.length > 0 && (
-              <span className="ml-2 text-sm font-medium text-fg-muted">
-                + {visit.additional_visitors.length} {visit.additional_visitors.length === 1 ? 'companion' : 'companions'}
-              </span>
-            )}
-          </h1>
-          {visitor && (
-            <p className="mt-0.5 text-sm text-fg-muted">{visitor.company_name}</p>
+      <DetailHeader
+        back={<BackLink to="/"><DetailBackButton>Back to Today’s Visits</DetailBackButton></BackLink>}
+        title={<>
+          {visitor ? `${visitor.first_name} ${visitor.last_name}` : `Visit #${visit.id.slice(0, 8)}`}
+          {visit.additional_visitors.length > 0 && (
+            <span className="ml-2 text-sm font-medium text-fg-muted">
+              + {visit.additional_visitors.length} {visit.additional_visitors.length === 1 ? 'companion' : 'companions'}
+            </span>
           )}
-        </div>
-        <div className="flex items-center gap-2">
+        </>}
+        status={<>
           {isVisitOverdue(visit) && <OverdueBadge />}
           <StatusBadge status={visit.status} />
           <AccessAreaBadge area={visit.access_area} />
-        </div>
-      </div>
+        </>}
+        subtitle={visitor && visitor.company_name}
+        actions={<>
+          {!isPendingApproval && !isClosed && isFirstPrint && (
+            <DocAction action="check-in" variant="primary"
+              onClick={() => goPrint()}
+              disabled={!canPrint}
+              title={canPrint ? undefined : `Before printing: ${printBlockers.join('; ')}`}
+            >
+              Print badge &amp; check in
+            </DocAction>
+          )}
+
+          {isCheckedIn && (
+            <>
+              <DocAction action="check-out" variant="primary"
+                onClick={() => setShowCheckoutModal(true)}
+              >
+                Check out
+              </DocAction>
+              <DocAction action="print"
+                onClick={() => setShowReprintModal(true)}
+              >
+                Reprint badge
+              </DocAction>
+            </>
+          )}
+
+          {canEdit && !returnedForEdit && (
+            <DocAction action="edit"
+              onClick={() => setShowEdit(true)}
+            >
+              Edit visit
+            </DocAction>
+          )}
+
+          {isCancellable && canManage && (
+            <DocAction action="cancel"
+              onClick={onCancel}
+              disabled={cancel.isPending}
+              loading={cancel.isPending}
+            >
+              Cancel visit
+            </DocAction>
+          )}
+        </>}
+        error={cancel.error?.message}
+      >
+        {isPendingApproval && !myTaskForThisVisit && !awaitingSubmit && !returnedForEdit ? (
+          <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
+            Awaiting approval — badge cannot print yet.
+          </p>
+        ) : !canPrint && !isPendingApproval && !isClosed && isFirstPrint && printBlockers.length > 0 ? (
+          <p className="text-xs text-fg-muted">Before printing: {printBlockers.join('; ')}.</p>
+        ) : null}
+      </DetailHeader>
 
       <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card title="Schedule" icon={<Calendar className="h-4 w-4" />}>
@@ -530,74 +575,6 @@ export default function VisitDetailPage() {
           )}
         </div>
       )}
-
-      {/* Actions */}
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        {isPendingApproval && !myTaskForThisVisit && !awaitingSubmit && !returnedForEdit && (
-          <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
-            Awaiting approval — badge cannot print yet.
-          </p>
-        )}
-
-        {!isPendingApproval && !isClosed && isFirstPrint && (
-          <Button size="md"
-            onClick={() => goPrint()}
-            disabled={!canPrint}
-            title={canPrint ? undefined : `Before printing: ${printBlockers.join('; ')}`}
-           
-          >
-            <Printer className="h-4 w-4" />
-            Print badge &amp; check in
-          </Button>
-        )}
-
-        {isCheckedIn && (
-          <>
-            <Button size="md"
-              onClick={() => setShowCheckoutModal(true)}
-             
-            >
-              <LogOut className="h-4 w-4" />
-              Check out
-            </Button>
-            <Button variant="secondary" size="md"
-              onClick={() => setShowReprintModal(true)}
-             
-            >
-              <RotateCw className="h-4 w-4" />
-              Reprint badge
-            </Button>
-          </>
-        )}
-
-        {canEdit && !returnedForEdit && (
-          <Button variant="secondary" size="md"
-            onClick={() => setShowEdit(true)}
-           
-          >
-            <Pencil className="h-4 w-4" />
-            Edit visit
-          </Button>
-        )}
-
-        {isCancellable && canManage && (
-          <Button variant="danger-outline" size="md"
-            onClick={onCancel}
-            disabled={cancel.isPending}
-           
-          >
-            {cancel.isPending
-              ? <Loader2 className="h-4 w-4 animate-spin" />
-              : <X className="h-4 w-4" />}
-            Cancel visit
-          </Button>
-        )}
-      </div>
-
-      {!canPrint && !isPendingApproval && !isClosed && isFirstPrint && printBlockers.length > 0 && (
-        <p className="mt-2 text-xs text-fg-muted">Before printing: {printBlockers.join('; ')}.</p>
-      )}
-      {cancel.error && <p className="mt-2 text-xs text-danger-fg">{cancel.error.message}</p>}
 
       {showEdit && <EditVisitModal visit={visit} onClose={() => setShowEdit(false)} />}
 
