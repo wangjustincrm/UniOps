@@ -21,7 +21,7 @@ import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, 
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
-import { useConfirmDialog, useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog, useNoticeDialog } from '@uniops/shell'
 
 type ShipmentSortKey =
   | 'carrier' | 'tracking_no' | 'direction' | 'department' | 'created_by_name'

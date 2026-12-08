@@ -21,7 +21,7 @@ import { RecurringFields, EMPTY_RECURRING_FIELDS, type RecurringFieldsValue } fr
 import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { errorMessage } from '@/lib/submitFailure'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
 import { useAuthStore } from '@/stores/auth.store'
 import { canSubmitDocument } from '@/lib/documentActions'
 

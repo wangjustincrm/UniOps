@@ -8,7 +8,7 @@ import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
 import { useAuthStore } from '@/stores/auth.store'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import type { DocumentStatus } from '@/types'
 
 const STATUS_FILTER = [

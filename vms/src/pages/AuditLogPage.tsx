@@ -5,7 +5,7 @@
  * unauthorized users see a clean message instead of a stack of 403s.
  */
 import { useState } from 'react'
-import { Button, ClampText, Input, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass } from '@uniops/shell'
+import { Button, ClampText, Input, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage } from '@uniops/shell'
 import {
   Download, FileSearch, Filter, Loader2, AlertCircle, ChevronLeft, ChevronRight,
 } from 'lucide-react'
@@ -58,6 +58,8 @@ export default function AuditLogPage() {
     null, () => { setApplied(prev => ({ ...prev, page: 1 })); setPending(prev => ({ ...prev, page: 1 })) })
   const { data, isLoading, error } = useAuditLogs({ ...applied, ...sortParams(sort) })
   const { data: facets } = useAuditFacets()
+  // A failed CSV export is named under the filters (ISS-0339: was alert()).
+  const [exportError, setExportError] = useState<string | null>(null)
 
   if (role && !ALLOWED_ROLES.has(role)) {
     return (
@@ -92,6 +94,7 @@ export default function AuditLogPage() {
   }
 
   const downloadCsv = async () => {
+    setExportError(null)
     const path = buildAuditCsvPath(applied)
     const token = getToken()
     const res = await fetch(`${VMS_API_BASE}${path}`, {
@@ -99,7 +102,7 @@ export default function AuditLogPage() {
     })
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}))
-      alert(`Could not export: ${detail.detail ?? res.statusText}`)
+      setExportError(`Could not export: ${detail.detail ?? res.statusText}`)
       return
     }
     const blob = await res.blob()
@@ -209,6 +212,9 @@ export default function AuditLogPage() {
           </Button>
         </div>
       </form>
+      {exportError && (
+        <ActionMessage className="mt-3" onDismiss={() => setExportError(null)}>{exportError}</ActionMessage>
+      )}
 
       {/* Errors */}
       {error && (

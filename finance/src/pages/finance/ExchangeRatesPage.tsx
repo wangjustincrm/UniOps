@@ -5,7 +5,7 @@ import { financeApi } from '@/lib/api'
 import { cn, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 /**
  * Exchange Rates — Finance's one history of FX rates (finance-api /fx).
  *
@@ -45,6 +45,7 @@ function fmtTs(iso: string | null): string {
 
 export default function ExchangeRatesPage() {
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const [currency, setCurrency] = useState('USD')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -117,21 +118,24 @@ export default function ExchangeRatesPage() {
     } finally { setSaving(false) }
   }
 
-  const removeOverride = async (r: Rate) => {
-    if (!window.confirm(`Remove the manual ${r.from_currency} rate of ${formatDate(r.effective_date)}? The next fetch brings the Bank of Canada rate back.`)) return
-    try {
+  // A failure stays in the dialog (ISS-0339: was window.confirm()).
+  const removeOverride = (r: Rate) => dlg.ask({
+    title: 'Remove manual rate', tone: 'danger',
+    message: `Remove the manual ${r.from_currency} rate of ${formatDate(r.effective_date)}? The next fetch brings the Bank of Canada rate back.`,
+    confirmLabel: 'Remove',
+    failureFallback: 'Could not remove the rate',
+    onConfirm: async () => {
       await financeApi.delete(`/fx/rates/${r.id}`)
       refresh()
-    } catch (e) {
-      setBanner({ kind: 'err', text: (e as Error).message })
-    }
-  }
+    },
+  })
 
   const last = status?.last_run
   return (
     <PortalChromeLayout activeKey="portal:/finance/fx-rates" title="Exchange Rates"
                         subtitle="Bank of Canada daily rates — a document takes its own date's rate; a weekend or holiday takes the previous business day">
       <div className="mx-auto max-w-7xl space-y-4">
+        {dlg.dialog}
         <div className="grid gap-3 md:grid-cols-3">
           <Card inset className="p-3 text-sm">
             <div className="text-xs font-medium text-fg-muted">Last fetch</div>

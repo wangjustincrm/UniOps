@@ -18,7 +18,7 @@ import { useGrAttachments, useDeleteGrAttachment, useRegenerateGrPdf } from '@/h
 import { grAttachmentService } from '@/services/grAttachments'
 import { canCancelGr } from '@/lib/documentActions'
 import { linesNotedAtCollection, serviceHasIssues } from '@/lib/grNotes'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
 // Statuses the backend accepts for POST /gr/{id}/attachments/regenerate-pdf

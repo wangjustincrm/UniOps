@@ -622,6 +622,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
           {(createMutation.error as Error).message}
         </div>
       )}
+      {createMutation.dialog}
     </form>
   )
 }

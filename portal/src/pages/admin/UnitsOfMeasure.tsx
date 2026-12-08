@@ -4,7 +4,7 @@ import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 type Dimension = 'count' | 'mass' | 'volume' | 'length' | 'area' | 'time' | 'other'
 const DIMENSIONS: Dimension[] = ['count', 'mass', 'volume', 'length', 'area', 'time', 'other']

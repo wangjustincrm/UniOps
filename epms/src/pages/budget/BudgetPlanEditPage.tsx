@@ -27,7 +27,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { budgetService, type ApiAccountPlanRow, type PlanImportResult } from '@/services/budget'
 import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
-import { ActionMessage, useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { ActionMessage, useConfirmDialog } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
 const MONTHS = [

@@ -154,12 +154,16 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
   const isOverMaxKm = totalKm > maxKm
 
   const createMutation = useSaveClaim(editClaimId, (id) => replaceTab(`/expenses/${id}`))
+  // A missing trip or vehicle is named above the form's end, in the page
+  // (ISS-0339: was the browser's alert()).
+  const [formError, setFormError] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    setFormError(null)
     const validTrips = trips.filter((t) => t.from_location && t.to_location && t.distance_km)
-    if (validTrips.length === 0) return alert('Add at least one trip')
-    if (!vehicleDesc.trim()) return alert('Vehicle description is required')
+    if (validTrips.length === 0) return setFormError('Add at least one trip')
+    if (!vehicleDesc.trim()) return setFormError('Vehicle description is required')
 
     createMutation.mutate({
       claim_type: 'MIL',
@@ -457,11 +461,12 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
       </Card>
 
       {/* Error */}
-      {createMutation.isError && (
-        <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {(createMutation.error as Error).message}
+      {(formError || createMutation.isError) && (
+        <div role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
+          {formError ?? (createMutation.error as Error).message}
         </div>
       )}
+      {createMutation.dialog}
     </form>
   )
 }

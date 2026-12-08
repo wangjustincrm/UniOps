@@ -162,6 +162,7 @@ export default function TraCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {mutation.dialog}
     </form>
   )
 }

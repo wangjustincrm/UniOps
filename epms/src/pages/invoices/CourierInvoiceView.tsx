@@ -23,7 +23,7 @@ import {
   TH_CLS, cents, errorMessage, num,
 } from '@/pages/freight/freightUi'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import { linkChoices, notOnThisInvoice } from './courierPending'
 import { otherPackages, trackingChangeNotice, trackingEdit } from './courierTracking'
 

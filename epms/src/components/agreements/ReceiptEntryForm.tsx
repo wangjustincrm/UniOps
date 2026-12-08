@@ -15,7 +15,7 @@ import {
   type ReceiptVendorValue,
 } from '@/components/agreements/ReceiptVendorPicker'
 import { UserCombobox } from '@/components/agreements/UserCombobox'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
 
 import { FileInput, Textarea } from '@uniops/shell'
 interface ReceiptEntryFormProps {

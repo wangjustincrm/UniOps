@@ -12,7 +12,7 @@ import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
-import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 
 // "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
 function money(v: string | null | undefined, ccy?: string | null) {
@@ -87,14 +87,16 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
   const qc = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const dlg = useConfirmDialog()
 
   const { data, isLoading } = useQuery({
     queryKey: ['jv-detail', jvId],
     queryFn: () => financeApi.get<JvDetail>(`/journal-vouchers/${jvId}`),
   })
 
-  const act = async (action: string, confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return
+  // The question opens above this modal (both are stacked; it mounts later).
+  const act = async (action: string, ask?: { title: string; message: string; confirmLabel: string }) => {
+    if (ask && !(await dlg.confirm(ask))) return
     setBusy(action); setErr(null)
     try {
       await financeApi.post(`/journal-vouchers/${jvId}/${action}`, {})
@@ -245,7 +247,10 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                     {busy === 'unpost' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unpost
                   </Button>
                   <Button variant="danger-outline" size="md"
-                    onClick={() => act('reverse', 'Create a posted red-flush voucher that offsets this one, and mark it reversed?')}
+                    onClick={() => act('reverse', {
+                      title: 'Reverse voucher', confirmLabel: 'Reverse',
+                      message: 'Create a posted red-flush voucher that offsets this one, and mark it reversed?',
+                    })}
                     disabled={!!busy} >
                     {busy === 'reverse' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reverse
                   </Button>
@@ -255,6 +260,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
           )}
         </>
       )}
+      {dlg.dialog}
     </ShellModal>
   )
 }

@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Textarea, Badge, cardClass } from '@uniops/shell'
+import { Button, Checkbox, Modal, Textarea, Badge, cardClass, useConfirmDialog } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function getRole(): string | null {
   try {
@@ -58,6 +58,7 @@ export default function VisitDetailPage() {
   const { data: healthDecls }   = useHealthDeclarations(visitId)
   const { data: myTasks }       = useMyVmsTasks()
   const cancel                  = useCancelVisit(visitId)
+  const dlg                     = useConfirmDialog()
   const verifyId                = useVerifyVisitorId()
   const checkOut                = useCheckOutVisit(visitId)
   const action                  = useVisitAction(visitId ?? '')
@@ -146,10 +147,13 @@ export default function VisitDetailPage() {
     isGmpZone && visit.health_decl_status !== 'failed' && !healthPassed && 'every visitor needs a passing health declaration',
   ].filter(Boolean) as string[]
 
-  const onCancel = () => {
-    if (!confirm('Cancel this visit? Its approval tasks are closed and the Host is notified if it is not you.')) return
-    cancel.mutate(undefined, { onSuccess: () => navigate('/') })
-  }
+  // A failure shows under the buttons, as before.
+  const onCancel = () => dlg.ask({
+    title: 'Cancel visit', tone: 'danger',
+    message: 'Cancel this visit? Its approval tasks are closed and the Host is notified if it is not you.',
+    confirmLabel: 'Cancel visit', cancelLabel: 'Keep visit',
+    onConfirm: () => cancel.mutate(undefined, { onSuccess: () => navigate('/') }),
+  })
 
   const goPrint = (reason?: string) => {
     const qs = reason ? `?reason=${encodeURIComponent(reason)}` : ''
@@ -165,6 +169,7 @@ export default function VisitDetailPage() {
 
   return (
     <div className="max-w-3xl">
+      {dlg.dialog}
       <BackLink to="/" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg-secondary">
         <ArrowLeft className="h-3 w-3" />
         Back

@@ -21,7 +21,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
-import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, ConfirmDialog, Textarea, useConfirmDialog } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -285,6 +285,7 @@ export default function PaymentBatchPage() {
     },
     onError: (e: Error) => flash('err', e.message),
   })
+  const dlg = useConfirmDialog()
 
   if (!user) return <Navigate to="/login" replace />
 
@@ -325,6 +326,7 @@ export default function PaymentBatchPage() {
       subtitle="Group approved payments into a run and execute them through the unified payment flow"
     >
       <div className="mx-auto max-w-7xl">
+        {dlg.dialog}
         {banner && (
           <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
             banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
@@ -368,10 +370,15 @@ export default function PaymentBatchPage() {
             {canPay && (
               <Button size="md" onClick={() => {
                 const held = heldInDrafts()
-                if (held.length > 0 && !window.confirm(
-                  `${held.join('\n')}\n\n`
-                  + 'Add to a new batch anyway? It can be paid only once — whichever batch is executed first pays it.')) return
-                createBatch.mutate()
+                if (held.length === 0) { createBatch.mutate(); return }
+                dlg.ask({
+                  title: 'Already in a draft batch', tone: 'primary',
+                  message: `${held.join('\n')}\n\n`
+                    + 'Add to a new batch anyway? It can be paid only once — whichever batch is executed first pays it.',
+                  confirmLabel: 'Create Batch',
+                  // The result shows in the page banner, as before.
+                  onConfirm: () => createBatch.mutate(),
+                })
               }} disabled={selected.size === 0 || createBatch.isPending}
                       >
                 {createBatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
@@ -745,6 +752,11 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
     onError: (e: Error) => onError(e.message),
   })
 
+  // In-page questions (ISS-0339: were window.confirm / window.prompt).
+  const dlg = useConfirmDialog()
+  const [reverseOpen, setReverseOpen] = useState(false)
+  const [reverseReason, setReverseReason] = useState('')
+
   const banksForCcy = accounts.filter((a) => !batch || a.currency === batch.currency)
   const bankLabel = (id: string | null) => {
     const a = accounts.find((x) => x.id === id)
@@ -874,14 +886,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                 {canPay && lines.some((ln) => ln.status === 'paid') && (
                   <Button variant="danger-outline" size="md" onClick={() => {
                     if (reverse.isPending) return
-                    const reason = window.prompt(
-                      `Reverse ${batch.batch_number}?\n\nUse this only when the money was NOT actually sent. `
-                      + 'Every paid line is cancelled, its invoices go back to unpaid, the draft journal '
-                      + 'voucher is removed, and the PAs return to the due list to be paid again. '
-                      + 'If a remittance email already went out, tell the vendor.\n\nReason (required):')
-                    if (reason === null) return
-                    if (!reason.trim()) { onError('A reason is required to reverse a batch'); return }
-                    reverse.mutate(reason.trim())
+                    setReverseReason(''); setReverseOpen(true)
                   }} disabled={reverse.isPending}
                          >
                     {reverse.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />}
@@ -898,9 +903,13 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
               </span>
             ) : canPay && batch?.status === 'draft' ? (
               <>
-                <Button variant="secondary" size="md" onClick={() => {
-                  if (window.confirm(`Cancel draft ${batch.batch_number}? Nothing is paid; its payments go back to unbatched.`)) cancel.mutate()
-                }} disabled={cancel.isPending || execute.isPending}
+                <Button variant="secondary" size="md" onClick={() => dlg.ask({
+                  title: 'Cancel draft', subtitle: batch.batch_number, tone: 'danger',
+                  message: `Cancel draft ${batch.batch_number}? Nothing is paid; its payments go back to unbatched.`,
+                  confirmLabel: 'Cancel Draft', cancelLabel: 'Keep draft',
+                  // A failure shows in the page banner, as before.
+                  onConfirm: () => cancel.mutate(),
+                })} disabled={cancel.isPending || execute.isPending}
                        >
                   {cancel.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                   Cancel Draft
@@ -928,6 +937,27 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
         </>
       )}
     </ShellModal>
+    {dlg.dialog}
+    {reverseOpen && batch && (
+      <ConfirmDialog
+        stacked
+        title="Reverse batch" subtitle={batch.batch_number}
+        message={'Use this only when the money was NOT actually sent. '
+          + 'Every paid line is cancelled, its invoices go back to unpaid, the draft journal '
+          + 'voucher is removed, and the PAs return to the due list to be paid again. '
+          + 'If a remittance email already went out, tell the vendor.'}
+        confirmLabel="Reverse Batch"
+        confirmDisabled={!reverseReason.trim()}
+        onClose={() => setReverseOpen(false)}
+        // A failure shows in the page banner, as before.
+        onConfirm={() => reverse.mutate(reverseReason.trim())}
+      >
+        <label className="flex flex-col gap-1 text-xs font-medium text-fg-secondary">
+          Reason (required)
+          <Textarea rows={3} value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} />
+        </label>
+      </ConfirmDialog>
+    )}
 
     <RemittanceDialog
       open={showRemittance}

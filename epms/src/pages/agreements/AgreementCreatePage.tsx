@@ -26,7 +26,7 @@ import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
 import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { AGREEMENT_TYPE_TIPS } from '@/lib/agreements'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
 
 const TYPE_OPTIONS: { value: AgreementType; label: string; hint: string }[] = [
   // Whole-branch review (M8): a house account is not necessarily a counter

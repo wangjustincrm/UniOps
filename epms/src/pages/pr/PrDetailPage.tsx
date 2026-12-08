@@ -25,7 +25,7 @@ import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
 import { generatePrHtml } from '@/lib/pr-document'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {

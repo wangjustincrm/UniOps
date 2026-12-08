@@ -13,6 +13,10 @@ export {
   CellButton, type CellButtonProps,
 } from './table'
 export { Modal, Drawer, ConfirmDialog, Overlay, type ModalProps, type DrawerProps, type ConfirmDialogProps } from './overlay'
+export {
+  useConfirmDialog, useNoticeDialog, NoticeDialog, ActionMessage,
+  type AskOptions, type ConfirmOptions, type NoticeOptions,
+} from './dialogs'
 export { PageHeader, PageBody, Section, Toolbar, Eyebrow, type PageHeaderProps } from './page'
 export { Alert, EmptyState, Spinner, LoadingState, type AlertProps, type EmptyStateProps } from './feedback'
 export { Amount, formatAmount, DocNumber, Stat, DescriptionList, Tabs, Segmented, ChipGroup, Chip, type TabItem } from './data'

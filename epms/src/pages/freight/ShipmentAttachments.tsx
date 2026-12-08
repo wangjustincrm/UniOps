@@ -8,7 +8,7 @@ import {
 } from '@/hooks/useFreight'
 import { shipmentAttachmentService, type ShipmentAttachment } from '@/services/freight'
 import { errorMessage } from './freightUi'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 import { FileInput, Badge } from '@uniops/shell'
 export function ShippingLabelBadge() {

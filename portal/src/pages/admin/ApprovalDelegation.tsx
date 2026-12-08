@@ -8,7 +8,7 @@ import { epmsApi } from '@/lib/api'
 import { adminApi, type DelegationCreate, type DelegationOut, type DelegationUpdate } from '@/services/adminApi'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 

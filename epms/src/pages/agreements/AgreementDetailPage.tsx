@@ -32,7 +32,7 @@ import type { InvoiceStatus } from '@/services/invoices'
 import { isAgreementAdmissible } from '@/lib/agreements'
 import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
 const TYPE_LABELS: Record<AgreementType, string> = {

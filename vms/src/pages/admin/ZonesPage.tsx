@@ -11,7 +11,7 @@
  */
 import { useState } from 'react'
 import { Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import {
   useCreateZone, useDeleteZone, useUpdateZone, useUserDirectory, useZones,
   type UserBrief, type Zone,
@@ -24,9 +24,11 @@ export default function ZonesPage() {
   const [editing, setEditing] = useState<Zone | 'new' | null>(null)
   const busy = update.isPending || remove.isPending
   const actionError = update.error ?? remove.error
+  const dlg = useConfirmDialog()
 
   return (
     <div className="max-w-5xl">
+      {dlg.dialog}
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-fg">Access Zones</h2>
@@ -112,7 +114,13 @@ export default function ZonesPage() {
                       <Button variant="subtle" size="icon-xs" aria-label="Delete zone"
                         disabled={busy}
                         title="Delete (only zones no visit has used)"
-                        onClick={() => { if (confirm(`Delete zone “${z.name}”?`)) remove.mutate(z.id) }}
+                        onClick={() => dlg.ask({
+                          title: 'Delete zone', tone: 'danger',
+                          message: `Delete zone “${z.name}”?`,
+                          confirmLabel: 'Delete zone',
+                          // A failure shows above the table, as before.
+                          onConfirm: () => remove.mutate(z.id),
+                        })}
                         className="text-danger-fg hover:bg-danger-soft">
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

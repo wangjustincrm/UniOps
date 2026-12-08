@@ -32,7 +32,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass } from '@uniops/shell'
+import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -1305,6 +1305,8 @@ function UserManagement() {
 
   const resetTargetUser = resetTarget ? users.find((u) => u.id === resetTarget) : null
 
+  const importNotice = useNoticeDialog()
+
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; if (!file) return
     const reader = new FileReader()
@@ -1312,7 +1314,10 @@ function UserManagement() {
       const text = ev.target?.result as string
       const rows = parseUserCsv(text, new Set(primaryRoleCodes))
       setImportRows(rows.length > 0 ? rows : null)
-      if (rows.length === 0) alert('No data rows found. Check that the file has a header row and at least one data row.')
+      if (rows.length === 0) void importNotice.show({
+        title: 'Nothing to import',
+        message: 'No data rows found. Check that the file has a header row and at least one data row.',
+      })
     }
     reader.readAsText(file)
     e.target.value = ''
@@ -1345,6 +1350,7 @@ function UserManagement() {
 
   return (
     <>
+      {importNotice.dialog}
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="relative flex-1 min-w-52 max-w-xs">

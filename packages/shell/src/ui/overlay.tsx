@@ -199,6 +199,8 @@ export interface ConfirmDialogProps {
   confirmDisabled?: boolean
   /** App-specific error → text (e.g. FastAPI validation arrays). */
   formatError?: (e: unknown, fallback: string) => string
+  /** Asked from inside another dialog: one layer higher (see Modal). */
+  stacked?: boolean
 }
 
 function errorText(e: unknown, fallback: string): string {
@@ -214,6 +216,7 @@ function errorText(e: unknown, fallback: string): string {
 export function ConfirmDialog({
   open = true, onClose, title, subtitle, message, confirmLabel, cancelLabel = 'Cancel', tone = 'danger',
   onConfirm, failureFallback = 'Something went wrong. Please try again.', children, confirmDisabled, formatError = errorText,
+  stacked,
 }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -235,14 +238,15 @@ export function ConfirmDialog({
       open={open}
       onClose={onClose}
       busy={busy}
+      stacked={stacked}
       size="sm"
       title={title}
       description={subtitle}
       icon={<AlertTriangle className={danger ? 'text-danger-fg' : 'text-warning-fg'} />}
       footer={
         <>
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
-          <Button variant={danger ? 'danger' : 'primary'} size="sm" onClick={confirm} loading={busy} disabled={confirmDisabled} data-autofocus>
+          <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
+          <Button type="button" variant={danger ? 'danger' : 'primary'} size="sm" onClick={confirm} loading={busy} disabled={confirmDisabled} data-autofocus>
             {confirmLabel}
           </Button>
         </>

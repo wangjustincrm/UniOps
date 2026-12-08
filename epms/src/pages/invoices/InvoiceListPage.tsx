@@ -39,7 +39,7 @@ import { CourierInvoiceReview } from './CourierInvoiceReview'
 import { DirectRouteBadge, FreightRouteBadge } from '@/pages/freight/freightUi'
 import { useFreightAccess, useFreightCarriers } from '@/hooks/useFreight'
 import { InvoiceChainDrawer } from './InvoiceChainDrawer'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
 
 // Roles allowed to run the 3-way match (mirrors epms-api invoices.py _AP_ROLES,
 // which gates POST /invoices/{id}/match). Users without one of these must not be

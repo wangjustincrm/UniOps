@@ -15,7 +15,7 @@ import { UnitsOfMeasure } from './UnitsOfMeasure'
 import { NcSyncSection } from './nc-sync/NcSyncSection'
 import { WmsSyncSection } from './WmsSyncSection'
 import { TaskNotificationPolicies } from './TaskNotificationPolicies'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 

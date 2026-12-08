@@ -13,6 +13,7 @@
 // what they share: how to load the claim, and how to save it to the right verb.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNoticeDialog } from '@uniops/shell'
 import { api } from '@/lib/api'
 
 export interface EditableLineItem {
@@ -163,7 +164,11 @@ export function useSaveClaim(
   opts: { receipts?: () => PendingReceipt[] } = {},
 ) {
   const qc = useQueryClient()
-  return useMutation({
+  // Receipts that failed to attach are named in the page and the user reads
+  // them before the detail page opens (ISS-0339: was the browser's alert()).
+  // The form renders `.dialog`.
+  const notice = useNoticeDialog()
+  const mutation = useMutation({
     mutationFn: async (body: Record<string, unknown>) => {
       type Saved = { id: string; line_items?: { id: string; line_number: number }[] }
       let saved: Saved
@@ -179,14 +184,16 @@ export function useSaveClaim(
         ? await uploadReceipts(id, receipts, saved.line_items ?? []) : []
       return { ...saved, id, failedUploads }
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       qc.invalidateQueries({ queryKey: ['expense-attachments', data.id] })
       if (data.failedUploads.length) {
-        alert(
-          `The claim was saved, but ${data.failedUploads.length} receipt(s) could not be attached:\n\n`
-          + data.failedUploads.join('\n')
-          + '\n\nPlease add them in the Attachments section.',
-        )
+        await notice.show({
+          title: 'Claim saved',
+          tone: 'warning',
+          message: `The claim was saved, but ${data.failedUploads.length} receipt(s) could not be attached:\n\n`
+            + data.failedUploads.join('\n')
+            + '\n\nPlease add them in the Attachments section.',
+        })
       }
       if (editClaimId) {
         // The detail page, its permissions, and the task lists all describe a
@@ -199,4 +206,5 @@ export function useSaveClaim(
       onSaved(data.id)
     },
   })
+  return Object.assign(mutation, { dialog: notice.dialog })
 }

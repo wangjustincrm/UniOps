@@ -6,7 +6,7 @@ import { ReferencePicker } from './ReferencePicker'
 import { ReferenceListPicker, type RefListItem } from './ReferenceListPicker'
 import { LineItemsEditor, type LineRow } from './LineItemsEditor'
 import { ApprovalStatePanel } from './ApprovalStatePanel'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import { codeLabel, humanizeCode } from '@/lib/labels'
 
 import { Checkbox, Input, Select, Button, Modal as ShellModal } from '@uniops/shell'

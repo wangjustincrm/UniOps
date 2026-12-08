@@ -84,7 +84,7 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
       {!!data?.length && (
         <ul className="mt-2 divide-y divide-line-subtle">
           {data.map((att) => (
-            <AttachmentRow key={att.id} att={att} />
+            <AttachmentRow key={att.id} att={att} onError={setError} />
           ))}
         </ul>
       )}
@@ -92,7 +92,7 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
   )
 }
 
-function AttachmentRow({ att }: { att: VisitAttachment }) {
+function AttachmentRow({ att, onError }: { att: VisitAttachment; onError: (message: string) => void }) {
   return (
     <li className="flex items-center justify-between gap-3 py-2 text-sm">
       <div className="flex min-w-0 items-center gap-2">
@@ -100,7 +100,7 @@ function AttachmentRow({ att }: { att: VisitAttachment }) {
         <div className="min-w-0">
           <Button variant="link"
             type="button"
-            onClick={() => openAttachment(att).catch((e: Error) => alert(`Could not open the file: ${e.message}`))}
+            onClick={() => { onError(''); openAttachment(att).catch((e: Error) => onError(`Could not open the file: ${e.message}`)) }}
             className="truncate text-left"
           >
             {att.original_filename}

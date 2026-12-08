@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Loader2, UserCheck, Users } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
 import { formatDateTime, timeAgo } from '@/lib/utils'
@@ -33,18 +33,21 @@ export default function ActiveVisitsPage() {
   const batch = useBatchCheckOut()
   const [confirming, setConfirming] = useState(false)
 
-  const onBatchClose = () => {
-    if (!confirm(`Close all ${items.length} on-site visitors now? They will all be marked checked out.`)) {
-      return
-    }
-    setConfirming(true)
-    batch.mutate(undefined, {
-      onSettled: () => setConfirming(false),
-    })
-  }
+  const dlg = useConfirmDialog()
+  // The result (closed count or error) shows on the page, as before.
+  const onBatchClose = () => dlg.ask({
+    title: 'Batch check-out',
+    message: `Close all ${items.length} on-site visitors now? They will all be marked checked out.`,
+    confirmLabel: 'Check out all', tone: 'primary',
+    onConfirm: () => {
+      setConfirming(true)
+      batch.mutate(undefined, { onSettled: () => setConfirming(false) })
+    },
+  })
 
   return (
     <div>
+      {dlg.dialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <UserCheck className="h-6 w-6 text-primary-600" />

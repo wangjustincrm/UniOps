@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Ban } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
@@ -58,6 +58,7 @@ export default function TaxSettingsPage() {
   // mdm-api refuses everyone else. Others see the list read-only.
   const isAdmin = useAuthStore().user?.role === 'system_admin'
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const { data, isLoading } = useQuery<ApiTaxCode[]>({
     queryKey: ['portal-tax-codes'],
     // ?all=true → every code/version, not just active-on-date (admin view)
@@ -120,13 +121,17 @@ export default function TaxSettingsPage() {
     } catch (err: any) { setError(err.message) } finally { setSaving(false) }
   }
 
-  const handleDeactivate = async (r: ApiTaxCode) => {
-    if (!confirm(`Deactivate tax code "${r.code}" (effective ${formatDate(r.effective_from)})? Existing documents keep their saved rate.`)) return
-    try {
+  // A failure stays in the dialog (ISS-0339: was confirm() + alert()).
+  const handleDeactivate = (r: ApiTaxCode) => dlg.ask({
+    title: 'Deactivate tax code', tone: 'danger',
+    message: `Deactivate tax code "${r.code}" (effective ${formatDate(r.effective_from)})? Existing documents keep their saved rate.`,
+    confirmLabel: 'Deactivate',
+    failureFallback: 'Could not deactivate the tax code',
+    onConfirm: async () => {
       await mdmApi.delete(`/tax/codes/${r.id}`)
       qc.invalidateQueries({ queryKey: ['portal-tax-codes'] })
-    } catch (err: any) { alert(err.message) }
-  }
+    },
+  })
 
   return (
     <PortalChromeLayout
@@ -135,6 +140,7 @@ export default function TaxSettingsPage() {
       subtitle="Canadian sales-tax master data — feeds every tax picker across EPMS (PO/PA), OA expenses, and invoice tax lines. Rates are effective-dated: change a rate by adding a new version, not editing the old one."
     >
       <div className="mx-auto max-w-7xl">
+      {dlg.dialog}
       <div className="mb-4 flex justify-end">
         {isAdmin ? (
           <Button size="md" onClick={openCreate}

@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { useTabStore, useTabStoreApi } from './TabStoreContext'
 import { resolveIcon } from '../lib/icon'
 import { cn } from '../lib/cn'
+import { useConfirmDialog } from '../ui/dialogs'
 
 export function TabBar() {
   const tabs = useTabStore((s) => s.tabs)
@@ -48,17 +49,35 @@ export function TabBar() {
     if (path) navigate(path)
   }
 
-  const close = (e: React.MouseEvent, key: string) => {
-    e.stopPropagation()
-    const tab = api.getState().tabs.find((t) => t.key === key)
-    if (tab?.dirty && !window.confirm('This tab has unsaved changes. Close anyway?')) return
+  const closeNow = (key: string) => {
     api.getState().closeTab(key)
     // After close, sync the URL to whatever became active.
     const next = api.getState().tabs.find((t) => t.key === api.getState().activeKey)
     if (next?.path) navigate(next.path)
   }
 
+  // An unsaved tab asks first, in the page (ISS-0339: no browser confirm()).
+  const dlg = useConfirmDialog()
+  const close = (e: React.MouseEvent, key: string) => {
+    e.stopPropagation()
+    const tab = api.getState().tabs.find((t) => t.key === key)
+    if (tab?.dirty) {
+      dlg.ask({
+        title: 'Close tab',
+        subtitle: tab.title,
+        message: 'This tab has unsaved changes. Close anyway?',
+        confirmLabel: 'Close tab',
+        cancelLabel: 'Keep editing',
+        onConfirm: () => closeNow(key),
+      })
+      return
+    }
+    closeNow(key)
+  }
+
   return (
+    <>
+    {dlg.dialog}
     <div
       ref={barRef}
       className="flex h-10 shrink-0 items-stretch gap-1 overflow-x-auto overflow-y-hidden border-b border-line bg-surface px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden print:hidden"
@@ -96,5 +115,6 @@ export function TabBar() {
         )
       })}
     </div>
+    </>
   )
 }

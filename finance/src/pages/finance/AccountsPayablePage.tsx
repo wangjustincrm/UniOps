@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Upload, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
+import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -156,6 +156,7 @@ export default function AccountsPayablePage() {
   const [page, setPage] = useState(0)
 
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [pushing, setPushing] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string; lines?: string[] } | null>(null)
@@ -177,7 +178,7 @@ export default function AccountsPayablePage() {
     const msg = `Push ${picked.length} invoice${picked.length === 1 ? '' : 's'} to NC as saved payable bills?\n`
       + `You will be the bill maker in NC.`
       + (again ? `\n\n${again} already pushed: NC replaces a bill that is still saved; an approved bill is refused.` : '')
-    if (!window.confirm(msg)) return
+    if (!(await dlg.confirm({ title: 'Push to NC', message: msg, confirmLabel: 'Push to NC', tone: 'primary' }))) return
     setPushing(true); setBanner(null)
     try {
       const r = await financeApi.post<{ results: PushResult[] }>('/ap/nc-push', { ap_ids: picked.map((i) => i.id) })
@@ -274,6 +275,7 @@ export default function AccountsPayablePage() {
       subtitle="Vendor invoices (EPMS + OA), owned by Finance, and aging"
     >
       <div className="mx-auto max-w-7xl">
+        {dlg.dialog}
         <div className="mb-4 flex items-center gap-2">
           {([['invoices', 'Invoices'], ['aging', 'Aging']] as const).map(([t, label]) => (
             <Button key={t} onClick={() => setTab(t)}

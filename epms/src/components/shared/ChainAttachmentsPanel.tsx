@@ -13,7 +13,7 @@ import {
   fetchAuthedBlob, saveBlob, downloadAllAsZip, printFiles, type BundleFile,
 } from '@/lib/attachmentBundle'
 import { formatBytes } from '@/lib/utils'
-import { ActionMessage } from '@/components/ui/ConfirmDialog'
+import { ActionMessage } from '@uniops/shell'
 
 const DOC_ICON: Record<ChainDocGroup['docType'], React.ReactNode> = {
   PR: <FileText className="h-3.5 w-3.5" />,

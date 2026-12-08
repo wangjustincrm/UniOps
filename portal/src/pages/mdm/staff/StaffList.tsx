@@ -5,7 +5,7 @@ import { Download, Plus, Search, UserPlus, X } from 'lucide-react'
 import { Button, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 import { epmsApi, mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import {
   FIELD_LABEL, NC_STATE_LABEL, NcPill, PAY_TYPE_LABEL, fieldValue, SOURCE_LABEL, StaffShell, StatusPill, useStaffPerm, type Department, type StaffRow,
 } from './shared'

@@ -13,7 +13,7 @@ import {
   Layers, Plus, Pencil, Trash2, X, Check, Search,
   ChevronDown, ChevronRight, AlertCircle,
 } from 'lucide-react'
-import { Button, Checkbox, Input, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, Input, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { budgetApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -421,9 +421,11 @@ function TemplateValuesEditor({
     onSuccess: () => qc.invalidateQueries({ queryKey: ['factor-templates'] }),
     onError: (e: any) => onError(e.message),
   })
+  const dlg = useConfirmDialog()
 
   return (
     <div className="flex flex-col gap-2">
+      {dlg.dialog}
       <p className="text-2xs font-semibold text-fg-muted">
         Values ({template.values.length})
       </p>
@@ -443,7 +445,13 @@ function TemplateValuesEditor({
               {v.is_active ? 'Active' : 'Inactive'}
             </Button>
             <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
-              onClick={() => { if (confirm(`Delete value "${v.value_code}"?`)) deleteValueMut.mutate(v.id) }}
+              onClick={() => dlg.ask({
+                title: 'Delete value', tone: 'danger',
+                message: `Delete value "${v.value_code}"?`,
+                confirmLabel: 'Delete',
+                // A failure shows in the page's error line, as before.
+                onConfirm: () => deleteValueMut.mutate(v.id),
+              })}
              
             >
               <Trash2 className="h-3 w-3" />

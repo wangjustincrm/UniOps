@@ -9,7 +9,7 @@ import { useVoidReceipt, useApReviewReceipt } from '@/hooks/useAgreementReceipts
 import { agreementReceiptAttachmentService, receiptAttachmentsQueryKey } from '@/services/agreementReceiptAttachments'
 import { receiptTotal, type ApiReceipt } from '@/services/agreementReceipts'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import { errorMessage } from '@/lib/submitFailure'
 import type { ApiUserBrief } from '@/services/users'
 import type { DocumentStatus } from '@/types'

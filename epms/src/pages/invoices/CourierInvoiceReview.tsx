@@ -10,7 +10,7 @@ import {
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
 import { CHARGE_TYPE_LABEL, Modal, TH_CLS, addDaysISO, cents, errorMessage, isDateOnly, num } from '@/pages/freight/freightUi'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
 
 import { Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
