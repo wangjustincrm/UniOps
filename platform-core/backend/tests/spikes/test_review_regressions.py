@@ -276,7 +276,7 @@ async def test_r10_max_rounds_is_exact(engine, stop_after, ok):
 # ── R11 created_at is always uow.now ──────────────────────────────────────────────────────────────
 async def test_r11_created_at_cannot_be_backdated(factory):
     async with factory(make_ctx()) as uow:
-        forged = AuditLog(actor_id="u1", actor_kind="user", actor_name="U", correlation_id="c", origin="test",
+        forged = AuditLog(actor_id="u1", actor_kind="user", correlation_id="c", origin="test",
                           action="backdate.probe", result="success", created_at=datetime(2020, 1, 1, tzinfo=UTC))
         honest = SpikeDoc(id=1, unit_id=1, title="h")
         uow.session.add_all([forged, honest])
@@ -304,8 +304,8 @@ async def test_r13_truncate_is_refused_without_the_purge_flag(engine):
     from sqlalchemy.exc import DBAPIError
 
     from platform_core.auditing import months_from, partition_name
-    future = partition_name("platform_audit_log", months_from(datetime.now(UTC).date(), 3)[-1])
-    for target in ("platform_audit_log", future, "platform_security_event"):
+    future = "platform." + partition_name("audit_log", months_from(datetime.now(UTC).date(), 3)[-1])
+    for target in ("platform.audit_log", future, "platform.security_event"):
         with pytest.raises(DBAPIError) as e:
             async with engine.begin() as conn:
                 await conn.execute(text(f"TRUNCATE {target}"))

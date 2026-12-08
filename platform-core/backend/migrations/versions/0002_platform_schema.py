@@ -1,4 +1,4 @@
-"""schema `platform` and platform.app_registry
+"""platform.app_registry
 
 Revision ID: 0002_platform_schema
 Revises: 0001_platform_evidence
@@ -13,7 +13,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE SCHEMA IF NOT EXISTS platform")
     op.create_table(
         "app_registry",
         sa.Column("app_key", sa.String(31, collation="C"), nullable=False),
@@ -27,4 +26,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("app_registry", schema="platform")
-    op.execute("DROP SCHEMA platform")

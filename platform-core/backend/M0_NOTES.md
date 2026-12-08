@@ -84,3 +84,14 @@ Migrations, and the partition creation they run, use a separate owner role. The 
     `Deactivatable`, `deleted_at IS NULL` for `SoftDelete`, both when both apply. A reactivation that would make two
     live rows share a code is refused by the database (409 through `ConstraintCodes`, with `field`).
 40. **`SoftDelete.is_deleted`** is a Python property, not a `column_property` (no query use yet).
+
+## Stage 1, PR 3a (2026-12-08)
+
+41. **Evidence moved to schema `platform`** (supersedes note 37). 0001 was rewritten (synthetic data only, DELIVERY_PLAN
+    decision 2): it creates schema `platform` first, then `platform.audit_log` and `platform.security_event`, the guard
+    function `platform.evidence_guard`, the triggers and the partitions. The platform chain's version table is
+    `platform.alembic_version`; manage.py creates each chain's schema before the chain runs. Nothing is created in
+    `public`. Any disposable database made before this change must be rebuilt from empty (tmpfs stacks always are).
+42. **`audit_log` has no name columns** (`actor_name`, `on_behalf_of_name` removed; DSC §1.4, DV-8). `security_event`
+    still stores the clear `ip` and `user_agent`; the DSC §1.19 split (keyed hashes in `security_event`, clear values
+    in `security_event_network`) is open and must land before stage 4 (real data).

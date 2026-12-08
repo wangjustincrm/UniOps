@@ -14,12 +14,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from platform_core.data import AppendOnly, PartitionedEntity, make_library_base
 from platform_core.records import Record, RecordKind
 
-# The platform's own tables. The M0 evidence tables stay outside schema `platform` until PR 3a moves them
-# (synthetic data only before stage 4, so the move rewrites 0001; DELIVERY_PLAN decision 2).
-PlatformBase = make_library_base(None)
+# The one Base of every platform table (schema `platform`): evidence here, identity and access above it.
+PlatformBase = make_library_base("platform")
 
 PARTITION_BY = "RANGE (created_at)"
-EVIDENCE_TABLES = ("platform_audit_log", "platform_security_event")
+EVIDENCE_TABLES = ("audit_log", "security_event")
 SAFE_META_MAX_BYTES = 4096
 
 
@@ -29,20 +28,18 @@ def _partitioned(*args: Any) -> tuple[Any, ...]:
 
 class AuditLog(Record, AppendOnly, PartitionedEntity, PlatformBase, kind=RecordKind.LOG, read="platform.audit.read",
                retention="keep_forever"):
-    __tablename__ = "platform_audit_log"
+    __tablename__ = "audit_log"
     __table_args__ = _partitioned(
         CheckConstraint("result IN ('success', 'failed', 'denied')", name="result"),
         CheckConstraint("origin IN ('request', 'job', 'outbox', 'cli', 'test')", name="origin"),
         CheckConstraint("actor_kind IN ('user', 'service', 'system', 'anonymous')", name="actor_kind"),
         CheckConstraint(f"octet_length(safe_meta::text) <= {SAFE_META_MAX_BYTES}", name="safe_meta_size"),
-        Index("ix_platform_audit_log_action_actor", "action", "actor_id", "created_at"),
+        Index("ix_audit_log_action_actor", "action", "actor_id", "created_at"),
     )
 
     actor_id: Mapped[str | None] = mapped_column(String(64))
     actor_kind: Mapped[str] = mapped_column(String(16))
-    actor_name: Mapped[str] = mapped_column(String(200))
     on_behalf_of: Mapped[str | None] = mapped_column(String(64))
-    on_behalf_of_name: Mapped[str | None] = mapped_column(String(200))
     correlation_id: Mapped[str] = mapped_column(String(64))
     causation_id: Mapped[str | None] = mapped_column(String(64))
     origin: Mapped[str] = mapped_column(String(16))
@@ -55,12 +52,12 @@ class AuditLog(Record, AppendOnly, PartitionedEntity, PlatformBase, kind=RecordK
 
 class SecurityEvent(Record, AppendOnly, PartitionedEntity, PlatformBase, kind=RecordKind.LOG,
                     read="platform.security.read", retention="platform.security"):
-    __tablename__ = "platform_security_event"
+    __tablename__ = "security_event"
     __table_args__ = _partitioned(
         CheckConstraint("actor_kind IN ('user', 'service', 'system', 'anonymous')", name="actor_kind"),
         CheckConstraint(f"octet_length(safe_meta::text) <= {SAFE_META_MAX_BYTES}", name="safe_meta_size"),
-        Index("ix_platform_security_event_kind_ip", "kind", "ip", "created_at"),
-        Index("ix_platform_security_event_kind_prefix", "kind", text("(safe_meta ->> 'prefix')"), "created_at"),
+        Index("ix_security_event_kind_ip", "kind", "ip", "created_at"),
+        Index("ix_security_event_kind_prefix", "kind", text("(safe_meta ->> 'prefix')"), "created_at"),
     )
 
     actor_id: Mapped[str | None] = mapped_column(String(64))

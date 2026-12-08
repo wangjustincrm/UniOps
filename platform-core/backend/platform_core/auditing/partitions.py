@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from .trigger import create_truncate_trigger
+from .trigger import SCHEMA, create_truncate_trigger, qualified
 
 PARTITION_NAME = re.compile(r"^(?P<parent>.+)_y(?P<y>\d{4})m(?P<m>\d{2})$")
 
@@ -33,7 +33,7 @@ def months_from(start: date, months_ahead: int) -> list[date]:
 
 def partition_ddl(table: str, month: date) -> str:
     lo, hi = month, _add_months(month, 1)
-    return (f"CREATE TABLE IF NOT EXISTS {partition_name(table, month)} PARTITION OF {table} "
+    return (f"CREATE TABLE IF NOT EXISTS {qualified(partition_name(table, month))} PARTITION OF {qualified(table)} "
             f"FOR VALUES FROM ('{lo.isoformat()} 00:00:00+00') TO ('{hi.isoformat()} 00:00:00+00')")
 
 
@@ -55,7 +55,7 @@ def ensure_partitions(conn: Any, tables: tuple[str, ...], months_ahead: int, *, 
 
 LIST_PARTITIONS = """
 SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
-WHERE p.relname = :table ORDER BY c.relname
+JOIN pg_namespace n ON n.oid = p.relnamespace WHERE n.nspname = 'platform' AND p.relname = :table ORDER BY c.relname
 """
 
 

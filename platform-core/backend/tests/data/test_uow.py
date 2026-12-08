@@ -61,7 +61,7 @@ class AuditWriter(Recorder):
         for action in uow.unread("audit", self):
             self.log.append(("before_commit", self.rank, action))
             a = uow.ctx.actor
-            uow.session.add(AuditLog(actor_id=a.id, actor_kind=a.kind.value, actor_name=a.name,
+            uow.session.add(AuditLog(actor_id=a.id, actor_kind=a.kind.value,
                                      correlation_id=uow.ctx.correlation_id, origin=uow.ctx.origin.value,
                                      action=action, result="success", safe_meta={}))
 
@@ -90,7 +90,7 @@ async def test_commit_algorithm_runs_ranked_hooks_in_rounds(engine):
     assert await count_rows(engine, "spike_event") == 1
     async with engine.connect() as conn:
         from sqlalchemy import text
-        n = (await conn.execute(text("SELECT count(*) FROM platform_audit_log WHERE action = 'doc.create'"))).scalar()
+        n = (await conn.execute(text("SELECT count(*) FROM platform.audit_log WHERE action = 'doc.create'"))).scalar()
     assert n == 1
 
 

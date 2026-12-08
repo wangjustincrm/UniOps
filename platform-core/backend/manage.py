@@ -66,9 +66,7 @@ def head_of(chain: Chain) -> str:
 def upgrade_all(url: str, partitions_ahead: int) -> None:
     """Platform first (it owns platform.app_registry), then each module in its own schema."""
     for chain in chains():
-        if chain.version_table_schema is not None:
-            _run(lambda conn, s=chain.version_table_schema: conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{s}"')),
-                 url)
+        _run(lambda conn, s=chain.version_table_schema: conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{s}"')), url)
         command.upgrade(alembic_config(url, partitions_ahead, chain), "head")
         if chain is not PLATFORM:
             _run(lambda conn, k=chain.key: conn.execute(text(REGISTER_APP), {"key": k, "at": datetime.now(UTC)}),
@@ -116,7 +114,7 @@ def readiness(url: str) -> list[str]:
     async def go(conn):
         problems = []
         for chain in chains():
-            table = f'"{chain.version_table_schema}".alembic_version' if chain.version_table_schema else "alembic_version"
+            table = f'"{chain.version_table_schema}".alembic_version'
             version = (await conn.execute(text(f"SELECT max(version_num) FROM {table}"))).scalar()
             if version != head_of(chain):
                 problems.append(f"schema.not_at_head: {chain.key} {version} != {head_of(chain)}")

@@ -10,7 +10,6 @@ from sqlalchemy import MetaData
 
 from platform_core.auditing import PlatformBase
 
-from .models import PlatformSchemaBase
 
 APP_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 
@@ -20,8 +19,8 @@ class Chain:
     key: str                          # "platform" or the module key (= its schema)
     versions: Path                    # the chain's versions directory (env.py is shared)
     metadata: tuple[MetaData, ...]
-    schemas: frozenset[str | None]    # schemas alembic compares (None = the default schema)
-    version_table_schema: str | None  # where this chain's alembic_version lives
+    schemas: frozenset[str]           # schemas alembic compares
+    version_table_schema: str         # where this chain's alembic_version lives (created before the chain runs)
 
     @classmethod
     def for_module(cls, key: str, versions: Path, metadata: MetaData) -> "Chain":
@@ -33,5 +32,4 @@ class Chain:
 
 
 def platform_chain(versions: Path) -> Chain:
-    return Chain("platform", versions, (PlatformBase.metadata, PlatformSchemaBase.metadata),
-                 frozenset({None, "platform"}), None)
+    return Chain("platform", versions, (PlatformBase.metadata,), frozenset({"platform"}), "platform")

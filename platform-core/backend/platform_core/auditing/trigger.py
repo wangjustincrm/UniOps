@@ -7,7 +7,8 @@ the database role instead. The application role must not own the evidence tables
 
 from __future__ import annotations
 
-FUNCTION = "platform_evidence_guard"
+SCHEMA = "platform"  # every evidence object lives in schema `platform` (DSC §1.15)
+FUNCTION = f"{SCHEMA}.evidence_guard"
 
 CREATE_FUNCTION = f"""
 CREATE OR REPLACE FUNCTION {FUNCTION}() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -30,23 +31,27 @@ $$;
 DROP_FUNCTION = f"DROP FUNCTION IF EXISTS {FUNCTION}()"
 
 
+def qualified(table: str) -> str:
+    return f"{SCHEMA}.{table}"
+
+
 def trigger_name(table: str) -> str:
     return f"{table}_append_only"
 
 
 def create_trigger(table: str) -> str:
     """A row trigger on the partitioned parent; PostgreSQL clones it onto every partition."""
-    return (f"CREATE TRIGGER {trigger_name(table)} BEFORE UPDATE OR DELETE ON {table} "
+    return (f"CREATE TRIGGER {trigger_name(table)} BEFORE UPDATE OR DELETE ON {qualified(table)} "
             f"FOR EACH ROW EXECUTE FUNCTION {FUNCTION}()")
 
 
 def drop_trigger(table: str) -> str:
-    return f"DROP TRIGGER IF EXISTS {trigger_name(table)} ON {table}"
+    return f"DROP TRIGGER IF EXISTS {trigger_name(table)} ON {qualified(table)}"
 
 
 TRIGGER_EXISTS = """
-SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-WHERE c.relname = :table AND t.tgname = :name AND NOT t.tgisinternal
+SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'platform' AND c.relname = :table AND t.tgname = :name AND NOT t.tgisinternal
 """
 
 
@@ -57,5 +62,5 @@ def truncate_trigger_name(table: str) -> str:
 def create_truncate_trigger(table: str) -> str:
     """Statement-level TRUNCATE guard; created on the parent and on every partition (TRUNCATE of a partition
     does not fire the parent's statement trigger)."""
-    return (f"CREATE OR REPLACE TRIGGER {truncate_trigger_name(table)} BEFORE TRUNCATE ON {table} "
+    return (f"CREATE OR REPLACE TRIGGER {truncate_trigger_name(table)} BEFORE TRUNCATE ON {qualified(table)} "
             f"FOR EACH STATEMENT EXECUTE FUNCTION {FUNCTION}()")
