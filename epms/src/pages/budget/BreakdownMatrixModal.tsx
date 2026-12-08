@@ -796,7 +796,7 @@ function MatrixTable(props: MatrixTableProps) {
 
   return (
     <Table density="compact" className="min-w-full">
-      <THead className="sticky top-0 z-10">
+      <THead>
         {/* Top header row (only when 3 factors → col group labels) */}
         {subColFactor && (
           <Tr>

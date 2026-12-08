@@ -44,6 +44,21 @@ describe('rules-guard', () => {
     expect(rules('<form><Button onClick={() => a(b > c)} type="button">x</Button></form>')).toEqual([])
   })
 
+  it('UI-TBL-003: a table header takes its look from the Shell (08/12)', async () => {
+    const guard = await load()
+    const texts = (src: string) => (guard.frontendHits(src, 'x/Page.tsx') as Hit[])
+      .filter((h) => h.rule === 'UI-TBL-003').map((h) => h.text)
+    expect(texts('<THead><Tr className="bg-surface-subtle"><Th>A</Th></Tr></THead>'))
+      .toEqual(['header row with its own classes: bg-surface-subtle'])
+    expect(texts('<THead className="sticky top-0 z-10"><Tr><Th>A</Th></Tr></THead>'))
+      .toEqual(['<THead> repeats Shell classes: sticky top-0 z-10'])
+    expect(texts('<THead className={thCls}><Tr><Th>A</Th></Tr></THead>'))
+      .toEqual(['<THead> gets its classes from a variable'])
+    // second header row too, and a Tr outside the head is the page's business
+    expect(texts('<THead><Tr><Th>A</Th></Tr>\n<Tr className="text-xs"><Th>B</Th></Tr></THead>')).toHaveLength(1)
+    expect(texts('<THead className="z-20"><Tr><Th>A</Th></Tr></THead><TBody><Tr className="bg-danger-soft"><Td>1</Td></Tr></TBody>')).toEqual([])
+  })
+
   it('UI-HDR-001: an own <h1> on a detail page only', async () => {
     const guard = await load()
     const rules = (src: string, file: string) => (guard.frontendHits(src, file) as Hit[]).map((h) => h.rule)

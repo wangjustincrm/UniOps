@@ -53,7 +53,7 @@ export default function CfoDashboard() {
             <div className="overflow-x-auto">
               <Table fit>
                 <THead>
-                  <Tr className="text-left">
+                  <Tr>
                     <SortTh label="Group" sortKey="l1_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Budget" sortKey="annual_budget" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Committed" sortKey="committed" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />

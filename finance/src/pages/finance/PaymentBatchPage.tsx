@@ -96,7 +96,6 @@ const matchesSearch = (d: Due, term: string) =>
 // (<TableScroll maxHeight={listBoxHeight}>, ISS-0322).
 const listBoxHeight = 'max-h-[calc(100vh-15rem)]'
 const listBox = 'rounded-lg border border-line'
-const listHead = 'sticky top-0 z-10 bg-surface-subtle text-left text-xs text-fg-muted'
 
 type PageTab = 'due' | 'batches'
 
@@ -390,7 +389,7 @@ export default function PaymentBatchPage() {
 
         <TableScroll bare maxHeight={listBoxHeight} className={listBox}>
           <Table density="compact" fit>
-            <THead className={listHead}>
+            <THead>
               <Tr>
                 <Th className="w-10">
                   <Checkbox checked={allChecked}
@@ -518,7 +517,7 @@ export default function PaymentBatchPage() {
         {pageTab === 'batches' && (<>
         <TableScroll bare maxHeight={listBoxHeight} className={listBox}>
           <Table density="compact" fit>
-            <THead className={listHead}>
+            <THead>
               <Tr>
                 <SortTh label="Batch" sortKey="batch_number" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-44" />
                 <SortTh label="Date" sortKey="batch_date" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-28" />

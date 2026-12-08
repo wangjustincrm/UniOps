@@ -286,8 +286,8 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
           <div className="overflow-x-auto">
             <Table density="compact" className="min-w-[60rem]"
                    style={months.length ? { minWidth: `${60 + months.length * 11}rem` } : undefined}>
-              <THead className="sticky top-0 z-10">
-                <Tr className="border-y">
+              <THead>
+                <Tr>
                   <Th>
                     {tab === 'centre' ? 'Expense centre' : 'Department'}
                   </Th>

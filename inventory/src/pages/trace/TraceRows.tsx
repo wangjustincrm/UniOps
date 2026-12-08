@@ -3,13 +3,12 @@ import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { addDecimal, formatQty, isNegative, isZero } from '@/lib/number'
-import { thCls } from '@/pages/nc/NcUi'
 import { lineDetail } from './exportTrace'
 import {
   formatTraceTimeDisplay, rowHidden, signedQty,
   type TraceLine, type TraceResponse, type TraceRow, type TraceSummaryLine,
 } from './traceApi'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 import { TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, Badge } from '@uniops/shell'
 const numCls = 'text-right font-mono text-xs tabular-nums whitespace-nowrap'
@@ -32,7 +31,7 @@ export function SummaryTable({ t, showHidden }: { t: TraceResponse; showHidden: 
     <Card inset className="w-fit max-w-full">
       <TableScroll scroll="x" bare>
       <Table fit density="compact">
-        <THead className={thCls}>
+        <THead>
           <Tr>
             <Th>Category</Th>
             <Th className={cn('py-2 text-right', NC_HEAD)}>NC</Th>
@@ -211,7 +210,7 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
   return (
     <ScrollTable>
       <Table fit density="compact" className="min-w-full">
-        <THead className={stickyHeadCls}>
+        <THead>
           <Tr>
             <Th className={cn('py-2 text-left font-medium', NC_HEAD)}><SideHeader label="NC" closing={closing.nc} date={date} /></Th>
             <Th className="border-x border-line">

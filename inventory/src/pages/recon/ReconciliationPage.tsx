@@ -22,7 +22,7 @@ import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { RECON_COLUMN_SORTS, RECON_UNEXPLAINED_SORTS, reconApi, STATUSES, type ReconColumnSort, type ReconSort, type ReconStatus } from './reconApi'
 import { GlExtraTable, ReconRowView } from './ReconRows'
 import { exportReconciliation } from './exportRecon'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 100
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
@@ -337,7 +337,7 @@ export default function ReconciliationPage() {
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
           <Table fit density="compact" className="min-w-full">
-            <THead className={stickyHeadCls}>
+            <THead>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
                 <SortTh label="Material" sortKey="material" sort={shownSort} onSort={onColumnSort} className="py-2 text-left" />

@@ -351,7 +351,7 @@ function RunSummary({ run }: { run: ImportRunResponse }) {
       {run.rows.length > 0 && (
         <TableScroll bare maxHeight="max-h-72" className="rounded-lg border border-line">
           <Table density="compact" fit>
-            <THead className="sticky top-0">
+            <THead>
               <Tr>
                 <Th className="border-b border-line bg-surface-subtle">Credit note</Th>
                 <Th className="border-b border-line bg-surface-subtle">Vendor</Th>

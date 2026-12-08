@@ -107,7 +107,7 @@ function Detail({ a }: { a: Anomaly }) {
             <p className="text-fg-muted">Not consumed yet.</p>
           ) : (
             <Table density="compact" fit className="mt-1 max-w-2xl">
-              <THead><Tr className="text-left text-fg-muted">
+              <THead><Tr>
                 <Th className="pr-3">Production order</Th>
                 <Th className="pr-3">Made</Th>
                 <Th align="right" className="pr-3 ">Qty</Th>
@@ -246,7 +246,7 @@ export default function CostAnomaliesPage() {
               <TableScroll scroll="x" bare className="rounded-lg border border-line">
                 <Table density="compact" fit>
                   <THead>
-                    <Tr className="text-left text-xs text-fg-muted">
+                    <Tr>
                       <Th className="w-6" />
                       <SortTh label="Severity" sortKey="severity" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="Rule" sortKey="rule" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />

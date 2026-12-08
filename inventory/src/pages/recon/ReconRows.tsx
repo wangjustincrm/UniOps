@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Route } from 'lucide-react'
 import { Badge, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { absExceeds, addDecimal, formatMoney, formatQty, isNegative, isZero } from '@/lib/number'
-import { MaterialCell, Uom, thCls } from '@/pages/nc/NcUi'
+import { MaterialCell, Uom } from '@/pages/nc/NcUi'
 import { TraceLink } from '@/pages/trace/TraceLink'
 import { SIDE_LABELS, type ReconBatchGroup, type ReconCause, type ReconGlExtra, type ReconRow, type ReconStatus } from './reconApi'
 
@@ -111,7 +111,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
           <Card inset>
             <TableScroll scroll="x" bare>
             <Table fit density="compact" className="min-w-full">
-              <THead className={thCls}>
+              <THead>
                 <Tr>
                   <Th>Cause</Th>
                   <Th>Side</Th>
@@ -142,7 +142,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
             <Card inset className="w-fit">
               <TableScroll scroll="x" bare>
               <Table fit density="compact">
-                <THead className={thCls}>
+                <THead>
                   <Tr>
                     <Th>Source</Th>
                     <Th align="right">Amount</Th>
@@ -180,7 +180,7 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
           <Card inset>
             <TableScroll bare maxHeight="max-h-96">
             <Table fit density="compact" className="min-w-full">
-              <THead className={cn(thCls, 'sticky top-0')}>
+              <THead>
                 <Tr>
                   <Th>Batch</Th>
                   <Th>NC batches</Th>
@@ -330,7 +330,7 @@ export function GlExtraTable({ title, hint, rows, showAmt }: {
         <Card inset className="w-fit max-w-full">
           <TableScroll scroll="x" bare>
           <Table fit density="compact">
-            <THead className={thCls}>
+            <THead>
               <Tr>
                 <Th>Account</Th>
                 <Th>Name</Th>

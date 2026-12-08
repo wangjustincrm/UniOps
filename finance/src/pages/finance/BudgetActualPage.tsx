@@ -180,7 +180,7 @@ export default function BudgetActualPage() {
                 <TableScroll scroll="x" bare>
                   <Table density="compact" fit>
                     <THead>
-                      <Tr className="text-xs text-fg-muted">
+                      <Tr>
                         <Th>Cost Center</Th>
                         <Th>Income / Expense</Th>
                         <Th align="right">Budget</Th>
@@ -255,7 +255,7 @@ export default function BudgetActualPage() {
                 <TableScroll scroll="x" bare>
                 <Table density="compact" fit>
                   <THead>
-                    <Tr className="text-xs text-fg-muted">
+                    <Tr>
                       <SortTh label="Account" sortKey="account" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="NC Cost Center" sortKey="nc_cc" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Income / Expense" sortKey="income_expense" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />

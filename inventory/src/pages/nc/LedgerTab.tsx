@@ -9,9 +9,9 @@ import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, Tabl
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, isNegative } from '@/lib/number'
 import { ncApi, type LedgerAccountRow, type LedgerRow, type LedgerSort } from './ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, Pager, Uom, tableWrapCls, thCls } from './NcUi'
+import { EmptyRow, ErrorBox, LoadingRows, Pager, Uom, tableWrapCls } from './NcUi'
 import { usePageFor } from './usePageFor'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 50
 const LINES_PAGE_SIZE = 100
@@ -28,7 +28,7 @@ function AccountsTable({ accounts, impairment, showAmt }: {
   return (
     <div className={cn(tableWrapCls, 'sm:max-w-3xl')}>
       <Table fit density="compact" className="min-w-full">
-        <THead className={thCls}>
+        <THead>
           <Tr>
             <Th>Account</Th>
             <Th>Name</Th>
@@ -86,7 +86,7 @@ function VoucherLines({ row, date, includeUnposted }: { row: LedgerRow; date: st
       <Card inset>
         <TableScroll bare maxHeight="max-h-96">
         <Table fit density="compact" className="min-w-full">
-          <THead className={cn(thCls, 'sticky top-0')}>
+          <THead>
             <Tr>
               <Th>Year-Period</Th>
               <Th>Voucher #</Th>
@@ -192,7 +192,7 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
           <Table fit density="compact" className="min-w-full">
-            <THead className={stickyHeadCls}>
+            <THead>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
                 <SortTh label="Account" sortKey="account" sort={sort} onSort={onSort} className="py-2 text-left" />

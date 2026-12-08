@@ -65,7 +65,7 @@ export function InventorySummary({
       <TableScroll scroll="x" bare>
         <Table fit density="compact" className="min-w-full">
           <THead>
-            <Tr className="text-2xs text-fg-muted">
+            <Tr>
               {/* The unit column only earns its space when there is more than
                   one unit in scope; with a single unit it rides along with the
                   numbers instead. */}

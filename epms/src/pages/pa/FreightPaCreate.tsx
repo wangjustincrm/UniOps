@@ -187,7 +187,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
           ) : (
             <Table density="compact">
               <THead>
-                <Tr className="text-fg-muted">
+                <Tr>
                   <Th>Cost center</Th>
                   <Th align="right">Amount</Th>
                   <Th align="right">Tax</Th>

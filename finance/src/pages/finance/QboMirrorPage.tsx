@@ -237,7 +237,7 @@ function QboTabs() {
 
       <div className="overflow-auto rounded-lg border border-line max-h-[70vh]">
         <Table density="compact">
-            <THead className="sticky top-0 z-10">
+            <THead>
               <Tr>
                 {cols.map((c) => (
                   <SortTh key={c} label={c} sortKey={c} sort={sort} onSort={onSort}

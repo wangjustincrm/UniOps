@@ -13,7 +13,7 @@ import {
 } from './ncApi'
 import { EmptyRow, ErrorBox, LoadingRows, MaterialCell, Pager, Uom } from './NcUi'
 import { usePageFor } from './usePageFor'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 50
 
@@ -77,7 +77,7 @@ function BatchTable({ items, stateAvailable, sort, onSort, loading, emptyText }:
   const dash = <span className="text-fg-faint">—</span>
   return (
     <Table fit density="compact" className="min-w-full">
-      <THead className={stickyHeadCls}>
+      <THead>
         <Tr>
           <SortTh label="Warehouse" sortKey="warehouse" sort={sort} onSort={onSort} className={thL} />
           <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className={thL} />
@@ -141,7 +141,7 @@ function MaterialTable({ items, stateAvailable, sort, onSort, loading, emptyText
   const cols = stateAvailable ? 8 : 7
   return (
     <Table fit density="compact" className="min-w-full">
-      <THead className={stickyHeadCls}>
+      <THead>
         <Tr>
           <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className={thL} />
           <SortTh label="Total" sortKey="qty" sort={sort} onSort={onSort} align="right" className={thR} />

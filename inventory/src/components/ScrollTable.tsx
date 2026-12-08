@@ -13,7 +13,7 @@
 //
 // The box is also the sideways scroller, inside its own card, which is what a
 // fit table (ISS-0322) needs on a narrow window — so no TableScroll inside it.
-//       <THead className={stickyHeadCls}>…</THead>
+//       <THead>…</THead>
 //       …
 //   </ScrollTable>
 import type { HTMLAttributes } from 'react'
@@ -33,8 +33,3 @@ export function ScrollTable({ className, children, ...rest }: HTMLAttributes<HTM
   )
 }
 
-/** For the THead of a ScrollTable. The Shell THead already sticks the whole
- *  header block, is opaque and draws its bottom line (an inset shadow, since
- *  border-collapse would leave a border behind with the scrolled rows); this
- *  only sets the header text. */
-export const stickyHeadCls = 'text-xs text-fg-muted'

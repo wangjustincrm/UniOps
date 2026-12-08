@@ -76,7 +76,7 @@ function CountsTable({ status, name }: { status: NcSyncStatus; name: string }) {
     <TableScroll scroll="x" bare>
       <Table fit density="compact">
         <THead>
-          <Tr className="text-left text-xs text-fg-muted">
+          <Tr>
             <Th className="pr-4">Mirror table</Th>
             <Th align="right" className="pr-4 ">Rows</Th>
             <Th align="right" title={`Rows ${name} returned that were dropped as unusable (duplicates, missing keys)`}>
@@ -152,8 +152,8 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
       </p>
       <TableScroll bare maxHeight="max-h-96" className={cn('rounded-lg border border-line', q.isFetching && 'opacity-70')}>
         <Table fit density="compact">
-          <THead className="sticky top-0">
-            <Tr className="text-left text-xs text-fg-muted">
+          <THead>
+            <Tr>
               <SortTh label="Check" sortKey="check" sort={sort} onSort={onSort} className={issueTh} />
               <SortTh label="Measure" sortKey="measure" sort={sort} onSort={onSort} className={issueTh} />
               <SortTh label="Label" sortKey="label" sort={sort} onSort={onSort} className={issueTh} />

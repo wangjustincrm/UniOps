@@ -687,7 +687,7 @@ export function MatrixGrid({
         style={{ height, maxWidth: '100%' }}
       >
         <Table density="compact" className="min-w-full" aria-describedby={report ? `${gridId}-report` : undefined}>
-            <THead className="sticky top-0 z-20">
+            <THead className="z-20">
               <Tr>
                 <Th className="sticky left-0 z-30 bg-surface-subtle border-b border-r border-line min-w-32">
                   {rowHeaderLabel}

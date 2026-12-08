@@ -618,8 +618,8 @@ function OpeningBalanceSection() {
             </div>
             <TableScroll bare maxHeight="max-h-56">
               <Table density="compact" fit>
-                <THead className="sticky top-0">
-                  <Tr className="text-fg-muted">
+                <THead>
+                  <Tr>
                     <Th>Account</Th>
                     <Th>Month</Th>
                     <Th align="right">Amount</Th>

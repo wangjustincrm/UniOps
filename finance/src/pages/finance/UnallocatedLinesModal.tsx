@@ -88,7 +88,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
         {/* Own scroll box (both ways) filling the modal body; header and totals stay locked */}
         <div className="flex-1 overflow-auto">
           <Table density="compact" fit>
-            <THead className="sticky top-0 z-10">
+            <THead>
               <Tr>
                 <SortTh label="Voucher" sortKey="voucher" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
                 <SortTh label="Account" sortKey="account" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />

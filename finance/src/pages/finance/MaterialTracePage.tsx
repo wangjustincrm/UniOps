@@ -471,7 +471,7 @@ export default function MaterialTracePage() {
               {showLines && (
                 <TableScroll bare maxHeight="max-h-[480px]" className="rounded-lg border border-line">
                   <Table density="compact" fit>
-                    <THead className="sticky top-0"><Tr>
+                    <THead><Tr>
                       <SortTh label="Month" sortKey="month" sort={lines.sort} onSort={lines.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Date" sortKey="date" sort={lines.sort} onSort={lines.onSort} className="px-2 py-1.5 font-medium" />
                       <SortTh label="Document" sortKey="document" sort={lines.sort} onSort={lines.onSort} className="px-2 py-1.5 font-medium" />

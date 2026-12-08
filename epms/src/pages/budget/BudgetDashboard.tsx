@@ -642,7 +642,7 @@ function VoucherRow({ account, fiscalYear, costCenterId, includeUnposted, partne
         ) : (
           <Table density="compact" className="text-2xs">
             <THead>
-              <Tr className="text-fg-muted">
+              <Tr>
                 <Th>Date</Th>
                 <Th>Voucher</Th>
                 <Th>Account</Th>

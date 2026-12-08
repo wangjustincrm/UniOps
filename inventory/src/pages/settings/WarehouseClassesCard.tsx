@@ -145,7 +145,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
           <TableScroll scroll="x" bare className="rounded-lg border border-line">
             <Table fit density="compact">
               <THead>
-                <Tr className="text-left text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="On-hand qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className={th} />

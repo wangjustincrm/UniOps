@@ -151,7 +151,7 @@ function BillsTable({ bills }: { bills: Bill[] }) {
   return (
     <Table density="compact" fit>
       <THead>
-        <Tr className="text-left text-2xs text-fg-muted">
+        <Tr>
           <Th>NC bill</Th>
           <Th>Status</Th>
           <Th>Bill date</Th>
@@ -377,7 +377,7 @@ export default function ApDuplicateInvoicesPage() {
           <TableScroll scroll="x" bare className="rounded-lg border border-line">
             <Table density="compact" fit>
               <THead>
-                <Tr className="text-left text-xs text-fg-muted">
+                <Tr>
                   <Th className="w-6" />
                   <SortTh label="Action" sortKey="action" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                   <SortTh label="Invoice no" sortKey="invoice" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />

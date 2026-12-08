@@ -92,5 +92,4 @@ export function Uom({ uom }: { uom: string | null }) {
   return <span className="ml-1 font-sans text-xs text-fg-muted">{uom}</span>
 }
 
-export const thCls = 'bg-surface-subtle text-xs text-fg-muted'
 export const tableWrapCls = cn(cardClass({ inset: true }), 'overflow-x-auto')

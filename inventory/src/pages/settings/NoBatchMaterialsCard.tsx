@@ -154,7 +154,7 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
           <TableScroll scroll="x" bare className="rounded-lg border border-line">
             <Table fit density="compact">
               <THead>
-                <Tr className="text-left text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Material code" sortKey="code" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Since" sortKey="since" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Note" sortKey="note" sort={sort} onSort={onSort} className={th} />

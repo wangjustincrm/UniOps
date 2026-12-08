@@ -50,7 +50,7 @@ export default function VendorManagerDashboard() {
           <div className="overflow-x-auto">
             <Table fit>
               <THead>
-                <Tr className="text-left">
+                <Tr>
                   <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Category" sortKey="category" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />

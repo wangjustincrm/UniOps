@@ -103,7 +103,7 @@ export default function WarehouseDashboard() {
           <div className="overflow-x-auto">
             <Table fit>
               <THead>
-                <Tr className="text-left">
+                <Tr>
                   <SortTh label="GR #" sortKey="number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Type" sortKey="gr_type" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="PO #" sortKey="po_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />

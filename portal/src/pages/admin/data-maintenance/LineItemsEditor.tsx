@@ -41,7 +41,7 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
       <TableScroll scroll="x" bare>
         <Table fit density="compact">
           <THead>
-            <Tr className="text-left text-xs text-fg-muted">
+            <Tr>
               {editable.map((f) => <Th key={f.name}>{f.label}</Th>)}
               <Th>Line Total</Th>
               <Th pin="end" />

@@ -192,7 +192,7 @@ export default function StaffDetail() {
           </div>
           <TableScroll scroll="x" bare>
           <Table fit density="compact">
-            <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Now in UniOps</Th><Th>In ADP</Th></Tr></THead>
+            <THead><Tr><Th>Field</Th><Th>Now in UniOps</Th><Th>In ADP</Th></Tr></THead>
             <TBody>
               {e.adp_pending.map((d) => (
                 <Tr key={d.field}>
@@ -305,7 +305,7 @@ export default function StaffDetail() {
                 {e.differences.length > 0 && (
                   <TableScroll scroll="x" bare className="mt-3">
                   <Table fit density="compact">
-                    <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Employee</Th><Th>User</Th><Th pin="end" /></Tr></THead>
+                    <THead><Tr><Th>Field</Th><Th>Employee</Th><Th>User</Th><Th pin="end" /></Tr></THead>
                     <TBody>
                       {e.differences.map((d) => (
                         <Tr key={d.field}>

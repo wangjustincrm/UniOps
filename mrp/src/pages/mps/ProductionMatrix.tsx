@@ -495,7 +495,7 @@ export function ProductionMatrix({
             get their own extra `sticky left-*` — a cell can be sticky on
             one axis via its own rule while inheriting the other axis from
             an ancestor's sticky box. */}
-        <THead className="sticky top-0 z-20">
+        <THead className="z-20">
           <Tr>
             <Th
               rowSpan={2}

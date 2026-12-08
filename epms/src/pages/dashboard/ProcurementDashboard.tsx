@@ -54,7 +54,7 @@ export default function ProcurementDashboard() {
               <div className="overflow-x-auto">
                 <Table fit>
                   <THead>
-                    <Tr className="text-left">
+                    <Tr>
                       <SortTh label="PO #" sortKey="number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />

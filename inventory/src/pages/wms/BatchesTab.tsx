@@ -26,7 +26,7 @@ import {
   type AgingBucketKey, type BatchFilters, type BatchSortKey,
 } from './inventoryApi'
 import { InventorySummary } from './InventorySummary'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
 
@@ -278,7 +278,7 @@ export function BatchesTab({
 
       <ScrollTable>
         <Table fit density="compact" className="min-w-full">
-          <THead className={stickyHeadCls}>
+          <THead>
             <Tr>
               <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className={thL} />
               <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className={thL} />

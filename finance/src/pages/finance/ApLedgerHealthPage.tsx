@@ -437,8 +437,8 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
             </div>
             <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
               <Table density="compact" fit className="min-w-[520px]">
-                <THead className="sticky top-0">
-                  <Tr className="text-2xs text-fg-muted">
+                <THead>
+                  <Tr>
                     <Th className="w-7">
                       <Checkbox aria-label="Select all"
                              checked={selectable.length > 0 && picked.length === selectable.length}
@@ -572,8 +572,8 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
             </p>
             <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
               <Table density="compact" fit className="min-w-[440px]">
-                <THead className="sticky top-0">
-                  <Tr className="text-2xs text-fg-muted">
+                <THead>
+                  <Tr>
                     <Th>Payment</Th>
                     <Th>Document date</Th>
                     <Th align="right">Amount</Th>
@@ -665,8 +665,8 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
           )}
           <TableScroll bare maxHeight="max-h-[38vh]" className="rounded-lg border border-line">
             <Table density="compact" fit className="min-w-[640px]">
-              <THead className="sticky top-0">
-                <Tr className="text-2xs text-fg-muted">
+              <THead>
+                <Tr>
                   <Th>Voucher</Th>
                   <Th>Date</Th>
                   <Th>Source</Th>

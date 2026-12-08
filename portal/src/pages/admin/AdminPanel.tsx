@@ -1989,7 +1989,7 @@ function ApprovalWorkflows() {
             {preview.realigned.length > 0 && (
               <TableScroll maxHeight="max-h-80" bare className="rounded-lg border border-line">
                 <Table density="compact" fit>
-                  <THead className="sticky top-0">
+                  <THead>
                     <Tr>
                       <Th>Document</Th>
                       <Th>Workflow</Th>

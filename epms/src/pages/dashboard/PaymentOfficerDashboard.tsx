@@ -91,7 +91,7 @@ export default function PaymentOfficerDashboard() {
           <div className="overflow-x-auto">
             <Table fit>
               <THead>
-                <Tr className="text-left">
+                <Tr>
                   <SortTh label="PA #" sortKey="pa_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="PO #" sortKey="po_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />

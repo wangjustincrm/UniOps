@@ -21,6 +21,11 @@
  *               may not draw a button without a type itself, and a component
  *               that hands its props to a button (IconButton) needs a type
  *               where the form uses it.
+ *   UI-TBL-003  A table header takes its look from the Shell (08/12): no
+ *               className on a <Tr> inside <THead>, and a <THead> repeats none
+ *               of what the Shell THead / Th set (sticky, top-0, z-10,
+ *               background, text) and gets no class from a variable. (ISS-0337,
+ *               ISS-0343)
  *   UI-HDR-001  A detail page (…Detail.tsx / …DetailPage.tsx) draws its header
  *               with DetailHeader / DocAction from @uniops/shell, not its own
  *               <h1>. (ISS-0340)
@@ -30,9 +35,8 @@
  *               no number is put together by hand (`pr_number = f"PR-…"`).
  *               (ISS-0328, ISS-0332, ISS-0333, ISS-0334)
  *
- * The table header row rule (UI-TBL-003: no page-made background on a <THead>
- * row, ISS-0337) is the ui-guard metric 'thead-row-bg'. Its baseline is 0
- * since 08/12, so any new one fails there too.
+ * The ui-guard metric 'thead-row-bg' (baseline 0) checks part of UI-TBL-003
+ * too; this guard checks all of it.
  *
  * Limits: the checks read source text. Components are matched by name and only
  * one level down; a number built in two steps (prefix in one variable, counter
@@ -57,6 +61,9 @@ export const EXCEPTIONS = {
   'finance-api/app/services/nc_sync.py:jv_number=JV-': 'NC import keeps the voucher number NC gave',
   'finance-api/app/crud/gl.py:source_doc_number=OPEN-': 'label of the opening entry (one per date), not a counter',
   'finance-api/app/crud/gl.py:source_doc_number=CLOSE-': 'label of the year-end close (one per year), not a counter',
+  // Table headers (08/12):
+  'finance/src/pages/finance/BudgetActualBreakdown.tsx:Tr=border-b-2 bg-white/95 text-sm font-semibold text-fg backdrop-blur':
+    'the totals row, kept in the sticky header on purpose (white, bold)',
 }
 
 // One JSX opening tag: attribute text, with {…} values up to three levels deep
@@ -81,6 +88,27 @@ const HAND_NUMBER = /\b([a-z_]*(?:number|_no))["']?\s*[=:]\s*f["']([A-Z]{2,}[-_]
 const COMPONENT = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:function[ \t]+([A-Z]\w*)[ \t]*[(<]|const[ \t]+([A-Z]\w*)[ \t]*(?::[^=\n]+)?=)/gm
 const FORM = /<form\b[\s\S]*?<\/form>/g
 const hasType = (tag) => /\btype\s*=/.test(tag)
+/** Classes the Shell THead / Th already set: a page may not repeat them on a THead. */
+const SHELL_HEAD = /^(?:sticky|top-0|z-10|bg-.*|text-.*|font-.*|border-.*|backdrop-.*|shadow.*)$/
+
+/** UI-TBL-003 hits in one source: { line, text, fn } (fn = exception key part). */
+export function headHits(src) {
+  const out = []
+  for (const head of src.matchAll(/<THead\b[\s\S]*?<\/THead>/g)) {
+    const tag = head[0].match(new RegExp(String.raw`^<THead\b${TAG}>`))?.[0] ?? ''
+    const line = lineOf(src, head.index)
+    if (/className=\{/.test(tag)) out.push({ line, text: '<THead> gets its classes from a variable', fn: 'THead={}' })
+    const cls = tag.match(/className="([^"]*)"/)?.[1].split(/\s+/).filter((c) => SHELL_HEAD.test(c)) ?? []
+    if (cls.length) out.push({ line, text: `<THead> repeats Shell classes: ${cls.join(' ')}`, fn: `THead=${cls.join(' ')}` })
+    const body = head[0].slice(tag.length)
+    for (const tr of body.matchAll(new RegExp(String.raw`<Tr\b${TAG}>`, 'g'))) {
+      const c = tr[0].match(/className=(?:"([^"]*)"|\{)/)
+      if (!c) continue
+      out.push({ line: lineOf(src, head.index + tag.length + tr.index), text: `header row with its own classes: ${c[1] ?? '{…}'}`, fn: `Tr=${c[1] ?? '{}'}` })
+    }
+  }
+  return out
+}
 
 /** What each component (by name) draws: `fixed` = a button without a type of
  *  its own (a submit button wherever it lands), `passes` = it hands its props
@@ -151,6 +179,7 @@ export function frontendHits(src, file, components = new Map()) {
       else if (c.passes && !hasType(t[0])) out.push({ rule: 'UI-BTN-002', line, text: `<${t[1]}> needs a type here (it hands its props to a button)` })
     }
   }
+  for (const h of headHits(src)) out.push({ rule: 'UI-TBL-003', ...h })
   if (/Detail(?:Page)?\.tsx$/.test(name)) {
     for (const m of src.matchAll(RULES['UI-HDR-001'])) {
       out.push({ rule: 'UI-HDR-001', line: lineOf(src, m.index), text: '<h1>' })
@@ -197,11 +226,15 @@ export function check() {
     }
   }
   const components = componentButtons([...sources].filter(([f]) => f.endsWith('.tsx')))
+  const used = new Set()
   for (const [f, src] of sources) {
-    for (const h of frontendHits(src, f, components)) hits.push({ file: rel(f), ...h })
+    for (const h of frontendHits(src, f, components)) {
+      const key = h.fn ? `${rel(f)}:${h.fn}` : null
+      if (key && EXCEPTIONS[key]) { used.add(key); continue }
+      hits.push({ file: rel(f), ...h })
+    }
   }
   const services = readdirSync(ROOT).filter((d) => d.endsWith('-api') && existsSync(join(ROOT, d, 'app')))
-  const used = new Set()
   for (const svc of services) {
     for (const f of walk(join(ROOT, svc, 'app'), (n) => n.endsWith('.py'))) {
       for (const h of backendHits(readFileSync(f, 'utf8'), f)) {
@@ -222,7 +255,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-BTN-002, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

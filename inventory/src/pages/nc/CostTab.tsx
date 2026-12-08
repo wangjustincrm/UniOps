@@ -8,9 +8,9 @@ import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, T
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, formatUnitPrice, isNegative } from '@/lib/number'
 import { ncApi, type CostRow, type CostSort } from './ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, MaterialCell, Pager, Uom, thCls } from './NcUi'
+import { EmptyRow, ErrorBox, LoadingRows, MaterialCell, Pager, Uom } from './NcUi'
 import { usePageFor } from './usePageFor'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 50
 const LINES_PAGE_SIZE = 100
@@ -31,7 +31,7 @@ function Breakdown({ code, date, uom }: { code: string; date: string; uom: strin
         <Card inset>
           <TableScroll bare maxHeight="max-h-72">
           <Table fit density="compact" className="min-w-full">
-            <THead className={thCls}>
+            <THead>
               <Tr>
                 <Th>Warehouse</Th>
                 <Th>Batch</Th>
@@ -76,7 +76,7 @@ function Lines({ code, date }: { code: string; date: string }) {
           <Card inset>
             <TableScroll bare maxHeight="max-h-96">
             <Table fit density="compact" className="min-w-full">
-              <THead className={cn(thCls, 'sticky top-0')}>
+              <THead>
                 <Tr>
                   <Th>Period</Th>
                   <Th title="As NC recorded it, on NC's clock">Biz date</Th>
@@ -241,7 +241,7 @@ export function CostTab({ date, classCode, search }: { date: string; classCode: 
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
           <Table fit density="compact" className="min-w-full">
-            <THead className={stickyHeadCls}>
+            <THead>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
                 <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />

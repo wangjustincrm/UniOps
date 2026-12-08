@@ -159,7 +159,7 @@ export function OutlooksPanel({
           <TableScroll scroll="x" bare>
             <Table fit density="compact" className="min-w-full">
               <THead>
-                <Tr className="text-left text-2xs font-semibold text-fg-muted">
+                <Tr>
                   <SortTh label="Version" sortKey="version_no" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Anchor" sortKey="source_anchor_month" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Horizon" sortKey="horizon_months" sort={sort} onSort={onSort} className="px-2 py-1.5" />

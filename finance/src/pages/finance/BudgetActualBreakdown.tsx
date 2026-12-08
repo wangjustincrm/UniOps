@@ -125,7 +125,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
               total is the claim this panel makes (it equals the roll-up row
               that was clicked), so it has to stay on screen while the reader
               scrolls the rows that make it up. */}
-          <THead className="sticky top-0 z-10">
+          <THead>
             <Tr>
               <Th>Budget account</Th>
               <Th align="right">Plan {windowLabel}</Th>

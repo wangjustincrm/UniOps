@@ -21,7 +21,7 @@ import {
   AGING_BUCKET_ORDER, formatDateOnly, inventoryApi, qty,
   type AgingBucketKey, type BatchSortKey,
 } from './inventoryApi'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
 
@@ -176,7 +176,7 @@ export function AgingTab({
 
       <ScrollTable>
         <Table fit density="compact" className="min-w-full">
-          <THead className={stickyHeadCls}>
+          <THead>
             <Tr>
               <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="py-2 text-left" />
               <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className="py-2 text-left" />

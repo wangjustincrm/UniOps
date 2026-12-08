@@ -73,7 +73,7 @@ export default function FinanceManagerDashboard() {
               <div className="overflow-x-auto">
                 <Table fit>
                   <THead>
-                    <Tr className="text-left">
+                    <Tr>
                       <SortTh label="PA #" sortKey="pa_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Amount" sortKey="payment_amount" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />

@@ -49,7 +49,7 @@ export default function SystemAdminDashboard() {
               <div className="overflow-x-auto">
                 <Table fit>
                   <THead>
-                    <Tr className="text-left">
+                    <Tr>
                       <SortTh label="Role" sortKey="role" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Users" sortKey="count" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     </Tr>

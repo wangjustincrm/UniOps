@@ -17,7 +17,7 @@ import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDateOnly, inventoryApi, isPositiveQty, qty, type MaterialSortKey } from './inventoryApi'
 import { isZero } from '@/lib/number'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
 
@@ -192,7 +192,7 @@ export function MaterialsTab({
 
       <ScrollTable>
         <Table fit density="compact" className="min-w-full">
-          <THead className={stickyHeadCls}>
+          <THead>
             <Tr>
               <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="py-2 text-left" />
               <SortTh label="On hand" sortKey="on_hand" sort={sort} onSort={onSort} align="right" className="py-2" />
