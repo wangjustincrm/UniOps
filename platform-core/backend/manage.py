@@ -31,11 +31,15 @@ from sqlalchemy import CheckConstraint, pool, text
 from platform_core.auditing import (EVIDENCE_TABLES, LIST_PARTITIONS, MIN_FUTURE_PARTITIONS, TRIGGER_EXISTS,
                                     ensure_partitions, months_from, partition_name, trigger_name,
                                     truncate_trigger_name)
-from platform_core.data import make_engine
-from platform_core.kernel import SecretRef
+from platform_core.access import PLATFORM_PERMISSIONS, PLATFORM_ROLES, PermissionStore, SyncReport, provision_user
+from platform_core.auditing import AuditSink
+from platform_core.data import UnitOfWorkFactory, default_data_hooks, make_engine, make_sessionmaker
+from platform_core.kernel import (Actor, ExecutionContext, Locale, Origin, SecretRef, SystemClock,
+                                  new_correlation_id)
+import platform_core.access  # noqa: F401  (maps identity and access onto PlatformBase.metadata)
 from platform_core.schema import Chain, platform_chain
 
-from apps import MODULE_CHAINS
+from apps import MODULE_CHAINS, MODULE_SEEDS
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_PARTITIONS_AHEAD = 3
@@ -197,13 +201,83 @@ def _expect_ready(url: str) -> None:
         raise SystemExit("readiness failed: " + "; ".join(problems))
 
 
+def cli_context() -> ExecutionContext:
+    return ExecutionContext(actor=Actor.system("cli"), correlation_id=new_correlation_id(), causation_id=None,
+                            clock=SystemClock("UTC"), locale=Locale("en", "UTC"), origin=Origin.CLI)
+
+
+async def _with_uow(url: str, work):
+    """One unit of work on the platform engine, then the evidence row(s) the work asks for."""
+    engine = make_engine(url, poolclass=pool.NullPool)
+    try:
+        ctx = cli_context()
+        async with UnitOfWorkFactory(make_sessionmaker(engine), default_data_hooks())(ctx) as uow:
+            result, audit = await work(uow)
+            await uow.commit()
+        if audit is not None:
+            await AuditSink(engine).audit(ctx, **audit)
+        return result
+    finally:
+        await engine.dispose()
+
+
+def seed(url: str) -> SyncReport:
+    """Permission definitions and roles of the platform and of every module (apps.MODULE_SEEDS). Idempotent."""
+    defs = [*PLATFORM_PERMISSIONS, *(d for s in MODULE_SEEDS for d in s.PERMISSIONS)]
+    roles = {**PLATFORM_ROLES, **{k: v for s in MODULE_SEEDS for k, v in s.ROLES.items()}}
+
+    async def work(uow):
+        report = await PermissionStore.sync(uow, defs)
+        await uow.session.flush()
+        await PermissionStore.seed_roles(uow, roles, report)
+        meta = {"added": len(report.added), "updated": len(report.updated), "roles_added": len(report.roles_added),
+                "grants_added": len(report.grants_added), "undefined": len(report.undefined)}
+        audit = dict(action="platform.permission.sync", result="success", safe_meta=meta) if report.changed else None
+        return report, audit
+    return asyncio.run(_with_uow(url, work))
+
+
+def create_admin(url: str, *, issuer: str, subject: str, display_name: str, email: str | None,
+                 roles: list[str]) -> tuple[str, bool, list[str]]:
+    """The user bound to (issuer, subject) with at least ``roles``; created when missing. Idempotent.
+    The audit row holds no name, e-mail or subject (DSC: PERSONAL values never reach safe_meta)."""
+    async def work(uow):
+        user_id, created, added = await provision_user(uow, issuer=issuer, subject=subject,
+                                                       display_name=display_name, email=email, roles=roles)
+        audit = None
+        if created or added:
+            audit = dict(action="platform.user.create_admin", result="success", ref_type="platform.user",
+                         ref_id=str(user_id), safe_meta={"created": created, "roles_added": len(added)})
+        return (str(user_id), created, added), audit
+    return asyncio.run(_with_uow(url, work))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="manage.py")
     sub = parser.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("migrate")
     m.add_argument("--check", action="store_true")
     m.add_argument("--partitions", type=int, default=DEFAULT_PARTITIONS_AHEAD, metavar="N")
+    sub.add_parser("seed")
+    a = sub.add_parser("create-admin", help="bind (issuer, subject) to a user holding the given roles")
+    a.add_argument("--issuer", required=True)
+    a.add_argument("--subject", required=True)
+    a.add_argument("--display-name", required=True)
+    a.add_argument("--email")
+    a.add_argument("--role", action="append", dest="roles", metavar="KEY",
+                   help="repeatable; default platform.admin")
     args = parser.parse_args(argv)
+    if args.cmd == "seed":
+        r = seed(_url())
+        print(f"seed: {len(r.added)} added, {len(r.updated)} updated, {len(r.roles_added)} roles added, "
+              f"{len(r.grants_added)} grants added, {len(r.undefined)} undefined kept")
+        return 0
+    if args.cmd == "create-admin":
+        user_id, created, added = create_admin(_url(), issuer=args.issuer, subject=args.subject,
+                                               display_name=args.display_name, email=args.email,
+                                               roles=args.roles or ["platform.admin"])
+        print(f"create-admin: user {user_id} {'created' if created else 'exists'}; roles added: {len(added)}")
+        return 0
     if args.partitions < 1:
         parser.error("--partitions must be >= 1")
     if args.check:

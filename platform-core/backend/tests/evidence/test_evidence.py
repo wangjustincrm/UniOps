@@ -119,7 +119,7 @@ async def test_migrate_check_on_an_empty_database():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "migrate --check: OK alembic check (no autogenerate difference)" in proc.stdout
         assert "migrate --check: OK downgrade newest revision" in proc.stdout
-        assert "migrate --check: PASSED at heads platform=0002_platform_schema, catalog=c0001_catalog_category" \
+        assert "migrate --check: PASSED at heads platform=0003_identity_access, catalog=c0001_catalog_category" \
             in proc.stdout
         again = run_manage("migrate", "--check", url=url)  # refuses a database that is not empty
         assert again.returncode == 2 and "not empty" in again.stdout

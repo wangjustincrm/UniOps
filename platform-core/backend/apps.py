@@ -6,8 +6,12 @@ from __future__ import annotations
 from platform_core.schema import Chain
 
 import modules.catalog as catalog
+import modules.catalog.seeds as catalog_seeds
 from modules.catalog.domain.entities import Base as CatalogBase
 
 MODULE_CHAINS: tuple[Chain, ...] = (
     Chain.for_module(catalog.SCHEMA, catalog.MIGRATIONS, CatalogBase.metadata),
 )
+
+# Each module's seeds: PERMISSIONS (PermissionDefs) and ROLES ({role key: permission keys}).
+MODULE_SEEDS = (catalog_seeds,)

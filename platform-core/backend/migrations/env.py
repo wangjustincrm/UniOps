@@ -15,6 +15,7 @@ from sqlalchemy import pool
 from platform_core.auditing import EVIDENCE_TABLES, is_partition_name
 from platform_core.data import make_engine
 from platform_core.kernel import SecretRef
+import platform_core.access  # noqa: F401  (maps identity and access onto PlatformBase.metadata)
 from platform_core.schema import Chain, platform_chain
 
 config = context.config

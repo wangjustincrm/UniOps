@@ -13,6 +13,8 @@ LAYERS: dict[str, str] = {
     "platform_core.data": "2.1",
     "platform_core.auditing": "3.2",
     "platform_core.schema": "3.5",
+    "platform_core.identity": "4.1",
+    "platform_core.access": "4.2",
     "platform_core.http": "8.1",
 }
 

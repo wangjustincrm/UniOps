@@ -9,7 +9,8 @@ from .constraint_codes import ConstraintCode, ConstraintCodes
 from .criteria_sql import admits, compile_criteria
 from .entity import (AggregateRoot, Audited, AuditedAggregateRoot, AuditedEntity, BasicAggregateRoot, Composite,
                      CreationAudited, CreationAuditedAggregateRoot, CreationAuditedEntity, Entity, FullAudited,
-                     FullAuditedAggregateRoot, FullAuditedEntity, HasCreationTime, PartitionedEntity, SoftDelete)
+                     FullAuditedAggregateRoot, FullAuditedEntity, HasCreationTime, PartitionedEntity, SoftDelete,
+                     actor_id_column, actor_kind_column, stamp_actor)
 from .hooks import (AppendOnlyGuard, HookBase, PartVersionHook, ProvenanceHook, changed_columns,
                     default_data_hooks, phase_of)
 from .integrity import IntegrityReads
@@ -33,7 +34,7 @@ __all__ = [
     "PartitionedEntity", "PlaceholderDef", "ProvenanceHook", "SAFE_LITERALS", "ScopeBuilder", "SoftDelete", "TODAY",
     "TextRefused", "UnitOfWork", "UnitOfWorkFactory", "Versioned", "code_column", "live_unique", "make_library_base",
     "ref_column",
-    "text_column", "admits", "bind_digest", "changed_columns", "check_zone_safe", "commit_shielded",
+    "text_column", "actor_id_column", "actor_kind_column", "stamp_actor", "admits", "bind_digest", "changed_columns", "check_zone_safe", "commit_shielded",
     "compile_criteria", "default_data_hooks", "make_base", "make_engine", "make_sessionmaker",
     "naive_timestamp_columns", "phase_of", "refuse_raw_sql", "relationship", "resolve_placeholders", "run_checks",
     "scope_statement", "unresolved", "uuid7", "is_integrity", "is_unscoped", "unscoped",

@@ -24,7 +24,7 @@ def test_platform_respects_the_layers():
 def test_the_guard_actually_walked_the_platform():
     files = list((BACKEND / "platform_core").rglob("*.py"))
     assert len(files) > 30
-    assert set(TABLE.layers.values()) == {"0.1", "1.1", "2.1", "3.2", "3.5", "8.1"}
+    assert set(TABLE.layers.values()) == {"0.1", "1.1", "2.1", "3.2", "3.5", "4.1", "4.2", "8.1"}
 
 
 def test_rank_order_compares_number_then_letter():
