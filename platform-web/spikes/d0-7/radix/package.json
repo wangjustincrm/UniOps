@@ -1,0 +1,19 @@
+{
+  "name": "d0-7-radix",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json", "build": "vite build" },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "radix-ui": "1.8.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}

@@ -1,0 +1,1050 @@
+{
+  "baseui": {
+    "label": "Base UI (as-is)",
+    "steps": [
+      {
+        "name": "page: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "page: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "page: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "page: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#base-ui-_r_8_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "page: valid submit shows Saved",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: opens, focus moves inside, named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Escape",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Cancel",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "dialog: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "dialog: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#base-ui-_r_1r_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "dialog: Escape in picker closes only the picker",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: after valid submit (+ Saved)",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: 10 body rows",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: arrow keys move focus",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: Space toggles selection, count shown",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: select-all checkbox",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "violations": [
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4701/assets/index-C5-2ZPtx.js:9:36552"
+      }
+    ],
+    "consoleCsp": [
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-kLmvWqfziFavKtqHqRsb90f006UAK2Dmd0It5Iz2KFA='), or a nonce ('nonce-...') is required to enable inline execution.\n"
+    ],
+    "axe": {
+      "dialog closed": [],
+      "dialog open": [],
+      "picker open (page)": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            ".popup"
+          ],
+          "nodes": 1
+        }
+      ],
+      "picker open (in dialog), extra": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            ".popup"
+          ],
+          "nodes": 1
+        }
+      ]
+    },
+    "narrow": {
+      "page": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "pickerInDialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialogBox": {
+        "x": 16,
+        "width": 328
+      },
+      "pass": true
+    },
+    "rtl": {
+      "dialogDirection": "rtl",
+      "htmlDir": "rtl",
+      "popupRightEdgeVsTrigger": -113,
+      "popupLeftEdgeVsTrigger": 113,
+      "screenshot": "results/baseui-rtl.png"
+    },
+    "rawClick": {
+      "firstClickAfterFixFocusesNext": true,
+      "firstClickAfterFixSaves": true
+    }
+  },
+  "baseui-csp": {
+    "label": "Base UI + CSPProvider disableStyleElements",
+    "steps": [
+      {
+        "name": "page: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "page: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "page: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "page: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#base-ui-_r_8_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "page: valid submit shows Saved",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: opens, focus moves inside, named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Escape",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Cancel",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "dialog: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "dialog: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#base-ui-_r_1r_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "dialog: Escape in picker closes only the picker",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: after valid submit (+ Saved)",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: 10 body rows",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: arrow keys move focus",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: Space toggles selection, count shown",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: select-all checkbox",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "violations": [],
+    "consoleCsp": [],
+    "axe": {
+      "dialog closed": [],
+      "dialog open": [],
+      "picker open (page)": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            ".popup"
+          ],
+          "nodes": 1
+        }
+      ],
+      "picker open (in dialog), extra": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            ".popup"
+          ],
+          "nodes": 1
+        }
+      ]
+    },
+    "narrow": {
+      "page": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "pickerInDialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialogBox": {
+        "x": 16,
+        "width": 328
+      },
+      "pass": true
+    },
+    "rtl": {
+      "dialogDirection": "rtl",
+      "htmlDir": "rtl",
+      "popupRightEdgeVsTrigger": -113,
+      "popupLeftEdgeVsTrigger": 113,
+      "screenshot": "results/baseui-csp-rtl.png"
+    },
+    "rawClick": {
+      "firstClickAfterFixFocusesNext": true,
+      "firstClickAfterFixSaves": true
+    }
+  },
+  "aria": {
+    "label": "React Aria Components (as-is)",
+    "steps": [
+      {
+        "name": "page: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "page: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "page: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "page: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#react-aria9958863829-_r_c_[role=] \"Dairy▾\""
+      },
+      {
+        "name": "page: valid submit shows Saved",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: opens, focus moves inside, named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Escape",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Cancel",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "dialog: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "dialog: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#react-aria9958863829-_r_71_[role=] \"Dairy▾\""
+      },
+      {
+        "name": "dialog: Escape in picker closes only the picker",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: after valid submit (+ Saved)",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: 10 body rows",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: arrow keys move focus",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: Space toggles selection, count shown",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: select-all checkbox",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "violations": [
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4702/assets/index-C_phUiZJ.js:15:21"
+      }
+    ],
+    "consoleCsp": [
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='), or a nonce ('nonce-...') is required to enable inline execution.\n"
+    ],
+    "axe": {
+      "dialog closed": [],
+      "dialog open": [],
+      "picker open (page)": [],
+      "picker open (in dialog), extra": []
+    },
+    "narrow": {
+      "page": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "pickerInDialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialogBox": {
+        "x": 32,
+        "width": 296
+      },
+      "pass": true
+    },
+    "rtl": {
+      "dialogDirection": "rtl",
+      "htmlDir": "rtl",
+      "popupRightEdgeVsTrigger": -1,
+      "popupLeftEdgeVsTrigger": 225,
+      "screenshot": "results/aria-rtl.png"
+    },
+    "rawClick": {
+      "firstClickAfterFixFocusesNext": false,
+      "firstClickAfterFixSaves": false
+    }
+  },
+  "aria-csp": {
+    "label": "React Aria + static pressable stylesheet",
+    "steps": [
+      {
+        "name": "page: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "page: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "page: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "page: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#react-aria894467107-_r_c_[role=] \"Dairy▾\""
+      },
+      {
+        "name": "page: valid submit shows Saved",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: opens, focus moves inside, named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Escape",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Cancel",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=true; describedby=\"Code is required\""
+      },
+      {
+        "name": "dialog: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "dialog: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#react-aria894467107-_r_71_[role=] \"Dairy▾\""
+      },
+      {
+        "name": "dialog: Escape in picker closes only the picker",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: after valid submit (+ Saved)",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: 10 body rows",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: arrow keys move focus",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: Space toggles selection, count shown",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: select-all checkbox",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "violations": [],
+    "consoleCsp": [],
+    "axe": {
+      "dialog closed": [],
+      "dialog open": [],
+      "picker open (page)": [],
+      "picker open (in dialog), extra": []
+    },
+    "narrow": {
+      "page": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "pickerInDialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialogBox": {
+        "x": 32,
+        "width": 296
+      },
+      "pass": true
+    },
+    "rtl": {
+      "dialogDirection": "rtl",
+      "htmlDir": "rtl",
+      "popupRightEdgeVsTrigger": -1,
+      "popupLeftEdgeVsTrigger": 225,
+      "screenshot": "results/aria-csp-rtl.png"
+    },
+    "rawClick": {
+      "firstClickAfterFixFocusesNext": false,
+      "firstClickAfterFixSaves": false
+    }
+  },
+  "radix": {
+    "label": "Radix (as-is)",
+    "steps": [
+      {
+        "name": "page: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=null; describedby=\"Code is required\""
+      },
+      {
+        "name": "page: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "page: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "page: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#_r_0_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "page: valid submit shows Saved",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: opens, focus moves inside, named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Escape",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Cancel",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=null; describedby=\"Code is required\""
+      },
+      {
+        "name": "dialog: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "dialog: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#_r_1o_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "dialog: Escape in picker closes only the picker",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: after valid submit (+ Saved)",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: 10 body rows",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: arrow keys move focus",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: Space toggles selection, count shown",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: select-all checkbox",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "violations": [
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:8:97394"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:9:86058"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:9:86058"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:9:86058"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:9:86058"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:8:97394"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4703/assets/index-D64Os11a.js:8:97394"
+      }
+    ],
+    "consoleCsp": [
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='), or a nonce ('nonce-...') is required to enable inline execution.\n"
+    ],
+    "axe": {
+      "dialog closed": [],
+      "dialog open": [],
+      "picker open (page)": [
+        {
+          "id": "aria-hidden-focus",
+          "impact": "serious",
+          "help": "ARIA hidden element must not be focusable or contain focusable elements",
+          "tags": [
+            "wcag2a",
+            "wcag412"
+          ],
+          "targets": [
+            "section",
+            "button[aria-haspopup=\"dialog\"]",
+            ".table-wrap"
+          ],
+          "nodes": 3
+        },
+        {
+          "id": "page-has-heading-one",
+          "impact": "moderate",
+          "help": "Page should contain a level-one heading",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            "html"
+          ],
+          "nodes": 1
+        },
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            "div[data-radix-select-viewport=\"\"]"
+          ],
+          "nodes": 1
+        }
+      ],
+      "picker open (in dialog), extra": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            "div[data-radix-select-viewport=\"\"]"
+          ],
+          "nodes": 1
+        }
+      ]
+    },
+    "narrow": {
+      "page": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "pickerInDialog": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialogBox": {
+        "x": 16,
+        "width": 328
+      },
+      "pass": true
+    },
+    "rtl": {
+      "dialogDirection": "rtl",
+      "htmlDir": "rtl",
+      "popupRightEdgeVsTrigger": 0,
+      "popupLeftEdgeVsTrigger": 0,
+      "screenshot": "results/radix-rtl.png"
+    },
+    "rawClick": {
+      "firstClickAfterFixFocusesNext": true,
+      "firstClickAfterFixSaves": true
+    }
+  },
+  "radix-shim": {
+    "label": "Radix + CSSOM alias",
+    "steps": [
+      {
+        "name": "page: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=null; describedby=\"Code is required\""
+      },
+      {
+        "name": "page: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "page: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "page: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#_r_0_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "page: valid submit shows Saved",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: opens, focus moves inside, named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Escape",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: Cancel",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: submit empty shows both errors, focuses Code",
+        "pass": true,
+        "detail": "aria-invalid=null; describedby=\"Code is required\""
+      },
+      {
+        "name": "dialog: error linked to field (aria-describedby)",
+        "pass": true,
+        "detail": "Name is required"
+      },
+      {
+        "name": "dialog: code filled, submit focuses Name",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "dialog: picker opens with 8 options, choose one",
+        "pass": true,
+        "detail": "focus after choose: button#_r_1o_[role=combobox] \"Dairy▾\""
+      },
+      {
+        "name": "dialog: Escape in picker closes only the picker",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "focus return: after valid submit (+ Saved)",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: 10 body rows",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: arrow keys move focus",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: Space toggles selection, count shown",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "table: select-all checkbox",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "violations": [
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4704/assets/index-BERX7nkE.js:8:97393"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4704/assets/index-BERX7nkE.js:8:97393"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "sample": "",
+        "source": "http://127.0.0.1:4704/assets/index-BERX7nkE.js:8:97393"
+      }
+    ],
+    "consoleCsp": [
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='), or a nonce ('nonce-...') is required to enable inline execution.\n",
+      "Refused to apply inline style because it violates the following Content Security Policy directive: \"style-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='), or a nonce ('nonce-...') is required to enable inline execution.\n"
+    ],
+    "axe": {
+      "dialog closed": [],
+      "dialog open": [],
+      "picker open (page)": [
+        {
+          "id": "aria-hidden-focus",
+          "impact": "serious",
+          "help": "ARIA hidden element must not be focusable or contain focusable elements",
+          "tags": [
+            "wcag2a",
+            "wcag412"
+          ],
+          "targets": [
+            "section",
+            "button[aria-haspopup=\"dialog\"]",
+            ".table-wrap"
+          ],
+          "nodes": 3
+        },
+        {
+          "id": "page-has-heading-one",
+          "impact": "moderate",
+          "help": "Page should contain a level-one heading",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            "html"
+          ],
+          "nodes": 1
+        },
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            "div[data-radix-select-viewport=\"\"]"
+          ],
+          "nodes": 1
+        }
+      ],
+      "picker open (in dialog), extra": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "help": "All page content should be contained by landmarks",
+          "tags": [
+            "best-practice"
+          ],
+          "targets": [
+            "div[data-radix-select-viewport=\"\"]"
+          ],
+          "nodes": 1
+        }
+      ]
+    },
+    "narrow": {
+      "page": {
+        "scrollWidth": 360,
+        "clientWidth": 360
+      },
+      "dialog": {
+        "scrollWidth": 345,
+        "clientWidth": 360
+      },
+      "pickerInDialog": {
+        "scrollWidth": 345,
+        "clientWidth": 360
+      },
+      "dialogBox": {
+        "x": 16,
+        "width": 328
+      },
+      "pass": true
+    },
+    "rtl": {
+      "dialogDirection": "rtl",
+      "htmlDir": "rtl",
+      "popupRightEdgeVsTrigger": -15,
+      "popupLeftEdgeVsTrigger": -15,
+      "screenshot": "results/radix-shim-rtl.png"
+    },
+    "rawClick": {
+      "firstClickAfterFixFocusesNext": true,
+      "firstClickAfterFixSaves": true
+    }
+  }
+}

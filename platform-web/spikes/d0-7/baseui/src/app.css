@@ -1,0 +1,9 @@
+/* Base UI state selectors (data attributes). */
+.option[data-highlighted] { background: var(--hi); }
+.option[data-selected] { font-weight: 600; }
+.positioner { z-index: 60; outline: none; }
+.check[data-checked], .check[data-indeterminate] { background: var(--accent); color: var(--accent-fg); }
+.check[data-indeterminate] .visually-hidden { display: none; }
+/* What Select.Popup would inject as a <style> element (CSPProvider disableStyleElements). */
+.base-ui-disable-scrollbar { scrollbar-width: none; }
+.base-ui-disable-scrollbar::-webkit-scrollbar { display: none; }

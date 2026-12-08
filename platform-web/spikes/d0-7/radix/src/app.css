@@ -1,0 +1,11 @@
+/* Radix state selectors (data attributes). */
+.option[data-highlighted] { background: var(--hi); }
+.option[data-state="checked"] { font-weight: 600; }
+.check[data-state="checked"], .check[data-state="indeterminate"] { background: var(--accent); color: var(--accent-fg); }
+.popup { width: var(--radix-select-trigger-width); }
+.dialog:focus { outline: none; }
+/* Static copy of the Select viewport rule Radix injects as a <style> element. */
+[data-radix-select-viewport] { scrollbar-width: none; }
+[data-radix-select-viewport]::-webkit-scrollbar { display: none; }
+/* Scroll-lock gap: the CSSOM shim cannot apply the measured padding, keep the gutter instead. */
+html.rs-scroll-locked { scrollbar-gutter: stable; }

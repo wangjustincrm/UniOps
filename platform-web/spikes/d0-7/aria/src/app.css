@@ -1,0 +1,9 @@
+/* React Aria state selectors (data attributes). */
+.option[data-focused] { background: var(--hi); }
+.option[data-selected] { font-weight: 600; }
+.option[data-focus-visible], .row[data-focus-visible], .button[data-focus-visible],
+.trigger[data-focus-visible], .check-wrap[data-focus-visible] .check { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check-wrap[data-selected] .check, .check-wrap[data-indeterminate] .check { background: var(--accent); color: var(--accent-fg); }
+.check-wrap { display: inline-flex; cursor: pointer; }
+.dialog { outline: none; }
+.dialog [role="dialog"] { outline: none; }
