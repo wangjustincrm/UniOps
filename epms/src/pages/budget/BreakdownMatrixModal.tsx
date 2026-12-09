@@ -746,8 +746,7 @@ function ModalShell({
     <Modal
       open
       onClose={onClose}
-      // Backdrop closes, Escape did not: kept.
-      closeOnBackdrop
+      // A form: no backdrop close, no Escape (ISS-0348).
       closeOnEscape={false}
       size="full"
       className={wide ? 'max-w-6xl' : 'max-w-md'}

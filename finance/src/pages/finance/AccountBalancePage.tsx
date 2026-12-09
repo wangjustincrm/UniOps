@@ -216,7 +216,7 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
   const chosenSupported = chosen.filter((c) => options.some((o) => o.dim_code === c && o.supported))
 
   return (
-    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-sm">
+    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnEscape={false} size="full" className="max-w-sm">
       {isLoading ? (
         <div className="py-6 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (

@@ -657,9 +657,9 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
 function Modal({ title, children, onClose, wide }: {
   title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
 }) {
-  // Backdrop click closes, Escape does not — as before.
+  // Forms: closes by its buttons only, no backdrop, no Escape (ISS-0348).
   return (
-    <ShellModal open onClose={onClose} title={title} closeOnBackdrop closeOnEscape={false}
+    <ShellModal open onClose={onClose} title={title} closeOnEscape={false}
       size="full" className={wide ? 'max-w-2xl' : 'max-w-md'}>
       {children}
     </ShellModal>

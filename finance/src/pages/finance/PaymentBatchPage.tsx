@@ -20,8 +20,8 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
-import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, ConfirmDialog, Textarea, useConfirmDialog } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
+import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -764,10 +764,11 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
 
   return (
     <>
-    {/* Escape stays off: the window holds input (credit checkboxes, bank
-        account, remittance date and recipients), Cassie 09/12. */}
+    {/* A form: the window holds input (credit checkboxes, bank account,
+        remittance date and recipients), so no Escape and no backdrop close
+        (Cassie 09/12, ISS-0348). */}
     <ShellModal open onClose={onClose} title={<>{batch ? `Batch ${batch.batch_number}` : 'Batch'}
-            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-2xl">
+            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnEscape={false} size="full" className="max-w-2xl">
       {isLoading ? (
         <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (
@@ -940,24 +941,37 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
     </ShellModal>
     {dlg.dialog}
     {reverseOpen && batch && (
-      <ConfirmDialog
+      // A form (the reason is typed): closes by its buttons only, no Escape
+      // (ISS-0348). A failure shows in the page banner, as before.
+      <ShellModal
+        open
         stacked
-        title="Reverse batch" subtitle={batch.batch_number}
-        message={'Use this only when the money was NOT actually sent. '
-          + 'Every paid line is cancelled, its invoices go back to unpaid, the draft journal '
-          + 'voucher is removed, and the PAs return to the due list to be paid again. '
-          + 'If a remittance email already went out, tell the vendor.'}
-        confirmLabel="Reverse Batch"
-        confirmDisabled={!reverseReason.trim()}
+        size="sm"
         onClose={() => setReverseOpen(false)}
-        // A failure shows in the page banner, as before.
-        onConfirm={() => reverse.mutate(reverseReason.trim())}
+        closeOnEscape={false}
+        title="Reverse batch"
+        description={batch.batch_number}
+        icon={<AlertTriangle className="text-danger-fg" />}
+        footer={<>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setReverseOpen(false)}>Cancel</Button>
+          <Button type="button" variant="danger" size="sm" disabled={!reverseReason.trim()}
+                  onClick={() => { reverse.mutate(reverseReason.trim()); setReverseOpen(false) }}>
+            Reverse Batch
+          </Button>
+        </>}
       >
-        <label className="flex flex-col gap-1 text-xs font-medium text-fg-secondary">
-          Reason (required)
-          <Textarea rows={3} value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} />
-        </label>
-      </ConfirmDialog>
+        <div className="flex flex-col gap-3">
+          <div className="whitespace-pre-line text-sm text-fg-secondary">
+            Use this only when the money was NOT actually sent. Every paid line is cancelled, its
+            invoices go back to unpaid, the draft journal voucher is removed, and the PAs return to
+            the due list to be paid again. If a remittance email already went out, tell the vendor.
+          </div>
+          <label className="flex flex-col gap-1 text-xs font-medium text-fg-secondary">
+            Reason (required)
+            <Textarea rows={3} value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} />
+          </label>
+        </div>
+      </ShellModal>
     )}
 
     <RemittanceDialog

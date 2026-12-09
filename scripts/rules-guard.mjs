@@ -27,6 +27,9 @@
  *   UI-DLG-002  A dialog or drawer closes on Escape (the Shell default). Only
  *               the forms and steps listed in ESCAPE_OFF may turn it off.
  *               (ISS-0345, Cassie 09/12)
+ *   UI-DLG-003  A window that keeps Escape off (a form) does not close on a
+ *               backdrop click either: no closeOnBackdrop on it, as the Shell
+ *               Modal default. (ISS-0348, Cassie 09/12)
  *   UI-TBL-003  A table header takes its look from the Shell (08/12): no
  *               className on a <Tr> inside <THead>, and a <THead> repeats none
  *               of what the Shell THead / Th set (sticky, top-0, z-10,
@@ -87,6 +90,7 @@ export const ESCAPE_OFF = {
   'booking/src/pages/admin/RoomImportModal.tsx': 1,
   'booking/src/pages/admin/RoomsAdminPage.tsx': 1,
   // epms
+  'epms/src/components/agreements/DepositPanel.tsx': 2, // Create Deposit PA, Record Deposit Refund (ISS-0348)
   'epms/src/components/dashboard/ReturnRejectDialog.tsx': 1,
   'epms/src/components/layout/Header.tsx': 1,
   'epms/src/pages/admin/AdminPanel.tsx': 1,
@@ -113,13 +117,13 @@ export const ESCAPE_OFF = {
   'finance/src/pages/finance/AccountBalancePage.tsx': 1,
   'finance/src/pages/finance/AccountsReceivablePage.tsx': 1, // wrapper (ISS-0347 point 2)
   'finance/src/pages/finance/ApDuplicateInvoicesPage.tsx': 1,
-  'finance/src/pages/finance/ApLedgerHealthPage.tsx': 1,
+  'finance/src/pages/finance/ApLedgerHealthPage.tsx': 2, // + supplier detail: bills ticked for Dismiss (ISS-0348)
   'finance/src/pages/finance/BankSettingsPage.tsx': 1,
   'finance/src/pages/finance/BankStatementCsvPage.tsx': 1, // wrapper (ISS-0347 point 2)
   'finance/src/pages/finance/CoaConfigPage.tsx': 1,
   'finance/src/pages/finance/GeneralLedgerPage.tsx': 1, // wrapper (ISS-0347 point 2)
   'finance/src/pages/finance/NcSyncModal.tsx': 1,
-  'finance/src/pages/finance/PaymentBatchPage.tsx': 1, // batch detail: credits, bank, remittance (09/12)
+  'finance/src/pages/finance/PaymentBatchPage.tsx': 2, // batch detail: credits, bank, remittance; Reverse reason (ISS-0348)
   'finance/src/pages/finance/TaxSettingsPage.tsx': 1,
   // mrp
   'mrp/src/pages/capacity/RuleDrawer.tsx': 1,
@@ -158,6 +162,18 @@ export function escapeHits(src, allowed = 0) {
     return [{ rule: 'UI-DLG-002', line: 0, text: `ESCAPE_OFF allows ${allowed} but the file has ${at.length}: lower it` }]
   }
   return []
+}
+
+/** UI-DLG-003 hits in one source: a window keeping Escape off (a form) that
+ *  still closes on a backdrop click. Needs TAG, so it is defined after it. */
+export function backdropHits(src) {
+  const hits = []
+  for (const m of src.matchAll(new RegExp(String.raw`<[A-Z][\w.]*\b${TAG}>`, 'g'))) {
+    if (/closeOnEscape=\{false\}/.test(m[0]) && /\bcloseOnBackdrop\b(?!=\{false\})/.test(m[0])) {
+      hits.push({ rule: 'UI-DLG-003', line: lineOf(src, m.index), text: 'a form window (Escape off) closes on a backdrop click: remove closeOnBackdrop' })
+    }
+  }
+  return hits
 }
 
 // One JSX opening tag: attribute text, with {…} values up to three levels deep
@@ -428,6 +444,7 @@ export function check() {
     }
     if (!rel(f).startsWith('packages/shell/')) {
       for (const h of escapeHits(src, ESCAPE_OFF[rel(f)] ?? 0)) hits.push({ file: rel(f), ...h })
+      for (const h of backdropHits(src)) hits.push({ file: rel(f), ...h })
     }
   }
   for (const file of Object.keys(ESCAPE_OFF)) {
@@ -454,7 +471,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

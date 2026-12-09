@@ -214,7 +214,7 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
   }
 
   return (
-    <ShellModal open onClose={onClose} title={isNew ? 'New account' : 'Edit account'} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-md">
+    <ShellModal open onClose={onClose} title={isNew ? 'New account' : 'Edit account'} closeOnEscape={false} size="full" className="max-w-md">
       <div className="grid gap-3">
         <label className="flex min-w-0 flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Type</span>

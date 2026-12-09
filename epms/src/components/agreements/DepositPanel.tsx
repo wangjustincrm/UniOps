@@ -246,6 +246,8 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
       open
       onClose={onClose}
       busy={busy}
+      // A form: closes by its buttons only, no Escape (ISS-0348).
+      closeOnEscape={false}
       title="Create Deposit PA"
       description={`${agreement.number} · ${agreement.vendor_name}`}
       bodyClassName="flex flex-col gap-4"
@@ -338,6 +340,8 @@ export function RecordRefundDialog({ deposit, onClose, onRecorded }: {
       open
       onClose={onClose}
       busy={record.isPending}
+      // A form: closes by its buttons only, no Escape (ISS-0348).
+      closeOnEscape={false}
       title="Record Deposit Refund"
       description={`${deposit.pa_number} · ${deposit.vendor_name}`}
       bodyClassName="flex flex-col gap-4"

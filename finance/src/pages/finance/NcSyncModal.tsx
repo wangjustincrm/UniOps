@@ -88,7 +88,7 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
   const canStart = !running && !starting && (mode === 'incremental' || confirm === FULL_CONFIRM)
 
   return (
-    <ShellModal open onClose={onClose} title="NC Voucher Sync" icon={<DatabaseZap className="h-4 w-4" />} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-lg">
+    <ShellModal open onClose={onClose} title="NC Voucher Sync" icon={<DatabaseZap className="h-4 w-4" />} closeOnEscape={false} size="full" className="max-w-lg">
       <div className="space-y-3">
         {status?.last_run && !running && <RunSummary run={status.last_run} label="Last sync" />}
 

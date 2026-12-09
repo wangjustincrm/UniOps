@@ -331,8 +331,9 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
     (b) => Number(b.paid_against ?? 0) >= Number(b.money_cr ?? 0) && Number(b.money_cr ?? 0) > 0).length
 
   return (
-    // No backdrop close (as before): the close button or Escape.
-    <ShellModal open onClose={onClose} title={name ?? code} size="full" className="max-w-6xl"
+    // Bills can be ticked for Dismiss: the close button only, no backdrop
+    // close and no Escape (ISS-0348).
+    <ShellModal open onClose={onClose} title={name ?? code} closeOnEscape={false} size="full" className="max-w-6xl"
       description={<>
       {code} · {currency} · {bills.length} bills still flagged open
       {ignoredBills.length > 0 && hideIgnored && (

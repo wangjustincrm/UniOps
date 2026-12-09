@@ -514,9 +514,9 @@ function CloseYearModal({ onClose, onDone, onError }: {
 function Modal({ title, children, onClose, wide }: {
   title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
 }) {
-  // Backdrop click closes, Escape does not — as before.
+  // Forms: closes by its buttons only, no backdrop, no Escape (ISS-0348).
   return (
-    <ShellModal open onClose={onClose} title={title} closeOnBackdrop closeOnEscape={false}
+    <ShellModal open onClose={onClose} title={title} closeOnEscape={false}
       icon={<BookOpen className="h-4 w-4" />} size="full" className={wide ? 'max-w-3xl' : 'max-w-md'}>
       {children}
     </ShellModal>

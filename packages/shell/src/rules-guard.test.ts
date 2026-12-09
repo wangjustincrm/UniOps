@@ -157,4 +157,16 @@ describe('rules-guard', () => {
     expect(texts('<Modal closeOnEscape={false} /><Drawer closeOnEscape={false} />', 1)).toEqual(['UI-DLG-002'])
     expect(texts('<Modal open onClose={c} title="x">', 1)).toEqual(['UI-DLG-002'])
   })
+
+  it('UI-DLG-003: a form window (Escape off) does not close on a backdrop click (ISS-0348)', async () => {
+    const guard = await load()
+    const texts = (src: string) => (guard.backdropHits(src) as Hit[]).map((h) => h.rule)
+    expect(texts('<Modal open onClose={c} closeOnBackdrop closeOnEscape={false} title="x">')).toEqual(['UI-DLG-003'])
+    expect(texts('<ShellModal open\n  closeOnBackdrop\n  closeOnEscape={false}\n  title={<>{a ? `B ${a.n}` : "B"}</>}\n>')).toEqual(['UI-DLG-003'])
+    expect(texts('<Modal open onClose={c} closeOnBackdrop={true} closeOnEscape={false}>')).toEqual(['UI-DLG-003'])
+    // a form without backdrop close, a view window with it, and an explicit false are fine
+    expect(texts('<Modal open onClose={c} closeOnEscape={false} title="x">')).toEqual([])
+    expect(texts('<Modal open onClose={c} closeOnBackdrop title="x">')).toEqual([])
+    expect(texts('<Drawer open onClose={c} closeOnBackdrop={false} closeOnEscape={false}>')).toEqual([])
+  })
 })
