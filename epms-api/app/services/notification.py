@@ -211,9 +211,18 @@ _OA_DOCUMENT_TYPES = frozenset({"exp", "mil", "trv", "tra", "cfm", "pa_dir"})
 
 
 def _email_brand(document_type: str | None) -> str:
-    """Module name shown in the email header and footer."""
+    """Module name shown in the email header and footer: the module the task's
+    document opens in (same split as _task_link). VMS visit and budget plan
+    emails said "EPMS" because only OA types were mapped (ISS-0352; Cassie
+    09/12/2026: the module's short name)."""
     dt = (document_type or "").lower()
-    return "OA" if dt in _OA_DOCUMENT_TYPES or dt.startswith("cfm_") else "EPMS"
+    if dt in _OA_DOCUMENT_TYPES or dt.startswith("cfm_"):
+        return "OA"
+    if dt.startswith("vms_"):
+        return "VMS"
+    if dt == "budget_plan":
+        return "Finance"
+    return "EPMS"
 
 
 def _document_ref(document_type: str | None, document_number: str | None) -> str:
