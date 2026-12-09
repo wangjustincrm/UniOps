@@ -81,7 +81,10 @@ const NO_INCLUDE: Include = { reporter: false, supervisor: false }
 /** The changes the server sends for — app.services.notify.STATUS_EVENTS. */
 const STATUS_ROWS: { key: string; label: string; hint: string }[] = [
   { key: 'under_investigation', label: 'Investigation started',
-    hint: 'When an incident is first classified and moves into investigation.' },
+    hint: 'When Start the investigation is pressed (or the incident is first classified) and it moves under investigation.' },
+  // ★ UAT 22: the investigation's Save and sign.
+  { key: 'investigated', label: 'Investigation completed',
+    hint: 'When the investigation is signed with Save and sign and the incident moves to Investigation completed.' },
   { key: 'hse_reviewed', label: 'Reviewed by HSE',
     hint: 'Each time HSE records its review — the step before an injury or damage incident can close.' },
   { key: 'closed', label: 'Closed', hint: 'When the incident is closed.' },

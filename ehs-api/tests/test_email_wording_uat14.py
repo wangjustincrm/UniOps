@@ -39,6 +39,8 @@ EVERY_EMAIL = {
     "safety_equipment_used",
     # ★ UAT 19: a JHSC recommendation waiting for HSE's verification.
     "jhsc_hse_verification",
+    # ★ UAT 22: a worker's report, to the supervisor asked to investigate it.
+    "investigation_assigned",
 }
 
 

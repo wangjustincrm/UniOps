@@ -32,6 +32,10 @@ CanWriteFirstAid = Annotated[dict, Depends(require_permission("ehs.firstaid.writ
 
 CanReadTraining = Annotated[dict, Depends(require_permission("ehs.training.read"))]
 CanWriteTraining = Annotated[dict, Depends(require_permission("ehs.training.write"))]
+# ★ UAT 22: "allow supervisors the ability to create course sessions." A
+# narrower key for scheduling one (identity 0030); everything else about
+# training stays ehs.training.write. Checked with it in courses.create_session.
+TRAINING_SESSION_KEY = "ehs.training.session"
 
 CanReadWorker = Annotated[dict, Depends(require_permission("ehs.worker.read"))]
 CanWriteWorker = Annotated[dict, Depends(require_permission("ehs.worker.write"))]

@@ -123,6 +123,9 @@ async def assess(incident_id: uuid.UUID, payload: AssessmentIn, db: SessionDep,
     if not await has_permission(db, me, user.get("role", ""), "ehs.incident.investigate"):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "Coordinators, supervisors and HSE assess food safety risk")
+    # ★ UAT 22: a closed incident is read-only until it is reopened.
+    from app.crud import incident as incident_crud
+    incident_crud.assert_open(incident, "its food safety risk assessment")
     value = fs.rpn(payload.probability, payload.severity, payload.detectability, payload.ccp_failure)
     row = FoodSafetyAssessment(
         id=uuid.uuid4(), incident_id=incident.id, ccp_failure=payload.ccp_failure,
@@ -171,6 +174,10 @@ async def register(
     page_size: int = Query(default=25, ge=1, le=200),
     occurred_from: date | None = None,
     occurred_to: date | None = None,
+    plant_department_id: uuid.UUID | None = Query(
+        default=None, description="UAT 21: those that happened in this plant department"),
+    no_plant_department: bool = Query(
+        default=False, description="UAT 21: no place, or a place in no plant department"),
 ):
     """Each assessed food-safety near miss, by its latest assessment: "a separate
     risk register on all food safety near misses". Searched, sorted and paged on
@@ -196,6 +203,13 @@ async def register(
                      | Incident.title.ilike(like, escape="\\"))
     if band:
         where.append(a.band == band)
+    # ★ UAT 21: the Food Safety dashboard's chart by department opens these.
+    if no_plant_department or plant_department_id:
+        from sqlalchemy import text as sql_text
+        from app.services import plant_department as pd
+        where.append(sql_text(pd.outside_departments_sql("ehs_incidents")) if no_plant_department
+                     else sql_text(pd.in_department_sql("ehs_incidents", "plant_dept"))
+                     .bindparams(plant_dept=plant_department_id))
     base = select(Incident, a).join(latest, a.incident_id == Incident.id).where(*where)
     total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar() or 0
     order = sort_clauses(sort, dir, {

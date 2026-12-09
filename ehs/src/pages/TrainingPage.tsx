@@ -81,7 +81,12 @@ export default function TrainingPage() {
         </>
       )}
       {tab === 'courses' && <CoursesTab mayWrite={mayWrite} />}
-      {tab === 'sessions' && <SessionsTab mayWrite={mayWrite} />}
+      {/* ★ UAT 22: "allow supervisors the ability to create course sessions"
+          — ehs.training.session (identity 0030). Nothing else on this page
+          opens up to them. */}
+      {tab === 'sessions' && (
+        <SessionsTab mayWrite={mayWrite || can('ehs.training.session')} />
+      )}
       {tab === 'records' && (
         <RecordsTab
           mayWrite={mayWrite}
@@ -1097,37 +1102,77 @@ function NewCourseForm({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [months, setMonths] = useState('')
+  // ★ UAT 22: "when creating a training course, allow attachments to be added
+  // when the course is first created as well as after it is saved." Chosen
+  // with the course and sent in the same press, once the course exists — the
+  // way a training record takes its files (round 8). The course's own list
+  // (MaterialsList) holds them afterwards, as it does any added later.
+  const [files, setFiles] = useState<File[]>([])
+  // Which of them reached the server, so a retry sends only the rest.
+  const [sent, setSent] = useState<string[]>([])
+  // Once the course is saved, a failed upload must not add it a second time.
+  const [savedId, setSavedId] = useState<string | null>(null)
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['training-courses'] })
+    // The session and record forms read the same list under another key.
+    queryClient.invalidateQueries({ queryKey: ['courses'] })
+  }
   const create = useMutation({
     // ★ Round 8: name only. The server makes the internal code from it.
-    mutationFn: () => api.post('/api/v1/training/courses', {
-      name: name.trim(),
-      validity_months: months ? Number(months) : null,
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['training-courses'] })
-      // The session and record forms read the same list under another key.
-      queryClient.invalidateQueries({ queryKey: ['courses'] })
-      onClose()
+    mutationFn: async () => {
+      let id = savedId
+      if (!id) {
+        const made = await api.post<{ id: string }>('/api/v1/training/courses', {
+          name: name.trim(),
+          validity_months: months ? Number(months) : null,
+        })
+        id = made.id
+        setSavedId(id)
+      }
+      for (const f of files) {
+        const key = `${f.name}:${f.size}:${f.lastModified}`
+        if (sent.includes(key)) continue
+        const body = new FormData()
+        body.append('file', f)
+        await api.upload(`/api/v1/training/courses/${id}/materials`, body)
+        setSent((done) => [...done, key])
+      }
     },
+    onSuccess: () => { refresh(); onClose() },
+    // The course may be saved even though a file was not.
+    onError: refresh,
   })
+  const locked = savedId !== null
   return (
     <Card className="mb-4">
       <h3 className="mb-3 text-sm font-semibold text-neutral-900">Add a course</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Name"><input className={inputClass} value={name}
+        <Field label="Name"><input className={inputClass} value={name} disabled={locked}
                onChange={(e) => setName(e.target.value)} placeholder="Ladder safety" /></Field>
         <Field label="Valid for (months)" hint="Leave empty if it does not expire">
-          <input className={inputClass} type="number" min={1} value={months}
+          <input className={inputClass} type="number" min={1} value={months} disabled={locked}
                  onChange={(e) => setMonths(e.target.value)} />
         </Field>
+        <Field label="Training material"
+               hint="Optional. Any number of files — documents, pictures, videos. Links, and more files, can be added to the course once it is saved">
+          <input type="file" multiple className="block min-h-[44px] w-full text-sm"
+                 onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+        </Field>
       </div>
+      {locked && create.isError && (
+        <p role="alert" className="mt-3 text-sm text-amber-800">
+          The course is saved; {files.length - sent.length} of {files.length} file
+          {files.length === 1 ? '' : 's'} did not upload. Press Attach to retry them, or close and
+          add them to the course.
+        </p>
+      )}
       <ErrorNote error={create.error} />
       <div className="mt-3 flex justify-end gap-2">
         <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
         <button type="button" className={primaryButton}
-                disabled={!name.trim() || create.isPending}
+                disabled={!name.trim() || create.isPending || (locked && files.length === sent.length)}
                 onClick={() => { if (!create.isPending) create.mutate() }}>
-          {create.isPending ? 'Adding…' : 'Add'}
+          {create.isPending ? 'Adding…' : locked ? 'Attach' : 'Add'}
         </button>
       </div>
     </Card>

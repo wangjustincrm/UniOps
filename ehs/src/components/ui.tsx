@@ -5,7 +5,7 @@
  * its own tab strip. Everything here is presentational and has no opinion about
  * data — the pages keep their own queries.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ApiError } from '@/lib/api'
 
 /**
@@ -105,6 +105,20 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
       {children}
     </div>
   )
+}
+
+/**
+ * ★ UAT 21: "when editing a piece of equipment, safety equipment, or a plant
+ * area, bring the edit form up at the object, not at the top of the screen."
+ * The form is drawn under the row it edits; this brings it into view when it
+ * opens, in case the row sat at the bottom edge of the screen.
+ */
+export function OpenHere({ children, className = '' }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [])
+  return <div ref={ref} className={className}>{children}</div>
 }
 
 export function Field(

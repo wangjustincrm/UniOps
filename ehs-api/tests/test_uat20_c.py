@@ -42,7 +42,9 @@ def test_the_limits_are_the_same_for_every_permit():
     assert rules.assess_gas(**base, lel_pct=Decimal("5")).acceptable is True
     assert rules.assess_gas(**base, lel_pct=Decimal("9.9")).acceptable is True
     assert rules.assess_gas(**base, lel_pct=Decimal("10")).acceptable is False
-    assert rules.assess_gas(**{**base, "co_ppm": Decimal("25")}, lel_pct=Decimal("0")).acceptable
+    # ★ Round 22, HSE: "25 is a fail. 24.9 is a pass" (test_uat21_c).
+    assert rules.assess_gas(**{**base, "co_ppm": Decimal("24.9")}, lel_pct=Decimal("0")).acceptable
+    assert not rules.assess_gas(**{**base, "co_ppm": Decimal("25")}, lel_pct=Decimal("0")).acceptable
     assert not rules.assess_gas(**{**base, "co_ppm": Decimal("30")},
                                 lel_pct=Decimal("0")).acceptable
     assert rules.GAS_READING_VALID_MINUTES == 120
@@ -70,8 +72,10 @@ def test_initial_readings_rule():
     passed_then_failed = ok + [row("near", now + timedelta(minutes=1), False, ("CO high",))]
     assert forms.initial_gas_problems(passed_then_failed) == [
         "The initial gas reading 'Near the enclosed space' failed: CO high."]
-    # Subsequent readings are not initial readings.
-    assert len(forms.initial_gas_problems([row("subsequent", now, True)])) == 3
+    # Subsequent readings are not initial readings. ★ Round 22: only "after
+    # ventilation" is required (test_uat21_c).
+    assert forms.initial_gas_problems([row("subsequent", now, True)]) == [
+        "No initial gas reading: After ventilation."]
 
 
 async def _issue(client, pid):
@@ -364,10 +368,14 @@ def _close(crew, **answers):
 
 
 async def test_a_no_on_any_of_the_last_five_stops_the_close(hse_manager, cs_type, crew):
+    """★ Round 22: except questions 2 and 3, where a No is accepted
+    (test_uat21_c)."""
     _, hse = hse_manager
     pid = await _ready_cs(hse, cs_type, crew)
     assert (await _issue(hse, pid)).status_code == 200
     for key, _label in forms.CLOSING_CHECKS[1:]:
+        if key in forms.CLOSING_NO_ACCEPTED:
+            continue
         got = await hse.post(f"/api/v1/permits/{pid}/close", json=_close(crew, **{key: "no"}))
         assert got.status_code == 422, key
     assert (await hse.post(f"/api/v1/permits/{pid}/close", json=_close(crew))).status_code == 200

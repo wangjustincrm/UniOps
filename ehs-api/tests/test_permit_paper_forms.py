@@ -395,7 +395,12 @@ async def loto_crew(test_engine, db_session, hse_manager):
     people = {"approved_by": sup}
     for key in ("prepared_by", "completed_by", "verified_by", "w1", "w2"):
         people[key] = await _person(test_engine, db_session, "Lockout Tagout")
-    return people
+    # ★ Round 22: the one who completes an isolation does not verify it, so a
+    # second person who runs permits initials the verifications.
+    checker = await make_user(test_engine, role="ehs_manager")
+    people["_checker"] = authed_client(make_token(checker.id, checker.role), db_session)
+    async with people["_checker"]:
+        yield people
 
 
 async def _ready_loto(hse, loto_type, crew, **extra):
@@ -413,8 +418,8 @@ async def _ready_loto(hse, loto_type, crew, **extra):
     for pt in ids:
         assert (await hse.post(f"/api/v1/permits/{pid}/loto-points/{pt}/completed",
                                json={"initials": "PB"})).status_code == 200
-        assert (await hse.post(f"/api/v1/permits/{pid}/loto-points/{pt}/verified",
-                               json={"initials": "VB"})).status_code == 200
+        assert (await crew["_checker"].post(f"/api/v1/permits/{pid}/loto-points/{pt}/verified",
+                                            json={"initials": "VB"})).status_code == 200
     await hse.patch(f"/api/v1/permits/{pid}", json={"precautions_confirmed": {"sources": True}})
     return permit, ids
 

@@ -33,6 +33,13 @@ incident with no measured time: those signed before the start was recorded,
 or whose start was never pressed. An incident not investigated costs no
 investigation at all.
 
+★ UAT 22 (c21-clock): "if the investigation is opened again before it is
+marked HSE reviewed, track that time also and add the total time together."
+The measured time is the first start to the first signature, plus each
+reopening to the signature that followed it — those reopened while the
+incident did not carry HSE's review (`counted`). A reopening not signed
+again yet adds nothing until it is. HSE's hours still replace the lot.
+
 The cost is worked out when it is shown, never stored: the rates are HSE's to
 change, and a cost saved at last year's wage would quietly disagree with one
 worked out today.
@@ -109,7 +116,8 @@ def office_cost(r: dict[str, Decimal]) -> Decimal:
 class InvestigationTime:
     """An incident's investigation hours, and where they came from."""
     investigated: bool
-    # Start to first signature, wall clock — nights and weekends included.
+    # Start to first signature, wall clock — nights and weekends included —
+    # plus every counted reopening to its signature (UAT 22).
     measured: Decimal | None
     # HSE's figure, when they have entered one.
     entered: Decimal | None
@@ -124,13 +132,51 @@ def measured_hours(started: datetime | None, signed: datetime | None) -> Decimal
     an investigation signed before this was recorded and started again."""
     if started is None or signed is None or signed < started:
         return None
-    secs = Decimal(str((signed - started).total_seconds()))
+    return _hours(signed - started)
+
+
+def _hours(delta) -> Decimal:
+    secs = Decimal(str(delta.total_seconds()))
     return (secs / Decimal(3600)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _when(v) -> datetime | None:
+    if v is None or isinstance(v, datetime):
+        return v
+    try:
+        return datetime.fromisoformat(str(v))
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class Reopening:
+    """One reopening of a signed investigation (UAT 22)."""
+    at: datetime
+    by_name: str | None
+    signed_at: datetime | None
+    counted: bool
+    # Reopened to signed again; None while it is open.
+    hours: Decimal | None
+
+
+def reopenings(raw: list | None) -> list[Reopening]:
+    out = []
+    for r in raw or []:
+        at, signed = _when(r.get("at")), _when(r.get("signed_at"))
+        if at is None:
+            continue
+        hours = _hours(signed - at) if signed is not None and signed >= at else None
+        out.append(Reopening(at, r.get("by_name"), signed, bool(r.get("counted", True)), hours))
+    return out
+
+
 def investigation_time(*, started: datetime | None, signed: datetime | None,
-                       entered: Decimal | None) -> InvestigationTime:
+                       entered: Decimal | None, reopened: list | None = None) -> InvestigationTime:
     measured = measured_hours(started, signed)
+    if measured is not None:
+        measured += sum((r.hours for r in reopenings(reopened) if r.counted and r.hours is not None),
+                        Decimal(0))
     entered = _num(entered)
     investigated = signed is not None or entered is not None
     if entered is not None:
@@ -144,7 +190,8 @@ def investigation_time(*, started: datetime | None, signed: datetime | None,
 def of_incident(incident) -> InvestigationTime:
     return investigation_time(started=incident.investigation_started_at,
                               signed=incident.investigation_signed_at,
-                              entered=incident.investigation_hours)
+                              entered=incident.investigation_hours,
+                              reopened=incident.investigation_reopenings)
 
 
 def investigation_cost(r: dict[str, Decimal], t: InvestigationTime) -> Decimal:

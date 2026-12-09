@@ -29,7 +29,8 @@ OXYGEN_AUTHORITY = "O. Reg. 632/05 — oxygen 19.5%–23.0%"
 LEL_MAX_PCT = Decimal("10.0")
 LEL_AUTHORITY = "O. Reg. 632/05 — combustible gas below 10% LEL"
 
-# Occupational exposure limits, Reg 833.
+# Occupational exposure limits, Reg 833. CO must be under 25 ppm (25 fails);
+# H2S fails only above 10 ppm.
 H2S_MAX_PPM = Decimal("10.0")
 CO_MAX_PPM = Decimal("25.0")
 TOXIC_AUTHORITY = "O. Reg. 833 — occupational exposure limits"
@@ -96,8 +97,10 @@ def assess_gas(
         failed.append(f"combustible gas {lel_pct}% LEL is at or above {LEL_MAX_PCT}%")
     if h2s_ppm is not None and h2s_ppm > H2S_MAX_PPM:
         failed.append(f"hydrogen sulphide {h2s_ppm} ppm is above {H2S_MAX_PPM} ppm")
-    if co_ppm is not None and co_ppm > CO_MAX_PPM:
-        failed.append(f"carbon monoxide {co_ppm} ppm is above {CO_MAX_PPM} ppm")
+    # ★ UAT 21, HSE: "25 is a fail. 24.9 is a pass" — under 25 ppm, strictly,
+    # the same way combustible gas must be under 10% LEL.
+    if co_ppm is not None and co_ppm >= CO_MAX_PPM:
+        failed.append(f"carbon monoxide {co_ppm} ppm is at or above {CO_MAX_PPM} ppm")
 
     if require_all:
         failed.extend(unmeasured(oxygen_pct=oxygen_pct, lel_pct=lel_pct,

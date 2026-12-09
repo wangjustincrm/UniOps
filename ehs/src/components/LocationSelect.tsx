@@ -63,7 +63,7 @@ const selectClass =
   'text-neutral-900 focus:border-primary-400 focus:outline-none'
 
 export function LocationSelect({
-  value, onChange, disabled = false, placeholder = 'Where did it happen?',
+  value, onChange, disabled = false, placeholder = 'Where did it happen?', row = false,
 }: {
   value: string | null
   /** The id, and its readable trail — form answers keep the wording they were
@@ -71,6 +71,10 @@ export function LocationSelect({
   onChange: (id: string | null, path: string | null) => void
   disabled?: boolean
   placeholder?: string
+  /** ★ UAT 21: "make where did this happen on 1 line all beside each other,
+   *  not under each other" — the stages side by side from a tablet up. They
+   *  still stack on a phone, where three pick lists in a row would not fit. */
+  row?: boolean
 }) {
   const { data, isLoading } = useQuery({
     queryKey: ['locations'],
@@ -138,8 +142,10 @@ export function LocationSelect({
 
   const selectedLine = value && value !== areaId && value !== generalId ? value : ''
 
+  const stages = row ? 'flex flex-col gap-1.5 sm:flex-row [&>select]:min-w-0 sm:[&>select]:flex-1' : 'contents'
   return (
     <div className="flex flex-col gap-1.5">
+      <div className={stages}>
       <select className={selectClass} value={generalId} disabled={disabled}
               aria-label="Plant area"
               onChange={(e) => pickGeneral(e.target.value)}>
@@ -161,15 +167,19 @@ export function LocationSelect({
       )}
 
       {lines.length > 0 && (
+        <select className={selectClass} value={selectedLine} disabled={disabled}
+                aria-label="Line"
+                onChange={(e) => pickLine(e.target.value)}>
+          <option value="">Line not known</option>
+          {lines.map((n) => (
+            <option key={n.id} value={n.id}>{n.name}</option>
+          ))}
+        </select>
+      )}
+      </div>
+
+      {lines.length > 0 && (
         <>
-          <select className={selectClass} value={selectedLine} disabled={disabled}
-                  aria-label="Line"
-                  onChange={(e) => pickLine(e.target.value)}>
-            <option value="">Line not known</option>
-            {lines.map((n) => (
-              <option key={n.id} value={n.id}>{n.name}</option>
-            ))}
-          </select>
           <p className="text-xs text-neutral-500">
             Leave the line blank if you are not sure — the area on its own is a
             complete answer.

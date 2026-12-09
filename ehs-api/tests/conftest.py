@@ -74,6 +74,8 @@ EHS_KEYS = (
     "ehs.asset.return",
     # 0029 — recording MOL and WSIB filings (UAT 13).
     "ehs.statutory.record",
+    # 0030 — scheduling a course session (UAT 22).
+    "ehs.training.session",
     "ehs.permit.request", "ehs.permit.read", "ehs.permit.issue",
 )
 EHS_GRANTS = {
@@ -104,6 +106,7 @@ EHS_GRANTS = {
     "ehs.asset.manage": ["ehs_manager", "ehs_coordinator"],
     "ehs.asset.return": ["ehs_manager", "ehs_coordinator", "area_supervisor", "supervisor"],
     "ehs.statutory.record": ["ehs_manager", "ehs_coordinator"],
+    "ehs.training.session": ["ehs_manager", "ehs_coordinator", "area_supervisor", "supervisor"],
     # 0016 — work permits.
     "ehs.permit.read": ["ehs_manager", "ehs_coordinator", "area_supervisor",
                         "jhsc_member", "first_aider", "auditor"],

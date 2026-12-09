@@ -29,6 +29,7 @@
  */
 import TabLink from '@/components/TabLink'
 import { DashboardTitles, MonthChange } from '@/components/dashboard/MonthChange'
+import { INVESTIGATIONS_NOTE, Tile } from '@/components/dashboard/Tile'
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { TrendingUp } from 'lucide-react'
@@ -75,7 +76,11 @@ interface Dashboard {
   body_parts: BodyRow[]
   body_map: { regions: Record<string, number>; off_picture: BodyRow[] }
   injured_departments: CountRow[]
+  /** Round 12 / UAT 21: by the plant area of kind Department. */
+  injured_plant_departments?: CountRow[]
   injured_locations: CountRow[]
+  /** UAT 21: the Food Safety dashboard's investigations, for every other incident. */
+  investigations?: { open: number; under_investigation: number; closed: number }
   resolution: ResolutionRow[]
   capa: CapaRow[]
   /** UAT 20: corrective actions not closed (nor cancelled) today, any year. */
@@ -193,7 +198,7 @@ function hazardDrill(year: number, monthIndex: number): string {
 }
 
 /** What "still open" means in the register: sent, and not closed. */
-const OPEN_STATUSES = ['submitted', 'under_investigation', 'pending_closure']
+const OPEN_STATUSES = ['submitted', 'under_investigation', 'investigated', 'pending_closure']
 
 function DrillLink({ to, children, className = '' }: {
   to: string; children: React.ReactNode; className?: string
@@ -565,13 +570,49 @@ export default function DashboardPage() {
             data.chart_styles.injured_locations, (r) => injuryDrill(r, 'location_id'))}
       </Panel>
     ),
+    // ★ UAT 21: "52 injuries that a department is not recorded … all have
+    // departments listed in the 'where it happened'." This one is the
+    // department on the hurt person's staff record, and says so; the plant
+    // department of where it happened is the next panel (round 12's request).
     injured_departments: (
-      <Panel title="Injured by department">
+      <Panel title="Injured by department (staff record)"
+             note={'The department on the hurt person\'s staff record. Not recorded: a contractor or visitor, '
+                   + 'nobody named as hurt, or a staff record with no department when it was reported.'}>
         {data.injured_departments.length === 0 ? <EmptyNote>No injuries recorded this year.</EmptyNote>
           : categorical(data.injured_departments, data.chart_styles.injured_departments,
                         (r) => injuryDrill(r, 'department_id'))}
       </Panel>
     ),
+    injured_plant_departments: (
+      <Panel title="Injured by department (plant area)"
+             note={'The plant department where it happened: the area of kind Department under Settings → '
+                   + 'Plant areas, at or above "Where did this happen". Not in a department: no place given, '
+                   + 'or a place above or outside every department.'}>
+        {(data.injured_plant_departments ?? []).length === 0 ? <EmptyNote>No injuries recorded this year.</EmptyNote>
+          : categorical(data.injured_plant_departments ?? [], data.chart_styles.injured_plant_departments,
+                        (r) => drillTo(year, `injuries in ${r.label}`, r.id
+                          ? { injured_only: 'true', plant_department_id: r.id }
+                          : { injured_only: 'true', no_plant_department: 'true' }))}
+      </Panel>
+    ),
+    // ★ UAT 21: "copy the food safety investigations graph to the HSE 360
+    // dashboard and use the same math for all incidents that are not
+    // classified as 'near miss - food safety'".
+    investigations: data.investigations ? (
+      <Panel title="Investigations" note={`Every incident but the food safety near misses. ${INVESTIGATIONS_NOTE}`}>
+        <div className="grid grid-cols-3 gap-2">
+          <Tile value={data.investigations.open} label="Open"
+                to={drillTo(year, `incidents open in ${year} — investigation not yet signed (not food safety)`,
+                            { not_food_safety: 'true', status: OPEN_STATUSES, investigation_signed: 'false' })} />
+          <Tile value={data.investigations.under_investigation} label="Investigation completed"
+                to={drillTo(year, `incidents with the investigation completed in ${year} — signed, not yet closed (not food safety)`,
+                            { not_food_safety: 'true', status: OPEN_STATUSES, investigation_signed: 'true' })} />
+          <Tile value={data.investigations.closed} label="Closed"
+                to={drillTo(year, `investigations closed in ${year} (not food safety)`,
+                            { not_food_safety: 'true', status: 'closed' })} />
+        </div>
+      </Panel>
+    ) : null,
     body_parts: (
       <Panel title="Part of the body affected">
         {data.body_parts.length === 0 ? (

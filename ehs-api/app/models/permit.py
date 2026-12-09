@@ -271,9 +271,13 @@ class LotoPoint(UUIDPrimaryKey, Base):
     completed_initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ★ Round 22 (c21-verifier): the accounts, so "not the same person" is
+    # checked on who they are rather than on a name.
+    completed_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     verified_initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verified_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verified_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     removed_initials: Mapped[str | None] = mapped_column(String(10), nullable=True)
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

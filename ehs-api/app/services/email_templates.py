@@ -142,9 +142,38 @@ _MORE: tuple[Template, ...] = (
          "ministry_note": "", "injury_class": "near miss"},
         group="Incidents", linked=("incident_no",), incident_fields=True),
     Template(
+        "investigation_assigned", "Somebody is asked to investigate an incident",
+        "The reporter's supervisor (else the person they told, else HSE) — when a worker reports it",
+        "When a worker sends an incident report; the same person gets a task in My Actions",
+        "Please investigate {incident_no}: {a_incident_kind} in the {area} area",
+        "{assignee_name}, you have been asked to investigate {incident_no}.\n\n"
+        f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
+        "{title}\n"
+        "Where: {where}\n"
+        "When: {occurred_at}\n"
+        "Reported by: {reported_by}\n\n"
+        "{description}\n\n"
+        "{why}\n\n"
+        "Open the incident and press Start the investigation. It stays in your My Actions "
+        "until the investigation is signed with Save and sign.",
+        {"incident_no": "The incident's number (a link in the email)",
+         "assignee_name": "Who is asked to investigate (“HSE” when it has come to HSE)",
+         **_INCIDENT_FIELDS, "title": "Its title",
+         "where": "Where it happened (“the plant” when no place was given)",
+         "occurred_at": "When it happened",
+         "reported_by": "Who reported it (“Anonymous” when they asked not to be named)",
+         "description": "What the reporter wrote (the first 600 characters)",
+         "why": "Why it came to them, as a sentence: “You are Dario Okafor's supervisor.”, "
+                "or why it has come to HSE"},
+        {**_INCIDENT_SAMPLE, "assignee_name": "Ken Boucher", "reported_by": "Dario Okafor",
+         "description": "Reached past the guard to clear a jammed cap and caught my hand.",
+         "why": "You are Dario Okafor's supervisor."},
+        group="Incidents", linked=("incident_no",), incident_fields=True),
+    Template(
         "incident_status", "An incident's status changes",
         "The people under Settings → Who is told for that change, and the reporter and their supervisor where ticked",
-        "When an investigation starts, HSE reviews it, it is closed or reopened, or its kind is changed",
+        "When an investigation starts or is completed, HSE reviews it, it is closed or reopened, "
+        "or its kind is changed",
         "Safety incident {incident_no} — {category}: {change}",
         "{incident_no} — {change}{by}.\n\n"
         f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
@@ -154,7 +183,8 @@ _MORE: tuple[Template, ...] = (
         "{copied_note}\n\n"
         "Sent to the list for this change under Settings → Who is told.",
         {"incident_no": "The incident's number (a link in the email)",
-         "change": "investigation started, reviewed by HSE, closed, reopened or kind of incident changed",
+         "change": "investigation started, investigation completed, reviewed by HSE, closed, "
+                   "reopened or kind of incident changed",
          "by": "“ by ” and who made the change, when known",
          "detail": "What changed, where there is more to say (the old and new kind, say)",
          "title": "The incident's title", "where": "Where it happened",

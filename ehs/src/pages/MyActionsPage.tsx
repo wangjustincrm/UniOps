@@ -163,10 +163,20 @@ export default function MyActionsPage() {
   const [only, setOnly] = useState<string | null>(null)
   // Round 10: HSE writes the news on this page; everybody reads it at the top.
   const { can } = usePermissions()
+  // ★ UAT 21 (anything else): "make the news for staff half the screen width
+  // and move the out of service section up beside it." Only HSE has the news
+  // box, so only HSE's page moves the out of service list up; everybody else
+  // keeps it on the row with the months.
+  const newsDesk = can('ehs.settings.manage')
   const news = (
     <>
       <NewsList />
-      {can('ehs.settings.manage') && <NewsDesk />}
+      {newsDesk && (
+        <div className="mb-1 grid items-start gap-2 sm:grid-cols-2">
+          <NewsDesk />
+          <OutOfServiceBox />
+        </div>
+      )}
     </>
   )
 
@@ -248,7 +258,7 @@ export default function MyActionsPage() {
     return (
       <div className="flex flex-col gap-2 p-4">
         {news}
-        <MonthPanel query={month} />
+        <MonthPanel query={month} outOfService={!newsDesk} />
       <NewIncidents count={newIncidents} />
       <div className="flex flex-col items-center gap-2 p-10 text-center">
         <CheckCircle2 className="h-8 w-8 text-success-500" aria-hidden />
@@ -293,7 +303,7 @@ export default function MyActionsPage() {
     <div className="flex flex-col gap-2 p-4">
       {partial && <LoadFailedNote what="Some of your work" />}
       {news}
-      <MonthPanel query={month} />
+      <MonthPanel query={month} outOfService={!newsDesk} />
       <section className="mb-1 rounded-xl border border-neutral-200 bg-white p-4">
         <p className="flex items-baseline gap-2.5">
           <span className="text-3xl font-bold tabular-nums leading-none text-neutral-900">
@@ -498,19 +508,22 @@ interface MonthOut { month: string; label: string; is_current: boolean; items: M
  * published for it, which is round 4's "scheduled TBT's should show up in the
  * coming up dashboard".
  */
-function MonthPanel({ query }: {
+function MonthPanel({ query, outOfService = true }: {
   query: { data?: MonthOut[]; isError: boolean; isLoading: boolean }
+  /** False where the page has already drawn it beside HSE's news box. */
+  outOfService?: boolean
 }) {
   // A failed read must not read as "you owe nothing this month".
   if (query.isError) {
     return (
       <>
         <LoadFailedNote what="Your toolbox talk, hazard assessment and near miss for this month" />
-        <section className="mb-1"><OutOfServiceBox /></section>
+        {outOfService && <section className="mb-1"><OutOfServiceBox /></section>}
       </>
     )
   }
   const months = query.data ?? []
+  if (!months.length && !outOfService) return null
   // ★ Round 10 (open box): "make the this month and next month graphic
   // smaller and fit the out of service equipment graphic on the same line …
   // this size box should scale as required." One row for everybody: the
@@ -555,7 +568,7 @@ function MonthPanel({ query }: {
           </div>
         )
       })}
-      <OutOfServiceBox />
+      {outOfService && <OutOfServiceBox />}
     </section>
   )
 }

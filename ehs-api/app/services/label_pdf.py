@@ -103,9 +103,9 @@ class LabelSize:
     # rather than saying it does not fit; "fit automatically" still moves up a
     # size first, while the type is readable.
     always_prints: bool = False
-    # ★ UAT 20: laid out in one column, top to bottom, for a page taller than
-    # it is wide (`_one_label_stacked`), at fixed printed sizes.
-    stacked: bool = False
+    # ★ UAT 20 / 21: Zebra label stock, laid out by `_one_label_zebra` at
+    # fixed printed sizes, none under 8 pt.
+    zebra: bool = False
 
 
 # The margin on label stock that is the page itself.
@@ -123,9 +123,12 @@ SIZES: tuple[LabelSize, ...] = (
     # or shrank it onto the roll. It is now the roll's own shape — 4 in wide,
     # 6 in tall, portrait — laid out in one column at fixed sizes no smaller
     # than 8 pt, so printed at 100 % nothing is scaled.
-    LabelSize("bottle", "Small — 4 in wide × 6 in tall, a Zebra label (a bottle or a spray can)",
-              4 * inch - 2 * STOCK_MARGIN, 6 * inch - 2 * STOCK_MARGIN, 1, 0.8,
-              page=(4 * inch, 6 * inch), always_prints=True, stacked=True),
+    # ★ UAT 21, TC-11: "change the label to be 6 in wide × 4 in tall." Back to
+    # landscape, but at the fixed sizes of round 21 — round 20's landscape label
+    # was the standard layout scaled to 0.8, which put the body at 6.8 pt.
+    LabelSize("bottle", "Small — 6 in wide × 4 in tall, a Zebra label (a bottle or a spray can)",
+              6 * inch - 2 * STOCK_MARGIN, 4 * inch - 2 * STOCK_MARGIN, 1, 0.8,
+              page=(6 * inch, 4 * inch), always_prints=True, zebra=True),
     LabelSize("drum", "Standard — a drum or a pail", 190 * mm, 128 * mm, 2, 1.0),
     LabelSize("sheet", "Large — a full page, for a tank or a store room",
               190 * mm, 258 * mm, 1, 1.25),
@@ -232,9 +235,9 @@ def _one_label(c: pdfcanvas.Canvas, label, chemical_id: str, top: float,
     `draw=False` still calls `setFont` — `stringWidth` needs it — but puts no
     marks on the canvas.
     """
-    if size.stacked:
-        return _one_label_stacked(c, label, chemical_id, top, artwork, size=size,
-                                  draw=draw, left=left, draft=draft)
+    if size.zebra:
+        return _one_label_zebra(c, label, chemical_id, top, artwork, size=size,
+                                draw=draw, left=left, draft=draft)
     y = top
     inner = left + 6 * mm
     pict = 20 * mm * scale
@@ -412,14 +415,19 @@ def _one_label(c: pdfcanvas.Canvas, label, chemical_id: str, top: float,
     return max(text_height, right_height) + 7 * mm * min(scale, 1)
 
 
-# ★ UAT 20: the 4 × 6 in Zebra label, printed at 203 dpi (8 dots a millimetre).
+# ★ UAT 20: the Zebra label, printed at 203 dpi (8 dots a millimetre).
+# ★ UAT 21, TC-11: "change the label to be 6 in wide × 4 in tall." Landscape.
 # Fixed sizes, none under 8 pt; rules no thinner than 1 pt (about 3 dots).
-STACK_PAD = 4 * mm
-STACK_QR = 24 * mm
-STACK_PICT = 20 * mm
-STACK_PICT_GAP = 2.5 * mm
-STACK_FOOT_PT = 8.0
-STACK_FOOT_LEAD = 3.6 * mm
+ZEBRA_PAD = 3 * mm
+ZEBRA_QR = 20 * mm
+ZEBRA_PICT = 19 * mm
+ZEBRA_PICT_GAP = 2 * mm
+ZEBRA_COL_GAP = 5 * mm
+ZEBRA_FOOT_PT = 8.0
+ZEBRA_FOOT_LEAD = 3.6 * mm
+# Below this the product name beside the pictograms wraps a word to a line,
+# so they go under it instead.
+ZEBRA_MIN_TITLE_W = 42 * mm
 
 
 def _qr(c: pdfcanvas.Canvas, chemical_id: str, x: float, y: float, side: float) -> None:
@@ -441,116 +449,200 @@ def _footer_text(label, draft: bool) -> str:
             "a safety data sheet for this product is available — scan the code")
 
 
-def _one_label_stacked(c: pdfcanvas.Canvas, label, chemical_id: str, top: float,
-                       artwork: dict[str, bytes] | None = None, *, size: LabelSize,
-                       draw: bool = True, left: float = MARGIN_X,
-                       draft: bool = False) -> float:
-    """★ UAT 20: one label on 4 in wide × 6 in tall stock, top to bottom.
+def _one_label_zebra(c: pdfcanvas.Canvas, label, chemical_id: str, top: float,
+                     artwork: dict[str, bytes] | None = None, *, size: LabelSize,
+                     draw: bool = True, left: float = MARGIN_X,
+                     draft: bool = False) -> float:
+    """★ UAT 21, TC-11: one label on 6 in wide × 4 in tall stock, landscape.
 
-    The product and the signal word beside the code; the pictograms in a row
-    across the label, as large as four abreast allow; then the manufacturer,
-    the emergency contact, every statement, PPE and first aid across the whole
-    width; the approval line at the foot. Measured and drawn by the same
-    routine, as `_one_label` is. Returns the height it needs."""
-    inner = left + STACK_PAD
-    full_w = size.width - 2 * STACK_PAD
-    y = top - STACK_PAD
+    Across the top: the product and the signal word, the pictograms (beside
+    the name when there is room for both, under it when not) and the code at
+    the top right. Under that, two columns read down then across: the
+    manufacturer, the emergency contact, every statement, PPE and first aid.
+    The approval line across the foot. Every size fixed, none under 8 pt.
+
+    Measured and drawn by the same routine, as `_one_label` is. Returns the
+    height it needs; when the second column runs past the foot, that is more
+    than the label has, which is how the caller knows to leave statements off.
+    """
+    inner = left + ZEBRA_PAD
+    full_w = size.width - 2 * ZEBRA_PAD
+    box_bottom = top - size.height
 
     def lines_of(text: str, font: str, pts: float, width: float) -> tuple[str, list[str]]:
         if pdf_fonts.has_cjk(text):
             font = pdf_fonts.font_for(text, bold=font.endswith("Bold"))
         return font, _wrap(c, text, font, pts, width)
 
-    def put(text: str, font: str, pts: float, lead: float, width: float, colour=black) -> None:
-        nonlocal y
-        font, wrapped = lines_of(text, font, pts, width)
-        for one in wrapped:
-            c.setFont(font, pts)
-            if draw:
-                c.setFillColor(colour)
-                c.drawString(inner, y - pts, one)
-                c.setFillColor(black)
-            y -= lead
+    def set_font(font: str, pts: float, lead: float) -> None:
+        # The leading travels with the size, so a text object never inherits
+        # one set for a different size.
+        c.setFont(font, pts, leading=lead)
 
     if draw:
         c.setStrokeColor(black)
         c.setLineWidth(1)
-        c.rect(left, top - size.height, size.width, size.height)
+        c.rect(left, box_bottom, size.width, size.height)
 
-    # ── Product and signal word, with the code at the top right ─────────────
-    head_w = full_w - STACK_QR - 3 * mm
-    put(label.product_identifier, "Helvetica-Bold", 16, 6.6 * mm, head_w)
-    if label.signal_word:
-        put(label.signal_word.upper(), "Helvetica-Bold", 20, 8 * mm, head_w,
-            colour=GHS_RED if label.signal_word == "Danger" else black)
-    qr_x = left + size.width - STACK_PAD - STACK_QR
-    caption_y = top - STACK_PAD - STACK_QR - 3.6 * mm
+    # ── The code, top right ─────────────────────────────────────────────────
+    caption = "Scan for the SDS"
+    qr_col = max(ZEBRA_QR, c.stringWidth(caption, "Helvetica", 8))
+    qr_x = left + size.width - ZEBRA_PAD - qr_col
+    qr_bottom = top - ZEBRA_PAD - ZEBRA_QR
+    caption_y = qr_bottom - 3.4 * mm
     if draw:
-        _qr(c, chemical_id, qr_x, top - STACK_PAD - STACK_QR, STACK_QR)
-        c.setFont("Helvetica", 8)
-        c.drawCentredString(qr_x + STACK_QR / 2, caption_y, "Scan for the SDS")
-    y = min(y, caption_y - 2 * mm)
+        _qr(c, chemical_id, qr_x + (qr_col - ZEBRA_QR) / 2, qr_bottom, ZEBRA_QR)
+        set_font("Helvetica", 8, 9.6)
+        c.drawCentredString(qr_x + qr_col / 2, caption_y, caption)
+    head_w = qr_x - 3 * mm - inner
 
-    # ── Pictograms, across ──────────────────────────────────────────────────
-    # Up to five in one row (five a little smaller, 16 mm), more in two rows.
+    # ── Product, signal word and pictograms ─────────────────────────────────
+    title = [(label.product_identifier, "Helvetica-Bold", 15.0, 6.2 * mm, black)]
+    if label.signal_word:
+        title.append((label.signal_word.upper(), "Helvetica-Bold", 18.0, 7.2 * mm,
+                      GHS_RED if label.signal_word == "Danger" else black))
+
+    def title_height(width: float) -> float:
+        return sum(len(lines_of(t, f, p, width)[1]) * lead for t, f, p, lead, _ in title)
+
     names = list(label.pictograms or [])
-    per_row = len(names) if len(names) <= 5 else -(-len(names) // 2)
-    pict = min(STACK_PICT, (full_w - (per_row - 1) * STACK_PICT_GAP) / max(1, per_row))
-    for start in range(0, len(names), max(1, per_row)):
-        row = names[start:start + per_row]
-        row_w = len(row) * pict + (len(row) - 1) * STACK_PICT_GAP
-        x0 = inner + (full_w - row_w) / 2
-        if draw:
-            for k, name in enumerate(row):
-                _pictogram(c, x0 + k * (pict + STACK_PICT_GAP), y - pict,
-                           pict, (artwork or {}).get(str(name).strip().upper()),
-                           str(name), small_pt=8)
-        y -= pict + STACK_PICT_GAP
-    if names:
-        y -= 1 * mm
 
-    # ── Everything else, the whole width ────────────────────────────────────
-    body, lead = BODY_PT, BODY_LEAD
-    contact = getattr(label, "supplier_contact", None)
-    if label.supplier or contact:
-        put("MANUFACTURER", "Helvetica-Bold", body, lead, full_w)
-        put(" · ".join(x for x in (label.supplier, contact) if x), "Helvetica", body, lead,
-            full_w, colour=HexColor("#333333"))
-    emergency = getattr(label, "emergency_contact", None)
-    if emergency:
-        put("EMERGENCY HEALTH CONTACT", "Helvetica-Bold", body, lead, full_w, colour=GHS_RED)
-        put(emergency, "Helvetica", body, lead, full_w)
-    if label.supplier or contact or emergency:
-        y -= 1.5 * mm
-    for entry in list(label.hazard_statements or []):
-        put(_statement(entry), "Helvetica-Bold", HAZARD_PT, HAZARD_LEAD, full_w)
-    y -= 1 * mm
-    for entry in list(label.precautionary_statements or []):
-        put(_statement(entry), "Helvetica", body, lead, full_w)
-    omitted = getattr(label, "omitted_statements", 0)
-    if omitted:
-        put(f"+{omitted} more statement{'s' if omitted != 1 else ''} on the safety "
-            "data sheet — scan the code", "Helvetica-Bold", body, lead, full_w)
-    if label.ppe_note:
-        y -= 1.5 * mm
-        put("PPE REQUIRED", "Helvetica-Bold", body, lead, full_w)
-        put(label.ppe_note, "Helvetica", body, lead, full_w)
-    if label.first_aid:
-        y -= 1.5 * mm
-        put("FIRST AID", "Helvetica-Bold", body, lead, full_w, colour=GHS_RED)
-        put(label.first_aid, "Helvetica", body, lead, full_w)
+    def pict_rows(width: float) -> tuple[int, float]:
+        """How many abreast, and their side, in `width`."""
+        if not names:
+            return 0, 0.0
+        # (A hair of slack: exactly three abreast must not round down to two.)
+        fits = max(1, int((width + ZEBRA_PICT_GAP + 0.01) // (ZEBRA_PICT + ZEBRA_PICT_GAP)))
+        per_row = min(len(names), fits)
+        rows = -(-len(names) // per_row)
+        per_row = -(-len(names) // rows)          # even the rows out
+        side = min(ZEBRA_PICT, (width - (per_row - 1) * ZEBRA_PICT_GAP) / per_row)
+        return per_row, side
+
+    def pict_height(width: float) -> float:
+        per_row, side = pict_rows(width)
+        if not per_row:
+            return 0.0
+        rows = -(-len(names) // per_row)
+        return rows * side + (rows - 1) * ZEBRA_PICT_GAP
+
+    # Beside: the pictograms at the right of the head, the name in what is left.
+    beside_pict_w = 0.0
+    if names:
+        per_row = min(len(names), 4)
+        rows = -(-len(names) // per_row)
+        per_row = -(-len(names) // rows)
+        beside_pict_w = per_row * ZEBRA_PICT + (per_row - 1) * ZEBRA_PICT_GAP
+    beside_title_w = head_w - beside_pict_w - 3 * mm
+    beside_h = (max(title_height(beside_title_w), pict_height(beside_pict_w))
+                if names and beside_title_w >= ZEBRA_MIN_TITLE_W else None)
+    under_h = title_height(head_w) + (1.5 * mm + pict_height(head_w) if names else 0)
+    beside = beside_h is not None and beside_h <= under_h
+    title_w = beside_title_w if beside else head_w
+
+    y = top - ZEBRA_PAD
+    for text, font, pts, lead, colour in title:
+        font, wrapped = lines_of(text, font, pts, title_w)
+        for one in wrapped:
+            if draw:
+                set_font(font, pts, lead)
+                c.setFillColor(colour)
+                c.drawString(inner, y - pts, one)
+                c.setFillColor(black)
+            y -= lead
+    if names:
+        if beside:
+            px0, pw, py = inner + title_w + 3 * mm, beside_pict_w, top - ZEBRA_PAD
+        else:
+            px0, pw, py = inner, head_w, y - 1.5 * mm
+        per_row, side = pict_rows(pw)
+        for start in range(0, len(names), per_row):
+            row = names[start:start + per_row]
+            if draw:
+                row_w = len(row) * side + (len(row) - 1) * ZEBRA_PICT_GAP
+                x0 = px0 + (pw - row_w) / 2
+                for k, name in enumerate(row):
+                    _pictogram(c, x0 + k * (side + ZEBRA_PICT_GAP), py - side, side,
+                               (artwork or {}).get(str(name).strip().upper()),
+                               str(name), small_pt=8)
+            py -= side + ZEBRA_PICT_GAP
+        y = min(y, py + ZEBRA_PICT_GAP)
+    y = min(y, caption_y - 1.5 * mm) - 2 * mm
 
     # ── The approval line, at the foot ──────────────────────────────────────
     foot_font, foot = lines_of(_footer_text(label, draft), "Helvetica-Oblique",
-                               STACK_FOOT_PT, full_w)
-    foot_h = len(foot) * STACK_FOOT_LEAD
+                               ZEBRA_FOOT_PT, full_w)
+    foot_h = len(foot) * ZEBRA_FOOT_LEAD
+    floor = box_bottom + ZEBRA_PAD + foot_h + 1.5 * mm
+
+    # ── Everything else, in two columns ─────────────────────────────────────
+    # (text, font, pts, lead, colour, gap above, kept with the next line)
+    body, lead = BODY_PT, BODY_LEAD
+    blocks: list[tuple[str, str, float, float, object, float, bool]] = []
+    contact = getattr(label, "supplier_contact", None)
+    if label.supplier or contact:
+        blocks.append(("MANUFACTURER", "Helvetica-Bold", body, lead, black, 0, True))
+        blocks.append((" · ".join(x for x in (label.supplier, contact) if x), "Helvetica",
+                       body, lead, HexColor("#333333"), 0, False))
+    emergency = getattr(label, "emergency_contact", None)
+    if emergency:
+        blocks.append(("EMERGENCY HEALTH CONTACT", "Helvetica-Bold", body, lead, GHS_RED,
+                       1.5 * mm if blocks else 0, True))
+        blocks.append((emergency, "Helvetica", body, lead, black, 0, False))
+    first_statement = 1.5 * mm if blocks else 0
+    for entry in list(label.hazard_statements or []):
+        blocks.append((_statement(entry), "Helvetica-Bold", HAZARD_PT, HAZARD_LEAD, black,
+                       first_statement, False))
+        first_statement = 0
+    gap = 1 * mm
+    for entry in list(label.precautionary_statements or []):
+        blocks.append((_statement(entry), "Helvetica", body, lead, black, gap, False))
+        gap = 0
+    omitted = getattr(label, "omitted_statements", 0)
+    if omitted:
+        blocks.append((f"+{omitted} more statement{'s' if omitted != 1 else ''} on the safety "
+                       "data sheet — scan the code", "Helvetica-Bold", body, lead, black,
+                       0, False))
+    if label.ppe_note:
+        blocks.append(("PPE REQUIRED", "Helvetica-Bold", body, lead, black, 1.5 * mm, True))
+        blocks.append((label.ppe_note, "Helvetica", body, lead, black, 0, False))
+    if label.first_aid:
+        blocks.append(("FIRST AID", "Helvetica-Bold", body, lead, GHS_RED, 1.5 * mm, True))
+        blocks.append((label.first_aid, "Helvetica", body, lead, black, 0, False))
+
+    col_w = (full_w - ZEBRA_COL_GAP) / 2
+    lines: list[tuple[str, str, float, float, object, float, bool]] = []
+    for text, font, pts, ld, colour, above, keep in blocks:
+        font, wrapped = lines_of(text, font, pts, col_w)
+        for k, one in enumerate(wrapped):
+            lines.append((one, font, pts, ld, colour, above if k == 0 else 0, keep))
+
+    col_top = y
+    column = 0
+    x = inner
+    lowest = y
+    for k, (one, font, pts, ld, colour, above, keep) in enumerate(lines):
+        need = above + ld + (lines[k + 1][3] if keep and k + 1 < len(lines) else 0)
+        if column == 0 and y - need < floor and y < col_top:
+            column, x, y = 1, inner + col_w + ZEBRA_COL_GAP, col_top
+            above = 0
+        if y < col_top:
+            y -= above
+        if draw:
+            set_font(font, pts, ld)
+            c.setFillColor(colour)
+            c.drawString(x, y - pts, one)
+            c.setFillColor(black)
+        y -= ld
+        lowest = min(lowest, y)
+
     if draw:
         c.setFillColor(HexColor("#444444"))
-        fy = top - size.height + STACK_PAD + foot_h - STACK_FOOT_PT
+        fy = box_bottom + ZEBRA_PAD + foot_h - ZEBRA_FOOT_PT
         for one in foot:
-            c.setFont(foot_font, STACK_FOOT_PT)
+            set_font(foot_font, ZEBRA_FOOT_PT, ZEBRA_FOOT_LEAD)
             c.drawString(inner, fy, one)
-            fy -= STACK_FOOT_LEAD
+            fy -= ZEBRA_FOOT_LEAD
         c.setFillColor(black)
     if draw and draft:
         c.saveState()
@@ -558,11 +650,11 @@ def _one_label_stacked(c: pdfcanvas.Canvas, label, chemical_id: str, top: float,
         if hasattr(c, "setFillAlpha"):
             c.setFillAlpha(0.35)
         c.translate(left + size.width / 2, top - size.height / 2)
-        c.rotate(60)
-        c.setFont("Helvetica-Bold", size.width / 3.2)
-        c.drawCentredString(0, -size.width / 10, "DRAFT")
+        c.rotate(28)
+        c.setFont("Helvetica-Bold", size.height / 2.4)
+        c.drawCentredString(0, -size.height / 8, "DRAFT")
         c.restoreState()
-    return (top - y) + 1 * mm + foot_h + STACK_PAD
+    return (top - lowest) + 1.5 * mm + foot_h + ZEBRA_PAD
 
 
 def _statement(entry) -> str:
@@ -645,8 +737,8 @@ def render_with_omitted(label, *, chemical_id: str, copies: int = 2,
     # ── Find a scale that fits ──────────────────────────────────────────────
     # Stepped rather than solved: the layout is not linear in the scale, because
     # wrapping changes the number of lines.
-    # The stacked label keeps its own padding inside the box (STACK_PAD).
-    usable = chosen.height - (0 if chosen.stacked else 2 * mm if on_stock else 10 * mm)
+    # The Zebra label keeps its own padding inside the box (ZEBRA_PAD).
+    usable = chosen.height - (0 if chosen.zebra else 2 * mm if on_stock else 10 * mm)
 
     def need(at_scale: float, lbl=label) -> float:
         return _one_label(c, lbl, chemical_id, first_top, artwork,

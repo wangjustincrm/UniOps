@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
+import { usePermissions } from '@/hooks/usePermissions'
 import { VocabularyMultiSelect, VocabularySelect } from '@/components/VocabularyPicker'
 
 interface Likelihood {
@@ -80,6 +81,10 @@ export function RiskAssessmentDialog({
   const [residualSeverity, setResidualSeverity] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [eliminated, setEliminated] = useState(false)
+  // ★ UAT 22 (c21-eliminated): "only the HSE role can tick the box" — the
+  // role whose review closes a hazard, held as a primary or additional role.
+  // The server refuses it for anybody else.
+  const isHse = usePermissions().roles.includes('ehs_manager')
 
   const matrix = useQuery({
     queryKey: ['risk-matrix'],
@@ -105,7 +110,7 @@ export function RiskAssessmentDialog({
       controls: remaining.trim() || null,
       residual_likelihood_code: residualLikelihood,
       residual_severity_level: residualSeverity,
-      eliminated,
+      eliminated: isHse && eliminated,
     }) : api.post('/api/v1/risk/assessments', {
       source_type: sourceType, source_id: sourceId,
       hazard_item_id: hazardId,
@@ -192,7 +197,7 @@ export function RiskAssessmentDialog({
                  onLikelihood={setResidualLikelihood} onSeverity={setResidualSeverity} rating={after}
                  ratingLabel="Final assessment" final />
 
-        {hazard && (
+        {hazard && isHse && (
           <label className="mt-4 flex min-h-[44px] items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm text-neutral-800">
             <input type="checkbox" checked={eliminated} onChange={(e) => setEliminated(e.target.checked)} />
             The hazard has been eliminated

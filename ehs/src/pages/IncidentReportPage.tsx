@@ -532,8 +532,12 @@ export default function IncidentReportPage() {
           this happen' on the same line", on all three forms. ★ UAT 14, TC-06:
           "move the 'where did this happen' to above the equipment picker on
           all forms" — so this line comes before who and which equipment, and
-          the equipment list can narrow to the area already picked. */}
-      <div className="grid gap-x-3 sm:grid-cols-2">
+          the equipment list can narrow to the area already picked.
+          ★ UAT 21: "make where did this happen on 1 line all beside each
+          other … continue to have this beside the What kind of incident was
+          this" — a third for the kind, two thirds for the place, whose pick
+          lists sit side by side. Both stack on a phone. */}
+      <div className="grid gap-x-3 sm:grid-cols-3">
         <Field label="What kind of incident was this?" required>
           {/* ★ Round 5: "when selecting unconscious, automatically default to
               medical aid … first aid injury should default the HB picker to
@@ -565,12 +569,15 @@ export default function IncidentReportPage() {
             "employees may not know the building numbers" — and because a
             leaf-only list would force a reporter who does not know which line it
             happened on to guess one. */}
-        <Field label="Where did this happen?">
-          <LocationSelect
-            value={form.locationId || null}
-            onChange={(id) => set('locationId', id ?? '')}
-          />
-        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Where did this happen?">
+            <LocationSelect
+              row
+              value={form.locationId || null}
+              onChange={(id) => set('locationId', id ?? '')}
+            />
+          </Field>
+        </div>
       </div>
 
       {/* ★ UAT 13: "put 'who was hurt' and 'which equipment was involved' on
@@ -600,7 +607,12 @@ export default function IncidentReportPage() {
           label="Who was hurt?"
           help={form.injured.departmentName
             ? `Department: ${form.injured.departmentName} — filled in from their record.`
-            : 'Search for an employee, or type the name of a contractor or visitor.'}
+            // ★ UAT 21: 40 of the 52 "Not recorded" injuries named an
+            // employee whose staff record had no department. Said here, where
+            // it can still be put right.
+            : form.injured.userId
+              ? 'Their staff record has no department, so this injury will show as "Not recorded" on the dashboard\'s Injured by department (staff record).'
+              : 'Search for an employee, or type the name of a contractor or visitor.'}
         >
             <PersonPicker value={form.injured} onChange={(v) => set('injured', v)} />
           </Field>

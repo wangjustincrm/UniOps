@@ -18,14 +18,20 @@
  * Q3: retire hides a machine from every picker and keeps it on the records
  * that name it; delete is offered, and refused by the server, unless nothing
  * names it.
+ *
+ * ★ UAT 21: "make the load from a spreadsheet a button at the top of the
+ * registry beside the add a machine button" — it opens the same panel, at the
+ * top. "When editing a piece of equipment … bring the edit form up at the
+ * object": the form opens in the table, under the machine's own row.
  */
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Upload } from 'lucide-react'
 import { api, ApiError, openFile } from '@/lib/api'
 import { formatAreaPath } from '@/lib/areaPath'
 import {
-  Card, ErrorNote, Field, inputClass, PageHeader, primaryButton, secondaryButton, SectionTitle,
+  Card, ErrorNote, Field, inputClass, OpenHere, PageHeader, primaryButton, secondaryButton,
+  SectionTitle,
 } from '@/components/ui'
 import { LocationSelect } from '@/components/LocationSelect'
 import { VocabularySelect } from '@/components/VocabularyPicker'
@@ -72,6 +78,7 @@ export default function EquipmentPage() {
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Equipment | null>(null)
+  const [loadingSheet, setLoadingSheet] = useState(false)
 
   const choose = (f: Filter) => { setFilter(f); setPage(1) }
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['equipment'] })
@@ -115,6 +122,11 @@ export default function EquipmentPage() {
   return (
     <div className="p-4">
       <PageHeader title="Equipment">
+        <button type="button" className={secondaryButton} aria-expanded={loadingSheet}
+                onClick={() => setLoadingSheet(!loadingSheet)}>
+          <Upload className="h-4 w-4" aria-hidden />
+          Load from a spreadsheet
+        </button>
         <button type="button" className={primaryButton}
                 onClick={() => { setAdding(true); setEditing(null) }}>
           <Plus className="h-4 w-4" aria-hidden />
@@ -126,12 +138,67 @@ export default function EquipmentPage() {
         A form offers the machines in the area it is filed against.
       </p>
 
-      {(adding || editing) && (
+      {/* The spreadsheet — EQ-04 */}
+      {loadingSheet && (
+      <div className="mb-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <SectionTitle>Load from a spreadsheet</SectionTitle>
+          <button type="button" onClick={() => setLoadingSheet(false)}
+                  className="min-h-[32px] px-2 text-xs font-medium text-neutral-500 hover:text-neutral-800">
+            Close
+          </button>
+        </div>
+        <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden"
+               onChange={(e) => {
+                 const f = e.target.files?.[0]
+                 e.target.value = ''
+                 if (f) { setError(null); setResult(null); upload.mutate(f) }
+               }} />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={secondaryButton}
+                  onClick={() => openFile('/api/v1/equipment/template.csv', 'equipment-template.csv')
+                    .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))}>
+            <Download className="h-4 w-4" aria-hidden />
+            Download the template
+          </button>
+          <button type="button" className={primaryButton} disabled={upload.isPending}
+                  onClick={() => fileInput.current?.click()}>
+            <Upload className="h-4 w-4" aria-hidden />
+            {upload.isPending ? 'Loading…' : 'Upload a spreadsheet'}
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-neutral-500">
+          Fill in the template and save it as CSV. Write the area as its full path, as it reads
+          in the area picker — for example “Production/103 – Dryer/Line 1” — because several
+          areas share a name. A System that is not on the list yet is added to it. Rows are
+          matched on asset number, so uploading a corrected sheet updates rather than duplicates.
+        </p>
+        {result && (
+          <div className="mt-2 rounded-lg bg-white p-2.5 text-xs">
+            <p className="font-medium text-neutral-800">
+              {result.created} added · {result.updated} updated
+              {result.skipped > 0 && ` · ${result.skipped} skipped (no name)`}
+            </p>
+            {result.new_systems.length > 0 && (
+              <p className="mt-1 text-neutral-700">
+                New Systems added to the list: {result.new_systems.join(', ')}
+              </p>
+            )}
+            {result.problems.map((p, i) => (
+              <p key={i} className="mt-1 text-warning-700">{p}</p>
+            ))}
+          </div>
+        )}
+        {error && <p className="mt-2 text-xs text-danger-700">{error}</p>}
+      </div>
+      )}
+
+      {adding && (
         <EquipmentForm
-          key={editing?.id ?? 'new'}
-          equipment={editing}
-          onClose={() => { setAdding(false); setEditing(null) }}
-          onSaved={() => { setAdding(false); setEditing(null); refresh() }}
+          key="new"
+          equipment={null}
+          onClose={() => setAdding(false)}
+          onSaved={() => { setAdding(false); refresh() }}
         />
       )}
 
@@ -195,7 +262,8 @@ export default function EquipmentPage() {
                 </tr>
               )}
               {list.data?.items.map((e) => (
-                <tr key={e.id} className={`border-t border-neutral-100 ${e.is_active ? '' : 'text-neutral-500'}`}>
+                <Fragment key={e.id}>
+                <tr className={`border-t border-neutral-100 ${e.is_active ? '' : 'text-neutral-500'}`}>
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-neutral-600">{e.asset_no ?? '—'}</td>
                   <td className="px-3 py-2 font-medium text-neutral-900">{e.name}</td>
                   <td className="px-3 py-2 text-neutral-700">{e.system_label ?? '—'}</td>
@@ -209,12 +277,26 @@ export default function EquipmentPage() {
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <button type="button" onClick={() => { setEditing(e); setAdding(false) }}
+                    <button type="button" aria-expanded={editing?.id === e.id}
+                            onClick={() => { setEditing(editing?.id === e.id ? null : e); setAdding(false) }}
                             className="min-h-[28px] text-xs font-medium text-primary-700 hover:underline">
                       Edit
                     </button>
                   </td>
                 </tr>
+                {editing?.id === e.id && (
+                  <tr className="bg-neutral-50">
+                    <td colSpan={7} className="px-3 py-3">
+                      <EquipmentForm
+                        key={e.id}
+                        equipment={editing}
+                        onClose={() => setEditing(null)}
+                        onSaved={() => { setEditing(null); refresh() }}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -223,52 +305,6 @@ export default function EquipmentPage() {
                     onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} />
       </div>
 
-      {/* The spreadsheet — EQ-04 */}
-      <div className="mt-6 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-4">
-        <SectionTitle className="mb-2">Load from a spreadsheet</SectionTitle>
-        <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden"
-               onChange={(e) => {
-                 const f = e.target.files?.[0]
-                 e.target.value = ''
-                 if (f) { setError(null); setResult(null); upload.mutate(f) }
-               }} />
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={secondaryButton}
-                  onClick={() => openFile('/api/v1/equipment/template.csv', 'equipment-template.csv')
-                    .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))}>
-            <Download className="h-4 w-4" aria-hidden />
-            Download the template
-          </button>
-          <button type="button" className={primaryButton} disabled={upload.isPending}
-                  onClick={() => fileInput.current?.click()}>
-            <Upload className="h-4 w-4" aria-hidden />
-            {upload.isPending ? 'Loading…' : 'Upload a spreadsheet'}
-          </button>
-        </div>
-        <p className="mt-2 text-xs text-neutral-500">
-          Fill in the template and save it as CSV. Write the area as its full path, as it reads
-          in the area picker — for example “Production/103 – Dryer/Line 1” — because several
-          areas share a name. A System that is not on the list yet is added to it. Rows are
-          matched on asset number, so uploading a corrected sheet updates rather than duplicates.
-        </p>
-        {result && (
-          <div className="mt-2 rounded-lg bg-white p-2.5 text-xs">
-            <p className="font-medium text-neutral-800">
-              {result.created} added · {result.updated} updated
-              {result.skipped > 0 && ` · ${result.skipped} skipped (no name)`}
-            </p>
-            {result.new_systems.length > 0 && (
-              <p className="mt-1 text-neutral-700">
-                New Systems added to the list: {result.new_systems.join(', ')}
-              </p>
-            )}
-            {result.problems.map((p, i) => (
-              <p key={i} className="mt-1 text-warning-700">{p}</p>
-            ))}
-          </div>
-        )}
-        {error && <p className="mt-2 text-xs text-danger-700">{error}</p>}
-      </div>
     </div>
   )
 }
@@ -410,7 +446,8 @@ function EquipmentForm(
   const busy = save.isPending || retire.isPending || remove.isPending
 
   return (
-    <Card className="mb-4">
+    <OpenHere>
+    <Card className={equipment ? '' : 'mb-4'}>
       <SectionTitle className="mb-2">
         {equipment ? `Edit ${equipment.name}` : 'Add a machine'}
       </SectionTitle>
@@ -506,5 +543,6 @@ function EquipmentForm(
         </div>
       </div>
     </Card>
+    </OpenHere>
   )
 }

@@ -35,6 +35,8 @@ const DRILL_KEYS = [
   'food_safety', 'investigation_signed',
   // UAT 19: every dashboard figure leaves drafts out.
   'sent_only',
+  // UAT 21: by plant department; HSE 360's investigations (not food safety).
+  'plant_department_id', 'no_plant_department', 'not_food_safety',
 ] as const
 
 export default function IncidentListPage() {
@@ -237,16 +239,17 @@ function RegisterFigures() {
   // number." Each opens the register filtered as the box counts — drafts never
   // among them. The two cause and action boxes count those, and open the
   // incidents that have them.
-  const SENT = ['submitted', 'under_investigation', 'pending_closure', 'closed']
+  const SENT = ['submitted', 'under_investigation', 'investigated', 'pending_closure', 'closed']
+  const OPEN = ['submitted', 'under_investigation', 'investigated', 'pending_closure']
   const q = (statuses: string[], extra = '') =>
     statuses.map((st) => `status=${st}`).join('&') + extra
   const tiles: [string, number | undefined, string][] = [
-    ['Open incidents', d?.open, q(['submitted', 'under_investigation', 'pending_closure'])],
+    ['Open incidents', d?.open, q(OPEN)],
     // ★ Round 12, TC-05 and Q6: "An investigation is outstanding until it is
     // signed off." The status Under investigation is written by nothing on
     // the way in, so that box always read 0.
     ['Investigations not signed off', d?.investigations_outstanding,
-     q(['submitted', 'under_investigation', 'pending_closure'], '&investigation_outstanding=true')],
+     q(OPEN, '&investigation_outstanding=true')],
     ['Closed incidents', d?.closed, q(['closed'])],
     ['Root causes identified', d?.root_causes, q(SENT, '&has_root_causes=true')],
     // ★ Round 10, TC-10: "a capa counter tracking all the capa created,

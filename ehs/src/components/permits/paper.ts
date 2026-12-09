@@ -29,7 +29,9 @@ export interface PaperLists {
     rescue_method: Item[]; attendant_requirement: Item[]
     entrant_comm: Item[]; entry_watch: Item[]; backup_comm: Item[]
     /** In HSE's sign-off order, the pre-entry gas tester among them. */
-    roles: Role[]; gas_tester_certs: string[]; closing_checks: Item[]
+    roles: Role[]; gas_tester_certs: string[]
+    /** ★ Round 22: `no_ok` — a No is accepted (questions 2 and 3; the space may stay open). */
+    closing_checks: (Item & { no_ok?: boolean })[]
   }
   loto: { roles: Role[] }
 }
@@ -70,6 +72,8 @@ export interface LotoPoint {
   id: string; seq: number; device: string; isolation_position: string | null
   lock_no: string | null
   completed_initials: string | null; completed_at: string | null; completed_by_name: string | null
+  /** ★ Round 22: who completed it may not verify it. */
+  completed_by_id?: string | null
   verified_initials: string | null; verified_at: string | null; verified_by_name: string | null
   removed_initials: string | null; removed_at: string | null; removed_by_name: string | null
 }

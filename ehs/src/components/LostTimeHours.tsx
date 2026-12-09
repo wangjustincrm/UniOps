@@ -26,7 +26,11 @@ const FIELDS = [
 ] as const
 type Key = typeof FIELDS[number][0]
 
-export default function LostTimeHours({ incidentId }: { incidentId: string }) {
+export default function LostTimeHours({ incidentId, closed = false }: {
+  incidentId: string
+  /** ★ UAT 22: read only on a closed incident until it is reopened. */
+  closed?: boolean
+}) {
   const queryClient = useQueryClient()
   const q = useQuery({
     queryKey: ['lost-time', incidentId],
@@ -63,6 +67,7 @@ export default function LostTimeHours({ incidentId }: { incidentId: string }) {
             {FIELDS.map(([key, label]) => (
               <Field key={key} label={label}>
                 <input type="number" min={0} step="0.25" className={inputClass} value={draft[key]}
+                       disabled={closed}
                        onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
               </Field>
             ))}
@@ -72,10 +77,12 @@ export default function LostTimeHours({ incidentId }: { incidentId: string }) {
               Hours lost: <b className="tabular-nums">{q.data?.hours_lost ?? '—'}</b>
               {' · '}Estimated Incident Cost: <b className="tabular-nums">{money(q.data?.estimated_cost ?? null)}</b>
             </p>
-            <button type="button" className={primaryButton} disabled={save.isPending}
-                    onClick={() => { if (!save.isPending) save.mutate() }}>
-              {save.isPending ? 'Saving…' : 'Save the hours'}
-            </button>
+            {!closed && (
+              <button type="button" className={primaryButton} disabled={save.isPending}
+                      onClick={() => { if (!save.isPending) save.mutate() }}>
+                {save.isPending ? 'Saving…' : 'Save the hours'}
+              </button>
+            )}
           </div>
           {(q.data?.rates_missing.length ?? 0) > 0 && (
             <p className="mt-2 text-xs text-warning-700">

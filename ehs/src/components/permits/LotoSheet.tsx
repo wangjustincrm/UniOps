@@ -11,6 +11,10 @@
  * is the building number + year, month, day. as each permit has a unique
  * number … page numbers can be removed". The permit number is the LOTO's
  * number, on the permit, the sign on/off sheet and the continuation link.
+ *
+ * ★ Round 22, HSE: "a person who completes the isolation can not be the same
+ * person that verifies it for safety purposes." Whoever completed a point is
+ * not offered its verification; the server refuses it too.
  */
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -18,6 +22,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/formatDate'
+import { useEhsAuth } from '@/store/auth'
 import { SignaturePad } from '@/components/SignaturePad'
 import {
   ErrorNote, Field, inputClass, LinkButton, secondaryButton, SectionTitle,
@@ -103,6 +108,7 @@ function IsolationTable({ permitId, points, editable, mayRecord, anyoneOn, onSav
   const [position, setPosition] = useState('')
   const [lock, setLock] = useState('')
   const [initials, setInitials] = useState('')
+  const me = useEhsAuth((st) => st.user?.id) ?? null
   const add = useMutation({
     mutationFn: () => api.post(`/api/v1/permits/${permitId}/loto-points`, {
       device, isolation_position: position || null, lock_no: lock || null,
@@ -132,6 +138,17 @@ function IsolationTable({ permitId, points, editable, mayRecord, anyoneOn, onSav
       : step === 'verified' ? !!p.completed_initials
         : nextOff?.id === p.id && !anyoneOn
     if (!mayRecord || !ready) return <span className="text-neutral-300">—</span>
+    const sameInitials = !!initials.trim()
+      && initials.trim().toLowerCase() === (p.completed_initials ?? '').trim().toLowerCase()
+    if (step === 'verified' && ((me && p.completed_by_id === me) || sameInitials)) {
+      return (
+        <span className="text-xs text-warning-700">
+          {me && p.completed_by_id === me
+            ? 'You completed it: somebody else verifies'
+            : 'Same initials as Completed: somebody else verifies'}
+        </span>
+      )
+    }
     return (
       <LinkButton disabled={!initials.trim() || mark.isPending}
                   onClick={() => { if (!mark.isPending) mark.mutate({ id: p.id, step }) }}>
@@ -149,6 +166,9 @@ function IsolationTable({ permitId, points, editable, mayRecord, anyoneOn, onSav
             <input className={`${inputClass} !w-24`} value={initials} maxLength={10}
                    onChange={(e) => setInitials(e.target.value)} />
           </Field>
+          <p className="pb-2 text-xs text-neutral-500">
+            The person who completes an isolation cannot verify it.
+          </p>
           {anyoneOn && nextOff && (
             <p className="pb-2 text-xs text-neutral-500">
               Isolation is removed after every authorized worker has signed off.

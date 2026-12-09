@@ -46,6 +46,13 @@ export default function FoodSafetyRegisterPage() {
   const from = params.get('occurred_from'), to = params.get('occurred_to')
   const [period, setPeriod] = useState(Boolean(from && to))
   if (period && from && to) { qs.set('occurred_from', from); qs.set('occurred_to', to) }
+  // ★ UAT 21: a number on the dashboard's chart by department opens its own.
+  const deptId = params.get('plant_department_id')
+  const noDept = params.get('no_plant_department') === 'true'
+  const deptName = params.get('department_name')
+  const [inDept, setInDept] = useState(Boolean(deptId || noDept))
+  if (inDept && deptId) qs.set('plant_department_id', deptId)
+  else if (inDept && noDept) qs.set('no_plant_department', 'true')
   const list = useQuery({
     queryKey: ['food-safety-register', qs.toString()],
     queryFn: () => api.get<{ items: Row[]; total: number }>(`/api/v1/food-safety/register?${qs}`),
@@ -67,6 +74,14 @@ export default function FoodSafetyRegisterPage() {
           Near misses that happened {formatDate(from)} – {formatDate(to)}, as on the Food Safety dashboard.
           <button type="button" className="font-semibold underline" onClick={() => { setPeriod(false); setPage(1) }}>
             Show all
+          </button>
+        </p>
+      )}
+      {inDept && (deptId || noDept) && (
+        <p className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-primary-50 px-3 py-1.5 text-xs text-primary-800">
+          {deptId ? `In ${deptName ?? 'one plant department'}` : 'Not in any plant department'}, as on the Food Safety dashboard.
+          <button type="button" className="font-semibold underline" onClick={() => { setInDept(false); setPage(1) }}>
+            Every department
           </button>
         </p>
       )}

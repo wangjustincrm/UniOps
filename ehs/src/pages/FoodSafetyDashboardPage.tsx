@@ -8,12 +8,17 @@
  * completed and outstanding; the near misses month by month; and the average
  * days to resolve them, worked out as for every incident. Every figure opens
  * the records it counted.
+ *
+ * ★ UAT 21: the risk rating box renamed "Risk Rating of all Food Safety Near
+ * Misses", with the open ones counted in each band's corner; and the near
+ * misses by plant department, each band its own colour and number.
  */
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import TabLink from '@/components/TabLink'
 import { SectionTitle } from '@/components/ui'
-import { MONTH_NAMES, MonthColumns } from '@/components/dashboard/charts'
+import { MONTH_NAMES, MonthColumns, StackedBars } from '@/components/dashboard/charts'
+import { CornerCount, INVESTIGATIONS_NOTE, Tile, tileCls } from '@/components/dashboard/Tile'
 import { DashboardTitles, MonthChange } from '@/components/dashboard/MonthChange'
 import { BandBadge, useFoodSafetyScales } from '@/components/FoodSafetyRisk'
 
@@ -21,6 +26,10 @@ interface FoodSafety {
   year: number; total: number
   month: { month: string; count: number; previous: string; previous_count: number; change_percent: number | null }
   bands: Record<string, number>; not_assessed: number
+  /** UAT 21: of each band, those not closed. */
+  bands_open?: Record<string, number>
+  /** UAT 21: by plant department, a count per band. `id` null: not in a department. */
+  by_department?: ({ id: string | null; label: string } & Record<'critical' | 'high' | 'medium' | 'low', number>)[]
   investigations: { open: number; under_investigation: number; closed: number }
   capa: { created: number; completed: number; outstanding: number }
   by_month: { month: string; count: number }[]
@@ -28,8 +37,15 @@ interface FoodSafety {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
+/** The bands' colours, strong enough to read as a bar; the darkest is the worst. */
+const BAND_PARTS = [
+  { key: 'critical', label: 'Critical', cls: 'bg-danger-600 text-white' },
+  { key: 'high', label: 'High', cls: 'bg-orange-500 text-white' },
+  { key: 'medium', label: 'Medium', cls: 'bg-warning-300 text-warning-900' },
+  { key: 'low', label: 'Low', cls: 'bg-success-700 text-white' },
+] as const
 /** Every status but closed (and draft, which the register's food-safety filter leaves out). */
-const NOT_CLOSED = ['submitted', 'under_investigation', 'pending_closure']
+const NOT_CLOSED = ['submitted', 'under_investigation', 'investigated', 'pending_closure']
 
 /** The register, narrowed to food safety near misses and a period — the same
  *  rule and the same period the figure was counted with. */
@@ -44,26 +60,6 @@ function incidents(via: string, from: string, to: string, params: Record<string,
 function monthRange(ym: string): [string, string] {
   const [y, m] = ym.split('-').map(Number)
   return [`${y}-${pad(m)}-01`, `${y}-${pad(m)}-${pad(new Date(y, m, 0).getDate())}`]
-}
-
-const tileCls = 'flex min-h-[92px] flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 hover:border-primary-300'
-
-function Tile({ value, label, to, aside, sub }: {
-  value: React.ReactNode; label: string; to?: string; aside?: React.ReactNode; sub?: React.ReactNode
-}) {
-  const body = (
-    <>
-      <span className="flex items-start justify-between gap-2">
-        <span className="text-3xl font-bold tabular-nums leading-none text-neutral-900">{value}</span>
-        {aside}
-      </span>
-      <span className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-600">{label}</span>
-      {sub && <span className="mt-0.5 text-[11px] text-neutral-500">{sub}</span>}
-    </>
-  )
-  return to
-    ? <TabLink to={to} className={tileCls} title={`${label} — open these`}>{body}</TabLink>
-    : <div className={tileCls.replace(' hover:border-primary-300', '')}>{body}</div>
 }
 
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
@@ -129,28 +125,33 @@ export default function FoodSafetyDashboardPage() {
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <Section title="Risk rating"
-                 note={`By each near miss's latest Food Safety Risk Assessment. ${data.not_assessed} not assessed yet. This month's figures are the month so far.`}>
+        <Section title="Risk Rating of all Food Safety Near Misses"
+                 note={`By each near miss's latest Food Safety Risk Assessment. The small number in each box's corner is how many of them are still open (not closed). ${data.not_assessed} not assessed yet. This month's figures are the month so far.`}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {order.map((code) => (
-              <TabLink key={code} to={`/food-safety?band=${code}&occurred_from=${yearFrom}&occurred_to=${yearTo}`}
-                       className={tileCls}
-                       title="Open these in the Food Safety Risk Register">
-                <span className="text-3xl font-bold tabular-nums leading-none text-neutral-900">{data.bands[code] ?? 0}</span>
-                <span className="mt-2"><BandBadge band={code} bands={bands} /></span>
-              </TabLink>
-            ))}
+            {order.map((code) => {
+              const open = data.bands_open?.[code] ?? 0
+              return (
+                <TabLink key={code} to={`/food-safety?band=${code}&occurred_from=${yearFrom}&occurred_to=${yearTo}`}
+                         className={tileCls}
+                         title="Open these in the Food Safety Risk Register">
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="text-3xl font-bold tabular-nums leading-none text-neutral-900">{data.bands[code] ?? 0}</span>
+                    {data.bands_open && <CornerCount value={open} words={`${open} still open`} />}
+                  </span>
+                  <span className="mt-2"><BandBadge band={code} bands={bands} /></span>
+                </TabLink>
+              )
+            })}
           </div>
         </Section>
 
-        <Section title="Investigations"
-                 note="Open: reported, the investigation not yet signed. Under investigation: signed, and not closed while its corrective actions are completed and verified. Closed: closed.">
+        <Section title="Investigations" note={INVESTIGATIONS_NOTE}>
           <div className="grid grid-cols-3 gap-2">
             <Tile value={data.investigations.open} label="Open"
                   to={incidents(`food safety near misses open in ${y} — investigation not yet signed`, yearFrom, yearTo,
                                 { status: NOT_CLOSED, investigation_signed: 'false' })} />
-            <Tile value={data.investigations.under_investigation} label="Under investigation"
-                  to={incidents(`food safety near misses under investigation in ${y} — investigation signed, not yet closed`, yearFrom, yearTo,
+            <Tile value={data.investigations.under_investigation} label="Investigation completed"
+                  to={incidents(`food safety near misses with the investigation completed in ${y} — signed, not yet closed`, yearFrom, yearTo,
                                 { status: NOT_CLOSED, investigation_signed: 'true' })} />
             <Tile value={data.investigations.closed} label="Closed"
                   to={incidents(`food safety investigations closed in ${y}`, yearFrom, yearTo, { status: 'closed' })} />
@@ -179,6 +180,32 @@ export default function FoodSafetyDashboardPage() {
                           const [f, t] = monthRange(`${y}-${pad(i + 1)}`)
                           return incidents(`food safety near misses in ${MONTH_NAMES[i]} ${y}`, f, t)
                         }} />
+        </Section>
+
+        {/* ★ UAT 21: "create a graph of food safety near misses by department.
+            colour code it and show the risk rating by department … make each
+            number in the graph clickable." */}
+        <Section title="Food safety near misses by department"
+                 note={`The plant department where each happened (the area of kind Department under Settings → Plant areas), by its latest Food Safety Risk Assessment. ${data.not_assessed} not assessed yet are not shown. Each number opens those near misses in the Food Safety Risk Register.`}>
+          {(data.by_department ?? []).length === 0 ? (
+            <p className="rounded-lg border border-dashed border-neutral-200 px-3 py-6 text-center text-sm text-neutral-500">
+              No food safety near miss has been assessed this year.
+            </p>
+          ) : (
+            <StackedBars
+              rows={(data.by_department ?? []).map((r) => ({
+                key: r.id ?? '', label: r.label,
+                values: { critical: r.critical, high: r.high, medium: r.medium, low: r.low } }))}
+              parts={BAND_PARTS.map((p) => ({ ...p, label: bands.find((b) => b.code === p.key)?.label ?? p.label }))}
+              linkFor={(dept, band) => {
+                const q = new URLSearchParams({ band, occurred_from: yearFrom, occurred_to: yearTo })
+                if (dept) q.set('plant_department_id', dept)
+                else q.set('no_plant_department', 'true')
+                const name = (data.by_department ?? []).find((r) => (r.id ?? '') === dept)?.label
+                if (name) q.set('department_name', name)
+                return `/food-safety?${q.toString()}`
+              }} />
+          )}
         </Section>
       </div>
     </div>

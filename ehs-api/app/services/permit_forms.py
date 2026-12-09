@@ -16,8 +16,9 @@ under, so nothing already in progress changes under somebody's feet.
 The gas limits are NOT here. They stay in app/services/permit.py (CO 25 ppm,
 Reg 833; LEL 10%). ★ Round 21, HSE: "use CO under 25 ppm (O. Reg. 833) and
 LEL under 10% for every permit" — the paper's "CO < 35 ppm" and "5% (hot
-work)" are not used. What IS here is which of the paper's rows must be read
-before entry (INITIAL_GAS_PLACES).
+work)" are not used. ★ Round 22: both strictly under — 25 ppm CO fails. What
+IS here is which of the paper's rows must be read before entry
+(INITIAL_GAS_REQUIRED).
 """
 from __future__ import annotations
 
@@ -48,11 +49,14 @@ GAS_PLACES = {
     "after_vent": "After ventilation",
     "subsequent": "Subsequent reading",
 }
-# ★ Round 21, HSE: "all three initial readings (near the space, before
-# ventilation, after ventilation) must be taken before entry."
+# The paper's three "Initial Reading" rows.
 INITIAL_GAS_PLACES = ("near", "before_vent", "after_vent")
-# Of those, the rows whose latest reading must pass. "Before ventilation" only
-# has to be taken: it failing is normal, it is why the space is ventilated.
+# ★ Round 22, HSE (c21-beforevent): "only the after ventilation is mandatory
+# as some confined spaces stay open for weeks." Round 21 required all three.
+INITIAL_GAS_REQUIRED = ("after_vent",)
+# The rows whose latest reading must pass when there is one. "Before
+# ventilation" never blocks: it failing is normal, it is why the space is
+# ventilated.
 INITIAL_GAS_MUST_PASS = ("near", "after_vent")
 
 # TRAINING VERIFICATION CHECKLIST — "Must be confirmed before entry
@@ -184,6 +188,10 @@ LOTO_ROLES = {
     "completed_by": "LOTO completed by",
     "verified_by": "LOTO verified by",
 }
+# ★ Round 22, HSE (c21-verifier): "a person who completes the isolation can
+# not be the same person that verifies it for safety purposes." On the roster
+# (these two names) and on each isolation point (app/crud/permit_forms.mark_point).
+LOTO_NOT_SAME = {"completed_by": "verified_by", "verified_by": "completed_by"}
 
 
 # ── Certificates ─────────────────────────────────────────────────────────────
@@ -357,10 +365,11 @@ class GasRow:
 
 
 def initial_gas_problems(rows: list[GasRow]) -> list[str]:
-    """★ Round 21, HSE: "all three initial readings (near the space, before
-    ventilation, after ventilation) must be taken before entry." All three
-    must be recorded. "Near the space" and "after ventilation" must pass (a
-    row read again counts by its latest reading); "before ventilation" is a
+    """★ Round 22, HSE: "only the after ventilation is mandatory as some
+    confined spaces stay open for weeks." Only "after ventilation" must be
+    recorded; "near the space" and "before ventilation" are optional. Where
+    "near the space" or "after ventilation" is recorded it must pass (a row
+    read again counts by its latest reading); "before ventilation" is a
     record of the space as found, and its values never block. The 120
     minutes and the latest reading's verdict are checked with every permit's
     gas rules (app/crud/permit.blockers)."""
@@ -368,27 +377,34 @@ def initial_gas_problems(rows: list[GasRow]) -> list[str]:
     for place in INITIAL_GAS_PLACES:
         mine = sorted((r for r in rows if r.place == place), key=lambda r: r.taken_at)
         if not mine:
-            out.append(f"No initial gas reading: {GAS_PLACES[place]}.")
+            if place in INITIAL_GAS_REQUIRED:
+                out.append(f"No initial gas reading: {GAS_PLACES[place]}.")
         elif place in INITIAL_GAS_MUST_PASS and not mine[-1].acceptable:
             out.append(f"The initial gas reading '{GAS_PLACES[place]}' failed: "
                        + "; ".join(mine[-1].failed or ("not acceptable",)) + ".")
     return out
 
 
+# ★ Round 22, HSE (c21-other): "we leave some spaces open for weeks at a time,
+# on closing questions 2, 3, a no response is acceptable." Question 2 is the
+# doors, hatches and barriers reinstalled; question 3 the feed and process
+# systems re-connected. The space may stay open, so they may honestly be No.
+CLOSING_NO_ACCEPTED = frozenset({"barriers_reinstalled", "feeds_reconnected"})
+
+
 def closing_problems(closing: dict) -> list[str]:
-    """The area is handed back only when every restoring step is Yes or N/A
-    and the crew is accounted for — a "No" there means the space is not left
-    safe. The gas alarm question is a record, not a condition; a Yes needs a
-    note of what happened. ★ Round 21, HSE confirmed both: "a No on any of the
-    last five closing questions stops it closing. Right." and "If the 4-gas
-    alarm went off, a note is required only" — no incident is raised."""
+    """The area is handed back only when the crew is accounted for and every
+    restoring step is Yes or N/A — except questions 2 and 3, where a No is an
+    answer (CLOSING_NO_ACCEPTED). The gas alarm question is a record, not a
+    condition; a Yes needs a note of what happened. ★ Round 21, HSE: "If the
+    4-gas alarm went off, a note is required only" — no incident is raised."""
     out: list[str] = []
     c = closing or {}
     for key, label in CLOSING_CHECKS:
         if not _answered(c.get(key), {"yes", "no", "na"}):
             out.append(f"Not answered: {label}")
     for key, label in CLOSING_CHECKS[1:]:
-        if c.get(key) == "no":
+        if c.get(key) == "no" and key not in CLOSING_NO_ACCEPTED:
             out.append(f"Answered No — put it right before closing: {label}")
     if c.get("crew_accounted") == "na":
         out.append("Every member of the crew must be accounted for — N/A is not an answer.")

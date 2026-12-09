@@ -291,12 +291,14 @@ function NewQuizForm({ onClose, copyOf }: { onClose: () => void; copyOf?: Quiz }
           <label className="flex items-center gap-2">
             <input type="radio" name="tests" checked={tests === 'course'}
                    onChange={() => setTests('course')} />
-            It tests a training course
+            {/* ★ UAT 21: "change the name from 'it tests a training course' to
+                'Put a Quiz on a Training Course'" and the document one alike. */}
+            Put a Quiz on a Training Course
           </label>
           <label className="flex items-center gap-2">
             <input type="radio" name="tests" checked={tests === 'document'}
                    onChange={() => setTests('document')} />
-            It tests a document — a pass comes before signing it
+            Put a Quiz on a Document
           </label>
         </div>
         {tests === 'course' ? (

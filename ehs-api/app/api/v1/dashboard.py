@@ -141,7 +141,11 @@ class DashboardOut(BaseModel):
     body_parts: list[BodyRow]
     body_map: BodyMap
     injured_departments: list[CountRow]
+    # ★ Round 12 / UAT 21: by the plant area of kind Department.
+    injured_plant_departments: list[CountRow] = []
     injured_locations: list[CountRow]
+    # ★ UAT 21: the Food Safety dashboard's investigations, for every other incident.
+    investigations: dict[str, int] = {}
     resolution: list[ResolutionMonth]
     capa: list[CapaMonth]
     # ★ UAT 20: corrective actions raised and not closed yet, any year.
@@ -191,6 +195,8 @@ async def get_dashboard(
         body_parts=body["rows"],
         body_map={"regions": body["regions"], "off_picture": body["off_picture"]},
         injured_departments=await svc.injured_by_department(db, year=year),
+        injured_plant_departments=await svc.injured_by_plant_department(db, year=year),
+        investigations=await svc.investigations(db, year=year),
         injured_locations=await svc.injured_by_location(db, year=year),
         resolution=resolution,
         capa=await svc.capa_by_month(db, year=year),
@@ -217,12 +223,25 @@ class FsMonthRow(BaseModel):
     count: int
 
 
+class FsDepartmentRow(BaseModel):
+    id: str | None
+    label: str
+    critical: int
+    high: int
+    medium: int
+    low: int
+
+
 class FoodSafetyOut(BaseModel):
     year: int
     total: int
     month: FsMonth
     bands: dict[str, int]
+    # ★ UAT 21: of each band, those not closed.
+    bands_open: dict[str, int] = {}
     not_assessed: int
+    # ★ UAT 21: by plant department, a count per band.
+    by_department: list[FsDepartmentRow] = []
     investigations: dict[str, int]
     capa: dict[str, int]
     by_month: list[FsMonthRow]
@@ -392,7 +411,9 @@ PANELS: tuple[tuple[str, str], ...] = (
     ("assessments", "Hazard assessments completed"),
     ("supervisor_activity", "Near misses, assessments and talks by supervisor"),
     ("injured_locations", "Where injuries are happening"),
-    ("injured_departments", "Injured by department"),
+    ("injured_departments", "Injured by department (staff record)"),
+    ("injured_plant_departments", "Injured by department (plant area)"),
+    ("investigations", "Investigations"),
     ("body_parts", "Part of the body affected"),
     ("jhsc_attendance", "JHSC meeting attendance"),
 )

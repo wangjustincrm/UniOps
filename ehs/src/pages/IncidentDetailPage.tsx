@@ -122,9 +122,15 @@ function fmt(iso: string | null | undefined): string | null {
   return iso ? formatDateTime(iso) : null
 }
 
+/** ★ UAT 22: shown wherever a closed incident's editing is withheld. */
+const CLOSED_NOTE = 'Closed: read only. HSE reopens the incident to change it.'
+
 const EVENT_LABELS: Record<string, string> = {
   kind_changed: 'Kind of incident changed',
   reopened: 'Reopened',
+  // ★ UAT 22: each Save and sign, and each reopening of the investigation.
+  investigation_completed: 'Investigation completed',
+  investigation_reopened: 'Investigation reopened',
   hse_reviewed: 'HSE reviewed',
   closed: 'Closed',
 }
@@ -299,10 +305,17 @@ export default function IncidentDetailPage() {
     return <p className="p-4 text-sm text-danger-700">{(incident.error as ApiError).message}</p>
   }
   const inc = incident.data!
+  // ★ UAT 22: "when an incident is closed, make all the data in the form read
+  // only … the entire incident must be reopened following the reopening
+  // process." The server refuses each change as well.
+  const closed = inc.status === 'closed'
+  const mayChange = canInvestigate && !closed
   // The risk assessment shares a row with the investigation button (UAT 17) or
   // the food-safety assessment (UAT 14); its results then go full width below.
   const splitRow = Boolean(inc.food_safety_near_miss || canInvestigate)
-  const riskEmptyNote = canInvestigate
+  const investigateLabel = closed ? 'View the investigation'
+    : hasInvestigation ? 'Edit the investigation' : 'Start the investigation'
+  const riskEmptyNote = mayChange
     ? 'Not scored against the matrix yet. Scoring an incident is how a one-off becomes a ranked hazard.'
     : 'Not scored against the matrix yet.'
 
@@ -432,18 +445,20 @@ export default function IncidentDetailPage() {
             form, make the 'assess the risk' button and the 'edit the
             investigation' buttons the same size and side by side". */}
         <div className={`px-4 pb-4 ${splitRow ? 'grid gap-4 sm:grid-cols-2' : ''}`}>
-          <RiskAssessmentSection sourceType="incident" sourceId={id} mayAssess={canInvestigate} showHazard
+          <RiskAssessmentSection sourceType="incident" sourceId={id} mayAssess={mayChange} showHazard
             historyElsewhere={splitRow} emptyNote={riskEmptyNote} />
           {inc.food_safety_near_miss
-            ? <FoodSafetyRisk incidentId={id} mayAssess={canInvestigate} />
+            ? <FoodSafetyRisk incidentId={id} mayAssess={mayChange} />
             : canInvestigate && (
               <section aria-label="Investigation">
                 <div className="mb-2.5 flex items-center justify-between gap-3">
                   <SectionTitle className="mb-0">Investigation</SectionTitle>
                 </div>
-                <Link to={`/incidents/${id}/investigate`} onClick={startClock} className={investigateButton}>
-                  {hasInvestigation ? 'Edit the investigation' : 'Start the investigation'}
+                <Link to={`/incidents/${id}/investigate`} onClick={closed ? undefined : startClock}
+                      className={investigateButton}>
+                  {investigateLabel}
                 </Link>
+                {closed && <p className="mt-1.5 text-xs text-neutral-500">{CLOSED_NOTE}</p>}
               </section>
             )}
         </div>
@@ -460,8 +475,9 @@ export default function IncidentDetailPage() {
         {/* ── Causes and what is being done ─────────────────────────────── */}
         <section className="p-4">
           {canInvestigate && inc.food_safety_near_miss && (
-            <Link to={`/incidents/${id}/investigate`} onClick={startClock} className={`${investigateButton} mb-3`}>
-              {hasInvestigation ? 'Edit the investigation' : 'Start the investigation'}
+            <Link to={`/incidents/${id}/investigate`} onClick={closed ? undefined : startClock}
+                  className={`${investigateButton} mb-3`}>
+              {investigateLabel}
             </Link>
           )}
           <SectionTitle className="mb-2.5">Root causes and what is being done</SectionTitle>
@@ -472,12 +488,12 @@ export default function IncidentDetailPage() {
             </p>
           )}
           {tree.data?.immediate.map((c) => (
-            <CauseCard key={c.id} cause={c} incidentId={id} canRaise={canRaiseAction} />
+            <CauseCard key={c.id} cause={c} incidentId={id} canRaise={canRaiseAction && !closed} />
           ))}
           {tree.data && tree.data.root.length > 0 && (
             <div className="ml-4 border-l-2 border-neutral-200 pl-3">
               {tree.data.root.map((c) => (
-                <CauseCard key={c.id} cause={c} incidentId={id} canRaise={canRaiseAction} />
+                <CauseCard key={c.id} cause={c} incidentId={id} canRaise={canRaiseAction && !closed} />
               ))}
             </div>
           )}
@@ -624,7 +640,7 @@ export default function IncidentDetailPage() {
 
           {/* ★ UAT 20 (c20-cost): "put investigation time up under the
               timeline … and a confirmation button for the HSE role". */}
-          <InvestigationTime incidentId={id} isHse={can('ehs.settings.manage')} />
+          <InvestigationTime incidentId={id} isHse={can('ehs.settings.manage')} closed={closed} />
 
           <SectionTitle className="mb-2.5">People</SectionTitle>
           {inc.persons.length === 0 ? (
@@ -790,7 +806,7 @@ export default function IncidentDetailPage() {
           {/* ★ UAT 19 (SF-15): HSE's hours lost on a lost-time injury, and
               the Estimated Incident Cost they make — HSE only. */}
           {inc.injury_class === 'lost_time' && can('ehs.settings.manage') && (
-            <LostTimeHours incidentId={id} />
+            <LostTimeHours incidentId={id} closed={closed} />
           )}
           <ReturnToWorkPanel incidentId={id} medical={inc.form_kind === 'medical'} />
 

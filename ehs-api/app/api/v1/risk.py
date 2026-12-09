@@ -237,6 +237,15 @@ async def create_assessment(
         hazard = await db.get(Hazard, payload.source_id)
         if hazard is not None:
             hazard_crud.ensure_open(hazard)
+    # ★ UAT 22: "currently a closed incident like inc-2026-0179 can have the
+    # risk assessment … opened and edited without reopening the entire
+    # incident." Refused like every other change to a closed incident.
+    if payload.source_type == "incident" and payload.source_id is not None:
+        from app.crud import incident as incident_crud
+        from app.models.incident import Incident
+        incident = await db.get(Incident, payload.source_id)
+        if incident is not None:
+            incident_crud.assert_open(incident, "its risk assessment")
     consequences = {c.code: c for c in await _consequences(db)}
     judged = consequences.get(payload.consequence_type)
     if judged is None:

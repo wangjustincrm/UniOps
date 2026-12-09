@@ -70,7 +70,10 @@ export default function QrLandingPage() {
   // code — round 5, box 4: "scan the code and get the test" — and a button
   // reading "Open the record" in front of it was one more thing to work out
   // standing up at the end of a session.
+  // ★ Round 22: a group LOTO's code too — "a log on or off form will be
+  // presented" — straight to the worker's sign on/off.
   const auto = target.data?.kind === 'location' || target.data?.kind === 'quiz'
+    || Boolean(target.data?.actions.includes('loto_sign'))
   useEffect(() => {
     if (auto && target.data) navigate(target.data.path, { replace: true })
   }, [auto, target.data, navigate])

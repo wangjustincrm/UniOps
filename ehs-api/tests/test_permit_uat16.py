@@ -172,7 +172,8 @@ async def test_a_failing_test_stops_a_permit_that_is_out(hse_manager, confined):
     ({"oxygen_pct": "23.0"}, True), ({"oxygen_pct": "23.1"}, False),
     ({"lel_pct": "9.9"}, True), ({"lel_pct": "10"}, False),
     ({"h2s_ppm": "10"}, True), ({"h2s_ppm": "10.1"}, False),
-    ({"co_ppm": "25"}, True), ({"co_ppm": "25.1"}, False),
+    # ★ Round 22, HSE: "25 is a fail. 24.9 is a pass."
+    ({"co_ppm": "24.9"}, True), ({"co_ppm": "25"}, False), ({"co_ppm": "25.1"}, False),
 ])
 def test_the_gas_limits(values, ok):
     reading = {k: Decimal(str(v)) for k, v in {**ALL_FOUR, **values}.items()}

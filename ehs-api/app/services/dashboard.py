@@ -96,15 +96,16 @@ async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -
         # investigated, at its own hours — summed here with the same function
         # the incident page uses, so the two cannot disagree.
         investigations = Decimal(0)
-        for started, signed, entered in (await db.execute(text("""
-            select investigation_started_at, investigation_signed_at, investigation_hours
+        for started, signed, entered, reopened in (await db.execute(text("""
+            select investigation_started_at, investigation_signed_at, investigation_hours,
+                   investigation_reopenings
               from ehs_incidents
              where occurred_at >= :start and occurred_at < :end
                and status <> 'draft' and cost is null
                and (investigation_signed_at is not null or investigation_hours is not null)
         """), {"start": start, "end": end})).all():
             investigations += incident_cost.investigation_cost(r, incident_cost.investigation_time(
-                started=started, signed=signed, entered=entered))
+                started=started, signed=signed, entered=entered, reopened=reopened))
         cost_total += (uncosted * incident_cost.office_cost(r) + investigations
                        + Decimal(str(uncosted_hours or 0)) * r["employee_wage"])
         cost_known = incidents
@@ -324,6 +325,57 @@ async def injured_by_department(db: AsyncSession, *, year: int) -> list[dict]:
     """), {"start": start, "end": end})).all()
     return [{"id": str(dept_id) if dept_id else None, "label": label, "count": n}
             for dept_id, label, n in rows]
+
+
+async def injured_by_plant_department(db: AsyncSession, *, year: int) -> list[dict]:
+    """★ Round 12 and UAT 21: injuries by the plant department they happened
+    in — the area of kind Department at or above "where it happened". See
+    services/plant_department.py. The bar with no id is "Not in a department":
+    no place given, or a place above or outside every department."""
+    from app.services.plant_department import NO_DEPARTMENT, PLANT_DEPARTMENT_SQL
+    start, end = _year_bounds(year)
+    rows = (await db.execute(text(f"""
+        select pd.department_id, coalesce(d.name, :none), count(*)
+          from ehs_incidents i
+          left join ({PLANT_DEPARTMENT_SQL}) pd on pd.location_id = i.location_id
+          left join locations d on d.id = pd.department_id
+         where i.occurred_at >= :start and i.occurred_at < :end
+           and i.injury_class is not null
+           and i.status <> 'draft'
+      group by 1, 2
+      order by count(*) desc, 2
+    """), {"start": start, "end": end, "none": NO_DEPARTMENT})).all()
+    return [{"id": str(dept_id) if dept_id else None, "label": label, "count": n}
+            for dept_id, label, n in rows]
+
+
+async def _investigation_counts(db: AsyncSession, where: str, params: dict) -> dict:
+    """★ UAT 15, question J, for the incidents `where` picks (a constant from
+    the caller, with `i` as the alias). Open: reported, its investigation not
+    signed. Under investigation: signed, not closed — where it waits while its
+    corrective actions are completed and verified. Closed: closed."""
+    st = (await db.execute(text(f"""
+        select count(*) filter (where i.status <> 'closed' and not signed),
+               count(*) filter (where i.status <> 'closed' and signed),
+               count(*) filter (where i.status = 'closed')
+          from (select i.*, exists (select 1 from ehs_incident_investigations v
+                                     where v.incident_id = i.id and v.completed_at is not null) as signed
+                  from ehs_incidents i where {where}) i
+    """), params)).one()
+    return {"open": st[0], "under_investigation": st[1], "closed": st[2]}
+
+
+async def investigations(db: AsyncSession, *, year: int) -> dict:
+    """★ UAT 21: "copy the food safety investigations graph to the HSE 360
+    dashboard and use the same math for all incidents that are not classified
+    as 'near miss - food safety'." Every incident of the year but the food
+    safety near misses, drafts left out as everywhere."""
+    from app.services.food_safety import not_near_miss_sql
+    start, end = _year_bounds(year)
+    return await _investigation_counts(
+        db, f"{not_near_miss_sql('i')} and i.occurred_at >= :start and i.occurred_at < :end"
+            " and i.status <> 'draft'",
+        {"start": start, "end": end})
 
 
 def _months(year: int) -> dict[str, dict]:
@@ -700,9 +752,13 @@ async def food_safety(db: AsyncSession, *, year: int) -> dict:
 
     # The latest assessment of each, as the register reads it.
     bands = {b: 0 for b in ("critical", "high", "medium", "low")}
+    # ★ UAT 21: "small numbers in the top right corner of each risk box that
+    # displays the currently open items in each risk category" — open meaning
+    # not closed, as on the register.
+    bands_open = dict(bands)
     not_assessed = 0
-    for band, n in (await db.execute(text(f"""
-        select a.band, count(*)
+    for band, n, still_open in (await db.execute(text(f"""
+        select a.band, count(*), count(*) filter (where i.status <> 'closed')
           from ehs_incidents i
           left join lateral (
                 select band from ehs_food_safety_assessments f
@@ -714,20 +770,36 @@ async def food_safety(db: AsyncSession, *, year: int) -> dict:
             not_assessed = n
         else:
             bands[band] = n
+            bands_open[band] = still_open
 
-    # ★ UAT 15, question J: "rename it from pending to under investigation …
-    # it is still under investigation when the related capa's are not
-    # completed and verified yet." Open: reported, its investigation not signed.
-    # Under investigation: signed, not closed — which is where it waits while
-    # its corrective actions are completed and verified. Closed: closed.
-    st = (await db.execute(text(f"""
-        select count(*) filter (where i.status <> 'closed' and not signed),
-               count(*) filter (where i.status <> 'closed' and signed),
-               count(*) filter (where i.status = 'closed')
-          from (select i.*, exists (select 1 from ehs_incident_investigations v
-                                     where v.incident_id = i.id and v.completed_at is not null) as signed
-                  from ehs_incidents i where {in_year}) i
-    """), p)).one()
+    # ★ UAT 21: "a graph of food safety near misses by department … show the
+    # risk rating by department … for example, dryer has 1 critical, 2 high 1
+    # medium and 1 low". The plant department of where it happened (see
+    # services/plant_department.py), by each one's latest assessment. Those
+    # not assessed yet have no rating to show; the note says how many.
+    from app.services.plant_department import NO_DEPARTMENT, PLANT_DEPARTMENT_SQL
+    by_dept: dict[str | None, dict] = {}
+    for dept_id, label, band, n in (await db.execute(text(f"""
+        select pd.department_id, coalesce(d.name, :none), a.band, count(*)
+          from ehs_incidents i
+          join lateral (
+                select band from ehs_food_safety_assessments f
+                 where f.incident_id = i.id order by f.assessed_at desc limit 1) a on true
+          left join ({PLANT_DEPARTMENT_SQL}) pd on pd.location_id = i.location_id
+          left join locations d on d.id = pd.department_id
+         where {in_year}
+      group by 1, 2, 3
+    """), {**p, "none": NO_DEPARTMENT})).all():
+        key = str(dept_id) if dept_id else None
+        row = by_dept.setdefault(key, {"id": key, "label": label, "critical": 0, "high": 0,
+                                       "medium": 0, "low": 0})
+        row[band] = n
+    by_department = sorted(
+        by_dept.values(),
+        key=lambda r: (r["id"] is None, -sum(r[b] for b in bands), r["label"]))
+
+    # ★ UAT 15, question J — see _investigation_counts.
+    investigations_fs = await _investigation_counts(db, in_year, p)
 
     capa = (await db.execute(text(f"""
         select count(*) filter (where a.status <> 'cancelled'),
@@ -757,8 +829,9 @@ async def food_safety(db: AsyncSession, *, year: int) -> dict:
         "year": year, "total": total,
         "month": {"month": f"{y}-{m:02d}", "count": now, "previous": f"{py}-{pm:02d}",
                   "previous_count": before, "change_percent": _pct(now, before)},
-        "bands": bands, "not_assessed": not_assessed,
-        "investigations": {"open": st[0], "under_investigation": st[1], "closed": st[2]},
+        "bands": bands, "bands_open": bands_open, "not_assessed": not_assessed,
+        "by_department": by_department,
+        "investigations": investigations_fs,
         "capa": {"created": capa[0], "completed": capa[1], "outstanding": capa[2]},
         "by_month": [{"month": k, "count": v} for k, v in by_month.items()],
         "average_days": round(max(float(days), 0) / closed, 1) if closed else None,

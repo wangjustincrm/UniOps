@@ -861,8 +861,17 @@ function GasPanel(
                 ? 'All four gases must be measured here. A blank one fails the test — '
                 : 'Leave a gas blank if it was not measured. A blank oxygen reading fails — '}
               &ldquo;we did not measure it&rdquo; and &ldquo;it was fine&rdquo;
-              must not look the same.
+              must not look the same. Limits: O₂ 19.5–23.0%, LEL under 10%,
+              CO under 25 ppm (25 fails), H₂S 10 ppm or less.
             </p>
+            {paperCs && (
+              // ★ Round 22, HSE: "only the after ventilation is mandatory as
+              // some confined spaces stay open for weeks."
+              <p className="mt-1 text-xs text-neutral-500">
+                Before entry only the after-ventilation reading is required. The others are
+                optional; one that is recorded near the space must pass.
+              </p>
+            )}
             <ErrorNote error={record.error} />
             <div className="mt-2 flex justify-end gap-2">
               <button type="button" className={secondaryButton}
@@ -924,7 +933,10 @@ function SignaturePanel(
         <div className="mb-4 border-b border-neutral-100 pb-3.5">
           <QrPanel
             token={permit.qr_token}
-            caption="Scan at the job for this permit"
+            caption={formOf(permit) === FORM_LOTO
+              // ★ Round 22: the code opens the worker's sign on/off on a phone.
+              ? 'Scan to sign on or off this LOTO'
+              : 'Scan at the job for this permit'}
             sub={`${permit.permit_no}${permit.location_path ? ` · ${permit.location_path}` : ''}`}
           />
         </div>

@@ -60,6 +60,11 @@ async def _resolve_category(
     return (row[0], row[1]) if row else (None, None)
 
 
+async def _user_department(db: AsyncSession, user_id: uuid.UUID) -> uuid.UUID | None:
+    from app.models.mirrors import User
+    return (await db.execute(select(User.department_id).where(User.id == user_id))).scalar()
+
+
 async def _resolve_location_path(db: AsyncSession, location_id: uuid.UUID | None) -> str | None:
     """Snapshot the area path at write time.
 
@@ -152,9 +157,17 @@ async def create(
     await db.flush()
 
     for person in payload.persons:
-        db.add(IncidentPerson(
-            id=uuid.uuid4(), incident_id=incident.id, **person.model_dump()
-        ))
+        row = IncidentPerson(id=uuid.uuid4(), incident_id=incident.id, **person.model_dump())
+        # ★ UAT 21: "52 injuries that a department is not recorded." The
+        # department came only from what the browser sent, so a report filed
+        # from a stale picker, or by any other client, carried none. An
+        # employee's department is on their staff record; read it here.
+        if row.department_id is None and row.user_id is not None:
+            row.department_id = await _user_department(db, row.user_id)
+        db.add(row)
+        # The department of the person hurt is the department of the incident.
+        if row.role == "injured" and incident.department_id is None:
+            incident.department_id = row.department_id
     await db.flush()
 
     # Start any legal clock the report itself already establishes.
@@ -225,8 +238,25 @@ async def list_(
     food_safety_only: bool = False,
     investigation_signed: bool | None = None,
     sent_only: bool = False,
+    plant_department_id: uuid.UUID | None = None,
+    no_plant_department: bool = False,
+    not_food_safety: bool = False,
 ) -> list[Incident]:
     stmt = select(Incident)
+    if no_plant_department or plant_department_id or not_food_safety:
+        # ★ UAT 21: the plant department charts, and the HSE 360 investigations
+        # (every incident but the food safety near misses), open these — the
+        # same SQL the charts count with.
+        from sqlalchemy import text as sql_text
+        from app.services import plant_department as pd
+        if no_plant_department:
+            stmt = stmt.where(sql_text(pd.outside_departments_sql("ehs_incidents")))
+        elif plant_department_id:
+            stmt = stmt.where(sql_text(pd.in_department_sql("ehs_incidents", "plant_dept"))
+                              .bindparams(plant_dept=plant_department_id))
+        if not_food_safety:
+            from app.services.food_safety import not_near_miss_sql
+            stmt = stmt.where(sql_text(not_near_miss_sql("ehs_incidents")), Incident.status != "draft")
     if sent_only:
         # ★ UAT 19: every chart on the dashboard leaves drafts out (a draft is
         # not an incident yet), and the register lists them — so a bar opened
@@ -317,7 +347,7 @@ async def list_(
         # working the register reads it — and newest first within each.
         stage = case(
             {"draft": 0, "submitted": 1, "under_investigation": 2,
-             "pending_closure": 3, "closed": 4},
+             "investigated": 3, "pending_closure": 3, "closed": 4},
             value=Incident.status, else_=5)
         stmt = stmt.order_by(stage, Incident.occurred_at.desc().nullslast(),
                                Incident.id)
@@ -729,6 +759,12 @@ async def close(db: AsyncSession, incident: Incident,
     from app.services import capa_review, tasks as task_service
     # ★ Review L3: by whoever closed it — this is a person's review.
     await capa_review.close_for(db, task_service.DOC_INCIDENT, incident.id, user_id)
+    # ★ UAT 22: the task to investigate ends with the incident if nobody
+    # signed an investigation first — a near miss closed without one, say.
+    await task_service.close_tasks_for(
+        db, doc_type=task_service.DOC_INCIDENT, doc_id=incident.id,
+        task_type=task_service.TASK_INVESTIGATE, completed_by=user_id,
+        note="Closed with the incident.")
     await db.flush()
     return incident
 

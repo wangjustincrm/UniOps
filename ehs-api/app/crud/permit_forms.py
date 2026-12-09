@@ -263,6 +263,15 @@ async def check_roster_add(db: AsyncSession, permit: Permit, payload: dict, *,
         if any(s.capacity == capacity for s in existing):
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 f"{label} is already signed. Remove it first to change it.")
+        # ★ Round 22 (c21-verifier): the one named to complete the LOTO is not
+        # the one named to verify it.
+        other = forms.LOTO_NOT_SAME.get(capacity)
+        if other and any(_same_person(s, user_id, name) for s in existing
+                         if s.capacity == other):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{name} is named as {forms.LOTO_ROLES[other]} and cannot also be {label}: "
+                "the person who completes an isolation cannot verify it.")
 
 
 async def replace_rescuer(db: AsyncSession, permit: Permit, signature_id: uuid.UUID,
@@ -324,6 +333,12 @@ async def roster_blockers(db: AsyncSession, permit: Permit) -> list[str]:
         for role, label in forms.LOTO_ROLES.items():
             if not any(s.capacity == role for s in sigs):
                 out.append(f"{label}: not signed.")
+        # A permit prepared before round 22 may name one person for both.
+        done = [s for s in sigs if s.capacity == "completed_by"]
+        for v in (s for s in sigs if s.capacity == "verified_by"):
+            if any(_same_person(d, v.user_id, v.person_name) for d in done):
+                out.append(f"{v.person_name} is named both to complete and to verify the "
+                           "LOTO: the person who completes an isolation cannot verify it.")
         need_of = forms.certs_for_loto_role
         labels = dict(forms.LOTO_ROLES)
     # Re-checked here, not only when the name was added: a certificate can run
@@ -529,13 +544,27 @@ async def mark_point(db: AsyncSession, permit: Permit, point_id: uuid.UUID, *, s
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 f"Point {row.seq} has no lock number.")
         row.completed_initials, row.completed_at, row.completed_by_name = initials, now, who
+        row.completed_by_id = user_id
     elif step == "verified":
         if not row.completed_initials:
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 f"Point {row.seq} is verified after its isolation is completed.")
         if row.verified_initials:
             raise HTTPException(status.HTTP_409_CONFLICT, f"Point {row.seq} is already verified.")
+        # ★ Round 22, HSE (c21-verifier): "a person who completes the isolation
+        # can not be the same person that verifies it for safety purposes."
+        # The same account, or the same initials typed in another's session.
+        same_account = (row.completed_by_id == user_id if row.completed_by_id is not None
+                        else bool(who) and (row.completed_by_name or "").strip().lower()
+                        == who.strip().lower())
+        if same_account or row.completed_initials.strip().lower() == initials.lower():
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Point {row.seq} was completed by {row.completed_by_name or row.completed_initials}"
+                f" ({row.completed_initials}). The person who completes an isolation cannot "
+                "verify it: somebody else signs in and initials the verification.")
         row.verified_initials, row.verified_at, row.verified_by_name = initials, now, who
+        row.verified_by_id = user_id
     elif step == "removed":
         if not row.completed_initials:
             raise HTTPException(status.HTTP_409_CONFLICT, f"Point {row.seq} was never isolated.")

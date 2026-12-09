@@ -29,6 +29,9 @@ interface InvestigationTimeData {
   measured_hours: string | null; entered_hours: string | null; hours: string | null
   source: 'entered' | 'measured' | 'rules' | 'none'
   confirmed_at: string | null; confirmed_by_name: string | null
+  /** ★ UAT 22: each reopening of the signed investigation, oldest first. */
+  reopenings?: { at: string; by_name: string | null; signed_at: string | null
+                 counted: boolean; hours: string | null }[]
 }
 
 /** 26.5 → "26.5 hours (1 day 2 h 30 min)": the days are what tells HSE the
@@ -55,7 +58,11 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-export default function InvestigationTime({ incidentId, isHse }: { incidentId: string; isHse: boolean }) {
+export default function InvestigationTime({ incidentId, isHse, closed = false }: {
+  incidentId: string; isHse: boolean
+  /** ★ UAT 22: a closed incident's time is read only until it is reopened. */
+  closed?: boolean
+}) {
   const queryClient = useQueryClient()
   const key = ['incident', incidentId, 'investigation-time']
   const q = useQuery({
@@ -83,7 +90,13 @@ export default function InvestigationTime({ incidentId, isHse }: { incidentId: s
 
   return (
     <section aria-label="Investigation time" className="mb-4">
-      <SectionTitle className="mb-2.5">Investigation time</SectionTitle>
+      <SectionTitle className="mb-1">Investigation time</SectionTitle>
+      {/* ★ UAT 21: "add wording to the investigation time that these numbers
+          drive the Estimated Incident Cost graph on the dashboard. same font as
+          'entered by HSE'". */}
+      <p className="mb-2.5 text-xs text-neutral-500">
+        These numbers drive the Estimated Incident Cost on the HSE 360 dashboard.
+      </p>
       <dl className="rounded-lg border border-neutral-200 bg-white p-3.5">
         <Line label="Started">
           {t.started_at ? `${formatDateTime(t.started_at)}${t.started_by_name ? ` · ${t.started_by_name}` : ''}`
@@ -92,10 +105,29 @@ export default function InvestigationTime({ incidentId, isHse }: { incidentId: s
         <Line label="Signed">
           {t.signed_at ? formatDateTime(t.signed_at) : <span className="text-neutral-500">Not signed yet</span>}
         </Line>
+        {/* ★ UAT 22 (c21-clock): "if the investigation is opened again before it
+            is marked HSE reviewed, track that time also and add the total time
+            together." Each reopening, to the signature after it. */}
+        {(t.reopenings ?? []).map((r, i) => (
+          <Line key={r.at} label={`Reopened${(t.reopenings ?? []).length > 1 ? ` (${i + 1})` : ''}`}>
+            {formatDateTime(r.at)}{r.by_name ? ` · ${r.by_name}` : ''}
+            <span className="block text-xs text-neutral-500">
+              {r.signed_at
+                ? `Signed again ${formatDateTime(r.signed_at)} · ${hoursWords(r.hours)}${r.counted ? ', added' : ''}`
+                : 'Not signed again yet'}
+              {!r.counted && ' · not added: HSE had reviewed the incident'}
+            </span>
+          </Line>
+        ))}
         <Line label="Measured time">
           {t.measured_hours !== null ? hoursWords(t.measured_hours) : (
             <span className="text-neutral-500">
               {t.signed_at && !t.started_at ? 'The start was not recorded' : 'Not measured yet'}
+            </span>
+          )}
+          {t.measured_hours !== null && (t.reopenings ?? []).some((r) => r.counted && r.hours !== null) && (
+            <span className="block text-xs text-neutral-500">
+              From the start to the first signature, with each reopening added.
             </span>
           )}
           {longClock && (
@@ -146,7 +178,12 @@ export default function InvestigationTime({ incidentId, isHse }: { incidentId: s
           ) : <Pill tone="warn">Not confirmed by HSE</Pill>}
         </Line>
       </dl>
-      {isHse && !editing && (
+      {isHse && closed && (
+        <p className="mt-2 text-xs text-neutral-500">
+          The incident is closed, so its investigation time is read only until it is reopened.
+        </p>
+      )}
+      {isHse && !closed && !editing && (
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className={secondaryButton}
                   onClick={() => { save.reset(); setDraft(t.hours ?? ''); setEditing(true) }}>

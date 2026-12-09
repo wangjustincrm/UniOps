@@ -59,7 +59,9 @@ async def paper_form_lists(user: CanRequestPermit):  # noqa: ARG001
                       for k in forms.SIGNOFF_ORDER],
             "gas_tester_certs": [forms.CERTS[c].label
                                  for c in forms.certs_for_cs_role(forms.GAS_TESTER)],
-            "closing_checks": _items(forms.CLOSING_CHECKS),
+            # ★ Round 22: `no_ok` — questions 2 and 3 may be answered No.
+            "closing_checks": [{"key": k, "label": v, "no_ok": k in forms.CLOSING_NO_ACCEPTED}
+                               for k, v in forms.CLOSING_CHECKS],
         },
         "loto": {
             "roles": [{"key": k, "label": v,
@@ -156,6 +158,8 @@ class PointOut(BaseModel):
     completed_initials: str | None
     completed_at: datetime | None
     completed_by_name: str | None
+    # ★ Round 22: so the screen does not offer Verify to whoever completed it.
+    completed_by_id: uuid.UUID | None = None
     verified_initials: str | None
     verified_at: datetime | None
     verified_by_name: str | None
@@ -497,3 +501,96 @@ async def sign_off(permit_id: uuid.UUID, worker_id: uuid.UUID, payload: SignOffI
     row = await db.get(LotoWorker, worker_id)
     await _self_or_editable(db, user, permit, row.user_id if row else None)
     return await paper.sign_off(db, permit, worker_id, signature=payload.signature)
+
+
+# ── ★ Round 22: LOTO log on / off from a phone, by the permit's QR code ─────
+#
+# HSE (c21-other): "have the workers scan the loto permit QR code from their
+# mobile device and a log on or off form will be presented where they can
+# easily sign onto and off the permit without having to navigate to the entire
+# form … the logged in workers name, a green coloured log on and a blue
+# coloured log off button, a signature field, and a save button. this
+# information would be visible on the main form."
+#
+# The same sign on/off sheet (ENG-F601.01) as the permit's own screen — the
+# rows land in LotoWorker and show there — for the signed-in worker only: the
+# phone never names anybody else. The rules are the sheet's: log on only while
+# the LOTO is live, with a valid LOTO certificate, a lock number and the
+# verification initials; log off whenever signed on.
+
+class LotoMeOut(BaseModel):
+    permit_id: uuid.UUID
+    permit_no: str
+    status: str
+    live: bool
+    person_name: str | None
+    has_loto_cert: bool
+    # Why logging on would be refused, said before the worker signs.
+    cannot_log_on: str | None = None
+    signed_on: LotoWorkerOut | None = None
+    workers_on: int
+
+
+class LotoMeIn(BaseModel):
+    action: str = Field(pattern="^(on|off)$")
+    signature: str = Field(min_length=1)
+    lock_no: str | None = Field(default=None, max_length=40)
+    verified_initials: str | None = Field(default=None, max_length=10)
+
+
+async def _loto_me(db, user: dict, permit) -> LotoMeOut:
+    me = _user_id(user)
+    state = crud.effective(permit)
+    active = await paper.active_workers(db, permit.id)
+    mine = next((w for w in active if w.user_id == me), None)
+    held = (await paper.certificates(db, [me]))[me]
+    has_cert = not held.missing([forms.CERT_LOTO.key])
+    reason = None
+    if mine is not None:
+        reason = "You are signed on."
+    elif state != "issued":
+        reason = f"{permit.permit_no} is {state}: nobody signs on to it."
+    elif not has_cert:
+        reason = ("You have no valid Lockout/Tagout (LOTO) certificate, so you cannot sign on. "
+                  "Speak to your supervisor or HSE.")
+    return LotoMeOut(
+        permit_id=permit.id, permit_no=permit.permit_no, status=state, live=state == "issued",
+        person_name=await paper._name(db, me), has_loto_cert=has_cert, cannot_log_on=reason,
+        signed_on=LotoWorkerOut.model_validate(mine) if mine else None,
+        workers_on=len(active))
+
+
+@router.get("/permits/{permit_id}/loto-me", response_model=LotoMeOut)
+async def loto_me(permit_id: uuid.UUID, db: SessionDep, user: CanRequestPermit):
+    permit = await crud.get_permit(db, permit_id)
+    await _readable(db, user, permit)
+    paper._require_loto(permit)
+    return await _loto_me(db, user, permit)
+
+
+@router.post("/permits/{permit_id}/loto-me", response_model=LotoMeOut)
+async def loto_me_save(permit_id: uuid.UUID, payload: LotoMeIn, db: SessionDep,
+                       user: CanRequestPermit):
+    """Log the signed-in worker on or off. Nobody else is named from here."""
+    permit = await crud.get_permit(db, permit_id)
+    await _readable(db, user, permit)
+    paper._require_loto(permit)
+    me = _user_id(user)
+    if payload.action == "on":
+        if not (payload.lock_no or "").strip():
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "Enter the number of the lock you put on.")
+        if not (payload.verified_initials or "").strip():
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "Walk the isolation and initial the verification.")
+        await paper.sign_on(db, permit, {
+            "user_id": me, "signature": payload.signature, "lock_no": payload.lock_no,
+            "verified_initials": payload.verified_initials}, recorder=me)
+    else:
+        mine = next((w for w in await paper.active_workers(db, permit.id) if w.user_id == me),
+                    None)
+        if mine is None:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                f"You are not signed on to {permit.permit_no}.")
+        await paper.sign_off(db, permit, mine.id, signature=payload.signature)
+    return await _loto_me(db, user, permit)

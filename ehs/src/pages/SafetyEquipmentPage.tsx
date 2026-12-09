@@ -27,7 +27,7 @@ import { useEhsAuth } from '@/store/auth'
 import { VocabularySelect, type VocabItem } from '@/components/VocabularyPicker'
 import {
   Card, dangerButton, Empty, ErrorNote, Field, PageHeader, Tabs, inputClass,
-  primaryButton, secondaryButton, LoadFailedNote,
+  primaryButton, secondaryButton, LoadFailedNote, OpenHere,
 } from '@/components/ui'
 
 interface Asset {
@@ -424,7 +424,6 @@ function RegisterTab({
         </div>
       )}
       {adding && <AssetForm onClose={() => setAdding(false)} />}
-      {editing && <AssetForm existing={editing} onClose={() => setEditing(null)} />}
 
       <SearchBox value={list.query} onChange={list.setQuery}
                  placeholder="Search by number, what it is, serial or area">
@@ -476,7 +475,8 @@ function RegisterTab({
                   {mayManage && (
                     <button
                       type="button"
-                      onClick={() => setEditing(a)}
+                      aria-expanded={editing?.id === a.id}
+                      onClick={() => setEditing(editing?.id === a.id ? null : a)}
                       className="flex min-h-[32px] shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900"
                     >
                       Edit
@@ -571,6 +571,13 @@ function RegisterTab({
                   </div>
                 )}
               </Card>
+              {/* ★ UAT 21: "bring the edit form up at the object, not at the
+                  top of the screen" — under the item being corrected. */}
+              {editing?.id === a.id && (
+                <OpenHere className="mt-2">
+                  <AssetForm key={a.id} existing={a} onClose={() => setEditing(null)} />
+                </OpenHere>
+              )}
             </li>
           ))}
         </ul>
@@ -772,7 +779,7 @@ function AssetForm({ existing, onClose }: { existing?: Asset; onClose: () => voi
   const busy = create.isPending || retire.isPending || remove.isPending
 
   return (
-    <Card className="mb-4">
+    <Card className={editing ? '!border-primary-300' : 'mb-4'}>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-neutral-900">
           {editing ? `Correct ${existing!.asset_no}` : 'Register equipment'}

@@ -449,7 +449,8 @@ class TestTheZebraLabel:
         base.update(kw)
         return SimpleNamespace(**base)
 
-    def test_it_is_a_4_by_6_portrait_page_with_nothing_under_8_points(self):
+    def test_it_is_a_6_by_4_landscape_page_with_nothing_under_8_points(self):
+        """★ UAT 21, TC-11 turned it: 6 in wide × 4 in tall."""
         from reportlab.lib.units import inch
 
         from app.services import label_pdf
@@ -457,8 +458,8 @@ class TestTheZebraLabel:
         pdf, used, omitted = label_pdf.render_with_omitted(
             self._label(), chemical_id="abc", copies=2, size="bottle", sds_available=True)
         assert used.code == "bottle" and omitted == 0
-        assert used.page == (4 * inch, 6 * inch)
-        assert pdf.count(b"/MediaBox [ 0 0 288 432 ]") == 2, "two pages, 4 in wide, 6 in tall"
+        assert used.page == (6 * inch, 4 * inch)
+        assert pdf.count(b"/MediaBox [ 0 0 432 288 ]") == 2, "two pages, 6 in wide, 4 in tall"
         drawn = _pdf_text_sizes(pdf)
         assert min(pt for pt, _ in drawn) >= 8, sorted(drawn)[:3]
         words = " ".join(t for _, t in drawn)
@@ -471,4 +472,4 @@ class TestTheZebraLabel:
         _, used = label_pdf.render(self._label(), chemical_id="abc", copies=1)
         assert used.code == "bottle"
         _, sheet = label_pdf.render(self._label(), chemical_id="abc", copies=1, size="sheet")
-        assert sheet.page is None and not sheet.stacked
+        assert sheet.page is None and not sheet.zebra

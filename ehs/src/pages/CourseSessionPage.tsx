@@ -157,14 +157,18 @@ export default function CourseSessionPage() {
       </Card>
 
       {/* ★ Round 6, TC-06: a session starts with a copy of its course's
-          material, and whoever runs it can add files and links. */}
-      <Card className="mb-4">
-        <SectionTitle className="mb-1.5">Material</SectionTitle>
-        <MaterialsList base={`/api/v1/course-sessions/${s.id}/materials`}
-                       mayWrite={mayRun && open} what="this session" />
-      </Card>
+          material, and whoever runs it can add files and links.
+          ★ UAT 21: "make the material section half the screen width, move
+          the quiz section up beside the material section." */}
+      <div className="mb-4 grid items-start gap-3 sm:grid-cols-2">
+        <Card>
+          <SectionTitle className="mb-1.5">Material</SectionTitle>
+          <MaterialsList base={`/api/v1/course-sessions/${s.id}/materials`}
+                         mayWrite={mayRun && open} what="this session" />
+        </Card>
 
-      {s.quiz_id && <QuizCard session={s} mayRun={mayRun} />}
+        {s.quiz_id && <QuizCard session={s} mayRun={mayRun} />}
+      </div>
 
       {/* ★ A failed roster read is not an empty roster: "Nobody on the roster"
           is a statement about the session, and making it on the strength of a
@@ -321,7 +325,7 @@ function QuizCard({ session, mayRun }: { session: Session; mayRun: boolean }) {
     enabled: mayRun,
   })
   return (
-    <Card className="mb-4">
+    <Card>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <SectionTitle className="mb-0.5">Quiz</SectionTitle>
@@ -437,6 +441,9 @@ function RosterPanel({
 
       {open && (
         <Card className="mb-3">
+          {/* ★ UAT 21: "move the add people by position to beside the add
+              somebody field." Side by side from a tablet up; stacked on a phone. */}
+          <div className="grid items-start gap-3 sm:grid-cols-2">
           <Field label="Add somebody">
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="min-w-0 flex-1">
@@ -450,12 +457,13 @@ function RosterPanel({
               </button>
             </div>
           </Field>
-          <div className="mt-3 border-t border-neutral-100 pt-3">
+          <div className="border-t border-neutral-100 pt-3 sm:border-t-0 sm:pt-0">
             <AddByPosition url={`/api/v1/course-sessions/${session.id}/by-position`}
                            already={roster.map((e) => e.user_id).filter((x): x is string => Boolean(x))}
                            busy={add.isPending}
                            addLabel={(n) => add.isPending ? 'Adding…' : `Add ${n} to the roster`}
                            onAdd={(people) => add.mutate(people.map((p) => p.user_id))} />
+          </div>
           </div>
           <ErrorNote error={add.error} />
         </Card>

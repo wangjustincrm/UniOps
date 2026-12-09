@@ -5,6 +5,8 @@
  *
  * The server refuses the close while anybody is inside, while a restoring step
  * is answered No, or when the signer is not a CS supervisor named on the permit.
+ * ★ Round 22, HSE: "we leave some spaces open for weeks at a time, on closing
+ * questions 2, 3, a no response is acceptable" — those carry `no_ok`.
  *
  * ★ Round 21, TC-15: "the closing questions do not render on a mobile device
  * properly. the first 2 questions are cut off." The dialog was a flex item
@@ -31,7 +33,7 @@ function localNow(): string {
 }
 
 export function CsCloseDialog({ permitId, permitNo, checks, roster, inside, onClose, onDone }: {
-  permitId: string; permitNo: string; checks: Item[]; roster: RosterLine[]
+  permitId: string; permitNo: string; checks: (Item & { no_ok?: boolean })[]; roster: RosterLine[]
   inside: string[]; onClose: () => void; onDone: () => void
 }) {
   const supervisors = roster.filter((r) => r.capacity === 'cs_supervisor' && !r.replaced_at)
@@ -89,6 +91,11 @@ export function CsCloseDialog({ permitId, permitNo, checks, roster, inside, onCl
                        value={answers[c.key] ?? ''}
                        onChange={(v) => setAnswers((a) => ({ ...a, [c.key]: v }))} />
               </div>
+              {c.no_ok && answers[c.key] === 'no' && (
+                <p className="mt-1 text-xs text-neutral-500">
+                  A No is accepted here: the space may stay open.
+                </p>
+              )}
             </li>
           ))}
         </ol>

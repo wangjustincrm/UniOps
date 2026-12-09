@@ -55,3 +55,10 @@ def near_miss_sql(alias: str = "ehs_incidents") -> str:
     a = alias
     return (f"({a}.form_kind = 'near_miss' and ({a}.extra->>'incident_type' = 'near_miss_food_safety'"
             f" or {a}.category_id in (select id from ehs_vocabulary_items where code = 'FOOD')))")
+
+
+def not_near_miss_sql(alias: str = "ehs_incidents") -> str:
+    """★ UAT 21: every incident that is not a food-safety near miss. Coalesced,
+    because the rule is NULL for a near miss with no type and no category, and
+    NOT NULL would drop it from both sides."""
+    return f"not coalesce({near_miss_sql(alias)}, false)"

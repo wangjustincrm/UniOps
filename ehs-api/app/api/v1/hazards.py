@@ -294,8 +294,23 @@ async def update_hazard(
 ):
     hazard = await crud.get_hazard(db, hazard_id)
     crud.ensure_open(hazard)
-    return await crud.update_hazard(db, hazard, payload.model_dump(exclude_unset=True),
-                                    editor_id=_user_id(user))
+    fields = payload.model_dump(exclude_unset=True)
+    if ("status" in fields and fields["status"] != hazard.status
+            and "eliminated" in (fields["status"], hazard.status)):
+        await _require_hse_for_eliminated(db, user)
+    return await crud.update_hazard(db, hazard, fields, editor_id=_user_id(user))
+
+
+async def _require_hse_for_eliminated(db, user: dict) -> None:
+    """★ UAT 22 (c21-eliminated): "only the HSE role can tick the box" — "The
+    hazard has been eliminated", which takes the hazard off the register. HSE
+    is the role whose review closes a hazard (capa_review.REVIEWER_ROLE), the
+    same rule as reopening one; held as a primary or an additional role."""
+    from app.services import capa_review, notify
+    roles = await notify.roles_held_by(db, _user_id(user), user.get("role", ""))
+    if capa_review.REVIEWER_ROLE not in roles:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Only HSE can mark a hazard as eliminated")
 
 
 class ReopenIn(BaseModel):
@@ -350,6 +365,8 @@ async def assess_hazard(
 
     hazard = await crud.get_hazard(db, hazard_id)
     crud.ensure_open(hazard)
+    if payload.eliminated:
+        await _require_hse_for_eliminated(db, user)
     fields = payload.model_dump(exclude={"eliminated"})
     assessment = await create_assessment(
         AssessmentIn(

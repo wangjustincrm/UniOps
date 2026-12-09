@@ -191,6 +191,13 @@ async def _require_roster_rights(db, user: dict, delivery) -> None:
         return
     if await has_permission(db, uid, user.get("role", ""), "ehs.training.write"):
         return
+    # ★ UAT 22: a supervisor who scheduled the session (ehs.training.session)
+    # builds its roster too — the Schedule form adds the learners right after
+    # creating it, whoever is named to run it.
+    from app.core.permissions import TRAINING_SESSION_KEY
+    if delivery.created_by == uid and await has_permission(
+            db, uid, user.get("role", ""), TRAINING_SESSION_KEY):
+        return
     raise HTTPException(
         status.HTTP_403_FORBIDDEN,
         f"{delivery.coordinator_name or 'Another supervisor'} is running this session; "
@@ -310,7 +317,16 @@ async def session_page(
 
 
 @router.post("", response_model=DeliveryOut, status_code=status.HTTP_201_CREATED)
-async def create_session(payload: DeliveryIn, db: SessionDep, user: CanWriteTraining):
+async def create_session(payload: DeliveryIn, db: SessionDep, user: CanReportIncident):
+    """Schedule a session: HSE (ehs.training.write) or, ★ UAT 22, anybody
+    holding ehs.training.session — supervisors (identity 0030). Only this:
+    courses, records, quizzes and certificates stay ehs.training.write."""
+    from app.core.permissions import TRAINING_SESSION_KEY
+    uid, role = _user_id(user), user.get("role", "")
+    if not (await has_permission(db, uid, role, "ehs.training.write")
+            or await has_permission(db, uid, role, TRAINING_SESSION_KEY)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Scheduling a course session is for HSE and supervisors")
     delivery = await crud.create_delivery(
         db, course_id=payload.course_id, title=payload.title,
         session_date=payload.session_date, start_time=payload.start_time,

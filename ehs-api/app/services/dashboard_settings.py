@@ -44,7 +44,8 @@ _BY_KEY = {m.key: m for m in METRICS}
 # not chosen.
 CHARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "injured_locations": ("Where injuries are happening", ("bar", "circle")),
-    "injured_departments": ("Injured by department", ("bar", "circle")),
+    "injured_departments": ("Injured by department (staff record)", ("bar", "circle")),
+    "injured_plant_departments": ("Injured by department (plant area)", ("bar", "circle")),
     "body_parts": ("Part of the body affected", ("body", "bar", "circle")),
 }
 

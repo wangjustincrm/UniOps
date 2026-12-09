@@ -102,7 +102,13 @@ class Incident(UUIDPrimaryKey, EhsCommonDims, TimestampMixin, Base):
     extra: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
 
     # ── Lifecycle ───────────────────────────────────────────────────────────
-    # draft -> submitted -> under_investigation -> pending_closure -> closed
+    # draft -> submitted -> under_investigation -> investigated -> closed
+    # ★ UAT 22: "when a worker clicks on the 'start the investigation' button,
+    # change the state to under investigation and when the investigation has
+    # the save and sign button pressed, change the state to investigation
+    # completed." Reopening the investigation, or the incident, puts it back to
+    # under_investigation. `pending_closure` is written by nothing; it is still
+    # read as open wherever it was.
     # `status` and its default come from EhsCommonDims / __default_status__.
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -163,6 +169,15 @@ class Incident(UUIDPrimaryKey, EhsCommonDims, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     investigation_hours_confirmed_by_name: Mapped[str | None] = mapped_column(
         String(255), nullable=True)
+    # ★ UAT 22 (c21-clock): "if the investigation is opened again before it is
+    # marked HSE reviewed, track that time also and add the total time
+    # together." One entry per reopening of a signed investigation, oldest
+    # first: {at, by, by_name, signed_at, counted}. `counted` is false when
+    # the incident carried HSE's review at the moment it was reopened — that
+    # time is not added (services/incident_cost.py). The reopening is also a
+    # row on the Timeline (ehs_incident_events, kind investigation_reopened).
+    investigation_reopenings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]")
 
 
 class IncidentPerson(UUIDPrimaryKey, TimestampMixin, Base):
@@ -351,6 +366,7 @@ class IncidentEvent(UUIDPrimaryKey, Base):
         UUID(as_uuid=True), ForeignKey("ehs_incidents.id", ondelete="CASCADE"),
         nullable=False, index=True)
     # kind_changed | reopened | hse_reviewed | closed
+    # | investigation_reopened | investigation_completed (UAT 22)
     kind: Mapped[str] = mapped_column(String(30), nullable=False)
     at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False)

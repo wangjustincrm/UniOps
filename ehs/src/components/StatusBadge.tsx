@@ -18,7 +18,9 @@ const INJURY_LABELS: Record<string, { label: string; className: string }> = {
 const STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
   submitted: 'Submitted',
-  under_investigation: 'Investigating',
+  // ★ UAT 22: HSE's names for the two investigation states.
+  under_investigation: 'Under investigation',
+  investigated: 'Investigation completed',
   pending_closure: 'Pending closure',
   closed: 'Closed',
   cancelled: 'Cancelled',

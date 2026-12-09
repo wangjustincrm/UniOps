@@ -17,6 +17,12 @@
  * registry." Who covers each area is shown on its row and changed there. An
  * area carries everything under it: naming somebody for "103 – Dryer" names
  * them for Line 1 and Line 2 too.
+ *
+ * ★ UAT 21: "when editing … a plant area, bring the edit form up at the
+ * object, not at the top of the screen." Edit and Add inside open under the
+ * area's own row, the way Responsible already did; only a new top-level area,
+ * which has no row yet, opens at the top. "When adding plant areas, there are
+ * two kinds of line in the pick list" — see LEVELS.
  */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -26,7 +32,8 @@ import QrPanel from '@/components/QrPanel'
 import { usePermissions } from '@/hooks/usePermissions'
 import { PersonPicker, EMPTY_PERSON, type PersonValue } from '@/components/PersonPicker'
 import {
-  Card, ErrorNote, Field, inputClass, LoadFailedNote, PageHeader, primaryButton, secondaryButton,
+  Card, ErrorNote, Field, inputClass, LoadFailedNote, OpenHere, PageHeader, primaryButton,
+  secondaryButton,
 } from '@/components/ui'
 
 interface Node {
@@ -35,6 +42,7 @@ interface Node {
   is_active: boolean; is_selectable: boolean; children: Node[]
 }
 
+// `sub_line` keeps a label because a retired area still carries it.
 const LEVEL_LABEL: Record<string, string> = {
   site: 'Site', building: 'Building', area: 'Area', department: 'Department',
   line: 'Line', sub_line: 'Line', room: 'Room', workstation: 'Workstation',
@@ -63,8 +71,13 @@ interface Owners {
   setAdding: (locationId: string | null) => void
 }
 
-/** Offered in the order the plant is actually structured, deepest last. */
-const LEVELS = ['area', 'department', 'line', 'sub_line', 'room', 'workstation'] as const
+/** Offered in the order the plant is actually structured, deepest last.
+ *
+ * ★ UAT 21: "there are two kinds of line in the pick list, remove one." The
+ * master-data service has two kinds, `line` and `sub_line`, and this list
+ * labelled both "Line". `sub_line` is no longer offered; an area that already
+ * has it keeps it (the server still accepts it) and shows it as Line. */
+const LEVELS = ['area', 'department', 'line', 'room', 'workstation'] as const
 
 /** The level a child of this node would most likely be. */
 function childLevel(parent: Node | null): string {
@@ -116,6 +129,14 @@ export default function LocationsPage() {
   const ownersOf: Owners = {
     of: (locationId) => byArea.get(locationId) ?? [], mayManage, adding, setAdding,
   }
+  // One form open at a time, under the row it belongs to.
+  const forms: RowForms = {
+    editing: editing?.id ?? null,
+    addingUnder: addingUnder?.id ?? null,
+    edit: (n) => { setAddingUnder(undefined); setEditing(editing?.id === n.id ? null : n) },
+    addInside: (n) => { setEditing(null); setAddingUnder(addingUnder?.id === n.id ? undefined : n) },
+    close: () => { setEditing(null); setAddingUnder(undefined) },
+  }
 
   const noAreaCount = orphans.data?.no_area ?? 0
   const orphanCount = (orphans.data?.count ?? 0) - noAreaCount
@@ -129,7 +150,8 @@ export default function LocationsPage() {
         subtitle="Every incident, inspection and corrective action is filed against one of these, and each area shows who is responsible for it — everything underneath comes with it. Renaming an area updates the tree; records already filed keep the wording they were filed under."
       >
         {mayEdit && (
-          <button type="button" className={primaryButton} onClick={() => setAddingUnder(null)}>
+          <button type="button" className={primaryButton}
+                  onClick={() => { setEditing(null); setAddingUnder(null) }}>
             <Plus className="h-4 w-4" aria-hidden />
             Add a top-level area
           </button>
@@ -185,10 +207,9 @@ export default function LocationsPage() {
         </div>
       )}
 
-      {addingUnder !== undefined && (
-        <AreaForm parent={addingUnder} onClose={() => setAddingUnder(undefined)} />
+      {addingUnder === null && (
+        <AreaForm parent={null} onClose={() => setAddingUnder(undefined)} />
       )}
-      {editing && <AreaForm existing={editing} onClose={() => setEditing(null)} />}
 
       <label className="mb-3 flex items-center gap-2 text-xs text-neutral-600">
         <input type="checkbox" checked={showRetired}
@@ -199,7 +220,7 @@ export default function LocationsPage() {
       <ul className="rounded-xl border border-neutral-200 bg-white">
         {data?.map((n) => (
           <TreeNode key={n.id} node={n} mayEdit={mayEdit} onShowCode={setShowing}
-                    onEdit={setEditing} onAddChild={setAddingUnder} owners={ownersOf} />
+                    owners={ownersOf} forms={forms} />
         ))}
       </ul>
 
@@ -225,10 +246,19 @@ export default function LocationsPage() {
   )
 }
 
-function TreeNode({ node, mayEdit, onShowCode, onEdit, onAddChild, owners }: {
+interface RowForms {
+  editing: string | null
+  addingUnder: string | null
+  edit: (n: Node) => void
+  addInside: (n: Node) => void
+  close: () => void
+}
+
+function TreeNode({ node, mayEdit, onShowCode, owners, forms }: {
   node: Node; mayEdit: boolean
-  onShowCode: (n: Node) => void; onEdit: (n: Node) => void; onAddChild: (n: Node) => void
+  onShowCode: (n: Node) => void
   owners: Owners
+  forms: RowForms
 }) {
   const here = owners.of(node.id)
   return (
@@ -259,7 +289,8 @@ function TreeNode({ node, mayEdit, onShowCode, onEdit, onAddChild, owners }: {
           <>
             <button
               type="button"
-              onClick={() => onAddChild(node)}
+              onClick={() => forms.addInside(node)}
+              aria-expanded={forms.addingUnder === node.id}
               title={`Add something inside ${node.name}`}
               className="flex min-h-[32px] items-center gap-1 rounded-md px-1.5 text-xs text-neutral-400 hover:bg-neutral-50 hover:text-neutral-800"
             >
@@ -268,7 +299,8 @@ function TreeNode({ node, mayEdit, onShowCode, onEdit, onAddChild, owners }: {
             </button>
             <button
               type="button"
-              onClick={() => onEdit(node)}
+              onClick={() => forms.edit(node)}
+              aria-expanded={forms.editing === node.id}
               className="flex min-h-[32px] items-center gap-1 rounded-md px-1.5 text-xs text-neutral-400 hover:bg-neutral-50 hover:text-neutral-800"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden />
@@ -302,6 +334,16 @@ function TreeNode({ node, mayEdit, onShowCode, onEdit, onAddChild, owners }: {
         )}
         {here.length > 0 && <OwnerChips where={node.path} owners={here} mayManage={owners.mayManage} />}
       </li>
+      {(forms.editing === node.id || forms.addingUnder === node.id) && (
+        <li className="border-b border-neutral-100 bg-neutral-50 px-3.5 py-3"
+            style={{ paddingLeft: `${14 + node.depth * 18}px` }}>
+          <OpenHere>
+            {forms.editing === node.id
+              ? <AreaForm key={`edit-${node.id}`} existing={node} onClose={forms.close} />
+              : <AreaForm key={`in-${node.id}`} parent={node} onClose={forms.close} />}
+          </OpenHere>
+        </li>
+      )}
       {owners.adding === node.id && (
         <li className="border-b border-neutral-100 bg-neutral-50 px-3.5 py-3"
             style={{ paddingLeft: `${14 + node.depth * 18}px` }}>
@@ -310,7 +352,7 @@ function TreeNode({ node, mayEdit, onShowCode, onEdit, onAddChild, owners }: {
       )}
       {node.children?.map((c) => (
         <TreeNode key={c.id} node={c} mayEdit={mayEdit} onShowCode={onShowCode}
-                  onEdit={onEdit} onAddChild={onAddChild} owners={owners} />
+                  owners={owners} forms={forms} />
       ))}
     </>
   )
@@ -445,7 +487,7 @@ function AreaForm({ existing, parent, onClose }: {
   })
 
   return (
-    <Card className="mb-4">
+    <Card className={existing || parent ? '' : 'mb-4'}>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-neutral-900">
           {editing ? `Edit ${existing!.name}`
@@ -465,6 +507,10 @@ function AreaForm({ existing, parent, onClose }: {
         <Field label="Kind">
           <select className={inputClass} value={level} onChange={(e) => setLevel(e.target.value)}>
             {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+            {/* An area already of a kind no longer offered keeps it until changed. */}
+            {!(LEVELS as readonly string[]).includes(level) && (
+              <option value={level}>{LEVEL_LABEL[level] ?? level} (no longer offered)</option>
+            )}
           </select>
         </Field>
       </div>

@@ -142,7 +142,9 @@ async def test_hse_sets_the_numbers_and_the_dashboard_wears_them(db_session, hse
     assert seen["tones"]["lost_time"] == "bad"
     assert seen["tones"]["first_aid"] is None, "no numbers set, no colour"
     assert seen["chart_styles"] == {"injured_locations": "circle",
-                                    "injured_departments": "bar", "body_parts": "body"}
+                                    "injured_departments": "bar", "body_parts": "body",
+                                    # UAT 21: the plant department chart, at its default.
+                                    "injured_plant_departments": "bar"}
     bad_style = await hse.put("/api/v1/dashboard/settings",
                               json={"chart_styles": {"injured_locations": "body"}})
     assert bad_style.status_code == 422, "only the body chart can be a body"

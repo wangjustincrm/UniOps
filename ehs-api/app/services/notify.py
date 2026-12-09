@@ -250,10 +250,88 @@ async def incident_reported(db: AsyncSession, incident) -> None:
     )
 
 
+async def investigation_assignee(db: AsyncSession, incident) -> tuple[User | None, str]:
+    """Who is asked to investigate a worker's report, and why (UAT 22).
+
+    The reporter's supervisor, as recorded against them under Portal → Admin
+    → Users; where none is recorded, the person the reporter said they told on
+    the form — the order `reporter_and_supervisor` follows. Either only if they
+    can investigate (`ehs.incident.investigate`): a task somebody cannot do
+    never clears. Otherwise, and always for an anonymous report — naming the
+    supervisor would tell them who reported it — None: it goes to HSE.
+    """
+    from uniops_authz import has_permission
+    reporter = await db.get(User, incident.reported_by) if incident.reported_by else None
+    if incident.is_anonymous or reporter is None:
+        return None, ("It was reported anonymously, so it has come to HSE."
+                      if incident.is_anonymous else "")
+    tried = []
+    for uid, as_what in ((reporter.supervisor_id, "supervisor"),
+                         (incident.reported_to_id, "the person they told")):
+        if uid is None or uid == reporter.id or uid in tried:
+            continue
+        tried.append(uid)
+        u = await db.get(User, uid)
+        if u is not None and u.is_active and await has_permission(
+                db, u.id, u.role or "", "ehs.incident.investigate"):
+            name = reporter.full_name or "the reporter"
+            return u, (f"You are {name}'s supervisor." if as_what == "supervisor"
+                       else f"{name} said on the report that they told you.")
+    return None, ("Nobody who can investigate is recorded as the reporter's supervisor, "
+                  "so it has come to HSE.")
+
+
+async def investigation_assigned(db: AsyncSession, incident) -> None:
+    """★ UAT 22: "when a worker creates an incident, assign it to their
+    supervisor with a task to perform an investigation. Create a task for the
+    supervisor My action as well as an editable email message to go to them."
+
+    A worker is somebody who cannot investigate: a supervisor or HSE reporting
+    one investigates it themselves, as before. The task closes when the
+    investigation is signed (or the incident is closed without one); the email
+    is HSE's wording under Settings → Email wording → "Somebody is asked to
+    investigate an incident".
+    """
+    from uniops_authz import has_permission
+    from app.services.capa_review import REVIEWER_ROLE
+    reporter = await db.get(User, incident.reported_by) if incident.reported_by else None
+    if reporter is None or await has_permission(
+            db, reporter.id, reporter.role or "", "ehs.incident.investigate"):
+        return
+    assignee, why = await investigation_assignee(db, incident)
+    await task_service.open_task(
+        db, task_type=task_service.TASK_INVESTIGATE, doc_type=task_service.DOC_INCIDENT,
+        doc_id=incident.id, doc_number=incident.incident_no,
+        title=f"Investigate {incident.incident_no}: {incident.title}",
+        assigned_role=task_service.ROLE_ANY_EMPLOYEE if assignee else REVIEWER_ROLE,
+        assigned_user_id=assignee.id if assignee else None,
+        description="Open the incident and press Start the investigation. This closes when "
+                    "the investigation is signed with Save and sign.")
+    await db.flush()
+    ids = [assignee.id] if assignee else [u.id for u in await by_roles(db, (REVIEWER_ROLE,))]
+    people = await mail.recipients(db, ids)
+    if not people:
+        return
+    values, links = _incident_values(incident)
+    values.update(
+        assignee_name=assignee.full_name if assignee and assignee.full_name else "HSE",
+        why=why, area=await _area_words(db, incident),
+        description=(incident.description or "")[:600])
+    subject, body = await email_templates.compose(db, "investigation_assigned", values)
+    await mail.queue(
+        db, to=[u.email for u in people], subject=subject, body=body, links=links,
+        doc_type=task_service.DOC_INCIDENT, doc_id=incident.id,
+        template_key="investigation_assigned",
+        link=mail.module_link(f"/incidents/{incident.id}"),
+        link_label="Open the incident")
+
+
 # The status changes HSE can name people for. Round 5, TC-15. "Reported" is not
 # here: it already has its own lists, per kind of incident, above.
 STATUS_EVENTS: dict[str, str] = {
     "under_investigation": "Investigation started",
+    # ★ UAT 22: the investigation's Save and sign.
+    "investigated": "Investigation completed",
     "hse_reviewed": "Reviewed by HSE",
     "closed": "Closed",
     "reopened": "Reopened",

@@ -31,6 +31,7 @@ import JhscRecommendationPage from '@/pages/JhscRecommendationPage'
 import JhscPage from '@/pages/JhscPage'
 import JsaPage, { JsaDetailPage } from '@/pages/JsaPage'
 import PermitsPage from '@/pages/PermitsPage'
+import LotoSignPage from '@/pages/LotoSignPage'
 import QrLandingPage from '@/pages/QrLandingPage'
 import TaskRedirectPage from '@/pages/TaskRedirectPage'
 import MovedTo from '@/components/MovedTo'
@@ -220,6 +221,12 @@ export const ehsRoutes: RouteDef[] = [
     element: <PermitsPage />,
     // A tab per permit: a second link was focusing the first one's tab.
     tab: { title: 'Work permit', icon: 'ShieldCheck', keyStrategy: 'param', paramName: 'id' },
+  },
+  {
+    // ★ Round 22: a LOTO permit's QR code — log on or off from a phone.
+    path: '/permits/:id/loto-sign',
+    element: <LotoSignPage />,
+    tab: { title: 'LOTO sign on/off', icon: 'ShieldCheck', keyStrategy: 'param', paramName: 'id' },
   },
   {
     path: '/quizzes',

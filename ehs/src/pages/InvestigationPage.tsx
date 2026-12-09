@@ -109,6 +109,7 @@ export default function InvestigationPage() {
     queryKey: ['incident', id],
     queryFn: () => api.get<{
       incident_no: string; title: string; form_kind: string
+      status: string; hse_reviewed_at: string | null
       batch_code?: string | null
       needs_five_whys?: boolean
       food_safety_near_miss?: boolean
@@ -305,6 +306,20 @@ export default function InvestigationPage() {
     onError: (e: unknown) => setError(e instanceof ApiError ? e.message : String(e)),
   })
 
+  // ★ UAT 22 (c21-clock): a signed investigation is opened again on purpose,
+  // with its own button: the time until it is signed again is added to the
+  // investigation time (unless HSE had reviewed the incident), and the
+  // reopening goes on the incident's Timeline.
+  const reopen = useMutation({
+    mutationFn: () => api.post(`/api/v1/incidents/${id}/investigation/reopen`, {}),
+    onSuccess: () => {
+      setError(null)
+      queryClient.invalidateQueries({ queryKey: ['incident', id] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
+    },
+    onError: (e: unknown) => setError(e instanceof ApiError ? e.message : String(e)),
+  })
+
   if (incident.isLoading || existing.isLoading) {
     return <p className="p-4 text-sm text-neutral-500">Loading…</p>
   }
@@ -355,6 +370,11 @@ export default function InvestigationPage() {
 
 
   const rootCount = causes.filter((c) => c.cause_type === 'root' && c.label.trim()).length
+  // ★ UAT 22: "when an incident is closed, make all the data in the form read
+  // only." And a signed investigation is read only until it is reopened.
+  const closed = incident.data?.status === 'closed'
+  const signed = Boolean(existing.data?.completed_at)
+  const locked = closed || signed
 
   return (
     <div className="p-4 pb-24">
@@ -364,11 +384,26 @@ export default function InvestigationPage() {
         <p className="mt-0.5 text-sm text-neutral-600">{incident.data?.title}</p>
       </header>
 
-      {existing.data?.completed_at ? (
-        <p className="mb-4 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-800">
-          Signed off by {existing.data.signed_by_name ?? 'the investigator'}. Saving again replaces
-          the findings and requires a new signature.
+      {closed ? (
+        <p className="mb-4 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-700">
+          {incident.data?.incident_no} is closed, so its investigation is read only. HSE reopens
+          the incident to change it.
         </p>
+      ) : existing.data?.completed_at ? (
+        <div className="mb-4 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-800">
+          <p>
+            Signed off by {existing.data.signed_by_name ?? 'the investigator'}. To change it, reopen
+            the investigation: the incident goes back under investigation, the reopening goes on
+            its Timeline, and {incident.data?.hse_reviewed_at
+              ? 'as HSE has reviewed the incident, the time until it is signed again is not added to the investigation time.'
+              : 'the time until it is signed again is added to the investigation time.'}
+          </p>
+          <button type="button" disabled={reopen.isPending}
+                  onClick={() => { if (!reopen.isPending) reopen.mutate() }}
+                  className="mt-2 min-h-[40px] rounded-lg border border-primary-300 bg-white px-3 text-sm font-semibold text-primary-700 disabled:opacity-50">
+            {reopen.isPending ? 'Reopening…' : 'Reopen the investigation'}
+          </button>
+        </div>
       ) : (
         // Round 12, Q6: "An investigation is outstanding until it is signed off."
         <p className="mb-4 rounded-lg bg-warning-50 px-3 py-2 text-xs text-warning-800">
@@ -376,6 +411,9 @@ export default function InvestigationPage() {
         </p>
       )}
 
+      {/* Read only while closed or signed: every field and button inside is
+          disabled by the fieldset. */}
+      <fieldset disabled={locked} className="m-0 min-w-0 border-0 p-0">
       {/* ★ UAT 13: "move the product batch code to beside the lead
           investigator field" (injury) and "put the product batch code on the
           same line as the lead investigator" (near miss). */}
@@ -541,7 +579,9 @@ export default function InvestigationPage() {
                       label="Sign to complete the investigation" />
       </Section>
 
-      {whysMissing > 0 && (
+      </fieldset>
+
+      {whysMissing > 0 && !locked && (
         <p className="mt-2 text-xs text-warning-800">
           {whysMissing} of the five whys still to answer before this can be signed off.
         </p>
@@ -562,8 +602,9 @@ export default function InvestigationPage() {
           onClick={() => navigate(`/incidents/${id}`)}
           className="min-h-[44px] flex-1 rounded-lg border border-neutral-300 px-4 text-sm font-medium text-neutral-700"
         >
-          Cancel
+          {locked ? 'Back to the incident' : 'Cancel'}
         </button>
+        {!locked && (<>
         <button
           type="button"
           disabled={save.isPending || unfinishedAction(causes)}
@@ -580,6 +621,7 @@ export default function InvestigationPage() {
         >
           {save.isPending ? 'Saving…' : 'Save and sign'}
         </button>
+        </>)}
       </div>
     </div>
   )

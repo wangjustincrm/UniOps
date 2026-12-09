@@ -413,3 +413,50 @@ export function StackedColumns({ columns, parts, empty, onPick, picked }: {
     </>
   )
 }
+
+/**
+ * ★ UAT 21: ranked horizontal bars made of parts — food safety near misses by
+ * department, each part a risk band. "Make each number in the graph
+ * clickable": every part carries its count and opens the records it counts.
+ */
+export function StackedBars({ rows, parts, linkFor }: {
+  rows: { key: string; label: string; values: Record<string, number> }[]
+  parts: readonly { key: string; label: string; cls: string }[]
+  linkFor?: (rowKey: string, part: string) => string
+}) {
+  const totals = rows.map((r) => parts.reduce((n, p) => n + (r.values[p.key] ?? 0), 0))
+  const max = Math.max(1, ...totals)
+  return (
+    <>
+      <ul className="flex flex-col gap-1.5">
+        {rows.map((r, i) => (
+          <li key={r.key} className="flex items-center gap-2 py-0.5"
+              title={`${r.label}: ${parts.map((p) => `${p.label} ${r.values[p.key] ?? 0}`).join(', ')}`}>
+            <span className="w-28 shrink-0 truncate text-right text-xs text-neutral-600">{r.label}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="flex h-5 overflow-hidden rounded-sm"
+                    style={{ width: `${Math.max(6, (totals[i] / max) * 85)}%` }}>
+                {parts.map((p) => {
+                  const n = r.values[p.key] ?? 0
+                  if (n <= 0) return null
+                  const cls = `flex min-w-[1.5rem] items-center justify-center text-[11px] font-semibold tabular-nums ${p.cls}`
+                  const style = { flexGrow: n, flexBasis: 0 }
+                  return linkFor ? (
+                    <TabLink key={p.key} to={linkFor(r.key, p.key)} style={style}
+                             aria-label={`${r.label}, ${p.label}: ${n}`}
+                             title={`${r.label}, ${p.label}: ${n} — open these`}
+                             className={`${cls} transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500`}>
+                      {n}
+                    </TabLink>
+                  ) : <span key={p.key} style={style} className={cls}>{n}</span>
+                })}
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-neutral-800">{totals[i]}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <Legend items={parts} />
+    </>
+  )
+}

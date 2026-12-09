@@ -248,6 +248,12 @@ async def list_incidents(
         default=None, description="UAT 15: only those whose investigation is (or is not) signed"),
     sent_only: bool = Query(
         default=False, description="UAT 19: drafts left out, as every dashboard figure counts"),
+    plant_department_id: uuid.UUID | None = Query(
+        default=None, description="UAT 21: those that happened in this plant department"),
+    no_plant_department: bool = Query(
+        default=False, description="UAT 21: no place, or a place in no plant department"),
+    not_food_safety: bool = Query(
+        default=False, description="UAT 21: every incident but the food-safety near misses"),
 ):
     # Without ehs.incident.read the register is not browsable, but a person's
     # own reports are: the list narrows rather than refusing outright.
@@ -266,6 +272,8 @@ async def list_incidents(
         investigation_outstanding_only=investigation_outstanding,
         food_safety_only=food_safety,
         investigation_signed=investigation_signed, sent_only=sent_only,
+        plant_department_id=plant_department_id, no_plant_department=no_plant_department,
+        not_food_safety=not_food_safety,
     )
     return [IncidentListItem.model_validate(r) for r in rows]
 
@@ -412,6 +420,9 @@ async def submit_incident(incident_id: uuid.UUID, db: SessionDep, user: CanRepor
     # crud.submit refuses anything but a draft, so this runs once per incident.
     # Same transaction: a submit that fails to save leaves no notice behind.
     await notify.incident_reported(db, incident)
+    # ★ UAT 22: "when a worker creates an incident, assign it to their
+    # supervisor with a task to perform an investigation" — and an email.
+    await notify.investigation_assigned(db, incident)
     return await _to_out(db, incident, user)
 
 
@@ -634,9 +645,15 @@ async def upsert_investigation(
     # have been lost, at the first save of a new investigation.
     if before is None and incident.status != "draft":
         _start_clock(incident, _user_id(user))
+        await _investigation_started(db, incident, user)
     inv = await inv_crud.upsert_investigation(db, incident, payload)
     if await _investigation_state(db, incident) != before:
         crud.withdraw_review(incident)
+    # ★ UAT 22: a save that changes a signed investigation un-signs it (the
+    # crud's rule), which is opening it again. The page asks for "Reopen the
+    # investigation" first; this is the same for any other caller.
+    if before is not None and before.get("completed_at") is not None and inv.completed_at is None:
+        await _reopen_investigation(db, incident, _user_id(user))
     return InvestigationOut.model_validate(inv)
 
 
@@ -668,11 +685,56 @@ async def sign_investigation(
     inv = await inv_crud.sign_investigation(
         db, incident, payload.signature, user_id=_user_id(user),
         now=datetime.now(timezone.utc))
+    # ★ UAT 22 (c21-clock): a reopening is timed to the signature after it.
+    _close_reopening(incident, inv.completed_at)
     # ★ UAT 20 (c20-cost): the clock stops at the first signature. A re-sign
     # after an edit does not move it (models/incident.py).
     if incident.investigation_signed_at is None:
         incident.investigation_signed_at = inv.completed_at
-        await db.flush()
+    # ★ UAT 22: "when the investigation has the save and sign button pressed,
+    # change the state to investigation completed." Every signature is on the
+    # Timeline, and it is the end of the task to investigate.
+    was = incident.status
+    incident.status = INVESTIGATED
+    await crud.record_event(db, incident, "investigation_completed", by_id=_user_id(user))
+    from app.services import tasks as task_service
+    await task_service.close_tasks_for(
+        db, doc_type=task_service.DOC_INCIDENT, doc_id=incident.id,
+        task_type=task_service.TASK_INVESTIGATE, completed_by=_user_id(user))
+    await db.flush()
+    if was != incident.status:
+        await notify.incident_status_changed(
+            db, incident, INVESTIGATED, by_name=inv.signed_by_name)
+    return InvestigationOut.model_validate(inv)
+
+
+@router.post("/{incident_id}/investigation/reopen", response_model=InvestigationOut)
+async def reopen_investigation(
+    incident_id: uuid.UUID, db: SessionDep, user: CanClassifyIncident,
+):
+    """★ UAT 22 (c21-clock): "if the investigation is opened again before it is
+    marked HSE reviewed, track that time also and add the total time together.
+    investigations that are reopened should also have that information added
+    to the incidents history log."
+
+    A signed investigation is opened again on purpose, with this button. Its
+    signature is withdrawn (it is about to change) and so is HSE's review; the
+    incident is back under investigation, the reopening is on the Timeline, and
+    the time until the next Save and sign is added to the investigation time —
+    unless HSE had reviewed the incident when it was reopened.
+    """
+    incident = await crud.get(db, incident_id)
+    crud.assert_open(incident, "the investigation")
+    inv = await inv_crud.get_investigation(db, incident.id)
+    if inv is None or inv.completed_at is None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "The investigation is not signed, so it is open already. "
+                            "Edit it and press Save and sign.")
+    inv.signature = None
+    inv.signed_by = None
+    inv.signed_by_name = None
+    inv.completed_at = None
+    await _reopen_investigation(db, incident, _user_id(user))
     return InvestigationOut.model_validate(inv)
 
 
@@ -685,6 +747,72 @@ def _start_clock(incident: Incident, user_id: uuid.UUID) -> None:
     if incident.investigation_started_at is None and incident.investigation_signed_at is None:
         incident.investigation_started_at = datetime.now(timezone.utc)
         incident.investigation_started_by = user_id
+
+
+INVESTIGATING = "under_investigation"
+# ★ "investigated", not "investigation_completed": the status column is
+# String(20) on every EHS table (EhsCommonDims). Shown as "Investigation
+# completed"; the Timeline's row for each signature is kind
+# investigation_completed (ehs_incident_events.kind is String(30)).
+INVESTIGATED = "investigated"
+
+
+async def _investigation_started(db, incident: Incident, user: dict) -> None:
+    """★ UAT 22: "when a worker clicks on the 'start the investigation'
+    button, change the state to under investigation". From submitted only: a
+    later state is further on, and a signed investigation is not started."""
+    if incident.status != "submitted":
+        return
+    inv = await inv_crud.get_investigation(db, incident.id)
+    if inv is not None and inv.completed_at is not None:
+        return
+    incident.status = INVESTIGATING
+    await db.flush()
+    await notify.incident_status_changed(
+        db, incident, INVESTIGATING, by_name=await crud._resolve_name(db, _user_id(user)))
+
+
+async def _reopen_investigation(db, incident: Incident, user_id: uuid.UUID) -> None:
+    """Record a reopening of a signed investigation (UAT 22): a period of the
+    clock, a row on the Timeline, and the incident back under investigation.
+    Counted towards the time only if HSE had not reviewed the incident."""
+    counted = incident.hse_reviewed_at is None
+    name = await crud._resolve_name(db, user_id)
+    incident.investigation_reopenings = [*(incident.investigation_reopenings or []), {
+        "at": datetime.now(timezone.utc).isoformat(), "by": str(user_id), "by_name": name,
+        "signed_at": None, "counted": counted}]
+    crud.withdraw_review(incident)
+    incident.status = INVESTIGATING
+    await db.flush()
+    await crud.record_event(
+        db, incident, "investigation_reopened", by_id=user_id,
+        detail=("The time until it is signed again is added to the investigation time."
+                if counted else
+                "HSE had reviewed the incident, so the time until it is signed again is "
+                "not added to the investigation time."))
+
+
+def _close_reopening(incident: Incident, signed_at: datetime | None) -> None:
+    """The signature that ends the open reopening, if there is one. A changed
+    measured time takes off HSE's confirmation of it — not HSE's own hours,
+    which replace the measured ones."""
+    rows = list(incident.investigation_reopenings or [])
+    if not rows or rows[-1].get("signed_at") is not None or signed_at is None:
+        return
+    rows[-1] = {**rows[-1], "signed_at": signed_at.isoformat()}
+    incident.investigation_reopenings = rows
+    if rows[-1].get("counted") and incident.investigation_hours is None:
+        incident.investigation_hours_confirmed_at = None
+        incident.investigation_hours_confirmed_by = None
+        incident.investigation_hours_confirmed_by_name = None
+
+
+class ReopeningOut(BaseModel):
+    at: datetime
+    by_name: str | None
+    signed_at: datetime | None
+    counted: bool
+    hours: Decimal | None
 
 
 class InvestigationTimeOut(BaseModel):
@@ -702,6 +830,8 @@ class InvestigationTimeOut(BaseModel):
     source: str
     confirmed_at: datetime | None
     confirmed_by_name: str | None
+    # ★ UAT 22: each reopening of the signed investigation, oldest first.
+    reopenings: list[ReopeningOut] = Field(default_factory=list)
 
 
 class InvestigationTimeIn(BaseModel):
@@ -720,7 +850,10 @@ async def _investigation_time_out(db, incident: Incident) -> InvestigationTimeOu
         signed_at=incident.investigation_signed_at,
         measured_hours=t.measured, entered_hours=t.entered, hours=t.hours, source=t.source,
         confirmed_at=incident.investigation_hours_confirmed_at,
-        confirmed_by_name=incident.investigation_hours_confirmed_by_name)
+        confirmed_by_name=incident.investigation_hours_confirmed_by_name,
+        reopenings=[ReopeningOut(at=r.at, by_name=r.by_name, signed_at=r.signed_at,
+                                 counted=r.counted, hours=r.hours)
+                    for r in incident_cost.reopenings(incident.investigation_reopenings)])
 
 
 @router.post("/{incident_id}/investigation/start", response_model=InvestigationTimeOut)
@@ -737,6 +870,7 @@ async def start_investigation(incident_id: uuid.UUID, db: SessionDep, user: CanC
     if await inv_crud.get_investigation(db, incident.id) is None:
         _start_clock(incident, _user_id(user))
     await db.flush()
+    await _investigation_started(db, incident, user)
     return await _investigation_time_out(db, incident)
 
 
@@ -758,11 +892,15 @@ async def put_investigation_time(
 
     The hours are HSE's (null puts it back to the measured time). Changing them
     takes a confirmation off, since it confirmed another number; `confirm`
-    confirms whatever the incident's hours are after the change. Allowed on a
-    closed incident: it is the costing, not the record of what happened.
+    confirms whatever the incident's hours are after the change.
+
+    ★ UAT 22: refused on a closed incident. It was allowed, as the costing
+    rather than the record; HSE: "in order to … edit the investigation time,
+    the entire incident must be reopened following the reopening process."
     """
     from app.services import incident_cost
     incident = await crud.get(db, incident_id)
+    crud.assert_open(incident, "its investigation time")
     entered = payload.hours.quantize(Decimal("0.01")) if payload.hours is not None else None
     if entered != incident.investigation_hours:
         incident.investigation_hours = entered
@@ -1041,6 +1179,9 @@ async def put_lost_time(
     dashboard's Lost time hours adds up the same figures this shows."""
     from app.services import incident_cost
     incident = await crud.get(db, incident_id)
+    # ★ UAT 22: "when an incident is closed, make all the data in the form
+    # read only" — the hours lost with the rest.
+    crud.assert_open(incident, "its hours lost")
     if incident.injury_class != "lost_time":
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Hours lost are recorded on a lost-time injury")

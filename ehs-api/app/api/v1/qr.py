@@ -38,6 +38,7 @@ from app.api.v1.incidents import _user_id
 from app.crud import document as document_crud
 from app.crud import permit as permit_crud
 from app.crud import quiz as quiz_crud
+from app.services import permit_forms
 from app.models.mirrors import Location
 
 router = APIRouter(prefix="/qr")
@@ -147,6 +148,16 @@ async def resolve(token: str, db: SessionDep, user: CanReportIncident):  # noqa:
         # The code on the permit board by the space. Whoever scans it wants one
         # thing: is this still valid. The computed status is what they get.
         state = permit_crud.effective(permit)
+        if permit_forms.form_of(permit.details) == permit_forms.FORM_LOTO:
+            # ★ Round 22, HSE: "have the workers scan the loto permit QR code
+            # from their mobile device and a log on or off form will be
+            # presented" — straight to it; the full permit is a link away.
+            return QrTarget(
+                kind="permit", id=permit.id,
+                label=f"{permit.permit_no} · {permit.type_label} — {state}",
+                path=f"/permits/{permit.id}/loto-sign",
+                actions=["loto_sign", "view_permit"],
+            )
         return QrTarget(
             kind="permit", id=permit.id,
             label=f"{permit.permit_no} · {permit.type_label} — {state}",

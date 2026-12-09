@@ -28,9 +28,14 @@ const SERVER_KEYS = new Set(['form', 'closing', 'ticked_by', 'building_number'])
  *  ★ Round 21: LOTO is asked of workers (and, as before, of the CS
  *  supervisor and the attendant) — not of rescuers, the first aid attendant or
  *  the department supervisor. */
-const TRAINING_EVIDENCE: Record<string, { roles: string[]; cert: string }> = {
+const TRAINING_EVIDENCE: Record<string, { roles: string[]; cert: string; note?: string }> = {
   entrants_cs: { roles: ['worker'], cert: 'confined_space' },
-  entrants_gas: { roles: ['worker'], cert: 'confined_space' },
+  // ★ Round 22, HSE (c21-gascourse): "gas detection is a component in the
+  // confined space training and is not a seperate course."
+  entrants_gas: {
+    roles: ['worker'], cert: 'confined_space',
+    note: 'Gas detection is part of the Confined Space training, not a separate course.',
+  },
   attendant: { roles: ['attendant'], cert: 'confined_space' },
   rescue_team: { roles: ['rescue_lead', 'rescuer'], cert: 'confined_space' },
   all_loto: { roles: ['worker', 'cs_supervisor', 'attendant'], cert: 'loto' },
@@ -135,6 +140,7 @@ export function CsBoxes({ permit, lists, roster, editable, onSaved }: {
                          onChange={(e) => set('training', { ...training, [c.key]: e.target.checked })} />
                   <span>{c.label}</span>
                 </label>
+                {evidence?.note && <p className="pl-6 text-xs text-neutral-500">{evidence.note}</p>}
                 {evidence && (
                   <div className="mt-1 flex flex-wrap gap-1 pl-6">
                     {people.length === 0 && <span className="text-xs text-neutral-400">Nobody named yet</span>}

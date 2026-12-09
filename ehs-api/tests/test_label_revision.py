@@ -211,8 +211,8 @@ class TestTheLabelFitsWhatIsOnIt:
         # ★ Round 6, TC-09: the small one is 4 × 6 in label stock, one to a
         # page — the page is the label, which is what a label printer prints.
         small = label_pdf.BY_SIZE["bottle"]
-        # ★ UAT 20: 4 in wide by 6 in tall, the Zebra roll's own shape.
-        assert small.page == (4 * inch, 6 * inch) and small.per_page == 1
+        # ★ UAT 21, TC-11: 6 in wide by 4 in tall.
+        assert small.page == (6 * inch, 4 * inch) and small.per_page == 1
         assert label_pdf.BY_SIZE["sheet"].per_page == 1
 
     def test_the_small_label_prints_and_says_what_it_left_for_the_sheet(self):
@@ -240,8 +240,8 @@ class TestTheLabelFitsWhatIsOnIt:
         # statements are the first to go, then the end of the hazard list.
         assert printed == list(range(1, len(printed) + 1))
         assert len(printed) + omitted == 30 + precautions
-        assert b"/MediaBox [ 0 0 288 432 ]" in pdf or \
-            f"/MediaBox [ 0 0 {4 * inch:g} {6 * inch:g} ]".encode() in pdf
+        assert b"/MediaBox [ 0 0 432 288 ]" in pdf or \
+            f"/MediaBox [ 0 0 {6 * inch:g} {4 * inch:g} ]".encode() in pdf
 
     @pytest.mark.parametrize("size,smallest", [("bottle", 10.0), ("drum", 8.5), ("sheet", 8.5 * 1.25)])
     def test_the_body_type_size_by_stock(self, size, smallest):
@@ -580,13 +580,13 @@ class TestThePictogramsStayOutOfTheQrCode:
 
             assert len(drawn) == 8, (
                 f"{size.code}: all eight must be drawn, not silently dropped")
-            if size.stacked:
-                # ★ UAT 20: the 4 × 6 in label puts them in rows across, under
-                # the code and the product name (test_uat20_a checks it).
-                qr_bottom = top - label_pdf.STACK_PAD - label_pdf.STACK_QR
+            if size.zebra:
+                # ★ UAT 21: the 6 × 4 in label puts them across the head, left
+                # of the code (test_uat21_c checks it).
+                qr_left = label_pdf.MARGIN_X + size.width - label_pdf.ZEBRA_PAD - label_pdf.ZEBRA_QR
                 for x, y, side in drawn:
-                    assert y + side <= qr_bottom + 0.5, f"{size.code}: over the code"
-                    assert label_pdf.MARGIN_X <= x and x + side <= label_pdf.MARGIN_X + size.width
+                    assert x + side <= qr_left + 0.5, f"{size.code}: over the code"
+                    assert label_pdf.MARGIN_X <= x
                 continue
             # From the same constants the layout uses.
             s_ = size.scale
