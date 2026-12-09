@@ -19,6 +19,8 @@ done
 rm -f "$LIVE"
 node scripts/generate-proxy.mjs openapi/platform.json app/gen
 git diff --exit-code -- app/gen >/dev/null || { echo "[acceptance] app/gen differs from the document: commit the regenerated files" >&2; exit 1; }
+# git diff ignores untracked files: a new <resource>.gen.ts would otherwise pass
+[ -z "$(git status --porcelain -- app/gen)" ] || { echo "[acceptance] app/gen has uncommitted or untracked files:" >&2; git status --porcelain -- app/gen >&2; exit 1; }
 node scripts/csp-hashes.mjs --check
 npx tsc -p tsconfig.json --noEmit
 npx tsc -p tsconfig.tests.json --noEmit

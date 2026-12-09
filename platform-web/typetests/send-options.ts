@@ -1,4 +1,4 @@
-// Owner review of f92591c4: ordinary requests have no option that reports or adopts an actor tag.
+// Review of f92591c4: ordinary requests have no option that reports or adopts an actor tag.
 import { send, type OperationLike } from '@platform/web'
 
 declare const op: OperationLike

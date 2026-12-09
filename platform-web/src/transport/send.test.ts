@@ -46,6 +46,13 @@ describe('send (cookieCsrf)', () => {
     await expect(send(GET, { path: { id: 'x' } })).rejects.toMatchObject({ code: 'client.actor_tag_missing' })
   })
 
+  it('a 304 that carries the current tag is not data either: it is the problem http.304 (no 304 is expected)', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 304, headers: { 'X-Actor': 'aaaaaaaaaaaaaaaa' } }))
+    const e = await send(GET, { path: { id: 'x' } }).catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(ApiProblem)
+    expect(e).toMatchObject({ status: 304, code: 'http.304' })
+  })
+
   it('an answer for another actor trips the fence and is dropped', async () => {
     const events: string[] = []
     const off = actorFence.subscribe((e) => events.push(e))
@@ -79,7 +86,7 @@ describe('send (cookieCsrf)', () => {
     expect([seen, actorFence.current()]).toEqual([[], null])
   })
 
-  // Owner review of d3c26121, finding 2: the header is accepted before the switch, the body arrives after it.
+  // Review of d3c26121, finding 2: the header is accepted before the switch, the body arrives after it.
   function heldBody(tag: string) {
     let push!: (text: string) => void
     const stream = new ReadableStream<Uint8Array>({ start(c) { push = (text) => { c.enqueue(new TextEncoder().encode(text)); c.close() } } })
@@ -108,7 +115,35 @@ describe('send (cookieCsrf)', () => {
     expect(await pending).toMatchObject({ code: 'client.actor_changed' })
   })
 
-  // Owner review of 9bf719b9: the epoch is noted at send time, not when the header arrives.
+  // A body that fails to read (connection cut, broken JSON) is still an answer of the account it was sent for.
+  function failingBody(tag: string) {
+    let fail!: () => void
+    const stream = new ReadableStream<Uint8Array>({ start(c) { fail = () => c.error(new TypeError('network error mid-body')) } })
+    return { response: new Response(stream, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Actor': tag } }), fail }
+  }
+
+  it('a body that fails after an account switch is client.actor_changed, not the raw error', async () => {
+    const held = failingBody('aaaaaaaaaaaaaaaa')
+    fetchMock.mockResolvedValueOnce(held.response)
+    const pending = send(GET, { path: { id: 'x' } }).catch((e: unknown) => e)
+    await headerSeen()
+    actorFence.adopt('cccccccccccccccc')
+    held.fail()
+    expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  it('admission: a body that fails with no switch reaches the caller as it is', async () => {
+    const held = failingBody('aaaaaaaaaaaaaaaa')
+    fetchMock.mockResolvedValueOnce(held.response)
+    const pending = send(GET, { path: { id: 'x' } }).catch((e: unknown) => e)
+    await headerSeen()
+    held.fail()
+    const e = await pending
+    expect(e).toBeInstanceOf(TypeError)
+    expect(e).toMatchObject({ message: 'network error mid-body' })
+  })
+
+  // Review of 9bf719b9: the epoch is noted at send time, not when the header arrives.
   function heldFetch() {
     let resolve!: (r: Response) => void
     let reject!: (e: unknown) => void

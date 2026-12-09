@@ -181,8 +181,23 @@ try {
   const viewerTag = await tab2.locator('[data-actor-tag]').getAttribute('data-actor-tag')
   await tab1.evaluate(() => window.dispatchEvent(new Event('focus')))   // focus revalidation of /app-config
   await tab1.locator(`[data-actor-tag="${viewerTag}"]`).waitFor()
+  // From here on every DOM change is checked: a brief flash of the admin's form or of "Saved." would pass an
+  // end-state check, so each mutation records whether either was on the page at that moment.
+  await tab1.evaluate(() => {
+    window.__flash = { saved: 0, form: 0, mutations: 0 }
+    const note = () => {
+      window.__flash.mutations += 1
+      if (document.body.innerText.includes('Saved.')) window.__flash.saved += 1
+      if (document.querySelector('input:not([type]), input[type="text"], textarea, [role="textbox"]')) window.__flash.form += 1
+    }
+    note()
+    new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+  })
   release()
-  await tab1.waitForTimeout(500)
+  await tab1.waitForTimeout(1500)
+  const flash = await tab1.evaluate(() => window.__flash)
+  check('switch: neither the admin form nor "Saved." appears, not even for a moment, after the late answer lands',
+    flash.saved === 0 && flash.form === 0 && flash.mutations >= 1, JSON.stringify(flash))
   check('switch: the held answer belongs to the previous account', held.tag === adminTag && adminTag !== viewerTag,
     JSON.stringify({ held: held.tag, adminTag, viewerTag }))
   const after = { viewer: await tab1.getByText('Dev Viewer').count(), textboxes: await tab1.getByRole('textbox').count(),
@@ -217,7 +232,7 @@ try {
     fenced.before === 1 && fenced.viewer === 1 && fenced.admin === 0 && fenced.create === 0, JSON.stringify(fenced))
   await context.close()
 
-  // ── 4c. a late /app-config answer of the previous account (owner review of d3c26121, finding 1) ──────────
+  // ── 4c. a late /app-config answer of the previous account (review of d3c26121, finding 1) ──────────
   // tab 1's admin revalidation is answered by the server but held; the viewer's revalidation answers first; then the
   // held admin answer is released: the tab must stay the viewer (tag, header and permissions).
   context = await newContext(browser)
@@ -272,7 +287,7 @@ try {
     late4c.tag === viewerTag4c && late4c.viewer === 1 && late4c.admin === 0 && late4c.create === 0, JSON.stringify(late4c))
   await context.close()
 
-  // ── 4d. a late 401 of the previous account (owner review of 9bf719b9, case 2) ────────────────────────────
+  // ── 4d. a late 401 of the previous account (review of 9bf719b9, case 2) ────────────────────────────
   // the admin's PATCH is held and answered 401 without X-Actor only after the tab became the viewer: the tab must
   // stay signed in as the viewer.
   context = await newContext(browser)

@@ -9,7 +9,7 @@ import { defineBootstrap, type BootstrapReader } from './bootstrap'
 import { actorFence } from './fence'
 import { SessionStore, type AppConfigLike } from './session'
 
-// Owner review of f92591c4: the generator recognises the bootstrap from x-platform-op; only its reader can hand an
+// Review of f92591c4: the generator recognises the bootstrap from x-platform-op; only its reader can hand an
 // X-Actor tag to the SessionStore; the API prefix comes from the backend (two exported documents).
 const ROOT = resolve(process.cwd())                       // vitest runs from platform-web/
 const TAG = 'aaaaaaaaaaaaaaaa'
@@ -73,9 +73,23 @@ describe('ordinary requests cannot take the bootstrap path', () => {
 
   it('defineBootstrap refuses every operation that is not the app_config read', () => {
     for (const bad of [{ ...op, kind: 'get' }, { ...op, kind: undefined }, { ...op, method: 'POST' },
-      { ...op, routeClass: 'public' }, { ...op, path: '/api/v1/catalog.category/{id}', kind: 'app_config' }]) {
+      { ...op, routeClass: 'public' }, { ...op, path: '/api/v1/catalog.category/{id}', kind: 'app_config' },
+      { ...op, path: '/api/v1/catalog.category' }, { ...op, path: '/api/v1/app-config-x' }]) {
       expect(() => defineBootstrap(bad)).toThrow('client.bootstrap_operation_invalid')
     }
+  })
+
+  it('the public entry has no defineBootstrap; only the generated-code entry has it', async () => {
+    const pub = await import('../index')
+    const gen = await import('../generated')
+    expect(['defineBootstrap' in pub, typeof gen.defineBootstrap]).toEqual([false, 'function'])
+  })
+
+  it('the generated client takes defineBootstrap from @platform/web/generated, everything else from @platform/web', () => {
+    const doc = JSON.parse(readFileSync(join(ROOT, 'openapi/platform.json'), 'utf8'))
+    const text = generate(doc)['platform.gen.ts']
+    expect(text).toContain(`import { defineBootstrap } from '@platform/web/generated'`)
+    expect(text).not.toMatch(/import \{[^}]*defineBootstrap[^}]*\} from '@platform\/web'/)
   })
 
   it('the SessionStore refuses a hand-written loader that claims a tag', () => {
@@ -87,5 +101,35 @@ describe('ordinary requests cannot take the bootstrap path', () => {
     fetchMock.mockResolvedValue(ok(TAG))
     await expect(send(op)).rejects.toMatchObject({ code: 'client.actor_changed' })   // no actor yet
     expect(actorFence.current()).toBeNull()
+  })
+})
+
+describe('the generator refuses documents it cannot read safely', () => {
+  const base = () => JSON.parse(readFileSync(join(ROOT, 'openapi/platform.json'), 'utf8'))
+  const refusal = (doc: unknown) => { try { generate(doc) } catch (e) { return (e as { code?: string }).code ?? String(e) } return 'generated' }
+
+  it('admission: the committed document generates', () => {
+    expect(refusal(base())).toBe('generated')
+  })
+
+  it('a second app_config on a record resource is codegen.bootstrap_count (counted document-wide)', () => {
+    const doc = base()
+    const get = doc.paths['/api/v1/catalog.category/{id}'].get
+    get['x-platform-op'] = { ...get['x-platform-op'], op: 'app_config' }
+    expect(refusal(doc)).toBe('codegen.bootstrap_count')
+  })
+
+  it('an app_config that is not at <prefix>/app-config is codegen.bootstrap_shape', () => {
+    const doc = base()
+    doc.paths['/api/v1/session-config'] = doc.paths['/api/v1/app-config']
+    delete doc.paths['/api/v1/app-config']
+    expect(refusal(doc)).toBe('codegen.bootstrap_shape')
+  })
+
+  it('a record operation outside its resource path (no / boundary) is codegen.path_outside', () => {
+    const doc = base()
+    doc.paths['/api/v1/catalog.categoryX/{id}'] = doc.paths['/api/v1/catalog.category/{id}']
+    delete doc.paths['/api/v1/catalog.category/{id}']
+    expect(refusal(doc)).toBe('codegen.path_outside')
   })
 })

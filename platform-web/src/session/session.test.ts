@@ -6,7 +6,7 @@ import { defineBootstrap } from './bootstrap'
 import { actorFence } from './fence'
 import { createPlatformQueryClient, SessionStore, type AppConfigLike } from './session'
 
-// Owner review of d3c26121, finding 1: a late `/app-config` answer of the previous account must not bring it back.
+// Review of d3c26121, finding 1: a late `/app-config` answer of the previous account must not bring it back.
 const APP_CONFIG = { operationId: 'platform__app_config__get', kind: 'app_config', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
 const ADMIN = 'aaaaaaaaaaaaaaaa'
 const VIEWER = 'vvvvvvvvvvvvvvvv'
@@ -89,7 +89,7 @@ describe('SessionStore bootstrap tickets', () => {
   })
 })
 
-// Owner review of 9bf719b9, case 2: a write of account A answered 401 (no X-Actor) after B became active.
+// Review of 9bf719b9, case 2: a write of account A answered 401 (no X-Actor) after B became active.
 const PATCH = { operationId: 'catalog__category__update', method: 'PATCH', path: '/api/v1/catalog.category/{id}', routeClass: 'authenticated' }
 const unauthorized = () => new Response(JSON.stringify({ code: 'auth.session_expired', title: 'Signed out' }),
   { status: 401, headers: { 'Content-Type': 'application/json' } })
@@ -154,6 +154,46 @@ describe('a late 401 of the previous account', () => {
     await vi.waitFor(() => expect(held.length).toBe(2))
     held[1].resolve(unauthorized())
     expect(await pending).toMatchObject({ status: 401 })
+    expect([store.get().status, actorFence.current()]).toEqual(['signed_out', null])
+  })
+})
+
+describe('a failed focus revalidation', () => {
+  const failures: [string, () => Response | Error][] = [
+    ['a 503', () => new Response(JSON.stringify({ code: 'http.503', title: 'Unavailable' }), { status: 503, headers: { 'Content-Type': 'application/problem+json' } })],
+    ['a network error', () => new TypeError('Failed to fetch')],
+  ]
+  for (const [label, failure] of failures) {
+    it(`keeps a ready session, its generation and its cache after ${label}`, async () => {
+      const first = store.bootstrap()
+      held[0].resolve(answer(ADMIN, config('admin', ['catalog.category.create'])))
+      await first
+      store.queryClient.setQueryData(['kept'], 1)
+      const generation = ready().generation
+      const revalidate = store.bootstrap(true)
+      const f = failure()
+      held[1].resolve(f instanceof Error ? Promise.reject(f) as unknown as Response : f)   // a rejected fetch
+      await revalidate
+      expect([ready().actorTag, ready().generation, actorFence.current(), store.queryClient.getQueryData(['kept'])])
+        .toEqual([ADMIN, generation, ADMIN, 1])
+      expect(store.lastBackgroundError).not.toBeNull()
+    })
+  }
+
+  it('admission: an interactive bootstrap that fails is an error state', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(new Response('{}', { status: 503 }))
+    await first
+    expect(store.get()).toMatchObject({ status: 'error', code: 'http.503' })
+  })
+
+  it('admission: a background 401 still signs the tab out', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    const revalidate = store.bootstrap(true)
+    held[1].resolve(new Response(JSON.stringify({ code: 'auth.session_expired', title: 'Signed out' }), { status: 401, headers: { 'Content-Type': 'application/problem+json' } }))
+    await revalidate
     expect([store.get().status, actorFence.current()]).toEqual(['signed_out', null])
   })
 })

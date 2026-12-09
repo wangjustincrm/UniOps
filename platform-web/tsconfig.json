@@ -14,7 +14,7 @@
     "skipLibCheck": true,
     "types": ["vite/client"],
     "baseUrl": ".",
-    "paths": { "@platform/web": ["src/index.ts"] }
+    "paths": { "@platform/web": ["src/index.ts"], "@platform/web/generated": ["src/generated.ts"] }
   },
   "include": ["src", "app"],
   "exclude": ["node_modules", "dist", "spikes", "typetests", "src/**/*.test.ts", "src/**/*.test.tsx"]

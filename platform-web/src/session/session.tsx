@@ -34,9 +34,11 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
   private generation = 0
   /** The latest bootstrap's ticket; sign-out also moves it, so no earlier bootstrap can sign the tab back in. */
   private ticket = 0
+  /** The code of the last failed background revalidation, for diagnostics; the state stays 'ready'. */
+  lastBackgroundError: string | null = null
 
   constructor(readonly queryClient: QueryClient, private readonly load: BootstrapReader<C>) {
-    // Only the generated bootstrap reader may hand an actor tag to the session (owner review of f92591c4).
+    // Only the generated bootstrap reader may hand an actor tag to the session (review of f92591c4).
     if (!isBootstrapReader(load)) throw new ClientRefusal('client.bootstrap_reader_required')
   }
 
@@ -80,6 +82,10 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
       if (ticket !== this.ticket) return
       if (e instanceof ApiProblem && e.status === 401) {
         this.signedOut()
+      } else if (background && this.state.status === 'ready') {
+        // A failed focus revalidation (network not back yet, 5xx) changes nothing: the session and the actor are
+        // the same, so the app stays mounted. Only a 401 or an answer with another tag changes the state.
+        this.lastBackgroundError = e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network'
       } else {
         this.set({ status: 'error', code: e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network' })
       }

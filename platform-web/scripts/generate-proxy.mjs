@@ -158,7 +158,8 @@ function writeResource(schemaName, record) {
   for (const o of ops) {
     const fname = FUNCTION_NAMES[o.meta.op] ?? camel(o.meta.name)
     if (names.has(fname)) fail('codegen.name_collision', `${rt}.${fname}`)
-    if (!o.path.startsWith(`${doc['x-platform-service'].prefix}/${rt}`)) fail('codegen.path_outside', o.path)
+    const base = `${doc['x-platform-service'].prefix}/${rt}`
+    if (o.path !== base && !o.path.startsWith(`${base}/`)) fail('codegen.path_outside', o.path)
     names.add(fname)
     operationsOut[o.meta.op] = operationRef(o)
     fns.push(proxyFunction(o, fname, keyTs))
@@ -194,11 +195,13 @@ function writeResource(schemaName, record) {
 
 function writePlatform() {
   const ops = operations.filter((o) => !Object.values(schemas).some((s) => s['x-platform-record']?.resource === o.resource))
-  const boot = ops.filter((o) => o.meta.op === 'app_config')
+  const boot = operations.filter((o) => o.meta.op === 'app_config')        // document-wide, records included
+  if (boot.length === 1 && !ops.includes(boot[0])) fail('codegen.bootstrap_shape', `${boot[0].op.operationId}: app_config must not belong to a record resource`)
   if (boot.length !== 1) fail('codegen.bootstrap_count', `${boot.length} app_config operations (one is required)`)
   const b = boot[0]
-  if (b.method !== 'GET' || b.meta.routeClass !== 'authenticated' || b.op.parameters?.length || b.body) {
-    fail('codegen.bootstrap_shape', `${b.op.operationId}: an authenticated GET without parameters is required`)
+  if (b.method !== 'GET' || b.meta.routeClass !== 'authenticated' || b.op.parameters?.length || b.body ||
+      b.path !== `${doc['x-platform-service'].prefix}/app-config`) {
+    fail('codegen.bootstrap_shape', `${b.op.operationId}: an authenticated GET of <prefix>/app-config without parameters is required`)
   }
   if (!b.path.startsWith(`${doc['x-platform-service'].prefix}/`)) fail('codegen.path_outside', b.path)
   const types = new Set()
@@ -213,8 +216,8 @@ function writePlatform() {
         `export const ${name} = defineBootstrap<${o.answer}>(OPERATIONS.${name})`
       : `export const ${name} = (options?: SendOptions): Promise<${o.answer}> =>\n  send<${o.answer}>(OPERATIONS.${name}, { ...options })`)
   }
-  const imports = ops.length > 1 ? 'defineBootstrap, send, type SendOptions' : 'defineBootstrap'
-  return [HEADER, `import { ${imports} } from '@platform/web'`,
+  return [HEADER, `import { defineBootstrap } from '@platform/web/generated'`,
+    ...(ops.length > 1 ? [`import { send, type SendOptions } from '@platform/web'`] : []),
     `import type { ${[...types].sort().join(', ')} } from './types.gen'\n`,
     `const OPERATIONS = ${JSON.stringify(refs, null, 2)} as const\n`, ...fns, ''].join('\n')
 }

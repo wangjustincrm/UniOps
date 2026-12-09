@@ -139,7 +139,9 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
   const tag = res.headers.get('X-Actor')
   if (op.routeClass === 'authenticated') {
     stillSameActor()                                  // before anything else, a 401 without a tag included
-    // contract §8.2: a 2xx *or 304* without the tag is client.actor_tag_missing (dropped, nothing cached)
+    // contract §8.2: a 2xx *or 304* without the tag is client.actor_tag_missing (dropped, nothing cached).
+    // A 304 is not expected at all (cache: 'no-store', no conditional headers): a tagged one passes the fence check
+    // below and then ends as the problem `http.304`, never as data.
     if ((res.ok || res.status === 304) && !tag) throw new ClientRefusal('client.actor_tag_missing')
     if (fenced && tag && !actorFence.accept(tag)) throw new ClientRefusal('client.actor_changed')
   }
@@ -148,7 +150,13 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
     stillSameActor()
     throw problem
   }
-  const body = res.status === 204 ? undefined : await res.json()
+  let body: unknown
+  try {
+    body = res.status === 204 ? undefined : await res.json()
+  } catch (e) {
+    stillSameActor()                                  // a body that fails after a switch is the previous account's
+    throw e
+  }
   stillSameActor()
   return { body: body as T, tag }
 }
