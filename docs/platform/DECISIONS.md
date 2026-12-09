@@ -260,12 +260,12 @@ Stage-0 decisions (owner, 2026-12-08, later the same day):
 - **iOS support is claimed only after a real iPhone check:** background scroll lock, keyboard opening, picker, and focus return with VoiceOver.
 - **Save after correcting the last field:** the shared field reserves its error space; in both placements the first click after the correction sends exactly one save request (tested).
 
-## Reviews of d3c26121 and 9bf719b9 (2026-12-09)
-- **F-2 reopened and still open** until the owner closes it. Fixed in `9bf719b9` (only the latest bootstrap commits the actor tag and the session config, together) and `f92591c4` (the fence epoch is noted when a request is sent and checked when the header arrives and after the body, for every authenticated answer, untagged errors included; `onActor` only for `GET /api/v1/app-config`). Every regression test fails on the code before it.
+## Reviews of d3c26121, 9bf719b9 and f92591c4 (2026-12-09)
+- **F-2 reopened and still open** until the owner closes it. Fixed in `9bf719b9` (only the latest bootstrap commits the actor tag and the session config, together), `f92591c4` (the fence epoch is noted when a request is sent and checked when the header arrives and after the body, for every authenticated answer, untagged errors included) and `50541d2d` (the generator recognises the bootstrap from `x-platform-op` and emits `defineBootstrap` at the backend's prefix; `send` has no option that reports or adopts a tag; `SessionStore` accepts only a `defineBootstrap` reader; the fence is not on the package entry). Every regression test fails on the code before it.
 - `acceptance.sh` compares the backend's live OpenAPI export with the committed document before anything else.
 
 **Reviewer's recommendations, awaiting the owner's approval (not decisions):**
-- **Standalone `platform-web` package:** accept for stage 1. Before stage 2 is accepted, a second application consumes it through its public entry and exported types.
+- **Standalone `platform-web` package:** accept for stage 1. Before stage 2 is accepted, a second application consumes it through its public entry and exported types; it runs the custom-prefix bootstrap test and uses one list definition on a page and in a `RefPicker`.
 - **Plain CSS:** accept; tokens and shared component styles stay in `ui`.
 - **Zod:** defer for stage 1; the generated metadata is the source of the rules. If Zod is needed later, its schemas are generated from the same contract.
 - **F-5:** limit `record_redirect` to mergeable root records; ENTRY and LOG rows are never a redirect's source or target. A reference to an ENTRY or LOG row carries `RecordRef.at`, the target row's `created_at`, which is part of that row's identity.
