@@ -7,11 +7,10 @@
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, XCircle } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Pagination, DescriptionList } from '@uniops/shell'
+import { ActionMessages, useActionMessages, Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Pagination, DescriptionList } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, displayTimeZone } from '@/lib/utils'
 import { formatDateTimeToronto, formatDuration, formatNumber, relativeAge } from '@/lib/time'
-import type { useToasts } from '@/hooks/useToasts'
 import { usePageFor } from '@/pages/nc/usePageFor'
 import {
   settingsApi, tieoutCheckLabel, type NcSyncStatus, type TieoutSort,
@@ -176,11 +175,11 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
   )
 }
 
-export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
+export function SyncStatusCard({ canAdmin, source = 'nc' }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
   source?: SyncSource
 }) {
+  const msgs = useActionMessages()
   const cfg = SOURCES[source]
   const queryClient = useQueryClient()
   const [showIssues, setShowIssues] = useState(false)
@@ -196,17 +195,17 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
   const refresh = useMutation({
     mutationFn: cfg.run,
     onSuccess: (r) => {
-      if (r.tieout_ok) toasts.success(`${cfg.name} synced in ${formatDuration(r.duration_ms)} — tie-out OK.`)
-      else toasts.error(`${cfg.name} synced, but the tie-out found ${r.issues} issue${r.issues === 1 ? '' : 's'}.`)
+      if (r.tieout_ok) msgs.success(`${cfg.name} synced in ${formatDuration(r.duration_ms)} — tie-out OK.`)
+      else msgs.error(`${cfg.name} synced, but the tie-out found ${r.issues} issue${r.issues === 1 ? '' : 's'}.`)
     },
     onError: (err) => {
       if (err instanceof ApiError && err.status === 409) {
         // NC and WMS syncs share one lock: either one running blocks both.
-        toasts.error(err.message || 'A sync is already running — wait for it to finish.')
+        msgs.error(err.message || 'A sync is already running — wait for it to finish.')
       } else if (err instanceof ApiError && err.status === 503) {
-        toasts.error(`The ${cfg.name} connection is not configured on this server.`)
+        msgs.error(`The ${cfg.name} connection is not configured on this server.`)
       } else {
-        toasts.error(err instanceof Error ? err.message : `${cfg.name} sync failed.`)
+        msgs.error(err instanceof Error ? err.message : `${cfg.name} sync failed.`)
       }
     },
     onSettled: async () => {
@@ -246,6 +245,7 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
         )}
       </CardHeader>
       <CardContent className="space-y-5">
+        <ActionMessages {...msgs.props} />
         {statusQuery.isLoading && <p className="text-sm text-fg-muted">Loading…</p>}
         {statusQuery.isError && (
           <p className="text-sm text-danger-fg">Could not load sync status: {(statusQuery.error as Error).message}</p>

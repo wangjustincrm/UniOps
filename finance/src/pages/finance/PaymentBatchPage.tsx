@@ -21,7 +21,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
-import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
+import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -257,7 +257,7 @@ export default function PaymentBatchPage() {
   const batches = batchResp?.items ?? []
 
   const flash = (kind: 'ok' | 'err', text: string) => {
-    setBanner({ kind, text }); setTimeout(() => setBanner(null), 6000)
+    setBanner({ kind, text })
   }
 
   const selectedTotal = useMemo(
@@ -326,10 +326,9 @@ export default function PaymentBatchPage() {
       <div className="mx-auto max-w-7xl">
         {dlg.dialog}
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         <Tabs

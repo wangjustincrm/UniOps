@@ -14,10 +14,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardPaste, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText } from '@uniops/shell'
+import { Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { ApiError, isApiError } from '@/lib/api'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { materialsApi } from '@/lib/materials'
 import { supplyApi, parsePaste, type MaterialSupplier, type BulkResult } from './supplyApi'
@@ -35,7 +33,7 @@ function trimZeros(value: string | null): string {
 const PASTE_COLUMNS = 'Material · Supplier · Lead time (days) · MOQ · Order multiple · Primary (yes/no)'
 
 export default function SupplyParametersPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
   const canWrite = !!permsQuery.data?.permissions['mrp.param.write']
@@ -133,27 +131,25 @@ export default function SupplyParametersPage() {
       setResult(res)
       await queryClient.invalidateQueries({ queryKey: ['material-suppliers'] })
       if (res.errors.length === 0) {
-        toasts.success(`Imported ${res.created} new and ${res.updated} updated row(s).`)
+        msgs.success(`Imported ${res.created} new and ${res.updated} updated row(s).`)
         setPasteOpen(false)
         setPasteText('')
       }
     },
-    onError: (err) => toasts.error(errorText(err, 'Could not import the pasted rows.', isApiError)),
+    onError: (err) => msgs.error(errorText(err, 'Could not import the pasted rows.', isApiError)),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (row: MaterialSupplier) => supplyApi.remove(row.id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['material-suppliers'] })
-      toasts.success('Removed.')
+      msgs.success('Removed.')
       setDeleteTarget(null)
     },
   })
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold text-fg">Supply Parameters</h1>
@@ -175,6 +171,8 @@ export default function SupplyParametersPage() {
           </div>
         )}
       </header>
+
+      <ActionMessages {...msgs.props} />
 
       {(missingLeadTime > 0 || materialsWithoutPrimary > 0) && (
         <p className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
@@ -344,9 +342,8 @@ export default function SupplyParametersPage() {
           onSaved={async (message) => {
             setDrawer(null)
             await queryClient.invalidateQueries({ queryKey: ['material-suppliers'] })
-            toasts.success(message)
+            msgs.success(message)
           }}
-          notifyError={(message) => toasts.error(message)}
         />
       )}
 

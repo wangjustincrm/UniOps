@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
+import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -144,14 +144,6 @@ function SaveButton({ loading, form }: { loading: boolean; form?: string }) {
     <Button size="md" type="submit" form={form} disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
       {loading ? 'Saving…' : 'Save Changes'}
     </Button>
-  )
-}
-function Toast({ ok, msg }: { ok: boolean; msg: string }) {
-  return (
-    <div className={cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm', ok ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg')}>
-      {ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-      {msg}
-    </div>
   )
 }
 function SectionHeader({ title, description }: { title: string; description: string }) {
@@ -360,7 +352,7 @@ function CompanySettings() {
       </FormField>
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
       {dlg.dialog}
     </form>
@@ -416,7 +408,7 @@ function SecuritySettings() {
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -480,7 +472,7 @@ export function DepartmentManagement() {
           <Plus className="h-4 w-4" />Add Department
         </Button>
       </div>
-      {listError && <div className="mb-4"><Toast ok={false} msg={listError} /></div>}
+      {listError && <div className="mb-4"><ActionMessage tone="error" onDismiss={() => setListError('')}>{listError}</ActionMessage></div>}
       {dlg.dialog}
       <Card className="overflow-hidden">
         {isLoading ? (
@@ -535,7 +527,7 @@ export function DepartmentManagement() {
               <span className="text-sm text-fg-secondary">Active</span>
               <Switch size="sm" checked={form.is_active} onCheckedChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
-            {error && <Toast ok={false} msg={error} />}
+            {error && <ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage>}
           </form>
         </ShellModal>
       )}
@@ -743,7 +735,7 @@ export function UserManagement() {
         </div>
       </div>
 
-      {listError && <div className="mb-4"><Toast ok={false} msg={listError} /></div>}
+      {listError && <div className="mb-4"><ActionMessage tone="error" onDismiss={() => setListError('')}>{listError}</ActionMessage></div>}
       {dlg.dialog}
 
       {/* Import result */}
@@ -888,7 +880,7 @@ export function UserManagement() {
               <span className="text-sm text-fg-secondary">Active</span>
               <Switch size="sm" checked={form.is_active} onCheckedChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
-            {error && <Toast ok={false} msg={error} />}
+            {error && <ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage>}
           </form>
         </ShellModal>
       )}
@@ -959,7 +951,7 @@ function CurrencySettings() {
       </FormField>
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -1253,11 +1245,11 @@ function NotificationSettings() {
           Test
         </Button>
       </div>
-      {testResult && <Toast {...testResult} />}
+      {testResult && <ActionMessage tone={testResult.ok ? 'success' : 'error'} onDismiss={() => setTestResult(null)}>{testResult.msg}</ActionMessage>}
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -1498,7 +1490,7 @@ function RemittanceSettings() {
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -2034,7 +2026,7 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
   })
   const s = status.data?.[kind]
   const [syncing, setSyncing] = useState<'inc' | 'full' | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
   const dlg = useConfirmDialog()
 
   const trigger = async (full: boolean) => {
@@ -2048,15 +2040,14 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
     setSyncing(full ? 'full' : 'inc')
     try {
       const r = await mdmApi.post<ErpSyncResult>(`/erp/sync/${kind}?full=${full}`)
-      setToast(`Sync ok — ${r.total} records (${r.inserted} inserted, ${r.updated} updated)`)
+      setToast({ ok: true, msg: `Sync ok — ${r.total} records (${r.inserted} inserted, ${r.updated} updated)` })
       qc.invalidateQueries({ queryKey: ['erp-sync-status'] })
       qc.invalidateQueries({ queryKey: ['erp', kind] })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
-      setToast(`Sync failed: ${msg}`)
+      setToast({ ok: false, msg: `Sync failed: ${msg}` })
     } finally {
       setSyncing(null)
-      setTimeout(() => setToast(null), 6000)
     }
   }
 
@@ -2084,7 +2075,7 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
           value={search} onChange={(e) => onSearchChange(e.target.value)} />
         {filters}
       </div>
-      {toast && <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">{toast}</div>}
+      {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       {dlg.dialog}
     </div>
   )

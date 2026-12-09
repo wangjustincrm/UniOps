@@ -3,9 +3,10 @@
 // readable detail, which is shown as-is.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select } from '@uniops/shell'
+import {
+  ActionMessages, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, useActionMessages,
+} from '@uniops/shell'
 import { ApiError } from '@/lib/api'
-import type { useToasts } from '@/hooks/useToasts'
 import {
   settingsApi, PARAM_AMOUNT_TOLERANCE, PARAM_NC_TIME_ZONE, PARAM_QTY_TOLERANCE, PARAM_SYNC_INTERVAL,
   type ParamValues,
@@ -42,10 +43,10 @@ function asNumber(s: string): number | string {
 }
 
 
-export function ParametersCard({ canAdmin, toasts }: {
+export function ParametersCard({ canAdmin }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
 }) {
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const q = useQuery({ queryKey: ['inv-params'], queryFn: settingsApi.params })
   // null = untouched: the form shows the server values. Edits create a draft;
@@ -71,7 +72,7 @@ export function ParametersCard({ canAdmin, toasts }: {
     onMutate: () => setError(null),
     onSuccess: (n) => {
       setEdited(null)
-      toasts.success(n === 0 ? 'Nothing to save.' : 'Parameters saved.')
+      msgs.success(n === 0 ? 'Nothing to save.' : 'Parameters saved.')
     },
     onError: (err) => {
       setError(err instanceof ApiError || err instanceof Error ? err.message : 'Save failed.')
@@ -147,6 +148,7 @@ export function ParametersCard({ canAdmin, toasts }: {
                 {error}
               </p>
             )}
+            <ActionMessages {...msgs.props} />
             {canAdmin && (
               <div className="flex justify-end gap-2">
                 <Button

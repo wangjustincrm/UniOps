@@ -11,12 +11,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
-import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText } from '@uniops/shell'
+import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
-import { ToastStack } from '@/components/Toast'
 import { StatusBadge } from '@/components/StatusBadge'
 import { RunPicker, SetActiveButton } from './RunPicker'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { materialsApi, type MaterialOption } from '@/lib/materials'
 import { forecastApi, saveBlob } from '@/pages/forecast/forecastApi'
@@ -99,7 +97,7 @@ function AdjustCellPicker({
 
 export default function ProductionPlanPage() {
   const queryClient = useQueryClient()
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const permsQuery = usePermissions()
   const canExecute = !!permsQuery.data?.permissions['mrp.run.execute']
   const canRelease = !!permsQuery.data?.permissions['mrp.proposal.confirm']
@@ -267,7 +265,7 @@ export default function ProductionPlanPage() {
       await mpsApi.setDefault(runId)
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
       await invalidateRun()
-      toasts.success('This plan is now the one purchasing works from.')
+      msgs.success('This plan is now the one purchasing works from.')
       setConfirmActivate(false)
     } finally {
       setActivating(false)
@@ -325,7 +323,7 @@ export default function ProductionPlanPage() {
   //      `_compute_capacity_occupancy`) and a maintenance week has ZERO
   //      lines by construction (`_week_can_host` closes it to all
   //      placement) — so the tint vanished the instant a planner did the
-  //      one thing the WeekDrawer save toast tells them to do
+  //      one thing the WeekDrawer save message tells them to do
   //      (Recalculate), and stayed gone on reload. Exceptions describe what
   //      is CONFIGURED, not what got PLACED, so they don't share that blind
   //      spot. (The alternative — have the backend emit an occupancy row
@@ -385,9 +383,9 @@ export default function ProductionPlanPage() {
       const result = await mpsApi.generate(selectedVersionId, { production_lead_weeks: leadWeeks })
       selectRun(result.id)
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
-      toasts.success(`Generated ${result.run_no} — ${result.lines.length} line(s).`)
+      msgs.success(`Generated ${result.run_no} — ${result.lines.length} line(s).`)
     } catch (err) {
-      toasts.error(errorText(err, 'Could not generate the MPS run — please retry.', isApiError))
+      msgs.error(errorText(err, 'Could not generate the MPS run — please retry.', isApiError))
     } finally {
       setGenerating(false)
     }
@@ -398,10 +396,10 @@ export default function ProductionPlanPage() {
     setRecalculating(true)
     try {
       const result = await mpsApi.recalculate(runId)
-      toasts.success(`Recalculated ${result.run_no} — ${result.lines.length} line(s).`)
+      msgs.success(`Recalculated ${result.run_no} — ${result.lines.length} line(s).`)
       await invalidateRunAndList()
     } catch (err) {
-      toasts.error(errorText(err, 'Could not recalculate this run — please retry.', isApiError))
+      msgs.error(errorText(err, 'Could not recalculate this run — please retry.', isApiError))
     } finally {
       setRecalculating(false)
     }
@@ -432,7 +430,7 @@ export default function ProductionPlanPage() {
   // handleAdjustCell above, just keyed off a week column instead of a
   // Planned cell. See WeekDrawer.tsx's header comment for why this never
   // calls handleRecalculate directly: it's only ever offered via the
-  // success toast's action button, so a hand adjustment elsewhere in this
+  // success message's action button, so a hand adjustment elsewhere in this
   // run doesn't get silently swept away by a recalculate the planner didn't
   // ask for.
   const [weekDrawerTarget, setWeekDrawerTarget] = useState<WeekGridEntry | null>(null)
@@ -446,9 +444,9 @@ export default function ProductionPlanPage() {
     try {
       const blob = await mpsApi.exportRun(runId, displayUnit)
       saveBlob(blob, null, 'production-plan.xlsx')
-      toasts.success('Production plan exported.')
+      msgs.success('Production plan exported.')
     } catch (err) {
-      toasts.error(errorText(err, 'Could not export this run — please retry.', isApiError))
+      msgs.error(errorText(err, 'Could not export this run — please retry.', isApiError))
     } finally {
       setExporting(false)
     }
@@ -515,7 +513,7 @@ export default function ProductionPlanPage() {
     setReleasing(true)
     try {
       const result = await mpsApi.confirmRelease(runId)
-      toasts.success(`Released ${result.run_no} — demand written to the MRP requirements table.`)
+      msgs.success(`Released ${result.run_no} — demand written to the MRP requirements table.`)
       setReleaseConfirmOpen(false)
       await invalidateRunAndList()
     } finally {
@@ -686,6 +684,8 @@ export default function ProductionPlanPage() {
           )}
         </div>
       </Card>
+
+      <ActionMessages {...msgs.props} />
 
       {isReleased && (
         <p role="status" className="rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm text-fg-secondary">
@@ -860,8 +860,7 @@ export default function ProductionPlanPage() {
           allLines={run.lines}
           onClose={() => setAdjustTarget(null)}
           onSaved={() => { void invalidateRun() }}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
       )}
 
@@ -907,11 +906,10 @@ export default function ProductionPlanPage() {
           onSaved={() => { void invalidateRun(); void invalidateExceptions() }}
           // Round 1 fix #5a: the toolbar's own Recalculate button already
           // guards on isReleased (a released run 409s recalculate) — the
-          // toast's action button must match, or the planner gets an error
-          // toast for clicking exactly what this drawer told them to click.
+          // message's action button must match, or the planner gets an error
+          // for clicking exactly what this drawer told them to click.
           onRecalculate={isReleased ? undefined : () => { void handleRecalculate() }}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
         )
       })()}
@@ -963,7 +961,6 @@ export default function ProductionPlanPage() {
         />
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

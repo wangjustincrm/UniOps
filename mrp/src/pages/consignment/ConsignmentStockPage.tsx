@@ -16,11 +16,9 @@
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Save, CheckCircle2, HelpCircle } from 'lucide-react'
-import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText } from '@uniops/shell'
+import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { MaterialPicker } from './MaterialPicker'
 import { LotCombo } from './LotCombo'
 import { consignmentApi, type ConsignmentSortKey, type ConsignmentStock, type LotHistoryItem } from './consignmentApi'
@@ -63,7 +61,7 @@ interface FormErrors {
 
 export default function ConsignmentStockPage() {
   const queryClient = useQueryClient()
-  const toasts = useToasts()
+  const msgs = useActionMessages()
 
   // ── Entry form state ────────────────────────────────────────────────────
   const [materialCode, setMaterialCode] = useState('')
@@ -175,7 +173,7 @@ export default function ConsignmentStockPage() {
         qty: Number(qty),
         count_date: countDate,
       })
-      toasts.success(`Saved ${res.material_code} · lot ${res.lot_no} · ${formatQty(Number(res.qty))}.`)
+      msgs.success(`Saved ${res.material_code} · lot ${res.lot_no} · ${formatQty(Number(res.qty))}.`)
       resetEntryFields()
       await queryClient.invalidateQueries({ queryKey: ['consignment-stock'] })
     } catch (err) {
@@ -314,6 +312,7 @@ export default function ConsignmentStockPage() {
             Save Entry
           </Button>
         </div>
+        <ActionMessages {...msgs.props} />
       </form>
 
       {/* ── This period's entries ─────────────────────────────────────── */}
@@ -351,7 +350,6 @@ export default function ConsignmentStockPage() {
         )}
       </div>
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

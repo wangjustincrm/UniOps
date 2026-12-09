@@ -5,10 +5,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
+import { ActionMessages, useActionMessages, Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/time'
-import type { useToasts } from '@/hooks/useToasts'
 import { settingsApi, type WarehouseClass, type WarehouseClassRow } from './settingsApi'
 
 const CLASS_LABELS: Record<WarehouseClass, string> = {
@@ -22,10 +21,10 @@ const CLASS_LABELS: Record<WarehouseClass, string> = {
 const CLASS_ORDER: WarehouseClass[] = ['wms', 'external', 'production', 'transient', 'other']
 
 
-function Row({ row, canAdmin, toasts }: {
+function Row({ row, canAdmin, msgs }: {
   row: WarehouseClassRow
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
+  msgs: ReturnType<typeof useActionMessages>
 }) {
   const queryClient = useQueryClient()
   const original = { cls: row.warehouse_class, note: row.note ?? '' }
@@ -37,7 +36,7 @@ function Row({ row, canAdmin, toasts }: {
   const save = useMutation({
     mutationFn: () => settingsApi.putWarehouseClass(row.code, cls as WarehouseClass, note.trim() || null),
     onMutate: () => setError(null),
-    onSuccess: () => toasts.success(`${row.code} saved.`),
+    onSuccess: () => msgs.success(`${row.code} saved.`),
     onError: (err) => setError(err instanceof Error ? err.message : 'Save failed.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['inv-warehouse-classes'] }),
   })
@@ -96,10 +95,10 @@ function Row({ row, canAdmin, toasts }: {
   )
 }
 
-export function WarehouseClassesCard({ canAdmin, toasts }: {
+export function WarehouseClassesCard({ canAdmin }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
 }) {
+  const msgs = useActionMessages()
   const q = useQuery({ queryKey: ['inv-warehouse-classes'], queryFn: settingsApi.warehouseClasses })
   const data = q.data
   // Sorted on the SAVED values, so a row being edited does not jump away.
@@ -141,6 +140,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
         {data && data.items.length === 0 && (
           <p className="text-sm text-fg-muted">No NC warehouses yet — run a sync first.</p>
         )}
+        <ActionMessages {...msgs.props} />
         {data && data.items.length > 0 && (
           <TableScroll scroll="x" bare className="rounded-lg border border-line">
             <Table fit density="compact">
@@ -160,7 +160,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
                   // re-seeds the row's local edit state from the server.
                   <Row
                     key={`${row.code}|${row.warehouse_class}|${row.note ?? ''}`}
-                    row={row} canAdmin={canAdmin} toasts={toasts}
+                    row={row} canAdmin={canAdmin} msgs={msgs}
                   />
                 ))}
               </TBody>

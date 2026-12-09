@@ -37,7 +37,7 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Plus } from 'lucide-react'
-import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card, LoadingState, errorText } from '@uniops/shell'
+import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import {
@@ -98,16 +98,14 @@ function initialForm(): FormState {
 }
 
 export function WeekExceptionsSection({
-  canWrite, notifySuccess, notifyError,
+  canWrite,
 }: {
   canWrite: boolean
-  /** Round-1 review finding #4: Add/Deactivate must never fail silently —
-   *  wired to the page's `useToasts()`, same `notifySuccess`/`notifyError`
-   *  contract every drawer in this app already uses (AdjustDrawer,
-   *  RuleDrawer, WeekDrawer). */
-  notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
+  /** Round-1 review finding #4: Add/Deactivate must never fail silently.
+   *  A success shows in this section and stays until closed (UI-MSG-001);
+   *  a failure shows in the inline alert next to the action. */
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
 
   const exceptionsQuery = useQuery({
@@ -207,14 +205,13 @@ export function WeekExceptionsSection({
           reason: form.reason.trim(), is_active: true,
         })
       }
-      notifySuccess(`Saved week exception — ${formatDate(form.week_start)} · ${CONSTRAINT_TYPE_LABEL[form.constraint_type]}.`)
+      msgs.success(`Saved week exception — ${formatDate(form.week_start)} · ${CONSTRAINT_TYPE_LABEL[form.constraint_type]}.`)
       setFormOpen(false)
       setForm(initialForm())
       await invalidate()
     } catch (err) {
       const msg = errorText(err, 'Could not save this exception — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -227,18 +224,17 @@ export function WeekExceptionsSection({
   // no-op. This codebase has already been bitten by exactly this class of
   // silent failure once (attachment downloads failing with no signal — see
   // project memory) — surfaced here the same way every other write path in
-  // this file does: inline `role="alert"` plus a toast.
+  // this file does: an inline `role="alert"`.
   async function handleDeactivate(row: CapacityException) {
     setDeactivatingId(row.id)
     setDeactivateError(null)
     try {
       await capacityApi.updateException(row.id, { is_active: false })
-      notifySuccess(`Deactivated week exception — ${formatDate(row.week_start)} · ${CONSTRAINT_TYPE_LABEL[row.constraint_type]}.`)
+      msgs.success(`Deactivated week exception — ${formatDate(row.week_start)} · ${CONSTRAINT_TYPE_LABEL[row.constraint_type]}.`)
       await invalidate()
     } catch (err) {
       const msg = errorText(err, 'Could not deactivate this exception — please retry.', isApiError)
       setDeactivateError(msg)
-      notifyError(msg)
     } finally {
       setDeactivatingId(null)
     }
@@ -260,6 +256,8 @@ export function WeekExceptionsSection({
           </Button>
         )}
       </div>
+
+      <ActionMessages {...msgs.props} className="mt-3" />
 
       {deactivateError && (
         <p role="alert" className="mt-3 flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">

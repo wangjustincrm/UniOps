@@ -13,11 +13,9 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText } from '@uniops/shell'
+import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { capacityApi, SCOPE_TYPE_LABEL, CONSTRAINT_TYPE_LABEL, type CapacityRule } from './capacityApi'
 import { RuleDrawer } from './RuleDrawer'
@@ -54,7 +52,7 @@ function scopeLabel(rule: CapacityRule): string {
 
 export default function CapacityRulesPage() {
   const queryClient = useQueryClient()
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const permsQuery = usePermissions()
   const canWrite = !!permsQuery.data?.permissions['mrp.param.write']
 
@@ -85,7 +83,7 @@ export default function CapacityRulesPage() {
   async function handleDelete() {
     if (!deleteTarget) return
     await capacityApi.remove(deleteTarget.id)
-    toasts.success(`Deleted rule — ${scopeLabel(deleteTarget)} · ${CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]}.`)
+    msgs.success(`Deleted rule — ${scopeLabel(deleteTarget)} · ${CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]}.`)
     setDeleteTarget(null)
     await invalidate()
   }
@@ -100,6 +98,8 @@ export default function CapacityRulesPage() {
           </Button>
         )}
       </div>
+
+      <ActionMessages {...msgs.props} />
 
       {/* One-time migration banner — design §5.4/§7: every rule that existed
           before the weekly rework was deactivated (mrp10b), not deleted,
@@ -125,7 +125,7 @@ export default function CapacityRulesPage() {
       <PlanningCalendarSection canWrite={canWrite} />
 
       <LossRatesSection canWrite={canWrite} />
-      <WeekExceptionsSection canWrite={canWrite} notifySuccess={toasts.success} notifyError={toasts.error} />
+      <WeekExceptionsSection canWrite={canWrite} />
 
       {rulesQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
@@ -145,8 +145,7 @@ export default function CapacityRulesPage() {
           existingRules={rules}
           onClose={() => setDrawerRule(null)}
           onSaved={() => { void invalidate() }}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
       )}
 
@@ -169,7 +168,6 @@ export default function CapacityRulesPage() {
         />
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

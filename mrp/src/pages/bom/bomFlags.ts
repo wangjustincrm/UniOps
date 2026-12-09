@@ -1,6 +1,5 @@
 // Split out of BomTreeNode.tsx so that file only exports components, per
-// the repo's react-refresh/only-export-components lint rule (same reason
-// hooks/useToasts.ts was split from components/Toast.tsx).
+// the repo's react-refresh/only-export-components lint rule.
 import type { ExplodeNode } from './bomApi'
 
 export interface FlaggedNode {

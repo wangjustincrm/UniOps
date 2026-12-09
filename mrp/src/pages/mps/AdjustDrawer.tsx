@@ -75,7 +75,7 @@ function weekOptionLabel(w: WeekGridEntry): string {
 }
 
 export function AdjustDrawer({
-  runId, line, weekGrid, allLines, onClose, onSaved, notifySuccess, notifyError,
+  runId, line, weekGrid, allLines, onClose, onSaved, notifySuccess,
 }: {
   runId: string
   line: MpsLine
@@ -98,7 +98,6 @@ export function AdjustDrawer({
    *  drawer itself, same split RuleDrawer.tsx uses. */
   onSaved: () => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const formId = useId()
   const [qty, setQty] = useState(line.qty)
@@ -214,7 +213,6 @@ export function AdjustDrawer({
     } catch (err) {
       const msg = errorText(err, 'Could not save this adjustment — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -247,7 +245,6 @@ export function AdjustDrawer({
     } catch (err) {
       const msg = errorText(err, 'Could not merge into that week — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setMergingDirection(null)
     }

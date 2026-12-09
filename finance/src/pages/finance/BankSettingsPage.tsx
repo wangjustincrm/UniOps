@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CreditCard, Landmark, Pencil, Plus } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -63,7 +63,7 @@ export default function BankSettingsPage() {
     queryFn: () => financeApi.get<Account[]>('/bank/accounts'),
   })
 
-  const flash = (k: 'ok' | 'err', text: string) => { setBanner({ kind: k, text }); setTimeout(() => setBanner(null), 5000) }
+  const flash = (k: 'ok' | 'err', text: string) => { setBanner({ kind: k, text }) }
   const filtered = useMemo(
     () => accounts.filter((a) => !kindFilter || a.kind === kindFilter),
     [accounts, kindFilter])
@@ -85,10 +85,9 @@ export default function BankSettingsPage() {
     >
       <div className="mx-auto max-w-7xl">
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         <div className="mb-3 flex flex-wrap items-center gap-3">

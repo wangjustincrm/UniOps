@@ -18,7 +18,7 @@ import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 
 interface TBRow {
   account_code: string; account_name: string; account_type: string | null
@@ -92,7 +92,7 @@ export default function GeneralLedgerPage() {
     enabled: tab === 'journal',
   })
 
-  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }); setTimeout(() => setBanner(null), 6000) }
+  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }) }
   const refreshAll = () => qc.invalidateQueries({ queryKey: ['gl-tb'] })
 
   if (!user) return <Navigate to="/login" replace />
@@ -132,10 +132,9 @@ export default function GeneralLedgerPage() {
         </div>
 
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {tab === 'tb' && <TrialBalanceTab q={tb} onDrill={setLedgerCode} />}

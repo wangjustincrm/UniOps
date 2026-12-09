@@ -48,6 +48,13 @@
  *               size (xs / sm / md …): no h-[…px] / min-h-[…px] on a Button,
  *               IconButton, Select, Input or SearchInput. (ISS-0350; MRP's
  *               44 px included, Cassie 09/12)
+ *   UI-MSG-001  The result of an action stays on the page, next to the
+ *               action, until the user closes it: ActionMessage /
+ *               useActionMessages from @uniops/shell. No pop-up (toast) of a
+ *               module's own (no component or hook named …Toast / useToasts),
+ *               and no result that clears itself with a timer
+ *               (setTimeout(() => setSaved(false), …)), except the ones in
+ *               AUTO_CLOSE_WAIT. (ISS-0350 point 10, Cassie 09/12)
  *   UI-SHL-001  What the Shell defines is not defined again in a module
  *               (Cassie 08/12): no module component that wraps the Shell
  *               Modal / Drawer / Overlay and passes its children through (one
@@ -187,6 +194,26 @@ const KEEP_MONEY = 'money helper over the Shell formatMoney (takes strings / com
 // ISS-0350 point 5 leftovers (09/12): the Shell part cannot draw these yet.
 const NEEDS_STAT = 'small stat (inline / compact / value tone / icon tile): Shell Stat is one large KPI card'
 const NEEDS_CARD = 'card with its own title row / table: Shell Card has no title + icon header'
+/** UI-MSG-001: results that still clear themselves after a few seconds. They
+ *  are not part of ISS-0350 point 10 (pop-ups); found 09/12 and waiting for
+ *  Cassie's decision, so they are listed instead of changed. */
+const WAIT_MSG = 'auto-closing result outside ISS-0350 point 10: waits for Cassie (found 09/12)'
+const AUTO_CLOSE_WAIT = {
+  'epms/src/pages/parts/PartsListPage.tsx:setImportResult': WAIT_MSG,
+  'epms/src/pages/parts/PartsListPage.tsx:setImportError': WAIT_MSG,
+  'epms/src/pages/admin/AdminPanel.tsx:setSaved': WAIT_MSG,
+  'epms/src/pages/admin/AdminPanel.tsx:setSmtpSaved': WAIT_MSG,
+  'epms/src/pages/admin/AdminPanel.tsx:setImportDone': WAIT_MSG,
+  'epms/src/pages/po/PoListPage.tsx:setNcMsg': WAIT_MSG,
+  'epms/src/pages/profile/ProfilePage.tsx:setSaved': WAIT_MSG,
+  'epms/src/pages/profile/ProfilePage.tsx:setSuccess': WAIT_MSG,
+  'epms/src/pages/budget/BudgetPlanEditPage.tsx:setImportResult': WAIT_MSG,
+  'oa/src/pages/admin/CfmAdminPage.tsx:setSaved': WAIT_MSG,
+  'oa/src/pages/admin/ExpenseConfigPage.tsx:setSaved': WAIT_MSG,
+  'portal/src/pages/admin/AdminPanel.tsx:setSaved': WAIT_MSG,
+  'booking/src/pages/admin/SettingsPage.tsx:setSuccess': WAIT_MSG,
+}
+
 const NO_TEST = 'Budget Breakdown window: not changed until it can be tested (Cassie 09/12)'
 export const SAME_NAME = {
   'booking/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
@@ -314,6 +341,22 @@ export function errorHelperHits(src) {
   const out = []
   for (const m of src.matchAll(ERR_HELPER)) {
     out.push({ line: lineOf(src, m.index), text: `own error-to-text helper "${m[1] || m[2]}": use errorText from @uniops/shell` })
+  }
+  return out
+}
+
+/** UI-MSG-001 hits in one source: a pop-up of the module's own, or a result
+ *  that clears itself with a timer. `fn` is the state setter, for
+ *  AUTO_CLOSE_WAIT. */
+const TOAST_DEF = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:function[ \t]+(\w*Toasts?\w*|use\w*Toasts?)\b|const[ \t]+(\w*Toasts?\w*|use\w*Toasts?)[ \t]*(?::[^=\n]+)?=)/gm
+const AUTO_CLEAR = /setTimeout\(\s*\(\)\s*=>\s*(set\w*(?:Toast|Banner|Msg|Message|Result|Error|Saved|Success|Notice|Flash|Done|Status)\w*)\(\s*(?:null|false|undefined|''|"")\s*\)/g
+export function messageHits(src) {
+  const out = []
+  for (const m of src.matchAll(TOAST_DEF)) {
+    out.push({ line: lineOf(src, m.index), text: `own pop-up message "${m[1] || m[2]}": show the result with ActionMessage / useActionMessages` })
+  }
+  for (const m of src.matchAll(AUTO_CLEAR)) {
+    out.push({ line: lineOf(src, m.index), fn: m[1], text: `result cleared by a timer (${m[1]}): it stays until the user closes it` })
   }
   return out
 }
@@ -654,6 +697,7 @@ export function check() {
   const shellNames = shellExportNames()
   const used = new Set()
   const usedSame = new Set()
+  const usedWait = new Set()
   for (const [f, src] of sources) {
     for (const h of frontendHits(src, f, components)) {
       const key = h.fn ? `${rel(f)}:${h.fn}` : null
@@ -671,6 +715,11 @@ export function check() {
       }
       for (const h of pagerHits(src)) hits.push({ rule: 'UI-PAG-001', file: rel(f), ...h })
       for (const h of errorHelperHits(src)) hits.push({ rule: 'UI-ERR-001', file: rel(f), ...h })
+      for (const h of messageHits(src)) {
+        const key = h.fn ? `${rel(f)}:${h.fn}` : null
+        if (key && AUTO_CLOSE_WAIT[key]) { usedWait.add(key); continue }
+        hits.push({ rule: 'UI-MSG-001', file: rel(f), ...h })
+      }
       for (const h of shellCopyHits(src, shellNames)) {
         const key = h.fn ? `${rel(f)}:${h.fn}` : null
         if (key && SAME_NAME[key]) { usedSame.add(key); continue }
@@ -692,6 +741,9 @@ export function check() {
       }
     }
   }
+  for (const key of Object.keys(AUTO_CLOSE_WAIT)) {
+    if (!usedWait.has(key)) hits.push({ rule: 'UI-MSG-001', file: key.split(':')[0], line: 0, text: `AUTO_CLOSE_WAIT "${key}" no longer needed: remove it` })
+  }
   for (const key of Object.keys(SAME_NAME)) {
     if (!usedSame.has(key)) hits.push({ rule: 'UI-SHL-001', file: key.split(':')[0], line: 0, text: `SAME_NAME "${key}" no longer needed: remove it` })
   }
@@ -705,7 +757,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-MSG-001, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

@@ -23,13 +23,13 @@
 // what the NEXT generate/recalculate sees — a released run is a frozen
 // snapshot, and an already-open (draft) run's existing lines don't move
 // just because a week's ceiling changed under them. Saving therefore never
-// calls recalculate itself; it offers it, via a toast with a
-// "Recalculate now" action button (see useToasts.ts's `ToastAction`) — the
+// calls recalculate itself; it offers it, via a result message with a
+// "Recalculate now" action button (the Shell's `ActionMessageAction`) — the
 // planner decides when to apply it, so a hand adjustment they just made
 // elsewhere in the same run doesn't get silently swept away. `onRecalculate`
 // is OPTIONAL for exactly the same reason the toolbar's own Recalculate
 // button is disabled on a released run (mps.py's `recalculate_run` 409s):
-// the page passes `undefined` for a released run, and the success toast
+// the page passes `undefined` for a released run, and the success message
 // simply omits the action rather than offering a button that would error.
 //
 // **No production apportionment happens here, or anywhere in this file.**
@@ -88,9 +88,8 @@
 // it is disabled.
 import { useId, useState, type FormEvent } from 'react'
 import { AlertTriangle, Info, Wrench } from 'lucide-react'
-import { Button, FormField, Checkbox, Textarea, Drawer, Spinner, errorText } from '@uniops/shell'
+import { Button, FormField, Checkbox, Textarea, Drawer, Spinner, errorText, type ActionMessageAction } from '@uniops/shell'
 import { ApiError, isApiError } from '@/lib/api'
-import type { ToastAction } from '@/hooks/useToasts'
 import type { WeekGridEntry } from './mpsApi'
 import { capacityApi, findExistingException, type CapacityException } from '../capacity/capacityApi'
 import { findSkuClosure } from '../capacity/closedWeek'
@@ -130,7 +129,7 @@ function formatQty(n: number): string {
 
 export function WeekDrawer({
   week, existingException, skuClosure, existingExceptionLoading, existingExceptionError,
-  canWrite, onClose, onSaved, onRecalculate, notifySuccess, notifyError,
+  canWrite, onClose, onSaved, onRecalculate, notifySuccess,
 }: {
   week: WeekGridEntry
   /** The current `/capacity/exceptions` row for this exact week + factory
@@ -169,14 +168,13 @@ export function WeekDrawer({
    *  drawer here uses. */
   onSaved: () => void
   /** Bound to the page's own Recalculate handler — wired into the success
-   *  toast's action button rather than called directly (see header
+   *  message's action button rather than called directly (see header
    *  comment: marking a week never recalculates by itself).
-   *  `undefined` on a released run (recalculate 409s there) — the toast
+   *  `undefined` on a released run (recalculate 409s there) — the message
    *  then omits the action button entirely instead of offering one that
    *  would error (round-1 fix #5a). */
   onRecalculate?: () => void
-  notifySuccess: (message: string, action?: ToastAction) => void
-  notifyError: (message: string) => void
+  notifySuccess: (message: string, action?: ActionMessageAction) => void
 }) {
   // A non-zero ACTIVE exception at this slot is a legitimate capacity
   // override (e.g. a planner de-rated this week to 20000 via Week
@@ -291,7 +289,6 @@ export function WeekDrawer({
     } catch (err2) {
       const msg = errorText(err2, 'Could not save this week exception — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }

@@ -2,8 +2,8 @@
 // code yet) that Sales Forecast can immediately start recording numbers
 // against under its own INTENT-xxxxxxxx code (see intentApi.ts's header).
 // Same portal-modal shape as GenerateOutlookModal.tsx; the submit/error/
-// notify split (self-contained POST, `notifySuccess`/`notifyError` owned by
-// the caller) matches AdjustDrawer.tsx (mps/AdjustDrawer.tsx) — this repo's
+// notify split (self-contained POST; the error shows in the modal,
+// `notifySuccess` is owned by the caller) matches AdjustDrawer.tsx (mps/AdjustDrawer.tsx) — this repo's
 // convention for a small create/update form that doesn't need its own page.
 import { useId, useState, type FormEvent } from 'react'
 import { AlertTriangle, Lightbulb } from 'lucide-react'
@@ -12,7 +12,7 @@ import { isApiError } from '@/lib/api'
 import { intentApi, type IntentProduct } from './intentApi'
 
 export function AddIntentProductModal({
-  onClose, onCreated, notifySuccess, notifyError,
+  onClose, onCreated, notifySuccess,
 }: {
   onClose: () => void
   /** Called after a successful create, before onClose — lets the page seed
@@ -20,7 +20,6 @@ export function AddIntentProductModal({
    *  Product" uses) and warm the intent-products cache. */
   onCreated: (created: IntentProduct) => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const formId = useId()
   const [name, setName] = useState('')
@@ -53,7 +52,6 @@ export function AddIntentProductModal({
     } catch (err) {
       const msg = errorText(err, 'Could not create this intent product — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }

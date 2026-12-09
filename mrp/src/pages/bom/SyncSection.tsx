@@ -8,17 +8,18 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
-import { Button, Card, errorText } from '@uniops/shell'
+import { Button, Card, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { ApiError, isApiError } from '@/lib/api'
 import { cn, formatDateTime } from '@/lib/utils'
 import { bomApi, NC_NOT_CONFIGURED_DETAIL, type BomSyncStats } from './bomApi'
-import type { useToasts } from '@/hooks/useToasts'
 
 function hoursAgo(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / 3_600_000
 }
 
-export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: ReturnType<typeof useToasts> }) {
+export function SyncSection({ canSync }: { canSync: boolean }) {
+  // The sync result shows under the Sync button and stays until closed (UI-MSG-001).
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
   const [result, setResult] = useState<BomSyncStats | null>(null)
@@ -44,21 +45,21 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
       const stats = await bomApi.sync()
       setResult(stats)
       setDetailOpen(true)
-      // warnings/skipped are surfaced in the toast headline itself, not just
+      // warnings/skipped are surfaced in the result message itself, not just
       // buried in the expandable panel — "must be visible" per the brief.
       const parts = [`${stats.boms} BOMs, ${stats.lines} lines, ${stats.substitutes} substitutes synced`]
       if (stats.warnings > 0) parts.push(`${stats.warnings} warning(s)`)
       if (stats.skipped > 0) parts.push(`${stats.skipped} skipped`)
-      toasts.success(parts.join(' — ') + '.')
+      msgs.success(parts.join(' — ') + '.')
       await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        toasts.error('Another sync is already running — try again shortly.')
+        msgs.error('Another sync is already running — try again shortly.')
       } else if (err instanceof ApiError && err.status === 503) {
-        toasts.error('NC connection is not configured — cannot sync.')
+        msgs.error('NC connection is not configured — cannot sync.')
         await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
       } else {
-        toasts.error(errorText(err, 'Sync failed — please retry.', isApiError))
+        msgs.error(errorText(err, 'Sync failed — please retry.', isApiError))
       }
     } finally {
       setSyncing(false)
@@ -93,6 +94,8 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
           </Button>
         )}
       </div>
+
+      <ActionMessages {...msgs.props} className="w-full max-w-sm" />
 
       {canSync && ncLikelyNotConfigured && !syncing && (
         <p className="text-xs text-warning-fg">NC connection not configured.</p>

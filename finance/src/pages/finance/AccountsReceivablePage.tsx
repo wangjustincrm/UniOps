@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check, FileText, HandCoins, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -99,7 +99,7 @@ export default function AccountsReceivablePage() {
     d90_plus: (r) => Number(r.d90_plus), total: (r) => Number(r.total),
   })
 
-  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }); setTimeout(() => setBanner(null), 5000) }
+  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }) }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['ar-invoices'] })
     qc.invalidateQueries({ queryKey: ['ar-aging'] })
@@ -135,10 +135,9 @@ export default function AccountsReceivablePage() {
         </div>
 
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {tab === 'invoices' ? (

@@ -221,6 +221,23 @@ describe('rules-guard', () => {
     expect(n('<Textarea className="min-h-[200px]" value={v} />')).toBe(0)
   })
 
+  it('UI-MSG-001: a result stays on the page until closed (ISS-0350 point 10)', async () => {
+    const guard = await load()
+    const hits = (src: string) => guard.messageHits(src) as (Hit & { fn?: string })[]
+    const n = (src: string) => hits(src).length
+    // a pop-up of the module's own
+    expect(n('export function ToastStack({ toasts }: P) {\n  return null\n}')).toBe(1)
+    expect(n('export function useToasts() {\n  return {}\n}')).toBe(1)
+    expect(n('function Toast({ ok, msg }: { ok: boolean; msg: string }) {\n  return null\n}')).toBe(1)
+    // a result cleared by a timer, named by its setter
+    expect(n('setBanner({ kind, text }); setTimeout(() => setBanner(null), 6000)')).toBe(1)
+    expect(hits('setSaved(true); setTimeout(() => setSaved(false), 2500)')[0].fn).toBe('setSaved')
+    // the Shell way, and a timer that is not a result, are fine
+    expect(n('const msgs = useActionMessages()\nmsgs.success(\'Saved.\')')).toBe(0)
+    expect(n('window.setTimeout(() => setHighlightId((h) => (h === id ? null : h)), 2600)')).toBe(0)
+    expect(n('setTimeout(() => setOpen(false), 200)')).toBe(0)
+  })
+
   it('UI-DLG-004: the closing row of buttons is the window footer (ISS-0350)', async () => {
     const guard = await load()
     const n = (src: string) => (guard.footerHits(src) as Hit[]).length

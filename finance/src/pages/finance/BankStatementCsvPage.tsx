@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, Landmark, Link2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -144,7 +144,7 @@ export default function BankStatementCsvPage() {
     qc.invalidateQueries({ queryKey: ['bank-recon', accountId] })
   }
   const flash = (kind: 'ok' | 'err', text: string) => {
-    setBanner({ kind, text }); setTimeout(() => setBanner(null), 5000)
+    setBanner({ kind, text })
   }
 
   const autoMatch = useMutation({
@@ -182,10 +182,9 @@ export default function BankStatementCsvPage() {
     >
       <div className="mx-auto max-w-7xl">
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {/* account bar */}

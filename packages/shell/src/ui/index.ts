@@ -14,7 +14,8 @@ export {
 } from './table'
 export { Modal, Drawer, ConfirmDialog, Overlay, type ModalProps, type DrawerProps, type ConfirmDialogProps } from './overlay'
 export {
-  useConfirmDialog, useNoticeDialog, NoticeDialog, ActionMessage,
+  useConfirmDialog, useNoticeDialog, NoticeDialog, ActionMessage, ActionMessages, useActionMessages,
+  type ActionMessageAction, type ActionMessageItem,
   type AskOptions, type ConfirmOptions, type NoticeOptions,
 } from './dialogs'
 export { PageHeader, PageBody, Section, Toolbar, Eyebrow, type PageHeaderProps } from './page'

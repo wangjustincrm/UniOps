@@ -11,8 +11,6 @@
 // multi-tab shell restores the right one instead of always reopening on Batches.
 import { Link, useSearchParams } from 'react-router-dom'
 import { Boxes, CalendarClock, Layers } from 'lucide-react'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { MATERIAL_CLASSES } from './inventoryApi'
 import { BatchesTab } from './BatchesTab'
 import { AgingTab } from './AgingTab'
@@ -35,7 +33,6 @@ type TabKey = typeof TABS[number]['key']
 
 export default function InventoryPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const toasts = useToasts()
   const wmsHistory = useWmsHistory()
   const raw = searchParams.get('tab')
   const tab: TabKey = TABS.some((t) => t.key === raw) ? (raw as TabKey) : 'batches'
@@ -71,7 +68,7 @@ export default function InventoryPage() {
             {/* The age of the warehouse snapshot every figure below is read
                 from — see WmsFreshness for why it is stated here and not per
                 tab. */}
-            <WmsFreshness toasts={toasts} />
+            <WmsFreshness />
           </div>
           <p className="text-xs text-fg-muted">
             {TABS.find((t) => t.key === tab)?.hint}
@@ -143,8 +140,6 @@ export default function InventoryPage() {
       {tab === 'materials' && (
         <MaterialsTab erpClassCode={erpClass} includeByproducts={includeByproducts} />
       )}
-
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

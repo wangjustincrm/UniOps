@@ -36,7 +36,7 @@ import {
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
+import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -246,7 +246,6 @@ export default function BankReconciliationPage() {
 
   const flash = (kind: 'ok' | 'err', text: string) => {
     setBanner({ kind, text })
-    if (kind === 'ok') setTimeout(() => setBanner(null), 6000)
   }
 
   // finance.bank.reconcile in Access Control — not the chart-of-accounts key it used to borrow.
@@ -490,13 +489,9 @@ export default function BankReconciliationPage() {
     >
       <div className="mx-auto max-w-[1600px]">
         {banner && (
-          <div className={cn('mb-3 flex items-start gap-2 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
-            {banner.kind === 'err' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
-            <span>{banner.text}</span>
-            <Button variant="link" onClick={() => setBanner(null)} className="ml-auto text-xs">dismiss</Button>
-          </div>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
+            {banner.text}
+          </ActionMessage>
         )}
 
         {/* ── account + period ─────────────────────────────────────────── */}

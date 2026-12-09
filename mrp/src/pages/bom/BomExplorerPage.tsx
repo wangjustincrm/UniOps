@@ -7,11 +7,9 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronsDown, ChevronsUp, FileDown, Network, Search } from 'lucide-react'
-import { Button, FormField, Input, Segmented, Badge, Card, LoadingState, errorText } from '@uniops/shell'
+import { Button, FormField, Input, Segmented, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn, todayISO } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import type { MaterialOption } from '@/lib/materials'
@@ -42,7 +40,7 @@ const FLAG_TEXT: Record<FlaggedNode['reason'], string> = {
 }
 
 export default function BomExplorerPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const permsQuery = usePermissions()
   const canSync = !!(permsQuery.data?.permissions['mdm.bom.write'] || permsQuery.data?.permissions['data_maintenance'])
 
@@ -120,10 +118,10 @@ export default function BomExplorerPage() {
   async function handleExport() {
     if (mode === 'explode' && explodeQuery.data) {
       await exportExplodeTree(explodeQuery.data, asOfDate, basis)
-      toasts.success('Export downloaded.')
+      msgs.success('Export downloaded.')
     } else if (mode === 'where-used' && queriedComponent && whereUsedQuery.data) {
       await exportWhereUsed(queriedComponent, asOfDate, whereUsedQuery.data)
-      toasts.success('Export downloaded.')
+      msgs.success('Export downloaded.')
     }
   }
   const exportDisabled = mode === 'explode' ? !explodeQuery.data : !whereUsedQuery.data
@@ -135,8 +133,10 @@ export default function BomExplorerPage() {
         <h1 className="flex items-center gap-2 text-lg font-semibold text-fg">
           <Network className="h-5 w-5 text-primary-600" /> BOM Explorer
         </h1>
-        <SyncSection canSync={canSync} toasts={toasts} />
+        <SyncSection canSync={canSync} />
       </div>
+
+      <ActionMessages {...msgs.props} />
 
       {/* Mode toggle */}
       <Segmented size="md" className="self-start"
@@ -308,7 +308,6 @@ export default function BomExplorerPage() {
         </>
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

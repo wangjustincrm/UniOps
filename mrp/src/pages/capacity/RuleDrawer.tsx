@@ -142,7 +142,7 @@ function findOverlappingRule(
 }
 
 export function RuleDrawer({
-  rule, existingRules, onClose, onSaved, notifySuccess, notifyError,
+  rule, existingRules, onClose, onSaved, notifySuccess,
 }: {
   /** null = create mode; a rule = edit mode (PATCH). */
   rule: CapacityRule | null
@@ -155,7 +155,6 @@ export function RuleDrawer({
    *  that via onClose, same split ForecastPage uses for its own modals. */
   onSaved: () => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const isEdit = !!rule
   const formId = useId()
@@ -260,7 +259,6 @@ export function RuleDrawer({
     } catch (err) {
       const msg = errorText(err, `Could not ${isEdit ? 'update' : 'create'} this rule — please retry.`, isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }

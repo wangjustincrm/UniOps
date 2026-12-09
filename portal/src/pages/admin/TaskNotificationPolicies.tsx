@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, CheckCircle2 } from 'lucide-react'
+import { AlertCircle, Check } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-import { Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
+import { ActionMessage, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
 // Per-task-type email policy — epms-api GET/PUT /config/task-notifications.
 // The list of task types comes from the server (derived from the task
 // registries, OA claim types and the tasks table), so a new task type shows up
@@ -157,10 +157,9 @@ export function TaskNotificationPolicies() {
             </Button>
           )}
           {toast && (
-            <div className={cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm', toast.ok ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg')}>
-              {toast.ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+            <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>
               {toast.msg}
-            </div>
+            </ActionMessage>
           )}
         </div>
       )}

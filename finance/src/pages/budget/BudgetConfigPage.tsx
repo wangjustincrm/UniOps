@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, CheckCircle2, AlertCircle,
+  Check,
   Gauge, ShieldAlert, Layers, ExternalLink,
   Calendar, Plus, X, Search, Pencil, Trash2, Building2,
   Wallet, Upload, Download,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { canOpenBudgetConfig } from '@/lib/budgetConfigAccess'
 import { epmsApi, mdmApi, budgetApi, budgetUpload, EPMS_URL, encodeSession } from '@/lib/api'
@@ -84,18 +84,6 @@ function SectionCard({
       </div>
       <div className="pl-12">{children}</div>
     </Card>
-  )
-}
-
-function Toast({ ok, msg }: { ok: boolean; msg: string }) {
-  return (
-    <div className={cn(
-      'flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
-      ok ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg',
-    )}>
-      {ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-      {msg}
-    </div>
   )
 }
 
@@ -262,7 +250,6 @@ function CompanyConfigSection() {
           ? `Budget Config saved. ${moved} over-budget PR(s) already in approval were updated.`
           : 'Budget Config saved.',
       })
-      setTimeout(() => setToast(null), 3500)
     } catch (err: any) {
       setToast({ ok: false, msg: err.message ?? 'Save failed' })
     }
@@ -389,7 +376,7 @@ function CompanyConfigSection() {
       {/* Save */}
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -592,15 +579,13 @@ function OpeningBalanceSection() {
           </span>
         </div>
 
-        {error && <Toast ok={false} msg={error} />}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
         {result && (
-          <Toast
-            ok={result.errors.length === 0}
-            msg={
-              `${result.rows_created} created · ${result.rows_updated} updated` +
-              (result.errors.length > 0 ? ` · ${result.errors.length} error(s): ${result.errors.slice(0, 3).join('; ')}` : '')
-            }
-          />
+          // Errors here mean the import was done in part: a warning, not a failure.
+          <ActionMessage tone={result.errors.length === 0 ? 'success' : 'warning'} onDismiss={() => setResult(null)}>
+            {`${result.rows_created} created · ${result.rows_updated} updated` +
+              (result.errors.length > 0 ? ` · ${result.errors.length} error(s): ${result.errors.slice(0, 3).join('; ')}` : '')}
+          </ActionMessage>
         )}
 
         {/* Current opening preview */}
@@ -816,7 +801,7 @@ function CostCentersSection() {
         </div>
       </div>
 
-      {error && <div className="mb-3"><Toast ok={false} msg={error} /></div>}
+      {error && <div className="mb-3"><ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage></div>}
 
       <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 flex-1 flex-wrap">

@@ -233,7 +233,7 @@ interface ProductionMatrixProps {
    *  placement — so a maintenance week has ZERO lines by construction
    *  (mpsApi.ts's own `WeekGridEntry` doc already says this) and therefore
    *  NO occupancy entry, the moment the planner does the one thing the
-   *  WeekDrawer save toast tells them to do (Recalculate). Occupancy cannot
+   *  WeekDrawer save message tells them to do (Recalculate). Occupancy cannot
    *  see what the engine enforces, precisely because enforcement there
    *  means "no lines to report". The exceptions list the page already
    *  fetches (`capacity-exceptions` query) has no such blind spot — it says

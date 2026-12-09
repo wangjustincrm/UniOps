@@ -1,7 +1,8 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Info, X } from 'lucide-react'
 import { Button, IconButton } from './button'
 import { Alert } from './feedback'
+import { cn } from '../lib/cn'
 import { ConfirmDialog, Modal } from './overlay'
 
 /**
@@ -134,25 +135,115 @@ export function useNoticeDialog() {
   return { show: notify, notify, dialog }
 }
 
+/** One follow-up step a result offers, e.g. "Recalculate now" after a save
+ *  that does not re-plan by itself. Clicking it runs the step and closes the
+ *  message. */
+export interface ActionMessageAction {
+  label: string
+  onClick: () => void
+}
+
 /** A result or refusal shown on the page next to the action that caused it,
- *  where pages used to call alert(). */
-export function ActionMessage({ tone = 'error', children, onDismiss, className }: {
+ *  where pages used to call alert() or show a pop-up (toast). It stays until
+ *  the user closes it (UI-MSG-001): someone who steps away can still see
+ *  whether the action worked. */
+export function ActionMessage({ tone = 'error', children, onDismiss, action, className }: {
   /** error: it failed; warning: done in part; success: done. */
   tone?: 'error' | 'warning' | 'success'
   children: ReactNode
   onDismiss?: () => void
+  action?: ActionMessageAction
   className?: string
 }) {
+  const buttons = (action || onDismiss) && (
+    <div className="-my-1 flex items-center gap-1">
+      {action && (
+        <Button type="button" size="xs" variant="secondary"
+          onClick={() => { action.onClick(); onDismiss?.() }}>
+          {action.label}
+        </Button>
+      )}
+      {onDismiss && (
+        <IconButton type="button" label="Dismiss" icon={<X className="h-3.5 w-3.5" />} size="icon-xs" variant="subtle"
+          className="text-current opacity-70 hover:opacity-100" onClick={onDismiss} />
+      )}
+    </div>
+  )
   return (
     <Alert
       tone={tone === 'error' ? 'danger' : tone}
       className={className}
-      action={onDismiss && (
-        <IconButton type="button" label="Dismiss" icon={<X className="h-3.5 w-3.5" />} size="icon-xs" variant="subtle"
-          className="-my-1 text-current opacity-70 hover:opacity-100" onClick={onDismiss} />
-      )}
+      action={buttons}
     >
       {children}
     </Alert>
+  )
+}
+
+export interface ActionMessageItem {
+  id: number
+  tone: 'error' | 'warning' | 'success'
+  message: ReactNode
+  action?: ActionMessageAction
+}
+
+/** How many results one area keeps at a time; older ones go first. */
+const MAX_MESSAGES = 3
+
+/**
+ * Results of the actions in one area of a page (a page, a card, a section).
+ *
+ *   const msgs = useActionMessages()
+ *   msgs.success('Saved.')                    // or msgs.error(text), msgs.warning(text)
+ *   msgs.success('Saved.', { label: 'Recalculate now', onClick: recalc })
+ *   …and render <ActionMessages {...msgs.props} /> next to that area's buttons.
+ *
+ * Messages stay until closed (UI-MSG-001); the same text again replaces the
+ * earlier one, and only the newest few are kept.
+ */
+export function useActionMessages() {
+  const [messages, setMessages] = useState<ActionMessageItem[]>([])
+  const nextId = useRef(1)
+
+  const dismiss = useCallback((id: number) => {
+    setMessages((prev) => prev.filter((m) => m.id !== id))
+  }, [])
+  const clear = useCallback(() => setMessages([]), [])
+  const push = useCallback((tone: ActionMessageItem['tone'], message: ReactNode, action?: ActionMessageAction) => {
+    const id = nextId.current++
+    setMessages((prev) => [
+      ...prev.filter((m) => !(typeof message === 'string' && m.message === message)),
+      { id, tone, message, action },
+    ].slice(-MAX_MESSAGES))
+    return id
+  }, [])
+  const success = useCallback((message: ReactNode, action?: ActionMessageAction) => push('success', message, action), [push])
+  const warning = useCallback((message: ReactNode, action?: ActionMessageAction) => push('warning', message, action), [push])
+  const error = useCallback((message: ReactNode, action?: ActionMessageAction) => push('error', message, action), [push])
+
+  return { messages, push, success, warning, error, dismiss, clear, props: { messages, onDismiss: dismiss } }
+}
+
+/** The results kept by useActionMessages, newest last. A new result is
+ *  scrolled into view, so it is seen even when the page was scrolled away. */
+export function ActionMessages({ messages, onDismiss, className }: {
+  messages: ActionMessageItem[]
+  onDismiss: (id: number) => void
+  className?: string
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const newest = messages.length ? messages[messages.length - 1].id : 0
+  useEffect(() => {
+    if (newest) box.current?.lastElementChild?.scrollIntoView?.({ block: 'nearest' })
+  }, [newest])
+  if (messages.length === 0) return null
+  return (
+    <div ref={box} className={cn('flex flex-col gap-2', className)}>
+      {messages.map((m) => (
+        <ActionMessage key={m.id} tone={m.tone} action={m.action} onDismiss={() => onDismiss(m.id)}>
+          {m.message}
+        </ActionMessage>
+      ))}
+    </div>
   )
 }

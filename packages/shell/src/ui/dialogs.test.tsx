@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { ActionMessage, useConfirmDialog, useNoticeDialog } from './dialogs'
+import { ActionMessage, ActionMessages, useActionMessages, useConfirmDialog, useNoticeDialog } from './dialogs'
 
 // ISS-0339: every module asks and tells in the page, never with the browser's
 // confirm() / alert() / prompt().
@@ -176,5 +176,60 @@ describe('ActionMessage', () => {
     expect(screen.getByText('Could not export')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(onDismiss).toHaveBeenCalled()
+  })
+})
+
+// ISS-0350 point 10 / UI-MSG-001: a result stays on the page until closed.
+describe('useActionMessages', () => {
+  function Area({ onRecalc }: { onRecalc?: () => void }) {
+    const msgs = useActionMessages()
+    return (
+      <div>
+        <button type="button" onClick={() => msgs.success('Saved.')}>save</button>
+        <button type="button" onClick={() => msgs.error('Could not save.')}>fail</button>
+        <button type="button" onClick={() => msgs.success(`Row ${msgs.messages.length + 1}`)}>row</button>
+        <button type="button" onClick={() => msgs.success('Week saved.', { label: 'Recalculate now', onClick: onRecalc ?? (() => {}) })}>week</button>
+        <ActionMessages {...msgs.props} />
+      </div>
+    )
+  }
+
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('keeps a success and an error until the user closes them', () => {
+    render(<Area />)
+    fireEvent.click(screen.getByText('save'))
+    fireEvent.click(screen.getByText('fail'))
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(screen.getByText('Saved.')).toBeInTheDocument()
+    expect(screen.getByText('Could not save.')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0])
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
+    expect(screen.getByText('Could not save.')).toBeInTheDocument()
+  })
+
+  it('shows the same text once and keeps only the newest three', () => {
+    render(<Area />)
+    fireEvent.click(screen.getByText('save'))
+    fireEvent.click(screen.getByText('save'))
+    expect(screen.getAllByText('Saved.')).toHaveLength(1)
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByText('row'))
+    expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(3)
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
+  })
+
+  it('runs the follow-up step and closes the message', () => {
+    const onRecalc = vi.fn()
+    render(<Area onRecalc={onRecalc} />)
+    fireEvent.click(screen.getByText('week'))
+    fireEvent.click(screen.getByRole('button', { name: 'Recalculate now' }))
+    expect(onRecalc).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Week saved.')).not.toBeInTheDocument()
+  })
+
+  it('renders nothing while there is no result', () => {
+    const { container } = render(<ActionMessages messages={[]} onDismiss={() => {}} />)
+    expect(container).toBeEmptyDOMElement()
   })
 })

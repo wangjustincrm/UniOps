@@ -9,9 +9,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, errorText } from '@uniops/shell'
+import { ActionMessages, useActionMessages, Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, errorText } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
-import type { useToasts } from '@/hooks/useToasts'
 import { settingsApi, type NoBatchMaterial } from './settingsApi'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -26,11 +25,11 @@ interface FormState {
 
 const EMPTY: FormState = { editing: null, code: '', since: '', note: '' }
 
-function EntryForm({ initial, existing, onDone, toasts }: {
+function EntryForm({ initial, existing, onDone, msgs }: {
   initial: FormState
   existing: Set<string>
   onDone: () => void
-  toasts: ReturnType<typeof useToasts>
+  msgs: ReturnType<typeof useActionMessages>
 }) {
   const queryClient = useQueryClient()
   const [f, setF] = useState(initial)
@@ -41,7 +40,7 @@ function EntryForm({ initial, existing, onDone, toasts }: {
     mutationFn: () => settingsApi.putNoBatchMaterial(code, f.since, f.note.trim() || null),
     onMutate: () => setError(null),
     onSuccess: () => {
-      toasts.success(`${code} saved.`)
+      msgs.success(`${code} saved.`)
       onDone()
     },
     onError: (err) => setError(err instanceof Error ? err.message : 'Save failed.'),
@@ -96,10 +95,10 @@ function EntryForm({ initial, existing, onDone, toasts }: {
   )
 }
 
-export function NoBatchMaterialsCard({ canAdmin, toasts }: {
+export function NoBatchMaterialsCard({ canAdmin }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
 }) {
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const q = useQuery({ queryKey: ['inv-no-batch'], queryFn: settingsApi.noBatchMaterials })
   const [form, setForm] = useState<FormState | null>(null)
@@ -108,7 +107,7 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
   const del = useMutation({
     mutationFn: (code: string) => settingsApi.deleteNoBatchMaterial(code),
     onSuccess: (_d, code) => {
-      toasts.success(`${code} removed.`)
+      msgs.success(`${code} removed.`)
       setDeleting(null)
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['inv-no-batch'] }),
@@ -137,10 +136,11 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
         )}
       </CardHeader>
       <CardContent className="space-y-4">
+        <ActionMessages {...msgs.props} />
         {form && (
           <EntryForm
             key={form.editing ?? '__new'}
-            initial={form} existing={existing} toasts={toasts}
+            initial={form} existing={existing} msgs={msgs}
             onDone={() => setForm(null)}
           />
         )}

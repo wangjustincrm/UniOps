@@ -12,12 +12,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText } from '@uniops/shell'
+import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import {
   purchaseApi, type PurchaseLine, type PurchaseLineStatus,
@@ -46,7 +44,7 @@ const STATUS_VARIANT: Record<PurchaseLineStatus, 'neutral' | 'success' | 'warnin
 }
 
 export default function PurchaseSuggestionsPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
   const canExecute = !!permsQuery.data?.permissions['mrp.run.execute']
@@ -70,9 +68,9 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async (created) => {
       setRunId(created.id)
       await queryClient.invalidateQueries({ queryKey: ['purchase-runs'] })
-      toasts.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
+      msgs.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
     },
-    onError: (err) => toasts.error(errorText(err, 'Could not calculate purchase suggestions.', isApiError)),
+    onError: (err) => msgs.error(errorText(err, 'Could not calculate purchase suggestions.', isApiError)),
   })
 
   const setStatus = useMutation({
@@ -81,7 +79,7 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['purchase-run', activeId] })
     },
-    onError: (err) => toasts.error(errorText(err, 'Could not update this line.', isApiError)),
+    onError: (err) => msgs.error(errorText(err, 'Could not update this line.', isApiError)),
   })
 
   async function handleExport() {
@@ -90,7 +88,7 @@ export default function PurchaseSuggestionsPage() {
       const { blob, filename } = await purchaseApi.exportRun(activeId)
       saveBlob(blob, filename, 'purchase-suggestions.xlsx')
     } catch (err) {
-      toasts.error(errorText(err, 'Could not export this calculation.', isApiError))
+      msgs.error(errorText(err, 'Could not export this calculation.', isApiError))
     }
   }
 
@@ -117,8 +115,6 @@ export default function PurchaseSuggestionsPage() {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold text-fg">Purchase Suggestions</h1>
@@ -156,6 +152,8 @@ export default function PurchaseSuggestionsPage() {
           )}
         </div>
       </header>
+
+      <ActionMessages {...msgs.props} />
 
       {stats && (
         <div className="flex flex-wrap gap-2 text-xs">

@@ -65,13 +65,12 @@ function optionalNumber(raw: string): string | null {
 }
 
 export function SupplyRowDrawer({
-  row, onClose, onSaved, notifyError,
+  row, onClose, onSaved,
 }: {
   /** null = adding a new row. */
   row: MaterialSupplier | null
   onClose: () => void
   onSaved: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const isEdit = !!row
   const [form, setForm] = useState<FormState>(() => initialState(row))
@@ -138,7 +137,6 @@ export function SupplyRowDrawer({
       // passing it through beats a generic failure nobody can act on.
       const message = err instanceof ApiError ? err.message : 'Could not save this row.'
       setError(message)
-      notifyError(message)
     } finally {
       setSaving(false)
     }
