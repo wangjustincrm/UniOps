@@ -1,4 +1,4 @@
-// Type tests of the generated client (review 2026-12-08, F-3). Compiled by `npm run typecheck`; every
+// Type tests of the generated client (owner review 2026-12-08, F-3). Compiled by `npm run typecheck`; every
 // `@ts-expect-error` must be an error, so a generated PATCH body without `version` makes this file fail.
 import { catalogCategoryApi } from '../app/gen/catalog.category.gen'
 import type { CreateCategoryIn, UpdateCategoryIn } from '../app/gen/types.gen'

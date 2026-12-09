@@ -10,7 +10,10 @@ src/
   session/     PlatformProvider: bootstrap through the generated reader only (defineBootstrap; the generator picks the
                one x-platform-op app_config operation, at the backend's prefix); only the latest bootstrap commits
                tag + config together; the actor fence (epoch noted at send, checked after the header and after the
-               body; not on the public entry); cache cleared and tree remounted on an actor change
+               body; not on the public entry); cache cleared and tree remounted on an actor change; a failed
+               background revalidation keeps the session
+  generated.ts the entry for generated code only (@platform/web/generated: defineBootstrap); apps import
+               from @platform/web
   ui/          the only importer of react-aria-components (FD-7 winner) + styles.css (one static stylesheet)
   form/        defineForm + RecordForm: one form for page and dialog; only placement settings differ
   list/        defineList + ListView: sort, search, paging only where x-platform-source allows them
