@@ -8,7 +8,7 @@
  */
 import { useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
-import { Input, Button, Card } from '@uniops/shell'
+import { FormField, Input, Button, Card } from '@uniops/shell'
 import {
   useNotificationContacts, useSetNotificationContacts,
 } from '@/services/api'
@@ -72,22 +72,32 @@ export default function NotificationContactsPage() {
       )}
 
       <Card inset className="mt-5 space-y-4 p-4">
-        <Field
+        <FormField
           label="Training Contact email"
-          help="HR-designated. Receives a notification when a visit's access area requires food-safety training."
-          value={training}
-          onChange={setDraftTraining}
-          loading={isLoading}
-          placeholder="e.g. hr-training@royalmilk.com"
-        />
-        <Field
+          hint="HR-designated. Receives a notification when a visit's access area requires food-safety training."
+        >
+          <Input
+            type="email"
+            value={training}
+            onChange={(e) => setDraftTraining(e.target.value)}
+            disabled={isLoading}
+            placeholder="e.g. hr-training@royalmilk.com"
+            className="w-full"
+          />
+        </FormField>
+        <FormField
           label="PPE Contact email"
-          help="Janitor-designated. Receives a notification when a visit's access area requires PPE issuance."
-          value={ppe}
-          onChange={setDraftPpe}
-          loading={isLoading}
-          placeholder="e.g. ppe-issuance@royalmilk.com"
-        />
+          hint="Janitor-designated. Receives a notification when a visit's access area requires PPE issuance."
+        >
+          <Input
+            type="email"
+            value={ppe}
+            onChange={(e) => setDraftPpe(e.target.value)}
+            disabled={isLoading}
+            placeholder="e.g. ppe-issuance@royalmilk.com"
+            className="w-full"
+          />
+        </FormField>
       </Card>
 
       <p className="mt-4 text-xs text-fg-muted">
@@ -98,25 +108,3 @@ export default function NotificationContactsPage() {
   )
 }
 
-function Field({
-  label, help, value, onChange, loading, placeholder,
-}: {
-  label: string; help: string
-  value: string; onChange: (v: string) => void
-  loading: boolean; placeholder: string
-}) {
-  return (
-    <label className="block text-sm">
-      <span className="block font-medium text-fg-secondary">{label}</span>
-      <Input
-        type="email"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={loading}
-        placeholder={placeholder}
-        className="mt-1 w-full"
-      />
-      <span className="mt-1 block text-xs text-fg-muted">{help}</span>
-    </label>
-  )
-}

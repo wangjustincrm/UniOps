@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, Pencil, Trash2, X } from 'lucide-react'
+import { RefreshCw, Pencil, Trash2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { cn, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 /**
  * Exchange Rates — Finance's one history of FX rates (finance-api /fx).
  *
@@ -81,7 +81,6 @@ export default function ExchangeRatesPage() {
   })
   const rows = data?.items ?? []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const currencies = Array.from(new Set([...(status?.fetch_currencies ?? []),
                                          ...(status?.currencies ?? []).map((c) => c.currency)])).sort()
 
@@ -246,7 +245,7 @@ export default function ExchangeRatesPage() {
             </THead>
             <TBody>
               {isFetching && (
-                <Tr><Td align="center" colSpan={6} className="text-fg-muted"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                <Tr><Td align="center" colSpan={6} className="text-fg-muted"><LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && rows.length === 0 && (
                 <Tr><Td align="center" colSpan={6} className="text-fg-muted">No rates. Use “Fetch from Bank of Canada”.</Td></Tr>
@@ -278,16 +277,8 @@ export default function ExchangeRatesPage() {
             </TBody>
           </Table>
         </TableScroll>
-        <div className="flex items-center justify-between text-sm text-fg-muted">
-          <span>{total.toLocaleString()} rate{total === 1 ? '' : 's'}</span>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}
-                   >Prev</Button>
-            <span>Page {page + 1} / {pageCount}</span>
-            <Button variant="secondary" size="sm" onClick={() => setPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1}
-                   >Next</Button>
-          </div>
-        </div>
+        <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'rate' : 'rates'}
+                    onPageChange={(p) => setPage(p - 1)} className="" />
       </div>
     </PortalChromeLayout>
   )

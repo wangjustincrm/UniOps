@@ -11,14 +11,14 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Line {
   material_code: string; material_name: string | null; std_usage: number; usage_samples: number
   outliers_dropped: number; usage_min: number | null; usage_max: number | null
@@ -151,7 +151,7 @@ export default function StandardCostPage() {
           <label className="text-xs text-fg-muted">To</label>
           <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Suggest standard</Button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
         <div className="mb-5 flex flex-wrap items-center gap-3 text-xs text-fg-secondary">
           <label>Price window <Input inputSize="sm" type="number" min={1} max={12} value={win} onChange={(e) => setWin(Number(e.target.value) || 6)} className="w-14" /> months</label>
@@ -163,7 +163,7 @@ export default function StandardCostPage() {
         {!material ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">Pick a product.</div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /><p className="mt-2 text-xs text-fg-muted">Rolling the standard up level by level…</p></div>
+          <LoadingState label="Rolling the standard up level by level…" className="py-10" />
         ) : (
           <>
             <div className="mb-6 rounded-lg border border-primary-700/30 bg-primary-50/40 p-4">

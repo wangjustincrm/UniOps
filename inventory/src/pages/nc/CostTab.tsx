@@ -4,11 +4,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
+import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, formatUnitPrice, isNegative } from '@/lib/number'
 import { ncApi, type CostRow, type CostSort } from './ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, MaterialCell, Pager, Uom } from './NcUi'
+import { EmptyRow, ErrorBox, MaterialCell, Uom } from './NcUi'
 import { usePageFor } from './usePageFor'
 import { ScrollTable } from '@/components/ScrollTable'
 
@@ -39,7 +39,7 @@ function Breakdown({ code, date, uom }: { code: string; date: string; uom: strin
               </Tr>
             </THead>
             <TBody>
-              {q.isLoading && <LoadingRows cols={3} rows={3} />}
+              {q.isLoading && Array.from({ length: 3 }, (_, i) => <SkeletonRow key={i} cols={3} />)}
               {q.data && q.data.items.length === 0 && <EmptyRow cols={3}>No quantity on this date.</EmptyRow>}
               {q.data?.items.map((r, i) => (
                 <Tr key={`${r.warehouse_code}|${r.batch}|${i}`}>
@@ -92,7 +92,7 @@ function Lines({ code, date }: { code: string; date: string }) {
                 </Tr>
               </THead>
               <TBody>
-                {q.isLoading && <LoadingRows cols={cols} rows={4} />}
+                {q.isLoading && Array.from({ length: 4 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
                 {q.data && q.data.items.length === 0 && <EmptyRow cols={cols}>No ledger lines up to this date.</EmptyRow>}
                 {q.data?.items.map((l, i) => (
                   <Tr key={i} className={cn('border-t border-line-subtle', l.uncosted && 'bg-danger-50/50')}>
@@ -131,7 +131,7 @@ function Lines({ code, date }: { code: string; date: string }) {
             </TableScroll>
           </Card>
           {q.data && q.data.total > LINES_PAGE_SIZE && (
-            <Pager page={page} pageSize={LINES_PAGE_SIZE} total={q.data.total} busy={q.isFetching} onPage={setPage} />
+            <Pagination page={page} pageSize={LINES_PAGE_SIZE} total={q.data.total} busy={q.isFetching} onPageChange={setPage} className="" />
           )}
         </>
       )}
@@ -252,7 +252,7 @@ export function CostTab({ date, classCode, search }: { date: string; classCode: 
               </Tr>
             </THead>
             <TBody>
-              {q.isLoading && <LoadingRows cols={cols} />}
+              {q.isLoading && Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
               {data && data.items.length === 0 && (
                 <EmptyRow cols={cols}>{search ? `Nothing matches "${search}".` : 'No IA balance on this date for these filters.'}</EmptyRow>
               )}
@@ -266,7 +266,7 @@ export function CostTab({ date, classCode, search }: { date: string; classCode: 
         </ScrollTable>
       )}
 
-      <Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPage={setPage} />
+      <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPageChange={setPage} className="" />
     </div>
   )
 }

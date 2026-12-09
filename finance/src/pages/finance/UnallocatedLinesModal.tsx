@@ -14,9 +14,7 @@
  */
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
-import { Button, Modal, SortTh, TBody, TFoot, THead, Table, Td, Tr, sortParams, useSort, Badge, ClampText } from '@uniops/shell'
-import { ListPager } from '@/components/ListPager'
+import { Button, Modal, SortTh, TBody, TFoot, THead, Table, Td, Tr, sortParams, useSort, Badge, ClampText, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount } from '@/lib/utils'
 
@@ -82,7 +80,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
     <Modal open onClose={onClose} title={label} closeOnBackdrop size="full" className="max-w-5xl"
       description={<span className="inline-flex items-center gap-2">
         {windowLabel} {fiscalYear} ·{' '}
-        {data ? `${lineCount} lines` : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {data ? `${lineCount} lines` : <Spinner className="h-3.5 w-3.5" />}
       </span>}
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0">
         {/* Own scroll box (both ways) filling the modal body; header and totals stay locked */}
@@ -102,7 +100,7 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
             <TBody>
               {!data && (
                 <Tr><Td align="center" colSpan={7}>
-                  <Loader2 className="mx-auto h-4 w-4 animate-spin text-fg-muted" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {data && rows.length === 0 && (
                 <Tr><Td align="center" colSpan={7} className="text-xs text-fg-muted">
@@ -155,8 +153,8 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
             )}
           </Table>
         </div>
-        <ListPager page={page} pageSize={PAGE_SIZE} total={lineCount} noun="lines" onPage={setPage}
-                   className="flex items-center justify-between border-t border-line-subtle px-4 py-2 text-sm text-fg-muted" />
+        <Pagination page={page} pageSize={PAGE_SIZE} total={lineCount} noun="lines" onPageChange={setPage}
+                    className="border-t border-line-subtle px-4 py-2" />
     </Modal>
   )
 }

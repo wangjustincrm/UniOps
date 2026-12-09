@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
 import { financeApi, financeDownload, mdmApi } from '@/lib/api'
@@ -339,7 +339,6 @@ export default function PaymentsPage() {
   })
   const rows = list?.items ?? []
   const total = list?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   // The filtered set or the visible page changed — the checked ids may no
   // longer even be on screen, so drop the selection rather than carry stale
@@ -611,18 +610,8 @@ export default function PaymentsPage() {
           </Table>
         </TableScroll>
 
-        <div className="mt-3 flex items-center justify-between text-xs text-fg-muted">
-          <span>{total} payment{total === 1 ? '' : 's'}</span>
-          {pageCount > 1 && (
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" size="xs" type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}
-                     >Prev</Button>
-              <span>Page {page} of {pageCount}</span>
-              <Button variant="secondary" size="xs" type="button" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}
-                     >Next</Button>
-            </div>
-          )}
-        </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'payment' : 'payments'}
+                    onPageChange={setPage} className="mt-3" />
       </div>
 
       {openRow && <PaymentDetailModal row={openRow} onClose={() => setOpenRow(null)} />}

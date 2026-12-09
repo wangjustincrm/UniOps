@@ -12,7 +12,7 @@ import type { ApiBudgetL1, ApiBudgetAccount } from '@/services/budget'
 import { useAuthStore } from '@/stores/auth.store'
 import { BUDGET_BASE } from '@/lib/api'
 import { FactorConfigPanel } from './FactorConfigPanel'
-import { useConfirmDialog } from '@uniops/shell'
+import { useConfirmDialog, FormField } from '@uniops/shell'
 
 import { Checkbox, FileInput, MenuItem, Modal, Textarea, Badge, Card, cardClass } from '@uniops/shell'
 const WRITE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp'])
@@ -409,30 +409,30 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
         </Button>
       </>}>
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <Field label="Code (immutable after creation)" required>
+        <FormField label="Code (immutable after creation)" required>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT" maxLength={20} required
             pattern="[A-Za-z0-9_-]+" title="A-Z, 0-9, underscore, dash" />
-        </Field>
-        <Field label="Name" required>
+        </FormField>
+        <FormField label="Name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Marketing" required />
-        </Field>
-        <Field label="Description">
+        </FormField>
+        <FormField label="Description">
           <Textarea value={description ?? ''} onChange={(e) => setDescription(e.target.value)}
             className="w-full min-h-16" />
-        </Field>
+        </FormField>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Sort order">
+          <FormField label="Sort order">
             <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value || 0))} />
-          </Field>
+          </FormField>
           {existing && (
-            <Field label="Status">
+            <FormField label="Status">
               <label className="flex items-center gap-2 h-10">
                 <Checkbox checked={isActive} onChange={(e) => setIsActive(e.target.checked)}
                   />
                 <span className="text-sm">Active</span>
               </label>
-            </Field>
+            </FormField>
           )}
         </div>
         {error && <p className="text-sm text-danger-fg">{error}</p>}
@@ -490,38 +490,38 @@ function AccountFormModal({
         </Button>
       </>}>
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <Field label="Code (immutable after creation)" required>
+        <FormField label="Code (immutable after creation)" required>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT-001" maxLength={50} required
             pattern="[A-Za-z0-9_-]+" />
-        </Field>
-        <Field label="Name" required>
+        </FormField>
+        <FormField label="Name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Digital Advertising" required />
-        </Field>
-        <Field label="Description">
+        </FormField>
+        <FormField label="Description">
           <Textarea value={description ?? ''} onChange={(e) => setDescription(e.target.value)}
             className="w-full min-h-16" />
-        </Field>
+        </FormField>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Sort order">
+          <FormField label="Sort order">
             <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value || 0))} />
-          </Field>
-          <Field label="Decomposition">
+          </FormField>
+          <FormField label="Decomposition">
             <label className="flex items-center gap-2 h-10">
               <Checkbox checked={decomp} onChange={(e) => setDecomp(e.target.checked)}
                 />
               <span className="text-sm">Enable factor breakdown</span>
             </label>
-          </Field>
+          </FormField>
         </div>
         {existing && (
-          <Field label="Status">
+          <FormField label="Status">
             <label className="flex items-center gap-2">
               <Checkbox checked={isActive} onChange={(e) => setIsActive(e.target.checked)}
                 />
               <span className="text-sm">Active</span>
             </label>
-          </Field>
+          </FormField>
         )}
         {error && <p className="text-sm text-danger-fg">{error}</p>}
       </form>
@@ -529,15 +529,3 @@ function AccountFormModal({
   )
 }
 
-// ── Form field ──────────────────────────────────────────────────────────────
-
-function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="text-xs font-medium text-fg-secondary">
-        {label} {required && <span className="text-danger-fg">*</span>}
-      </label>
-      {children}
-    </div>
-  )
-}

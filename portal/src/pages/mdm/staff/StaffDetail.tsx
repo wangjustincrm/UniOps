@@ -5,7 +5,7 @@ import { Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@uniops/shell'
-import { Checkbox, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { Checkbox, FormField, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
 } from './shared'
@@ -29,15 +29,6 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
       <dt className="text-xs text-fg-muted">{label}</dt>
       <dd className="text-sm text-fg">{children || '—'}</dd>
     </div>
-  )
-}
-
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
-  return (
-    <label className={wide ? 'col-span-2 block' : 'block'}>
-      <span className="mb-1 block text-xs text-fg-muted">{label}</span>
-      {children}
-    </label>
   )
 }
 
@@ -223,40 +214,40 @@ export default function StaffDetail() {
           </div>
           {draft ? (
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Name"><Input className="w-full" value={draft.display_name} disabled={busy} onChange={(ev) => set('display_name')(ev.target.value)} /></Field>
-              <Field label="Payroll name"><Input className="w-full" value={draft.payroll_name} disabled={busy} onChange={(ev) => set('payroll_name')(ev.target.value)} /></Field>
-              <Field label="Work email"><Input className="w-full" type="email" value={draft.work_email} disabled={busy} onChange={(ev) => set('work_email')(ev.target.value)} /></Field>
-              <Field label="Job title"><Input className="w-full" value={draft.job_title} disabled={busy} onChange={(ev) => set('job_title')(ev.target.value)} /></Field>
-              <Field label="ADP department"><Input className="w-full" value={draft.adp_department} disabled={busy} onChange={(ev) => set('adp_department')(ev.target.value)} /></Field>
-              <Field label="UniOps department">
+              <FormField label="Name"><Input className="w-full" value={draft.display_name} disabled={busy} onChange={(ev) => set('display_name')(ev.target.value)} /></FormField>
+              <FormField label="Payroll name"><Input className="w-full" value={draft.payroll_name} disabled={busy} onChange={(ev) => set('payroll_name')(ev.target.value)} /></FormField>
+              <FormField label="Work email"><Input className="w-full" type="email" value={draft.work_email} disabled={busy} onChange={(ev) => set('work_email')(ev.target.value)} /></FormField>
+              <FormField label="Job title"><Input className="w-full" value={draft.job_title} disabled={busy} onChange={(ev) => set('job_title')(ev.target.value)} /></FormField>
+              <FormField label="ADP department"><Input className="w-full" value={draft.adp_department} disabled={busy} onChange={(ev) => set('adp_department')(ev.target.value)} /></FormField>
+              <FormField label="UniOps department">
                 <Select className="w-full" value={draft.department_id} disabled={busy} onChange={(ev) => set('department_id')(ev.target.value)}>
                   <option value="">Not set</option>
                   {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </Select>
-              </Field>
+              </FormField>
               {e.status === 'left' ? (
-                <Field label="Left on"><Input className="w-full" type="date" value={draft.left_on} disabled={busy} onChange={(ev) => set('left_on')(ev.target.value)} /></Field>
+                <FormField label="Left on"><Input className="w-full" type="date" value={draft.left_on} disabled={busy} onChange={(ev) => set('left_on')(ev.target.value)} /></FormField>
               ) : (
-                <Field label="Status">
+                <FormField label="Status">
                   <Select className="w-full" value={draft.status} disabled={busy} onChange={(ev) => set('status')(ev.target.value as Draft['status'])}>
                     <option value="active">Active</option>
                     <option value="on_leave">On Leave</option>
                   </Select>
-                </Field>
+                </FormField>
               )}
-              <Field label="Hire date"><Input className="w-full" type="date" value={draft.hire_date} disabled={busy} onChange={(ev) => set('hire_date')(ev.target.value)} /></Field>
-              <Field label="Pay type">
+              <FormField label="Hire date"><Input className="w-full" type="date" value={draft.hire_date} disabled={busy} onChange={(ev) => set('hire_date')(ev.target.value)} /></FormField>
+              <FormField label="Pay type">
                 <Select className="w-full" value={draft.pay_type} disabled={busy} onChange={(ev) => set('pay_type')(ev.target.value)}>
                   <option value="">Not set</option>
                   <option value="hourly">Hourly</option>
                   <option value="salaried">Salaried</option>
                 </Select>
-              </Field>
+              </FormField>
               <label className="flex items-center gap-1.5 self-end pb-2 text-sm text-fg">
                 <Checkbox checked={draft.is_manager} disabled={busy} onChange={(ev) => set('is_manager')(ev.target.checked)} />
                 Manager
               </label>
-              <Field label="Notes" wide><Textarea className="w-full" rows={2} value={draft.notes} disabled={busy} onChange={(ev) => set('notes')(ev.target.value)} /></Field>
+              <FormField label="Notes" className="col-span-2"><Textarea className="w-full" rows={2} value={draft.notes} disabled={busy} onChange={(ev) => set('notes')(ev.target.value)} /></FormField>
               {e.source === 'adp' && (
                 <p className="col-span-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning-fg">
                   If a later ADP roster has a different value for name, payroll name, email, job title, ADP department or status

@@ -12,9 +12,9 @@
 // 403 (see hooks/usePermissions.ts, mirrors BomExplorerPage's canSync gate).
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
+import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { ToastStack } from '@/components/Toast'
 import { useToasts } from '@/hooks/useToasts'
@@ -42,10 +42,6 @@ function loadBannerDismissed(): boolean {
   } catch {
     return false // localStorage unavailable (e.g. privacy mode) — default to showing it
   }
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
 }
 
 function formatQty(n: number): string {
@@ -119,7 +115,7 @@ export default function CapacityRulesPage() {
             type="button"
             onClick={dismissBanner}
             aria-label="Dismiss this notice"
-            className="min-h-[44px] min-w-[44px] shrink-0"
+            className="shrink-0"
           >
             <XIcon className="h-4 w-4" />
           </Button>
@@ -133,14 +129,12 @@ export default function CapacityRulesPage() {
 
       {rulesQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errMsg(rulesQuery.error, 'Could not load capacity rules.')}
+          {errorText(rulesQuery.error, 'Could not load capacity rules.', isApiError)}
         </p>
       )}
 
       {rulesQuery.isLoading ? (
-        <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-fg-muted">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading capacity rules…
-        </p>
+        <LoadingState label="Loading capacity rules…" className="py-12" />
       ) : (
         <RulesTable rules={rules} canWrite={canWrite} onEdit={setDrawerRule} onDelete={setDeleteTarget} />
       )}
@@ -164,7 +158,7 @@ export default function CapacityRulesPage() {
           onClose={() => setDeleteTarget(null)}
           onConfirm={handleDelete}
           failureFallback="Could not delete this rule — please retry."
-          formatError={errMsg}
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
           message={<>
             <p>
               This removes the {CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]} rule for{' '}
@@ -238,10 +232,8 @@ function RulesTable({
               </Td>
               {canWrite && (
                 <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">
-                  {/* Design spec §6.6 mandates >=44x44px interactive targets.
-                      The buttons are h-11 w-11 (44px) so the clickable area
-                      itself meets that, even though the glyph inside stays
-                      small (h-3.5 w-3.5) to match the table's density. */}
+                  {/* Shell icon-xs buttons, as in every table (the 44px
+                      touch size was dropped 09/12, Cassie: MRP is a desk tool). */}
                   <TableActions align="end" className="gap-0">
                     <Button variant="subtle" size="icon-xs"
                       type="button"

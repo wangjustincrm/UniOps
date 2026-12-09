@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, Warehouse, ClipboardList } from 'lucide-react'
-import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, type Sort, useSort, type BadgeTone, Card, ClampText } from '@uniops/shell'
+import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, useSort, type BadgeTone, Card, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
-import { cn, formatDate, formatAmount } from '@/lib/utils'
+import { formatDate, formatAmount } from '@/lib/utils'
 import { useGrs } from '@/hooks/useGrs'
 import { useAuthStore } from '@/stores/auth.store'
 import type { GrStatus } from '@/services/gr'
@@ -130,14 +130,14 @@ export default function GrListPage() {
           <Table fit>
             <THead>
               <Tr>
-                <Th label="GR Number" sortKey="number" sort={sort} onSort={onSort} />
-                <Th label="PO Reference" sortKey="po_number" sort={sort} onSort={onSort} />
-                <Th label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
-                <Th label="Type" sortKey="gr_type" sort={sort} onSort={onSort} />
-                <Th label="Status" sortKey="status" sort={sort} onSort={onSort} />
-                <Th label="Received Date" sortKey="received_at" sort={sort} onSort={onSort} />
-                <Th label="Total Value" sortKey="total_value" sort={sort} onSort={onSort} align="right" />
-                <Th label="Received By" sortKey="received_by" sort={sort} onSort={onSort} />
+                <SortTh label="GR Number" sortKey="number" sort={sort} onSort={onSort} />
+                <SortTh label="PO Reference" sortKey="po_number" sort={sort} onSort={onSort} />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                <SortTh label="Type" sortKey="gr_type" sort={sort} onSort={onSort} />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                <SortTh label="Received Date" sortKey="received_at" sort={sort} onSort={onSort} />
+                <SortTh label="Total Value" sortKey="total_value" sort={sort} onSort={onSort} align="right" />
+                <SortTh label="Received By" sortKey="received_by" sort={sort} onSort={onSort} />
               </Tr>
             </THead>
             <TBody>
@@ -158,26 +158,6 @@ export default function GrListPage() {
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
-
-function Th({
-  label, sortKey, sort, onSort, align = 'left',
-}: {
-  label: string
-  sortKey: SortField
-  sort: Sort<SortField> | null
-  onSort: (key: SortField) => void
-  align?: 'left' | 'right'
-}) {
-  return (
-    <SortTh
-      label={label} sortKey={sortKey} sort={sort} onSort={onSort} align={align}
-      className={cn(
-        'py-3 text-xs font-semibold text-fg-muted whitespace-nowrap',
-        align === 'right' ? 'text-right' : 'text-left',
-      )}
-    />
-  )
-}
 
 function GrRow({ gr, idx }: { gr: ApiGr; idx: number }) {
   const totalValue = gr.line_items.reduce((s, l) => s + Number(l.line_total), 0)

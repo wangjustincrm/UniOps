@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, Loader2 } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
-import { Input, Button } from '@uniops/shell'
+import { Input, Button, LoadingState, FormField } from '@uniops/shell'
 interface Policy {
   id: string
   hst_rate: number
@@ -16,16 +16,6 @@ interface Policy {
   meal_dinner_limit: number
   meal_incidental_limit: number
   custom_forms: unknown[]
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-fg-secondary">{label}</label>
-      {children}
-      {hint && <p className="mt-1 text-2xs text-fg-muted">{hint}</p>}
-    </div>
-  )
 }
 
 function NumberInput({
@@ -96,9 +86,7 @@ export default function ExpenseConfigPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <Loader2 className="h-6 w-6 animate-spin text-fg-muted" />
-      </div>
+      <LoadingState />
     )
   }
 
@@ -116,9 +104,9 @@ export default function ExpenseConfigPage() {
         <h2 className="text-xs font-semibold text-fg-muted border-b border-line-subtle pb-2">
           Tax
         </h2>
-        <Field label="HST / GST Rate" hint="Enter as decimal — e.g. 0.13 for 13%">
+        <FormField label="HST / GST Rate" hint="Enter as decimal — e.g. 0.13 for 13%">
           <NumberInput value={hst} onChange={setHst} step="0.001" />
-        </Field>
+        </FormField>
       </section>
 
       {/* Mileage */}
@@ -126,12 +114,12 @@ export default function ExpenseConfigPage() {
         <h2 className="text-xs font-semibold text-fg-muted border-b border-line-subtle pb-2">
           Mileage (MIL)
         </h2>
-        <Field label="Rate per km (CAD)" hint="CRA prescribed rate; applied to all mileage claims">
+        <FormField label="Rate per km (CAD)" hint="CRA prescribed rate; applied to all mileage claims">
           <NumberInput value={milRate} onChange={setMilRate} step="0.001" />
-        </Field>
-        <Field label="Max km per claim" hint="Claims exceeding this show a warning; they are not blocked">
+        </FormField>
+        <FormField label="Max km per claim" hint="Claims exceeding this show a warning; they are not blocked">
           <NumberInput value={maxKm} onChange={setMaxKm} step="1" min="1" />
-        </Field>
+        </FormField>
       </section>
 
       {/* Travel meal limits */}
@@ -143,18 +131,18 @@ export default function ExpenseConfigPage() {
           Meal rows exceeding these limits trigger Finance Manager approval. Each limit applies per line (one meal), not to a day's total; a date-range line is checked on its daily rate.
         </p>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Breakfast">
+          <FormField label="Breakfast">
             <NumberInput value={breakfast} onChange={setBreakfast} />
-          </Field>
-          <Field label="Lunch">
+          </FormField>
+          <FormField label="Lunch">
             <NumberInput value={lunch} onChange={setLunch} />
-          </Field>
-          <Field label="Dinner">
+          </FormField>
+          <FormField label="Dinner">
             <NumberInput value={dinner} onChange={setDinner} />
-          </Field>
-          <Field label="Incidental">
+          </FormField>
+          <FormField label="Incidental">
             <NumberInput value={incidental} onChange={setIncidental} />
-          </Field>
+          </FormField>
         </div>
       </section>
 

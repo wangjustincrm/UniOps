@@ -22,8 +22,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CalendarX2, CheckCircle2, Download, Loader2, Scale } from 'lucide-react'
-import { Badge, Button, Checkbox, ClampText, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, sortParams, useSort, useSortableRows } from '@uniops/shell'
+import { AlertTriangle, CalendarX2, CheckCircle2, Download, Scale } from 'lucide-react'
+import { Badge, Button, Checkbox, ClampText, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, sortParams, useSort, useSortableRows, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
@@ -318,7 +318,7 @@ export default function ApReconciliationPage() {
         </div>
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
             <Table density="compact" fit className="min-w-[640px]">
@@ -398,7 +398,7 @@ export default function ApReconciliationPage() {
             <TBody>
               {loadingItems && !items ? (
                 <Tr><Td align="center" colSpan={11}>
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" />
+                  <LoadingState className="py-0" />
                 </Td></Tr>
               ) : itemsError ? (
                 // A failed request must never read as "nothing here" — that is
@@ -462,17 +462,8 @@ export default function ApReconciliationPage() {
           </Table>
         </TableScroll>
 
-        <div className="mt-3 flex items-center gap-3 text-sm text-fg-muted">
-          <span>{(items?.total ?? 0).toLocaleString()} invoices</span>
-          <div className="ml-auto flex gap-2">
-            <Button variant="secondary" size="sm" disabled={offset === 0}
-                    onClick={() => setOffset(Math.max(0, offset - PAGE))}
-                   >Prev</Button>
-            <Button variant="secondary" size="sm" disabled={offset + PAGE >= (items?.total ?? 0)}
-                    onClick={() => setOffset(offset + PAGE)}
-                   >Next</Button>
-          </div>
-        </div>
+        <Pagination page={Math.floor(offset / PAGE) + 1} pageSize={PAGE} total={items?.total ?? 0} noun="invoices"
+                    onPageChange={(p) => setOffset((p - 1) * PAGE)} className="mt-3" />
 
         {/* The mirror image of the invoice-number check: there the money agreed
             and the number did not; here the number agrees and the money does

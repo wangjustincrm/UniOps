@@ -13,8 +13,8 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Check, Loader2, Search } from 'lucide-react'
-import { Button, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableScroll } from '@uniops/shell'
+import { AlertTriangle, Check, Search } from 'lucide-react'
+import { Button, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import {
   qboCreditImportApi,
   type ImportRunResponse,
@@ -230,7 +230,7 @@ export default function QboCreditImportPage() {
             <TBody>
               {isLoading && (
                 <Tr><Td align="center" colSpan={6} className="text-fg-muted">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {!isLoading && candidates.length === 0 && (
                 <Tr><Td align="center" colSpan={6} className="text-fg-muted">

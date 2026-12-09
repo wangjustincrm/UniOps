@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -85,14 +85,6 @@ function useAllUsers() {
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
 
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-muted">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
-
 function ErrorBlock({ message }: { message: string }) {
   return (
     <div className="flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
@@ -175,7 +167,7 @@ function ApprovalRoutingBody() {
     supervisor: (d) => (d.supervisor_enabled ? 'Enabled' : 'Disabled'),
   })
 
-  if (routingQ.isLoading || usersQ.isLoading) return <LoadingBlock />
+  if (routingQ.isLoading || usersQ.isLoading) return <LoadingState />
   if (routingQ.isError || usersQ.isError) {
     return <ErrorBlock message="Failed to load approval routing. Please refresh and try again." />
   }

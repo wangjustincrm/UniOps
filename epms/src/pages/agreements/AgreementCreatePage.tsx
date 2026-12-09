@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge } from '@uniops/shell'
+import { useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip, Check } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -23,7 +23,7 @@ import { userService, type ApiUserBrief } from '@/services/users'
 import { BudgetAccountCascade } from '@/components/budget/BudgetAccountCascade'
 import { RecurringFields, EMPTY_RECURRING_FIELDS, type RecurringFieldsValue } from '@/components/agreements/RecurringFields'
 import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { AGREEMENT_TYPE_TIPS } from '@/lib/agreements'
 import { useNoticeDialog } from '@uniops/shell'
@@ -243,7 +243,7 @@ export default function AgreementCreatePage() {
       try {
         newAgreement = await createAgreement.mutateAsync(body)
       } catch (err) {
-        setSaveError(errorMessage(err, 'Failed to create agreement'))
+        setSaveError(errorText(err, 'Failed to create agreement', (e) => e instanceof Error))
         return
       }
       if (attachments.length > 0) {
@@ -272,7 +272,7 @@ export default function AgreementCreatePage() {
         } catch (err) {
           rememberSubmitFailure(
             newAgreement.id,
-            `Saved as a draft but not submitted: ${errorMessage(err, 'the submission was refused')}`,
+            `Saved as a draft but not submitted: ${errorText(err, 'the submission was refused', (e) => e instanceof Error)}`,
           )
         }
       }

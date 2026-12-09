@@ -7,7 +7,7 @@
 import { Fragment, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2, Scale } from 'lucide-react'
+import { ChevronDown, ChevronRight, Scale } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
@@ -15,7 +15,7 @@ import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 
 interface AbRow {
   account_code: string; account_name: string; account_type: string | null
@@ -111,7 +111,7 @@ export default function AccountBalancePage() {
         </div>
 
         {isFetching && !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : data && (
           // ISS-0322: scrolls sideways only on a narrow window; Vouchers stays pinned
           <TableScroll scroll="x" bare className="rounded-lg border border-line">
@@ -225,7 +225,7 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
         </Button>
       </>}>
       {isLoading ? (
-        <div className="py-6 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-6" />
       ) : (
         <div className="space-y-2">
           {options.map((o) => (
@@ -259,7 +259,7 @@ function DimExpansion({ accountCode, accountName, period, dims, includeUnposted,
   if (isLoading) {
     return (
       <Tr className="bg-surface-subtle/60">
-        <Td align="center" colSpan={8}><Loader2 className="mx-auto h-4 w-4 animate-spin text-fg-muted" /></Td>
+        <Td align="center" colSpan={8}><LoadingState className="py-0" /></Td>
       </Tr>
     )
   }

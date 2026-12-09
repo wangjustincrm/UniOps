@@ -180,6 +180,47 @@ describe('rules-guard', () => {
     expect(n('<div>{busy && <Loader2 />}<Button onClick={go}>Go</Button></div>')).toBe(0)
   })
 
+  it('UI-LDG-001: a module draws no spinner of its own (ISS-0350)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.loaderHits(src) as Hit[]).length
+    expect(n("import { Check, Loader2 } from 'lucide-react'")).toBe(1)
+    expect(n("import {\n  Loader2 as Spin,\n  X,\n} from 'lucide-react'")).toBe(1)
+    expect(n("import { RefreshCw } from 'lucide-react'\nimport { Spinner, LoadingState } from '@uniops/shell'")).toBe(0)
+  })
+
+  it('UI-PAG-001: lists page through the Shell Pagination (ISS-0350)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.pagerHits(src) as Hit[]).length
+    expect(n('export function ListPager({ page }: Props) {\n  return null\n}')).toBe(1)
+    expect(n("<Pagination page={page} pageSize={50} total={total} onPageChange={setPage} />")).toBe(0)
+    expect(n("export { Pagination } from '@uniops/shell'")).toBe(0)
+  })
+
+  it('UI-ERR-001: errors become text through the Shell errorText (ISS-0350)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.errorHelperHits(src) as Hit[]).length
+    expect(n('function errMsg(err: unknown, fallback: string): string {\n  return err instanceof ApiError ? err.message : fallback\n}')).toBe(1)
+    expect(n('export const errorMessage = (e: unknown, fb = "x") => e instanceof Error && e.message ? e.message : fb')).toBe(1)
+    expect(n("setError(errorText(err, 'Could not save', isApiError))")).toBe(0)
+    // a catch block that shows the message is not a helper, nor is a check or a handler
+    expect(n('export function isOverReceiptError(err: unknown): boolean {\n  return err instanceof Error && err.message.startsWith(P)\n}')).toBe(0)
+    expect(n("const onActionError = (e: unknown) =>\n  setActionError(e instanceof Error ? e.message : 'Failed')")).toBe(0)
+    expect(n("} catch (e) {\n  setMsg(e instanceof Error ? e.message : 'Failed')\n}")).toBe(0)
+  })
+
+  it('UI-BTN-004: the Shell size sets the height of buttons and one-line fields (ISS-0350)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.heightHits(src) as Hit[]).length
+    expect(n('<Button size="sm" className="min-h-[44px]" onClick={go}>Go</Button>')).toBe(1)
+    expect(n('<Select className="h-[44px]" value={v} onChange={c}>{opts}</Select>')).toBe(1)
+    // the Tailwind step for 44px is the same height
+    expect(n('<Button size="sm" className="h-11 min-w-11 rounded-none" onClick={go}>KG</Button>')).toBe(1)
+    expect(n('<Button size="sm" className="h-110x" onClick={go}>Go</Button>')).toBe(0)
+    expect(n('<Button size="sm" className="w-20" onClick={go}>Go</Button>')).toBe(0)
+    // a text area may be sized
+    expect(n('<Textarea className="min-h-[200px]" value={v} />')).toBe(0)
+  })
+
   it('UI-DLG-004: the closing row of buttons is the window footer (ISS-0350)', async () => {
     const guard = await load()
     const n = (src: string) => (guard.footerHits(src) as Hit[]).length

@@ -9,11 +9,11 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, X, Loader2 } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { directoryService } from '@/services/api'
 import type { DirectoryUserOut } from '@/lib/types'
 
-import { Button, Input, MenuItem, usePickerKeys } from '@uniops/shell'
+import { Button, Input, MenuItem, Spinner, usePickerKeys } from '@uniops/shell'
 interface Props {
   value: DirectoryUserOut[]
   onChange: (users: DirectoryUserOut[])  => void
@@ -154,7 +154,7 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
     >
       {loading && (
         <div className="flex items-center gap-2 px-3 py-2 text-xs text-fg-muted">
-          <Loader2 className="h-3 w-3 animate-spin" />
+          <Spinner className="h-3 w-3" />
           Searching…
         </div>
       )}

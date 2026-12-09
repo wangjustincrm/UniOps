@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SortTh, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, formatMoney, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { SortTh, useSort, Checkbox, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, formatMoney, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import type { EntitySchema } from '@/services/adminApi'
 import { adminApi } from '@/services/adminApi'
 import { useAdminList } from '@/hooks/useAdmin'
@@ -71,7 +71,6 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
   const sortable = new Set(schema.sortable_columns ?? [])
   // VMS compliance records are edit-only (backend refuses delete with 409).
   const canDelete = schema.allow_delete !== false
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / 20)) : 1
   const pageIds = (data?.items ?? []).map((r) => String(r.id))
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id))
 
@@ -209,11 +208,7 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
         </Table>
       </TableScroll>
 
-      <div className="flex items-center gap-3 text-sm">
-        <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
-        <span>Page {page} / {totalPages} · {total} total</span>
-        <Button variant="secondary" size="xs" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-      </div>
+      <Pagination page={page} pageSize={20} total={total} onPageChange={setPage} className="" />
 
       {bulkOpen && (
         <BulkDeleteConfirm

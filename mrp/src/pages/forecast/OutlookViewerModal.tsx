@@ -10,19 +10,15 @@
 // snapshot is always stored in kg, same as the live series.
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2, Sparkles } from 'lucide-react'
-import { ApiError } from '@/lib/api'
+import { Sparkles } from 'lucide-react'
+import { isApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
 import { cellKey } from '@/components/matrixGrid/pasteLogic'
 import type { CellValueMap } from '@/components/matrixGrid/history'
 import { forecastApi, type ForecastVersion, type GridResponse } from './forecastApi'
 
-import { Modal } from '@uniops/shell'
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
+import { Modal, LoadingState, errorText } from '@uniops/shell'
 /** Same sparse-map construction as SalesForecastPage's buildBaseline — kept
  *  as an independent copy rather than importing it from that page (a page
  *  component isn't a module other components should depend on); both build
@@ -86,12 +82,10 @@ export function OutlookViewerModal({
     >
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
           {gridQuery.isLoading ? (
-            <p role="status" className="flex items-center justify-center gap-1.5 py-12 text-sm text-fg-muted">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading snapshot…
-            </p>
+            <LoadingState label="Loading snapshot…" className="py-12" />
           ) : gridQuery.isError ? (
             <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-              {errMsg(gridQuery.error, 'Could not load this outlook.')}
+              {errorText(gridQuery.error, 'Could not load this outlook.', isApiError)}
             </p>
           ) : matrixRows.length === 0 ? (
             <p className="py-12 text-center text-sm text-fg-muted">This snapshot has no product rows.</p>

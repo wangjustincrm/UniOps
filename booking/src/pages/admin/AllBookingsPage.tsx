@@ -10,13 +10,12 @@
 import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
-  Loader2,
   AlertCircle,
   Download,
   X as XIcon,
   Repeat,
 } from 'lucide-react'
-import { SortTh, useSort, sortParams, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import { cn, formatDate, formatTime } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -183,7 +182,6 @@ export default function AllBookingsPage() {
   const items = data?.items ?? []
 
   const total = data?.total ?? 0
-  const totalPages = Math.ceil(total / PAGE_SIZE)
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1
 
   function handleCancelConfirm(series: boolean) {
@@ -316,10 +314,7 @@ export default function AllBookingsPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading bookings…
-          </div>
+          <LoadingState label="Loading bookings…" />
         )}
         {!isLoading && error && (
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
@@ -402,28 +397,8 @@ export default function AllBookingsPage() {
 
             {/* Pagination */}
             {total > PAGE_SIZE && (
-              <div className="flex items-center justify-between text-sm text-fg-secondary">
-                <span>{total} total</span>
-                <div className="flex items-center gap-2">
-                  <Button variant="secondary" size="xs"
-                    type="button"
-                    disabled={offset === 0}
-                    onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-                   
-                  >
-                    Previous
-                  </Button>
-                  <span>Page {currentPage} of {totalPages}</span>
-                  <Button variant="secondary" size="xs"
-                    type="button"
-                    disabled={offset + PAGE_SIZE >= total}
-                    onClick={() => setOffset((o) => o + PAGE_SIZE)}
-                   
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
+              <Pagination page={currentPage} pageSize={PAGE_SIZE} total={total}
+                onPageChange={(p) => setOffset((p - 1) * PAGE_SIZE)} className="" />
             )}
           </>
         )}

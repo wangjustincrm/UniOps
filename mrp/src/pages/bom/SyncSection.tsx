@@ -8,15 +8,11 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
-import { Button, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Button, Card, errorText } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import { cn, formatDateTime } from '@/lib/utils'
 import { bomApi, NC_NOT_CONFIGURED_DETAIL, type BomSyncStats } from './bomApi'
 import type { useToasts } from '@/hooks/useToasts'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function hoursAgo(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / 3_600_000
@@ -62,7 +58,7 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
         toasts.error('NC connection is not configured — cannot sync.')
         await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
       } else {
-        toasts.error(errMsg(err, 'Sync failed — please retry.'))
+        toasts.error(errorText(err, 'Sync failed — please retry.', isApiError))
       }
     } finally {
       setSyncing(false)

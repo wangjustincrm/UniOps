@@ -11,13 +11,13 @@
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, DatabaseZap, Loader2 } from 'lucide-react'
+import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { NcPurchaseSyncSection } from '../NcPurchaseSyncSection'
 import { ScheduleCard, type ScheduleEndpoint } from './ScheduleCard'
 
-import { Button, Input, Radio, Tabs } from '@uniops/shell'
+import { Button, Input, Radio, Spinner, Tabs } from '@uniops/shell'
 const FULL_CONFIRM = 'FULL RELOAD'
 
 type Tab = 'purchase' | 'jv' | 'mdm'
@@ -131,7 +131,7 @@ function JvManualSync() {
       {status.last_run && !running && <JvRunSummary run={status.last_run} label="Last sync" />}
       {running ? (
         <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-3 text-sm text-fg-secondary">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           Sync in progress ({running.mode})…
         </div>
       ) : (

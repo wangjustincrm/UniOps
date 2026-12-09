@@ -25,14 +25,13 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, EyeOff, Loader2, Search, Undo2 } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, EyeOff, Search, Undo2 } from 'lucide-react'
+import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { invalidateApJudgement } from '@/lib/apJudgement'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 import { BillEvidence, type JvMatch, type OtherCurrencyBill } from '@/components/ap/BillEvidence'
 
@@ -359,7 +358,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
       )}
       </>}>
       {isFetching && !data ? (
-        <div className="py-16 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState />
       ) : (
         <>
         {/* A voucher that cleared the payable without naming an invoice —
@@ -981,7 +980,7 @@ function BillsByDate({ currency }: { currency: string }) {
           <TBody>
             {isFetching && !data ? (
               <Tr><Td align="center" colSpan={8}>
-                <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                <LoadingState className="py-0" /></Td></Tr>
             ) : error ? (
               <Tr><Td align="center" colSpan={8} className="text-danger-fg">
                 Could not load these bills: {String((error as Error).message ?? error)}
@@ -1045,9 +1044,9 @@ function BillsByDate({ currency }: { currency: string }) {
           </TBody>
         </Table>
         {/* `total` counts ignored bills too; the rows leave them out unless shown. */}
-        <ListPager page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
-                   onPage={setPage}
-                   className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
+        <Pagination page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
+                    onPageChange={setPage}
+                    className="border-t border-line-subtle px-3 py-2" />
       </TableScroll>
 
       {confirming && (
@@ -1188,7 +1187,7 @@ export default function ApLedgerHealthPage() {
         </div>
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {ccyRows.map((c) => {
@@ -1307,7 +1306,7 @@ export default function ApLedgerHealthPage() {
               <TBody>
                 {loadingAbandoned && !abandoned ? (
                   <Tr><Td align="center" colSpan={7}>
-                    <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                    <LoadingState className="py-0" /></Td></Tr>
                 ) : abandonedRows.length === 0 ? (
                   <Tr><Td align="center" colSpan={7} className="text-fg-muted">
                     {searching
@@ -1338,9 +1337,9 @@ export default function ApLedgerHealthPage() {
                 ))}
               </TBody>
             </Table>
-            <ListPager page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
-                       noun="documents" onPage={setAbPage}
-                       className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
+            <Pagination page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
+                        noun="documents" onPageChange={setAbPage}
+                        className="border-t border-line-subtle px-3 py-2" />
           </TableScroll>
         ) : (
         <TableScroll scroll="x" bare className="rounded-lg border border-line">
@@ -1359,7 +1358,7 @@ export default function ApLedgerHealthPage() {
             <TBody>
               {loadingItems && !items ? (
                 <Tr><Td align="center" colSpan={7}>
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               ) : supplierRows.length === 0 ? (
                 <Tr><Td align="center" colSpan={7} className="text-fg-muted">
                   {searching
@@ -1423,9 +1422,9 @@ export default function ApLedgerHealthPage() {
               })}
             </TBody>
           </Table>
-          <ListPager page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
-                     noun="suppliers" onPage={setSupPage}
-                     className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
+          <Pagination page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
+                      noun="suppliers" onPageChange={setSupPage}
+                      className="border-t border-line-subtle px-3 py-2" />
         </TableScroll>
         )}
       </div>

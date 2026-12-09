@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   User, Mail, Shield, KeyRound, ShieldCheck, ShieldOff,
-  Eye, EyeOff, Save, ArrowLeft, Loader2, CheckCircle2, AlertTriangle,
+  Eye, EyeOff, Save, ArrowLeft, CheckCircle2, AlertTriangle,
   Building2, AtSign, Bell, PenLine, Upload, Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import { SignaturePad, type SignaturePadHandle } from '@/components/shared/Signa
 
 // Role names from the one shared table (PORTAL.md §4.2), as in the header —
 // the local list here lacked CFO, Auditor, HR and others (ISS-0307).
-import { ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel } from '@uniops/shell'
+import { ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel, LoadingState } from '@uniops/shell'
 
 // ─── Section card wrapper ───────────────────────────────────────────────────
 
@@ -506,9 +506,7 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-6 w-6 animate-spin text-fg-muted" />
-      </div>
+      <LoadingState className="py-24" />
     )
   }
 

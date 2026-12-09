@@ -11,12 +11,12 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Loader2, Maximize2, Minimize2, X } from 'lucide-react'
+import { ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount } from '@/lib/utils'
 import type { Scope } from './BudgetActualRollup'
 
-import { TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText } from '@uniops/shell'
+import { TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, LoadingState, Spinner } from '@uniops/shell'
 interface Metrics {
   plan_period: string; actual_period: string
   variance_period: string; variance_period_pct: string | null
@@ -106,7 +106,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
           {windowLabel} {fiscalYear} · by budget account
         </span>
         <span className="ml-auto flex items-center gap-1 text-xs text-fg-muted">
-          {isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {isFetching && <Spinner className="h-3.5 w-3.5" />}
           <Button variant="subtle" size="xs" onClick={() => setTall((v) => !v)} aria-label={tall ? 'Shrink' : 'Expand'}
                   className="ml-1">
             {tall ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -158,7 +158,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
           <TBody>
             {!data && (
               <Tr><Td align="center" colSpan={8}>
-                <Loader2 className="mx-auto h-4 w-4 animate-spin text-fg-muted" /></Td></Tr>
+                <LoadingState className="py-0" /></Td></Tr>
             )}
             {data && rows.length === 0 && (
               <Tr><Td align="center" colSpan={8} className="text-xs text-fg-muted">

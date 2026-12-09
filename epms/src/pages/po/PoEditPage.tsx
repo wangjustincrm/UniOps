@@ -3,7 +3,7 @@ import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useParams, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge } from '@uniops/shell'
+import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -24,7 +24,7 @@ import { useTaxCodes } from '@/hooks/useTaxCodes'
 import type { ApiVendor } from '@/services/vendors'
 import { PaymentTermsField } from '@/components/po/PaymentTermsField'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
-import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
+import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
 
 const TYPE_LABELS: Record<number, string> = {
   1: 'Type 1 — Raw Mat./Packaging',
@@ -210,7 +210,7 @@ export default function PoEditPage() {
       }
       replaceTab(`/po/${id}`)
     } catch (err) {
-      setSubmitError(errorMessage(err, 'The purchase order could not be saved'))
+      setSubmitError(errorText(err, 'The purchase order could not be saved', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }

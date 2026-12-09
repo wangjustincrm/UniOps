@@ -20,13 +20,12 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
-import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
+import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { RemittancePanel } from '@/components/remittance/RemittancePanel'
 import { RemittanceDialog } from '@/components/remittance/RemittanceDialog'
 import { fetchPreview, scopeKey } from '@/services/remittance'
@@ -544,8 +543,8 @@ export default function PaymentBatchPage() {
             </TBody>
           </Table>
         </TableScroll>
-        <ListPager page={batchPage} pageSize={BATCH_PAGE_SIZE} total={batchResp?.total ?? 0}
-                   noun="batches" onPage={setBatchPage} />
+        <Pagination page={batchPage} pageSize={BATCH_PAGE_SIZE} total={batchResp?.total ?? 0}
+                    noun="batches" onPageChange={setBatchPage} className="mt-3" />
         </>)}
       </div>
 
@@ -815,7 +814,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
         </>
       ) : undefined}>
       {isLoading ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-10" />
       ) : (
         <>
           {batch && (

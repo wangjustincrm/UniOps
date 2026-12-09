@@ -22,13 +22,12 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Loader2, Undo2 } from 'lucide-react'
-import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Undo2 } from 'lucide-react'
+import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 
 const PAGE_SIZE = 50
 /** GET /ap-duplicate-invoices sort keys (finance-api ap_duplicate_invoices.FINDING_SORT). */
@@ -355,7 +354,7 @@ export default function ApDuplicateInvoicesPage() {
           <Input value={search} onChange={(e) => setSearch(e.target.value)}
                  placeholder="Invoice no, supplier, or NC bill no"
                  className="w-72" />
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
           <span className="ml-auto text-xs text-fg-muted">{data ? `${data.total} groups` : ''}</span>
           <Button variant="secondary" size="xs" onClick={exportCsv} disabled={!rows.length}>
             <Download className="h-3.5 w-3.5" /> CSV
@@ -367,7 +366,7 @@ export default function ApDuplicateInvoicesPage() {
             {(error as Error).message}
           </div>
         ) : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : rows.length === 0 ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">
             {reviewed === 'no' ? 'Nothing left to review here.' : 'No groups.'}
@@ -470,7 +469,7 @@ export default function ApDuplicateInvoicesPage() {
               </TBody>
             </Table>
           </TableScroll>
-          <ListPager page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPage={setPage} />
+          <Pagination page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPageChange={setPage} className="mt-3" />
           </>
         )}
       </div>

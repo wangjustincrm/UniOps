@@ -13,9 +13,9 @@
 // the data stays in the spreadsheet forever.
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ClipboardPaste, Loader2, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, ClipboardPaste, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
+import { Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import { ToastStack } from '@/components/Toast'
 import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -30,10 +30,6 @@ function trimZeros(value: string | null): string {
   if (value === null) return '—'
   const n = Number(value)
   return Number.isFinite(n) ? String(n) : value
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
 }
 
 const PASTE_COLUMNS = 'Material · Supplier · Lead time (days) · MOQ · Order multiple · Primary (yes/no)'
@@ -142,7 +138,7 @@ export default function SupplyParametersPage() {
         setPasteText('')
       }
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not import the pasted rows.')),
+    onError: (err) => toasts.error(errorText(err, 'Could not import the pasted rows.', isApiError)),
   })
 
   const deleteMutation = useMutation({
@@ -168,11 +164,11 @@ export default function SupplyParametersPage() {
         </div>
         {canWrite && (
           <div className="flex items-center gap-2">
-            <Button type="button" size="sm" className="min-h-[44px]"
+            <Button type="button" size="sm"
               onClick={() => setDrawer({ row: null })}>
               <Plus className="h-3.5 w-3.5" /> Add row
             </Button>
-            <Button type="button" size="sm" variant="secondary" className="min-h-[44px]"
+            <Button type="button" size="sm" variant="secondary"
               onClick={() => { setResult(null); setPasteOpen(true) }}>
               <ClipboardPaste className="h-3.5 w-3.5" /> Paste from Excel
             </Button>
@@ -219,7 +215,7 @@ export default function SupplyParametersPage() {
       <div className="flex items-center gap-2">
         {/* One frame: the input is bare and the frame takes the focus ring, so
             focus outlines the whole field, icon and clear button included (ISS-0304). */}
-        <div className="flex h-11 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 transition-colors focus-within:border-accent focus-within:shadow-focus sm:max-w-md">
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 transition-colors focus-within:border-accent focus-within:shadow-focus sm:max-w-md">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
           <Input bare
             value={query}
@@ -390,7 +386,7 @@ export default function SupplyParametersPage() {
               />
               {bulkMutation.isPending && (
                 <p className="flex items-center gap-1.5 text-xs text-fg-muted">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing…
+                  <Spinner className="h-3.5 w-3.5" /> Importing…
                 </p>
               )}
               {result && result.errors.length > 0 && (
@@ -424,7 +420,7 @@ export default function SupplyParametersPage() {
           onClose={() => setDeleteTarget(null)}
           onConfirm={() => deleteMutation.mutateAsync(deleteTarget)}
           failureFallback="Could not remove this row."
-          formatError={errMsg}
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
           message={<>
             {deleteTarget.material_code} / {deleteTarget.partner_code} will no longer be considered
             when purchase suggestions pick a supplier.

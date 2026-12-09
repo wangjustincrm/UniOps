@@ -11,30 +11,12 @@
  * Save buttons per card → PUT /admin/config with partial payload.
  */
 import { useState, useEffect } from 'react'
-import { Loader2, AlertCircle, CheckCircle2, X as XIcon, Eye, EyeOff } from 'lucide-react'
+import { AlertCircle, CheckCircle2, X as XIcon, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { Checkbox, Input, Select, Button, Card } from '@uniops/shell'
+import { Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string
-  hint?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-fg-secondary mb-1">{label}</label>
-      {children}
-      {hint && <p className="mt-0.5 text-xs text-fg-muted">{hint}</p>}
-    </div>
-  )
-}
 
 // ── Rules card ────────────────────────────────────────────────────────────────
 
@@ -101,52 +83,52 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
         )}
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Slot Minutes" hint="Meeting start/end granularity">
+          <FormField label="Slot Minutes" hint="Meeting start/end granularity">
             <Input
               type="number" min={5} max={60}
               value={form.slot_minutes ?? ''}
               onChange={(e) => setNum('slot_minutes', e.target.value)}
               placeholder="30"
             />
-          </Field>
-          <Field label="Min Duration (minutes)">
+          </FormField>
+          <FormField label="Min Duration (minutes)">
             <Input
               type="number" min={1}
               value={form.min_duration_minutes ?? ''}
               onChange={(e) => setNum('min_duration_minutes', e.target.value)}
               placeholder="30"
             />
-          </Field>
-          <Field label="Max Duration (minutes)">
+          </FormField>
+          <FormField label="Max Duration (minutes)">
             <Input
               type="number" min={1}
               value={form.max_duration_minutes ?? ''}
               onChange={(e) => setNum('max_duration_minutes', e.target.value)}
               placeholder="480"
             />
-          </Field>
-          <Field label="Advance Booking Days" hint="How far ahead users can book">
+          </FormField>
+          <FormField label="Advance Booking Days" hint="How far ahead users can book">
             <Input
               type="number" min={0}
               value={form.advance_days ?? ''}
               onChange={(e) => setNum('advance_days', e.target.value)}
               placeholder="30"
             />
-          </Field>
-          <Field label="Default Open Start">
+          </FormField>
+          <FormField label="Default Open Start">
             <Input
               type="time"
               value={form.default_open_start ?? ''}
               onChange={(e) => setStr('default_open_start', e.target.value)}
             />
-          </Field>
-          <Field label="Default Open End">
+          </FormField>
+          <FormField label="Default Open End">
             <Input
               type="time"
               value={form.default_open_end ?? ''}
               onChange={(e) => setStr('default_open_end', e.target.value)}
             />
-          </Field>
+          </FormField>
         </div>
 
         <div className="flex items-center gap-3">
@@ -163,7 +145,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
         </div>
 
         {form.notify_room_admin && (
-          <Field
+          <FormField
             label="Room Admin Emails"
             hint="Comma-separated list of email addresses"
           >
@@ -173,7 +155,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
               onChange={(e) => setEmailsRaw(e.target.value)}
               placeholder="admin@example.com, facilities@example.com"
             />
-          </Field>
+          </FormField>
         )}
       </div>
       <div className="px-6 py-4 border-t border-line-subtle flex justify-end">
@@ -249,24 +231,24 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
 
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2 sm:col-span-1">
-            <Field label="SMTP Host">
+            <FormField label="SMTP Host">
               <Input
                 type="text"
                 value={form.host ?? ''}
                 onChange={(e) => setStr('host', e.target.value)}
                 placeholder="smtp.example.com"
               />
-            </Field>
+            </FormField>
           </div>
-          <Field label="Port">
+          <FormField label="Port">
             <Input
               type="number"
               value={form.port ?? ''}
               onChange={(e) => setForm((f) => ({ ...f, port: e.target.value ? Number(e.target.value) : null }))}
               placeholder="587"
             />
-          </Field>
-          <Field label="Username">
+          </FormField>
+          <FormField label="Username">
             <Input
               type="text"
               value={form.user ?? ''}
@@ -274,8 +256,8 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
               placeholder="user@example.com"
               autoComplete="off"
             />
-          </Field>
-          <Field label="Password">
+          </FormField>
+          <FormField label="Password">
             <div className="relative">
               <Input
                 type={showPw ? 'text' : 'password'}
@@ -293,15 +275,15 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
                 {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </Button>
             </div>
-          </Field>
-          <Field label="From Email">
+          </FormField>
+          <FormField label="From Email">
             <Input
               type="email"
               value={form.from_email ?? ''}
               onChange={(e) => setStr('from_email', e.target.value)}
               placeholder="booking@example.com"
             />
-          </Field>
+          </FormField>
         </div>
 
         <div className="flex items-center gap-3">
@@ -315,7 +297,7 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
           <label htmlFor="use_tls" className="text-sm text-fg-secondary">Use TLS</label>
         </div>
 
-        <Field
+        <FormField
           label="Organizer Mode"
           hint={
             mode === 'system'
@@ -331,7 +313,7 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
             <option value="system">System mailbox</option>
             <option value="initiator">Meeting organizer</option>
           </Select>
-        </Field>
+        </FormField>
       </div>
       <div className="px-6 py-4 border-t border-line-subtle flex justify-end">
         <Button size="sm"
@@ -365,10 +347,7 @@ export default function SettingsPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full text-sm text-fg-muted">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" />
-        Loading settings…
-      </div>
+      <LoadingState label="Loading settings…" className="h-full" />
     )
   }
 

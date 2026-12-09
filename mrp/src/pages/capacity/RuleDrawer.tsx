@@ -23,8 +23,8 @@
 // concern for the MPS engine, not a create-time hard constraint here).
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { Button, Input, FormField, Checkbox, Select, Drawer } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Button, Input, FormField, Checkbox, Select, Drawer, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import {
@@ -52,10 +52,6 @@ const OUTPUT_UOM = 'KG'
 
 function isOutputQtyConstraint(t: CapacityConstraintType): boolean {
   return t === 'max_output_qty' || t === 'min_output_qty'
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
 }
 
 /** Today at the plant (company time zone), 'YYYY-MM-DD'. */
@@ -262,7 +258,7 @@ export function RuleDrawer({
       onSaved()
       onClose()
     } catch (err) {
-      const msg = errMsg(err, `Could not ${isEdit ? 'update' : 'create'} this rule — please retry.`)
+      const msg = errorText(err, `Could not ${isEdit ? 'update' : 'create'} this rule — please retry.`, isApiError)
       setSubmitError(msg)
       notifyError(msg)
     } finally {

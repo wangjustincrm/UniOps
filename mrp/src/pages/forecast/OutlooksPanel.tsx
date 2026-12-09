@@ -15,9 +15,9 @@
 // SalesForecastPage also calls after generating an outlook.
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Search, Trash2, X } from 'lucide-react'
-import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Eye, Search, Trash2, X } from 'lucide-react'
+import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
 
@@ -38,10 +38,6 @@ export async function invalidateOutlookLists(queryClient: QueryClient): Promise<
 
 // The "Created" column is a full local date+time (formatDateTime), since two
 // outlooks frozen the same day (a redo, say) are otherwise indistinguishable.
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 export function OutlooksPanel({
   canWrite, onView, notifySuccess,
@@ -100,8 +96,6 @@ export function OutlooksPanel({
     },
   })
 
-  const from = (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
 
   return (
     <Card inset className="p-3">
@@ -137,7 +131,7 @@ export function OutlooksPanel({
         <p role="status" className="py-4 text-center text-xs text-fg-muted">Loading outlooks…</p>
       ) : listQuery.isError ? (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
-          {errMsg(listQuery.error, 'Could not load outlooks.')}
+          {errorText(listQuery.error, 'Could not load outlooks.', isApiError)}
         </p>
       ) : items.length === 0 ? (
         <p className="py-4 text-center text-xs text-fg-muted">
@@ -195,32 +189,8 @@ export function OutlooksPanel({
           {/* The pager stays visible on a single page too, because it also
               says WHICH rows these are: "1–10 of 17" is the only thing that
               distinguishes a short list from a first page. */}
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
-            <span className="text-2xs text-fg-muted">
-              {from}–{to} of {total}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button variant="subtle" size="icon-sm"
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1 || listQuery.isFetching}
-                aria-label="Previous page"
-               
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-              <Button variant="subtle" size="icon-sm"
-                type="button"
-                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                disabled={page >= pageCount || listQuery.isFetching}
-                aria-label="Next page"
-               
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={listQuery.isFetching} onPageChange={setPage}
+            className="mt-2 border-t border-line-subtle pt-2" />
         </>
       )}
 
@@ -234,7 +204,7 @@ export function OutlooksPanel({
           // 409 = a production plan was generated from it, and the message names
           // the plan: shown in the dialog as it is, so the planner can act on it.
           failureFallback="Could not delete this outlook."
-          formatError={errMsg}
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
           message={<div className="space-y-2">
             <p>
               <strong>{deleteTarget.version_no}</strong> (anchor{' '}

@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, X } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { errorText } from '../lib/errors'
 import { Button } from './button'
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
@@ -201,16 +202,6 @@ export interface ConfirmDialogProps {
   formatError?: (e: unknown, fallback: string) => string
   /** Asked from inside another dialog: one layer higher (see Modal). */
   stacked?: boolean
-}
-
-function errorText(e: unknown, fallback: string): string {
-  if (e && typeof e === 'object') {
-    const anyE = e as { response?: { data?: { detail?: unknown } }; message?: unknown }
-    const detail = anyE.response?.data?.detail
-    if (typeof detail === 'string' && detail) return detail
-    if (typeof anyE.message === 'string' && anyE.message) return anyE.message
-  }
-  return typeof e === 'string' && e ? e : fallback
 }
 
 export function ConfirmDialog({

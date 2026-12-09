@@ -10,7 +10,7 @@
  * person's selections stable when the companion list changes upstream.
  */
 import { useMemo } from 'react'
-import { Checkbox, Input, Select, Textarea } from '@uniops/shell'
+import { Checkbox, FormField, Input, Select, Textarea } from '@uniops/shell'
 import type {
   ClothingSize, FootwearKind, PpeItem, PpeRequest, ShoeSize, Visitor,
 } from '@/services/api'
@@ -109,7 +109,7 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
             </p>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <Field label="Clothing size">
+              <FormField label="Clothing size">
                 <Select
                   value={item.clothing_size}
                   onChange={(e) => updateItem(v.id, {
@@ -124,10 +124,10 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                     <option key={s} value={s}>{s === 'other' ? 'Other' : s}</option>
                   ))}
                 </Select>
-              </Field>
+              </FormField>
 
               {item.clothing_size === 'other' && (
-                <Field label="Clothing size — describe">
+                <FormField label="Clothing size — describe">
                   <Input
                     type="text"
                     value={item.clothing_size_other ?? ''}
@@ -135,10 +135,10 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                     placeholder="e.g. EU 56 / 3XL coat"
                     className="block"
                   />
-                </Field>
+                </FormField>
               )}
 
-              <Field label="Footwear">
+              <FormField label="Footwear">
                 <Select
                   value={item.footwear}
                   onChange={(e) => updateItem(v.id, {
@@ -151,10 +151,10 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                   <option value="shoe_covers">Shoe covers</option>
                   <option value="shoes">Safety shoes</option>
                 </Select>
-              </Field>
+              </FormField>
 
               {item.footwear === 'shoes' && (
-                <Field label="Shoe size (US)">
+                <FormField label="Shoe size (US)">
                   <Select
                     value={item.shoe_size ?? ''}
                     onChange={(e) => updateItem(v.id, {
@@ -169,11 +169,11 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                       <option key={s} value={s}>{s === 'other' ? 'Other' : s}</option>
                     ))}
                   </Select>
-                </Field>
+                </FormField>
               )}
 
               {item.footwear === 'shoes' && item.shoe_size === 'other' && (
-                <Field label="Shoe size — describe">
+                <FormField label="Shoe size — describe">
                   <Input
                     type="text"
                     value={item.shoe_size_other ?? ''}
@@ -181,7 +181,7 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                     placeholder="e.g. EU 47"
                     className="block"
                   />
-                </Field>
+                </FormField>
               )}
             </div>
           </div>
@@ -189,7 +189,7 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
       })}
 
       {enabled && value && visitors.length > 0 && (
-        <Field label="Notes (optional — applies to the whole group)">
+        <FormField label="Notes (optional — applies to the whole group)">
           <Textarea
             value={value.notes ?? ''}
             onChange={(e) => onChange({ ...value, notes: e.target.value })}
@@ -197,19 +197,9 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
             placeholder="Anything else the Janitor should know…"
             className="block"
           />
-        </Field>
+        </FormField>
       )}
     </div>
   )
 }
 
-function Field({
-  label, children, className,
-}: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <label className={'block text-xs ' + (className ?? '')}>
-      <span className="mb-0.5 block text-fg-secondary">{label}</span>
-      {children}
-    </label>
-  )
-}

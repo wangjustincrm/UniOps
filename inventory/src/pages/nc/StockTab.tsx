@@ -4,14 +4,14 @@
 // those columns show "—" rather than a number that would be invented.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Badge, Button, Chip, Segmented, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Card } from '@uniops/shell'
+import { Badge, Button, Chip, Segmented, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Card, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isNegative } from '@/lib/number'
 import {
   WAREHOUSE_CLASSES, ncApi,
   type StockBatchRow, type StockBatchSort, type StockMaterialRow, type StockMaterialSort, type StockSummaryRow,
 } from './ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, MaterialCell, Pager, Uom } from './NcUi'
+import { EmptyRow, ErrorBox, MaterialCell, Uom } from './NcUi'
 import { usePageFor } from './usePageFor'
 import { ScrollTable } from '@/components/ScrollTable'
 
@@ -100,7 +100,7 @@ function BatchTable({ items, stateAvailable, sort, onSort, loading, emptyText }:
         </Tr>
       </THead>
       <TBody>
-        {loading && <LoadingRows cols={cols} />}
+        {loading && Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
         {!loading && items.length === 0 && <EmptyRow cols={cols}>{emptyText}</EmptyRow>}
         {!loading && items.map((r, i) => (
           <Tr key={`${r.warehouse_code}|${r.material_code}|${r.batch ?? ''}|${r.state ?? ''}|${i}`}
@@ -155,7 +155,7 @@ function MaterialTable({ items, stateAvailable, sort, onSort, loading, emptyText
         </Tr>
       </THead>
       <TBody>
-        {loading && <LoadingRows cols={cols} />}
+        {loading && Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
         {!loading && items.length === 0 && <EmptyRow cols={cols}>{emptyText}</EmptyRow>}
         {!loading && items.map((r, i) => (
           <Tr key={`${r.material_code}|${i}`}>
@@ -255,7 +255,7 @@ export function StockTab({ date, classCode, search }: { date: string; classCode:
         )}
       </ScrollTable>}
 
-      <Pager page={page} pageSize={PAGE_SIZE} total={shown?.total ?? 0} busy={q.isFetching} onPage={setPage} />
+      <Pagination page={page} pageSize={PAGE_SIZE} total={shown?.total ?? 0} busy={q.isFetching} onPageChange={setPage} className="" />
     </div>
   )
 }

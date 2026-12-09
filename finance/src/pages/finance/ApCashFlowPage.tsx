@@ -33,13 +33,12 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, HelpCircle, Loader2, Search } from 'lucide-react'
-import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, HelpCircle, Search } from 'lucide-react'
+import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 
 const BILL_PAGE_SIZE = 100
@@ -274,7 +273,7 @@ export default function ApCashFlowPage() {
         )}
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {(summary?.currencies ?? []).map((c) => (
@@ -461,7 +460,7 @@ export default function ApCashFlowPage() {
                 <TBody>
                   {loadingItems && !items ? (
                     <Tr><Td align="center" colSpan={9}>
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   ) : itemsError ? (
                     // A failed request must never read as "nothing here".
                     <Tr><Td align="center" colSpan={9} className="text-danger-fg">
@@ -521,8 +520,8 @@ export default function ApCashFlowPage() {
                 </TBody>
               </Table>
             </TableScroll>
-            <ListPager page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
-                       noun="bills" onPage={setBillPage} />
+            <Pagination page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
+                        noun="bills" onPageChange={setBillPage} className="mt-3" />
           </div>
         )}
 

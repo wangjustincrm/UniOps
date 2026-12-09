@@ -20,9 +20,9 @@
 // autosave instead of refetching/remounting the grid).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, Lightbulb, Link2, Loader2, Lock, Sparkles, Trash2, X } from 'lucide-react'
-import { Badge, Button, ConfirmDialog } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertCircle, Check, Lightbulb, Link2, Lock, Sparkles, Trash2, X } from 'lucide-react'
+import { Badge, Button, ConfirmDialog, Spinner, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
 import { cellKey, parseCellKey } from '@/components/matrixGrid/pasteLogic'
 import type { CellValueMap } from '@/components/matrixGrid/history'
@@ -49,10 +49,6 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 // Responsive grid height floor/margin — see the gridHeight effect below.
 const GRID_MIN_HEIGHT = 400
 const GRID_BOTTOM_MARGIN = 16
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)
@@ -107,7 +103,7 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
 function SaveIndicator({ state }: { state: SaveState }) {
   if (state === 'saving') {
-    return <span className="flex items-center gap-1 text-xs text-fg-muted"><Loader2 className="h-3 w-3 animate-spin" /> Saving…</span>
+    return <span className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3 w-3" /> Saving…</span>
   }
   if (state === 'saved') {
     return <span className="flex items-center gap-1 text-xs text-success-fg"><Check className="h-3 w-3" /> Saved</span>
@@ -571,7 +567,7 @@ export default function SalesForecastPage() {
       return true
     } catch (err) {
       setSaveState('error')
-      toasts.error(errMsg(err, 'Autosave failed — please retry.'))
+      toasts.error(errorText(err, 'Autosave failed — please retry.', isApiError))
       return false
     }
   }
@@ -849,10 +845,10 @@ export default function SalesForecastPage() {
     } catch (err) {
       // Verbatim: the 409 body here is exactly what decision D11 wants a
       // human to read (e.g. "<code> already has forecast rows — merge them
-      // by hand first") — errMsg/ApiError already carry FastAPI's `detail`
+      // by hand first") — errorText/ApiError already carry FastAPI's `detail`
       // through as-is (see lib/api.ts's detailToMessage), so this is not a
       // generic "bind failed" fallback overwriting it.
-      setBindError(errMsg(err, 'Could not bind this intent product — please retry.'))
+      setBindError(errorText(err, 'Could not bind this intent product — please retry.', isApiError))
     } finally {
       setBindBusy(false)
     }
@@ -933,7 +929,7 @@ export default function SalesForecastPage() {
       await invalidateOutlookLists(queryClient)
       toasts.success(`Outlook ${created.version_no} generated — run it from Production Plan when ready.`)
     } catch (err) {
-      setOutlookError(errMsg(err, 'Could not generate the outlook.'))
+      setOutlookError(errorText(err, 'Could not generate the outlook.', isApiError))
     } finally {
       setOutlookBusy(false)
     }
@@ -961,7 +957,7 @@ export default function SalesForecastPage() {
 
       {gridQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errMsg(gridQuery.error, 'Could not load the forecast grid.')}
+          {errorText(gridQuery.error, 'Could not load the forecast grid.', isApiError)}
         </p>
       )}
 
@@ -1008,7 +1004,7 @@ export default function SalesForecastPage() {
                 variant={displayUnit === 'kg' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 'kg'}
                 onClick={() => setDisplayUnit('kg')}
-                className="h-11 min-w-11 rounded-none border-0"
+                className="rounded-none border-0"
               >
                 KG
               </Button>
@@ -1018,7 +1014,7 @@ export default function SalesForecastPage() {
                 variant={displayUnit === 't' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 't'}
                 onClick={() => setDisplayUnit('t')}
-                className="h-11 min-w-11 rounded-none border-0 border-l border-line"
+                className="rounded-none border-0 border-l border-line"
               >
                 Tonne
               </Button>
@@ -1265,7 +1261,7 @@ export default function SalesForecastPage() {
           onClose={() => setDropTarget(null)}
           onConfirm={handleConfirmDrop}
           failureFallback="Could not drop this planned product."
-          formatError={(e, fallback) => (e instanceof ApiError ? e.message : fallback)}
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
           message={<>
             This planned product was never bound to a material code. Its forecast quantities
             stay in the grid until you clear them — dropping only retires the placeholder so

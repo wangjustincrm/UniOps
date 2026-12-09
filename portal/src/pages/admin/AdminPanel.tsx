@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, Download, Upload, ChevronLeft, ChevronRight, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
+import { Button, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -139,22 +139,6 @@ function setSortQs<K extends string>(qs: URLSearchParams, sort: Sort<K> | null) 
   if (p.sort) { qs.set('sort', p.sort); qs.set('dir', p.dir ?? 'asc') }
 }
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
-  return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-fg-secondary">{label}</label>
-      {children}
-      {hint && <p className="mt-1 text-2xs text-fg-muted">{hint}</p>}
-    </div>
-  )
-}
-// The panel's form controls are the Shell's; these keep the old local names.
-function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <ShellTextarea className={cn('resize-none', className)} {...props} />
-}
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return <Switch size="sm" checked={checked} onCheckedChange={onChange} />
-}
 function SaveButton({ loading, form }: { loading: boolean; form?: string }) {
   return (
     <Button size="md" type="submit" form={form} disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
@@ -314,7 +298,7 @@ function CompanySettings() {
       <SectionHeader title="Company Settings" description="Organization name, tagline, delivery address, time zone, default theme and logo used across all modules." />
 
       {/* Logo */}
-      <Field label="Company Logo" hint="PNG or JPG, recommended 200×60 px. Shown on login page and PDF documents.">
+      <FormField label="Company Logo" hint="PNG or JPG, recommended 200×60 px. Shown on login page and PDF documents.">
         <div className="flex items-center gap-4 mt-1">
           {/* Preview */}
           <div className="flex h-16 w-36 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-subtle overflow-hidden">
@@ -341,9 +325,9 @@ function CompanySettings() {
             )}
           </div>
         </div>
-      </Field>
+      </FormField>
 
-      <Field label="Company Name"><Input value={values.name} onChange={f('name')} required /></Field>
+      <FormField label="Company Name"><Input value={values.name} onChange={f('name')} required /></FormField>
 
       {/* Per-module taglines — shared logo + name, but each module shows its own tagline */}
       <div className="flex flex-col gap-3">
@@ -353,27 +337,27 @@ function CompanySettings() {
           Leave a module blank to reuse the Portal tagline.
         </p>
         {MODULE_TAGLINE_KEYS.map((m) => (
-          <Field key={m.key} label={`${m.label} Tagline`}>
+          <FormField key={m.key} label={`${m.label} Tagline`}>
             <Input value={taglineFor(m.key)} onChange={(e) => setTaglineFor(m.key, e.target.value)} />
-          </Field>
+          </FormField>
         ))}
       </div>
-      <Field label="Delivery Address" hint="Default delivery address on purchase orders.">
-        <Textarea rows={3} value={values.delivery_address} onChange={f('delivery_address')} />
-      </Field>
-      <Field label="Time Zone"
+      <FormField label="Delivery Address" hint="Default delivery address on purchase orders.">
+        <Textarea className="resize-none" rows={3} value={values.delivery_address} onChange={f('delivery_address')} />
+      </FormField>
+      <FormField label="Time Zone"
         hint="The plant's time zone. Every module uses it for times on screen, in PDFs and emails, for today's date, accounting periods, document-number dates and the hour daily reminders run. Daylight saving is applied automatically.">
         <Select value={currentTimeZone} onChange={(e) => setTimeZone(e.target.value)}
           className="w-full">
           {zoneOptions.map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
         </Select>
-      </Field>
-      <Field label="Default Theme"
+      </FormField>
+      <FormField label="Default Theme"
         hint="The look every module uses for people who have not picked their own theme in their user menu (top right). Each person can still choose another one for themselves.">
         <Select value={currentTheme} onChange={(e) => setDefaultTheme(e.target.value)} className="w-full">
           {THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
         </Select>
-      </Field>
+      </FormField>
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
         {toast && <Toast {...toast} />}
@@ -421,14 +405,14 @@ function SecuritySettings() {
             <p className="text-sm font-medium text-fg">Multi-Factor Authentication</p>
             <p className="text-xs text-fg-muted mt-0.5">Require TOTP for all user accounts.</p>
           </div>
-          <Toggle checked={mfaVal} onChange={setMfa} />
+          <Switch size="sm" checked={mfaVal} onCheckedChange={setMfa} />
         </div>
       </div>
 
-      <Field label="Password Expiry (days)" hint="Leave blank to disable expiry.">
+      <FormField label="Password Expiry (days)" hint="Leave blank to disable expiry.">
         <Input type="number" min="1" max="365" value={expiryVal}
           onChange={(e) => setExpiry(e.target.value)} placeholder="90" />
-      </Field>
+      </FormField>
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
@@ -545,11 +529,11 @@ export function DepartmentManagement() {
             <SaveButton loading={saving} form={deptFormId} />
           </>}>
           <form id={deptFormId} onSubmit={handleSave} className="flex flex-col gap-4">
-            <Field label="Code"><Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} placeholder="DEPT-001" required /></Field>
-            <Field label="Name"><Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Department name" required /></Field>
+            <FormField label="Code"><Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} placeholder="DEPT-001" required /></FormField>
+            <FormField label="Name"><Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Department name" required /></FormField>
             <div className="flex items-center justify-between">
               <span className="text-sm text-fg-secondary">Active</span>
-              <Toggle checked={form.is_active} onChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
+              <Switch size="sm" checked={form.is_active} onCheckedChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
             {error && <Toast ok={false} msg={error} />}
           </form>
@@ -602,9 +586,6 @@ export function UserManagement() {
   })
 
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const rangeStart = (page - 1) * PAGE_SIZE + 1
-  const rangeEnd = Math.min(page * PAGE_SIZE, total)
 
   // Reset to page 1 when filters change
   const handleSearch = (v: string) => { setSearch(v); setPage(1) }
@@ -736,7 +717,7 @@ export function UserManagement() {
             cn(cardClass({ inset: true }), 'flex cursor-pointer items-center gap-1.5 px-3 py-2 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors'),
             importing && 'opacity-60 cursor-not-allowed',
           )}>
-            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {importing ? <Spinner className="text-current" /> : <Upload className="h-4 w-4" />}
             Import
             <FileInput ref={importRef} accept=".csv,text/csv" className="hidden" onChange={handleImport} disabled={importing} />
           </label>
@@ -839,42 +820,8 @@ export function UserManagement() {
 
         {/* Pagination footer */}
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">
-              {total === 0 ? 'No users' : `${rangeStart}–${rangeEnd} of ${total} users`}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page === 1}
-               
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
-                .reduce<(number | '…')[]>((acc, p, i, arr) => {
-                  if (i > 0 && p - (arr[i - 1] as number) > 1) acc.push('…')
-                  acc.push(p); return acc
-                }, [])
-                .map((p, i) =>
-                  p === '…'
-                    ? <span key={`e${i}`} className="px-1 text-xs text-fg-muted">…</span>
-                    : <Button key={p} size="xs" variant={page === p ? 'primary' : 'secondary'}
-                        aria-current={page === p ? 'page' : undefined}
-                        onClick={() => setPage(p as number)} className="min-w-7 px-2">
-                        {p}
-                      </Button>
-                )}
-              <Button aria-label="Next page" variant="secondary" size="icon-xs"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page === totalPages}
-               
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} noun="users"
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
 
@@ -890,22 +837,22 @@ export function UserManagement() {
           </>}>
           <form id={userFormId} onSubmit={handleSave} className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Full Name"><Input value={form.full_name} onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))} required /></Field>
-              <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} required /></Field>
-              <Field label="Role">
+              <FormField label="Full Name"><Input value={form.full_name} onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))} required /></FormField>
+              <FormField label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} required /></FormField>
+              <FormField label="Role">
                 <Select value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))}
                   className="w-full">
                   {userRoleOptions(modal.mode === 'edit' ? modal.user?.role : undefined).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </Select>
-              </Field>
-              <Field label="Department">
+              </FormField>
+              <FormField label="Department">
                 <Select value={form.department_id} onChange={(e) => setForm((p) => ({ ...p, department_id: e.target.value, supervisor_id: '' }))}
                   className="w-full">
                   <option value="">— None —</option>
                   {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </Select>
-              </Field>
-              <Field label="Supervisor">
+              </FormField>
+              <FormField label="Supervisor">
                 <Select value={form.supervisor_id} onChange={(e) => setForm((p) => ({ ...p, supervisor_id: e.target.value }))}
                   disabled={!form.department_id}
                   className="w-full">
@@ -914,8 +861,8 @@ export function UserManagement() {
                     .filter((u) => u.id !== modal.user?.id && !!form.department_id && u.department_id === form.department_id)
                     .map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
                 </Select>
-              </Field>
-              <Field label={modal.mode === 'create' ? 'Password *' : 'New Password (leave blank to keep)'}>
+              </FormField>
+              <FormField label={modal.mode === 'create' ? 'Password *' : 'New Password (leave blank to keep)'}>
                 <div className="relative">
                   <Input type={showPwd ? 'text' : 'password'} value={form.password}
                     onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
@@ -925,21 +872,21 @@ export function UserManagement() {
                     {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </Button>
                 </div>
-              </Field>
-              <Field label="Teams Account">
+              </FormField>
+              <FormField label="Teams Account">
                 <Input value={form.teams_account} onChange={(e) => setForm((p) => ({ ...p, teams_account: e.target.value }))} placeholder="user@teams.example.com" />
-              </Field>
-              <Field label={modal.mode === 'create' ? 'ERP Code *' : 'ERP Code'}>
+              </FormField>
+              <FormField label={modal.mode === 'create' ? 'ERP Code *' : 'ERP Code'}>
                 <Input value={form.erp_person_code}
                   onChange={(e) => setForm((p) => ({ ...p, erp_person_code: e.target.value }))}
                   readOnly={!!fromEmployee && modal.mode === 'create'}
                   required={modal.mode === 'create'}
                   placeholder="e.g. EMP00123" />
-              </Field>
+              </FormField>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-fg-secondary">Active</span>
-              <Toggle checked={form.is_active} onChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
+              <Switch size="sm" checked={form.is_active} onCheckedChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
             {error && <Toast ok={false} msg={error} />}
           </form>
@@ -991,13 +938,13 @@ function CurrencySettings() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 max-w-lg">
       <SectionHeader title="Currency Settings" description="Default currency and enabled currencies apply to all financial modules." />
-      <Field label="Default Currency">
+      <FormField label="Default Currency">
         <Select value={currDefault} onChange={(e) => setDefaultCurrency(e.target.value)}
           className="w-full">
           {allCurrencies.map((c) => <option key={c} value={c}>{c}</option>)}
         </Select>
-      </Field>
-      <Field label="Enabled Currencies" hint="Only enabled currencies appear in transaction forms.">
+      </FormField>
+      <FormField label="Enabled Currencies" hint="Only enabled currencies appear in transaction forms.">
         <div className="grid grid-cols-4 gap-2 mt-1">
           {allCurrencies.map((c) => {
             const on = currEnabled.includes(c)
@@ -1009,7 +956,7 @@ function CurrencySettings() {
             )
           })}
         </div>
-      </Field>
+      </FormField>
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
         {toast && <Toast {...toast} />}
@@ -1149,16 +1096,16 @@ function NotificationSettings() {
         <p className="text-sm font-semibold text-fg-secondary mb-1">SMTP — Task Notifications</p>
         <p className="text-xs text-fg-muted mb-3">Used for approval emails, daily reminders, MFA OTPs.</p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="SMTP Host">
+          <FormField label="SMTP Host">
             <Input value={smtpVal.host} onChange={(e) => setSmtp((p) => ({ ...p, host: e.target.value }))} placeholder="smtp.example.com" />
-          </Field>
-          <Field label="Port">
+          </FormField>
+          <FormField label="Port">
             <Input type="number" value={smtpVal.port} onChange={(e) => setSmtp((p) => ({ ...p, port: e.target.value }))} placeholder="587" />
-          </Field>
-          <Field label="Username">
+          </FormField>
+          <FormField label="Username">
             <Input value={smtpVal.user} onChange={(e) => setSmtp((p) => ({ ...p, user: e.target.value }))} placeholder="notifications@company.com" />
-          </Field>
-          <Field label="Password">
+          </FormField>
+          <FormField label="Password">
             <div className="relative">
               <Input type={showPwd ? 'text' : 'password'} value={smtpVal.password}
                 onChange={(e) => setSmtp((p) => ({ ...p, password: e.target.value }))} />
@@ -1167,20 +1114,20 @@ function NotificationSettings() {
                 {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </Button>
             </div>
-          </Field>
-          <Field label="From Address">
+          </FormField>
+          <FormField label="From Address">
             <Input value={smtpVal.from} onChange={(e) => setSmtp((p) => ({ ...p, from: e.target.value }))} placeholder="noreply@company.com" />
-          </Field>
-          <Field label="TLS">
+          </FormField>
+          <FormField label="TLS">
             <div className="flex items-center gap-2 pt-1.5">
-              <Toggle checked={smtpVal.use_tls} onChange={(v) => setSmtp((p) => ({ ...p, use_tls: v }))} />
+              <Switch size="sm" checked={smtpVal.use_tls} onCheckedChange={(v) => setSmtp((p) => ({ ...p, use_tls: v }))} />
               <span className="text-xs text-fg-muted">Use TLS/STARTTLS</span>
             </div>
-          </Field>
+          </FormField>
         </div>
       </div>
 
-      <Field label="Default Notification Channel">
+      <FormField label="Default Notification Channel">
         <div className="grid grid-cols-2 gap-2 mt-1">
           {CHANNELS.map(({ value, label }) => (
             <ChoiceCard key={value} selected={channelVal === value} onClick={() => setChannel(value)}
@@ -1189,10 +1136,10 @@ function NotificationSettings() {
             </ChoiceCard>
           ))}
         </div>
-      </Field>
-      <Field label="Teams Webhook URL" hint="Required when channel is 'Teams only' or 'Email + Teams'.">
+      </FormField>
+      <FormField label="Teams Webhook URL" hint="Required when channel is 'Teams only' or 'Email + Teams'.">
         <Input value={webhookVal} onChange={(e) => setWebhook(e.target.value)} placeholder="https://outlook.office.com/webhook/…" />
-      </Field>
+      </FormField>
 
       {/* Role shared mailboxes */}
       <div className="rounded-lg border border-line p-4">
@@ -1230,72 +1177,72 @@ function NotificationSettings() {
         {mailboxError && <p className="mt-2 text-xs text-danger-fg">{mailboxError}</p>}
       </div>
 
-      <Field label="Daily Digest Time" hint="Plant time (Company Settings → Time Zone). When the once-a-day task digest goes out — see Task Notifications below for which tasks it covers. Changes take effect within 15 minutes — no restart needed.">
+      <FormField label="Daily Digest Time" hint="Plant time (Company Settings → Time Zone). When the once-a-day task digest goes out — see Task Notifications below for which tasks it covers. Changes take effect within 15 minutes — no restart needed.">
         <Input type="time" value={followupVal} onChange={(e) => setFollowup(e.target.value)} />
-      </Field>
+      </FormField>
 
-      <Field label="Service Completion Reminder" hint="When on, service and project POs whose expected completion date has passed raise a task asking the PR requester to create a GR. Runs at the digest time above. Off by default.">
+      <FormField label="Service Completion Reminder" hint="When on, service and project POs whose expected completion date has passed raise a task asking the PR requester to create a GR. Runs at the digest time above. Off by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={serviceGrDueVal} onChange={(v) => setServiceGrDue(v)} />
+          <Switch size="sm" checked={serviceGrDueVal} onCheckedChange={(v) => setServiceGrDue(v)} />
           <span className="text-xs text-fg-muted">{serviceGrDueVal ? 'On — overdue service POs are chased' : 'Off — no completion reminders'}</span>
         </div>
-      </Field>
+      </FormField>
       {serviceGrDueVal && (
-        <Field label="Service Completion Reminder — Dry Run" hint="Leave on for the first few days: the sweep still runs, but instead of emailing requesters it sends administrators the list of POs it would have chased. Turn off once that list looks right.">
+        <FormField label="Service Completion Reminder — Dry Run" hint="Leave on for the first few days: the sweep still runs, but instead of emailing requesters it sends administrators the list of POs it would have chased. Turn off once that list looks right.">
           <div className="flex items-center gap-2 pt-1.5">
-            <Toggle checked={serviceGrDryRunVal} onChange={(v) => setServiceGrDryRun(v)} />
+            <Switch size="sm" checked={serviceGrDryRunVal} onCheckedChange={(v) => setServiceGrDryRun(v)} />
             <span className="text-xs text-fg-muted">
               {serviceGrDryRunVal
                 ? 'Dry run — admins get a preview, requesters are not contacted'
                 : 'Live — requesters and their managers are notified'}
             </span>
           </div>
-        </Field>
+        </FormField>
       )}
 
-      <Field label="GR Acknowledgement Reminder" hint="When on, a goods receipt still waiting for acknowledgement past the GR Notification SLA (EPMS → Admin) is reminded daily to the PR owner, and escalated once to their Department Manager. Runs at the digest time above. Off by default.">
+      <FormField label="GR Acknowledgement Reminder" hint="When on, a goods receipt still waiting for acknowledgement past the GR Notification SLA (EPMS → Admin) is reminded daily to the PR owner, and escalated once to their Department Manager. Runs at the digest time above. Off by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={grAckDueVal} onChange={(v) => setGrAckDue(v)} />
+          <Switch size="sm" checked={grAckDueVal} onCheckedChange={(v) => setGrAckDue(v)} />
           <span className="text-xs text-fg-muted">{grAckDueVal ? 'On — waiting receipts are chased' : 'Off — no acknowledgement reminders'}</span>
         </div>
-      </Field>
+      </FormField>
       {grAckDueVal && (
-        <Field label="GR Acknowledgement Reminder — Dry Run" hint="Leave on for the first days: administrators get the list of receipts it would chase, and nobody is reminded. Turn off once the list looks right.">
+        <FormField label="GR Acknowledgement Reminder — Dry Run" hint="Leave on for the first days: administrators get the list of receipts it would chase, and nobody is reminded. Turn off once the list looks right.">
           <div className="flex items-center gap-2 pt-1.5">
-            <Toggle checked={grAckDryRunVal} onChange={(v) => setGrAckDryRun(v)} />
+            <Switch size="sm" checked={grAckDryRunVal} onCheckedChange={(v) => setGrAckDryRun(v)} />
             <span className="text-xs text-fg-muted">{grAckDryRunVal ? 'Dry run — admins get a preview only' : 'Live — owners and their managers are notified'}</span>
           </div>
-        </Field>
+        </FormField>
       )}
 
-      <Field label="Budget Threshold Alerts" hint="When on, every budget line (cost center × account) is checked against Finance → Budget Config thresholds: reaching the warning level sends the Department Manager a daily digest (at the digest time); reaching the over-budget level is reported within the hour by email to the Department Manager, Finance Manager and the department's GM/OPM, plus a Teams card (Teams Webhook URL above) when one of them chose Teams. Once per crossing. Off by default.">
+      <FormField label="Budget Threshold Alerts" hint="When on, every budget line (cost center × account) is checked against Finance → Budget Config thresholds: reaching the warning level sends the Department Manager a daily digest (at the digest time); reaching the over-budget level is reported within the hour by email to the Department Manager, Finance Manager and the department's GM/OPM, plus a Teams card (Teams Webhook URL above) when one of them chose Teams. Once per crossing. Off by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={budgetAlertVal} onChange={(v) => setBudgetAlert(v)} />
+          <Switch size="sm" checked={budgetAlertVal} onCheckedChange={(v) => setBudgetAlert(v)} />
           <span className="text-xs text-fg-muted">{budgetAlertVal ? 'On — budget lines are checked daily' : 'Off — no budget alert emails'}</span>
         </div>
-      </Field>
+      </FormField>
       {budgetAlertVal && (
-        <Field label="Budget Threshold Alerts — Dry Run" hint="Leave on first: administrators get the list of lines that would be reported, nobody else is emailed and nothing is marked as sent. Turn off once the list looks right.">
+        <FormField label="Budget Threshold Alerts — Dry Run" hint="Leave on first: administrators get the list of lines that would be reported, nobody else is emailed and nothing is marked as sent. Turn off once the list looks right.">
           <div className="flex items-center gap-2 pt-1.5">
-            <Toggle checked={budgetAlertDryRunVal} onChange={(v) => setBudgetAlertDryRun(v)} />
+            <Switch size="sm" checked={budgetAlertDryRunVal} onCheckedChange={(v) => setBudgetAlertDryRun(v)} />
             <span className="text-xs text-fg-muted">{budgetAlertDryRunVal ? 'Dry run — admins get a preview only' : 'Live — managers are emailed'}</span>
           </div>
-        </Field>
+        </FormField>
       )}
 
-      <Field label="Agreement Overdue Reminder" hint="When a purchase agreement's billing period is overdue with no invoice, the agreement owner gets a Chase Invoice task and an email. Turning this off stops both the email and the task (the period is still marked overdue on the agreement). On by default.">
+      <FormField label="Agreement Overdue Reminder" hint="When a purchase agreement's billing period is overdue with no invoice, the agreement owner gets a Chase Invoice task and an email. Turning this off stops both the email and the task (the period is still marked overdue on the agreement). On by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={agreementOverdueVal} onChange={(v) => setAgreementOverdue(v)} />
+          <Switch size="sm" checked={agreementOverdueVal} onCheckedChange={(v) => setAgreementOverdue(v)} />
           <span className="text-xs text-fg-muted">{agreementOverdueVal ? 'On — overdue agreement periods are chased' : 'Off — no overdue reminders or chase tasks'}</span>
         </div>
-      </Field>
+      </FormField>
 
-      <Field label="PA Approved — Notify Requester" hint="When on, the person who raised a Payment Application gets an email once it is fully approved. Information only — no task. On by default (PRD PA-007); switch off to stop these emails.">
+      <FormField label="PA Approved — Notify Requester" hint="When on, the person who raised a Payment Application gets an email once it is fully approved. Information only — no task. On by default (PRD PA-007); switch off to stop these emails.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={paApprovedNotifyVal} onChange={(v) => setPaApprovedNotify(v)} />
+          <Switch size="sm" checked={paApprovedNotifyVal} onCheckedChange={(v) => setPaApprovedNotify(v)} />
           <span className="text-xs text-fg-muted">{paApprovedNotifyVal ? 'On — requesters are emailed on final approval' : 'Off — requesters are not emailed'}</span>
         </div>
-      </Field>
+      </FormField>
 
       {/* Test notification */}
       <div className="flex items-center gap-2">
@@ -1447,21 +1394,21 @@ function RemittanceSettings() {
       />
 
       <label className="flex items-center gap-2.5 cursor-pointer w-fit">
-        <Toggle checked={enabledVal} onChange={setEnabled} />
+        <Switch size="sm" checked={enabledVal} onCheckedChange={setEnabled} />
         <span className="text-sm font-medium text-fg-secondary">Send remittance advice emails</span>
       </label>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="From Email">
+        <FormField label="From Email">
           <Input type="email" value={fromEmailVal} onChange={(e) => setFromEmail(e.target.value)} placeholder="remittance@company.com" />
-        </Field>
-        <Field label="From Name">
+        </FormField>
+        <FormField label="From Name">
           <Input value={fromNameVal} onChange={(e) => setFromName(e.target.value)} placeholder="Accounts Payable" />
-        </Field>
+        </FormField>
         <div className="col-span-2">
-          <Field label="CC Email" hint="Optional — copied on every remittance email.">
+          <FormField label="CC Email" hint="Optional — copied on every remittance email.">
             <Input type="email" value={ccEmailVal} onChange={(e) => setCcEmail(e.target.value)} />
-          </Field>
+          </FormField>
         </div>
       </div>
 
@@ -1469,10 +1416,10 @@ function RemittanceSettings() {
         <p className="text-sm font-semibold text-fg-secondary mb-1">SMTP Credential Override</p>
         <p className="text-xs text-fg-muted mb-3">Optional. Leave blank to use the shared SMTP credentials — these exist only for servers that reject a From address that doesn't match the authenticated account.</p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="SMTP User">
+          <FormField label="SMTP User">
             <Input value={smtpUserVal} onChange={(e) => setSmtpUser(e.target.value)} />
-          </Field>
-          <Field label="SMTP Password">
+          </FormField>
+          <FormField label="SMTP Password">
             <div className="relative">
               <Input type={showPwd ? 'text' : 'password'} value={smtpPasswordVal}
                 onChange={(e) => setSmtpPassword(e.target.value)} />
@@ -1481,7 +1428,7 @@ function RemittanceSettings() {
                 {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </Button>
             </div>
-          </Field>
+          </FormField>
         </div>
       </div>
 
@@ -1490,39 +1437,39 @@ function RemittanceSettings() {
         <p className="text-xs text-fg-muted mb-3">Customize the wording and look of the remittance advice email. The payment table itself is generated automatically and cannot be edited.</p>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
-            <Field label="Subject">
+            <FormField label="Subject">
               <Input value={tplSubjectVal} onChange={(e) => setTplSubject(e.target.value)} />
-            </Field>
+            </FormField>
           </div>
-          <Field label="Heading">
+          <FormField label="Heading">
             <Input value={tplHeadingVal} onChange={(e) => setTplHeading(e.target.value)} />
-          </Field>
-          <Field label="Greeting">
+          </FormField>
+          <FormField label="Greeting">
             <Input value={tplGreetingVal} onChange={(e) => setTplGreeting(e.target.value)} />
-          </Field>
+          </FormField>
           <div className="col-span-2">
-            <Field label="Intro">
-              <Textarea rows={2} value={tplIntroVal} onChange={(e) => setTplIntro(e.target.value)} />
-            </Field>
+            <FormField label="Intro">
+              <Textarea className="resize-none" rows={2} value={tplIntroVal} onChange={(e) => setTplIntro(e.target.value)} />
+            </FormField>
           </div>
           <div className="col-span-2">
-            <Field label="Footer">
-              <Textarea rows={4} value={tplFooterVal} onChange={(e) => setTplFooter(e.target.value)} />
-            </Field>
+            <FormField label="Footer">
+              <Textarea className="resize-none" rows={4} value={tplFooterVal} onChange={(e) => setTplFooter(e.target.value)} />
+            </FormField>
           </div>
-          <Field label="Brand Colour">
+          <FormField label="Brand Colour">
             <div className="flex items-center gap-2">
               <input type="color" value={tplBrandColorVal} onChange={(e) => setTplBrandColor(e.target.value)}
                 className="h-9 w-9 cursor-pointer rounded border border-line p-0.5" />
               <span className="text-xs text-fg-muted">{tplBrandColorVal}</span>
             </div>
-          </Field>
-          <Field label="Show Company Logo">
+          </FormField>
+          <FormField label="Show Company Logo">
             <div className="flex items-center gap-2 pt-1.5">
-              <Toggle checked={tplShowLogoVal} onChange={setTplShowLogo} />
+              <Switch size="sm" checked={tplShowLogoVal} onCheckedChange={setTplShowLogo} />
               <span className="text-xs text-fg-muted">Shown at the top of the email, if a logo is set in Company Settings.</span>
             </div>
-          </Field>
+          </FormField>
         </div>
         <p className="mt-3 text-xs text-fg-muted">
           Available placeholders: {'{{company_name}}'}, {'{{payee_name}}'}, {'{{doc_type}}'}, {'{{reference}}'}, {'{{total}}'}, {'{{payment_method}}'}, {'{{currency}}'}
@@ -2170,7 +2117,6 @@ function ErpMaterialsTab() {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
     <>
@@ -2229,22 +2175,8 @@ function ErpMaterialsTab() {
           </TableScroll>
         )}
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">
-              {(page - 1) * 20 + 1}–{Math.min(page * 20, total)} of {total}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-              <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-               >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={20} total={total} onPageChange={setPage}
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
     </>
@@ -2271,7 +2203,6 @@ function ErpSuppliersTab() {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
     <>
@@ -2305,20 +2236,8 @@ function ErpSuppliersTab() {
           </TableScroll>
         }
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">{(page - 1) * 20 + 1}–{Math.min(page * 20, total)} of {total}</span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-              <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-               >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={20} total={total} onPageChange={setPage}
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
     </>
@@ -2347,7 +2266,6 @@ function ErpPersonsTab() {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
     <>
@@ -2387,20 +2305,8 @@ function ErpPersonsTab() {
           </TableScroll>
         }
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">{(page - 1) * 20 + 1}–{Math.min(page * 20, total)} of {total}</span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-              <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-               >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={20} total={total} onPageChange={setPage}
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
     </>
@@ -2453,7 +2359,6 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const selectedCount = Object.keys(selected).length
   const allEmailsFilled = Object.values(selected).every(s => s.email.trim().length > 0)
@@ -2587,20 +2492,8 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
           </div>
 
           {total > 0 && (
-            <div className="flex items-center justify-between border-t border-line-subtle px-4 py-2">
-              <span className="text-xs text-fg-muted">{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}</span>
-              <div className="flex items-center gap-1">
-                <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </Button>
-                <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-                <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage}
+              className="border-t border-line-subtle px-4 py-2" />
           )}
         </>
       )}

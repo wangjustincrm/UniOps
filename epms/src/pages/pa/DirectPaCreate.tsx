@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Loader2, CreditCard, AlertTriangle, ArrowLeft, Upload } from 'lucide-react'
+import { CreditCard, AlertTriangle, ArrowLeft, Upload } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,9 +14,9 @@ import { useDepartments } from '@/hooks/useDepartments'
 import { useCreateDirectPa, useDirectPaCandidates } from '@/hooks/usePas'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import type { LinkedPoDefaults } from '@/services/pa'
-import { cents, errorMessage, num } from '@/pages/freight/freightUi'
+import { cents, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
 /** Payment Applications → Create Direct PA (/pa/new?source=direct[&invoice=<id>]).
  *  Pays invoices matched to no PO and no agreement (Match → Direct PA on the
  *  invoice): one or more of one vendor and currency, charged to a department
@@ -39,7 +39,7 @@ export function DirectPaCreate({ preselectInvoiceId }: { preselectInvoiceId: str
         </div>
       </div>
       {perms.isLoading ? (
-        <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+        <LoadingState />
       ) : canCreate ? (
         <DirectPaForm preselectInvoiceId={preselectInvoiceId} />
       ) : (
@@ -153,7 +153,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
       },
       {
         onSuccess: (pa) => navigate(`/pa/${pa.id}`),
-        onError: (e) => setError(errorMessage(e, 'Could not create the PA')),
+        onError: (e) => setError(errorText(e, 'Could not create the PA', (e) => e instanceof Error)),
       },
     )
   }
@@ -174,7 +174,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
           )}
         </div>
         {isPending ? (
-          <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+          <LoadingState />
         ) : ready.length === 0 ? (
           <div className="py-16 text-center">
             <p className="text-sm font-medium text-fg-muted">Nothing ready to pay</p>

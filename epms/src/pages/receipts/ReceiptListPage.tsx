@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Receipt, Plus, CheckCircle2, XCircle, Trash2, Paperclip, AlertTriangle, ExternalLink } from 'lucide-react'
-import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText } from '@uniops/shell'
+import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -13,7 +13,6 @@ import { useUserDirectory } from '@/hooks/useUsers'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
 import { useConfirmDialog } from '@uniops/shell'
-import { errorMessage } from '@/lib/submitFailure'
 import { receiptTotal, RECEIPT_TYPE_LABELS } from '@/services/agreementReceipts'
 import type { ApiReceiptWithAgreement, ReceiptStatus, ReceiptType } from '@/services/agreementReceipts'
 import type { DocumentStatus } from '@/types'
@@ -159,7 +158,7 @@ export default function ReceiptListPage() {
       {/* A refused Approve / Reject (was a browser alert). */}
       {apReview.isError && (
         <p role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errorMessage(apReview.error, 'Failed to record AP review')}
+          {errorText(apReview.error, 'Failed to record AP review', (e) => e instanceof Error)}
         </p>
       )}
 

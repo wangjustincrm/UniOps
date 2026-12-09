@@ -15,9 +15,9 @@
 // sites, never trusted as numbers on the wire.
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, Save, CheckCircle2, HelpCircle } from 'lucide-react'
-import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Save, CheckCircle2, HelpCircle } from 'lucide-react'
+import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
 import { ToastStack } from '@/components/Toast'
 import { useToasts } from '@/hooks/useToasts'
@@ -28,10 +28,6 @@ import type { MaterialOption } from '@/lib/materials'
 
 const MAIN_WAREHOUSE = 'MAIN'
 const STALE_AFTER_DAYS = 7
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
@@ -188,7 +184,7 @@ export default function ConsignmentStockPage() {
       // ApiError.message carries that through as-is, so this one path
       // covers both the 409 case the brief calls out and any other create
       // failure, without special-casing the status code.
-      setCreateError(errMsg(err, 'Could not save this entry — please retry.'))
+      setCreateError(errorText(err, 'Could not save this entry — please retry.', isApiError))
     } finally {
       setSubmitting(false)
     }
@@ -281,7 +277,7 @@ export default function ConsignmentStockPage() {
             instead, below. */}
         {lookupState === 'loading' && (
           <p role="status" className="flex items-center gap-1.5 text-xs text-fg-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking WMS for this lot…
+            <Spinner className="h-3.5 w-3.5" /> Checking WMS for this lot…
           </p>
         )}
         {lookupState === 'found' && lookupDates && (
@@ -338,7 +334,7 @@ export default function ConsignmentStockPage() {
 
         {stockQuery.isError && (
           <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            {errMsg(stockQuery.error, 'Could not load consignment stock entries.')}
+            {errorText(stockQuery.error, 'Could not load consignment stock entries.', isApiError)}
           </p>
         )}
 

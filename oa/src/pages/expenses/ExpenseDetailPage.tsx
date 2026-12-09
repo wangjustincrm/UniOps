@@ -12,7 +12,7 @@ import { ActionModal } from '@/components/ui/ActionModal'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -952,7 +952,7 @@ export default function ExpenseDetailPage() {
           onConfirm={() => cancelClaim.mutateAsync()}
           onClose={() => setConfirmingCancel(false)}
           failureFallback="Withdraw failed"
-          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
         />
       )}
 
@@ -965,7 +965,7 @@ export default function ExpenseDetailPage() {
           onConfirm={() => deleteClaim.mutateAsync()}
           onClose={() => setConfirmingDelete(false)}
           failureFallback="Delete failed"
-          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
         />
       )}
     </div>

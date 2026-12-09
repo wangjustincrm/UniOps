@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, ConfirmDialog, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, ConfirmDialog, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type TravelSortKey = 'claim_number' | 'employee_name' | 'department_name' | 'travel_destination' | 'submission_date' | 'status'
 
@@ -171,7 +171,7 @@ export default function TravelApplicationsListPage() {
           onConfirm={() => del.mutateAsync(pendingDelete.id)}
           onClose={() => setPendingDelete(null)}
           failureFallback="Delete failed"
-          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
         />
       )}
     </div>

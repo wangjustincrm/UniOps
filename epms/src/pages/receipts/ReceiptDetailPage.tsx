@@ -25,8 +25,7 @@ import {
 } from '@/hooks/useAgreementReceipts'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog } from '@uniops/shell'
-import { errorMessage } from '@/lib/submitFailure'
+import { useConfirmDialog, errorText } from '@uniops/shell'
 import {
   ReceiptVendorPicker,
   type ReceiptVendorValue,
@@ -348,7 +347,7 @@ function ReceiptDetail({
           )}
         </>}
         /* A refused Approve / Reject (was a browser alert). */
-        error={apReview.isError ? errorMessage(apReview.error, 'Failed to record AP review') : undefined}
+        error={apReview.isError ? errorText(apReview.error, 'Failed to record AP review', (e) => e instanceof Error) : undefined}
       />
 
       {/* Why this receipt is in AP review — the same fact ReceiptListPage shows
@@ -544,7 +543,7 @@ function ReceiptDetail({
 
                 {formError && <p className="text-sm text-danger-fg">{formError}</p>}
                 {!formError && updateReceipt.isError && (
-                  <p role="alert" className="text-sm text-danger-fg">{errorMessage(updateReceipt.error, 'Failed to save receipt')}</p>
+                  <p role="alert" className="text-sm text-danger-fg">{errorText(updateReceipt.error, 'Failed to save receipt', (e) => e instanceof Error)}</p>
                 )}
 
                 <div className="flex justify-end">
@@ -766,7 +765,7 @@ function ReceiptAttachmentsCard({
 
       {(upload.isError || downloadError) && (
         <p role="alert" className="mb-3 text-sm text-danger-fg">
-          {downloadError ?? errorMessage(upload.error, 'Failed to upload photo')}
+          {downloadError ?? errorText(upload.error, 'Failed to upload photo', (e) => e instanceof Error)}
         </p>
       )}
       {confirmDlg.dialog}
@@ -799,7 +798,7 @@ function ReceiptAttachmentsCard({
                 // — download() rejects rather than failing silently.
                 onClick={() => { setDownloadError(null); agreementReceiptAttachmentService
                   .download(agreementId, receipt.id, att.id, att.filename)
-                  .catch((err: unknown) => setDownloadError(errorMessage(err, 'Download failed'))) }}
+                  .catch((err: unknown) => setDownloadError(errorText(err, 'Download failed', (e) => e instanceof Error))) }}
                 className="text-xs text-primary-600 hover:underline"
               >
                 Download

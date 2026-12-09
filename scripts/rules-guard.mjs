@@ -36,6 +36,18 @@
  *   UI-DLG-004  A window's closing row of buttons (Cancel / Save …) sits in
  *               the Shell Modal / Drawer footer, not at the end of the body,
  *               so every window has the same fixed button bar. (ISS-0350)
+ *   UI-LDG-001  A module draws no spinner of its own: a page or panel shows
+ *               the Shell LoadingState / Spinner, a button its loading state;
+ *               no lucide Loader icon is imported in a module. (ISS-0350)
+ *   UI-PAG-001  A list pages through the Shell Pagination: no module
+ *               component named …Pager / …Pagination. (ISS-0350)
+ *   UI-ERR-001  An error becomes text through errorText from @uniops/shell:
+ *               no module helper of its own whose body is
+ *               `err instanceof …Error ? err.message : fallback`. (ISS-0350)
+ *   UI-BTN-004  A button or one-line field takes its height from the Shell
+ *               size (xs / sm / md …): no h-[…px] / min-h-[…px] on a Button,
+ *               IconButton, Select, Input or SearchInput. (ISS-0350; MRP's
+ *               44 px included, Cassie 09/12)
  *   UI-SHL-001  What the Shell defines is not defined again in a module
  *               (Cassie 08/12): no module component that wraps the Shell
  *               Modal / Drawer / Overlay and passes its children through (one
@@ -172,7 +184,10 @@ export const ESCAPE_OFF = {
  *  (a line that no longer matches fails). */
 const KEEP_SIDEBAR = 'the module menu, built on the Shell Sidebar'
 const KEEP_MONEY = 'money helper over the Shell formatMoney (takes strings / compact)'
-const LEFTOVER = 'ISS-0350 point 5: to be replaced by the Shell one'
+// ISS-0350 point 5 leftovers (09/12): the Shell part cannot draw these yet.
+const NEEDS_STAT = 'small stat (inline / compact / value tone / icon tile): Shell Stat is one large KPI card'
+const NEEDS_CARD = 'card with its own title row / table: Shell Card has no title + icon header'
+const NO_TEST = 'Budget Breakdown window: not changed until it can be tested (Cassie 09/12)'
 export const SAME_NAME = {
   'booking/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
   'epms/src/components/layout/Sidebar.tsx:Sidebar': KEEP_SIDEBAR,
@@ -187,29 +202,14 @@ export const SAME_NAME = {
   'inventory/src/lib/number.ts:formatMoney': 'Decimal strings formatted without a float, Shell currency prefix',
   'oa/src/lib/utils.ts:formatAmount': KEEP_MONEY,
   'portal/src/lib/utils.ts:formatAmount': KEEP_MONEY,
-  'booking/src/pages/BookingCreatePage.tsx:Section': LEFTOVER,
-  'booking/src/pages/BookingEditPage.tsx:Section': LEFTOVER,
-  'booking/src/pages/MyBookingsPage.tsx:EmptyState': LEFTOVER,
-  'booking/src/pages/RoomDetailPage.tsx:Skeleton': LEFTOVER,
-  'epms/src/pages/budget/BreakdownMatrixModal.tsx:Section': LEFTOVER,
-  'epms/src/pages/gr/GrCreatePage.tsx:FormField': LEFTOVER,
-  'epms/src/pages/gr/GrListPage.tsx:Th': LEFTOVER,
-  'epms/src/pages/gr/ReceivingReportPage.tsx:Stat': LEFTOVER,
-  'epms/src/pages/gr/ReceivingReportPage.tsx:Th': LEFTOVER,
-  'epms/src/pages/tasks/TaskInboxPage.tsx:EmptyState': LEFTOVER,
-  'finance/src/pages/finance/BankReconciliationPage.tsx:Stat': LEFTOVER,
-  'finance/src/pages/finance/CoaSyncModal.tsx:Stat': LEFTOVER,
-  'finance/src/pages/finance/GeneralLedgerPage.tsx:Section': LEFTOVER,
-  'finance/src/pages/finance/MaterialTracePage.tsx:Section': LEFTOVER,
-  'inventory/src/pages/recon/ReconciliationPage.tsx:Chip': LEFTOVER,
-  'inventory/src/pages/wms/WmsFreshness.tsx:formatDateTime': LEFTOVER,
-  'mrp/src/pages/bom/SyncSection.tsx:Stat': LEFTOVER,
-  'oa/src/pages/tasks/TaskListPage.tsx:EmptyState': LEFTOVER,
-  'portal/src/pages/admin/AdminPanel.tsx:Textarea': LEFTOVER,
-  'portal/src/pages/mdm/staff/StaffNcTodo.tsx:Section': LEFTOVER,
-  'vms/src/pages/DashboardPage.tsx:Card': LEFTOVER,
-  'vms/src/pages/VisitCreatePage.tsx:Section': LEFTOVER,
-  'vms/src/pages/VisitDetailPage.tsx:Card': LEFTOVER,
+  'epms/src/pages/budget/BreakdownMatrixModal.tsx:Section': NO_TEST,
+  'epms/src/pages/gr/ReceivingReportPage.tsx:Stat': NEEDS_STAT,
+  'finance/src/pages/finance/BankReconciliationPage.tsx:Stat': NEEDS_STAT,
+  'finance/src/pages/finance/CoaSyncModal.tsx:Stat': NEEDS_STAT,
+  'mrp/src/pages/bom/SyncSection.tsx:Stat': NEEDS_STAT,
+  'portal/src/pages/mdm/staff/StaffNcTodo.tsx:Section': NEEDS_CARD,
+  'vms/src/pages/DashboardPage.tsx:Card': NEEDS_STAT,
+  'vms/src/pages/VisitDetailPage.tsx:Card': NEEDS_CARD,
 }
 
 /** Every value name the Shell exports (index.ts, following export * and
@@ -280,6 +280,51 @@ export function spinnerHits(src) {
     const inner = src.slice(start, end)
     if (/<Loader2\b/.test(inner) && !/<Button\b/.test(inner)) {
       out.push({ line: lineOf(src, m.index), text: 'the button draws its own spinner: use loading={…} with icon={…}' })
+    }
+  }
+  return out
+}
+
+/** UI-LDG-001 hits in one source: a lucide Loader icon imported in a module. */
+export function loaderHits(src) {
+  const out = []
+  for (const m of src.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]lucide-react['"]/g)) {
+    if (/\b(?:Loader2|Loader|LoaderCircle|LoaderPinwheel|Loader2Icon|LoaderIcon)\b/.test(m[1])) {
+      out.push({ line: lineOf(src, m.index), text: 'draws its own spinner: use the Shell LoadingState / Spinner, or Button loading' })
+    }
+  }
+  return out
+}
+
+/** UI-PAG-001 hits in one source: a pager component of the module's own.
+ *  (A Prev / Next written inline is not seen: page buttons of a PDF viewer
+ *  look the same.) */
+export function pagerHits(src) {
+  const out = []
+  for (const m of src.matchAll(COMPONENT)) {
+    const name = m[1] || m[2]
+    if (/(?:Pager|Pagination)$/.test(name)) out.push({ line: lineOf(src, m.index), text: `own pager "${name}": use the Shell Pagination` })
+  }
+  return out
+}
+
+/** UI-ERR-001 hits in one source: a helper that turns an error into text. */
+const ERR_HELPER = /(?:function[ \t]+([A-Za-z_$][\w$]*)[ \t]*\([^)]*\)[^{\n]*\{|const[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*\([^)]*\)[^=\n]*=>[ \t]*\{?)\s*(?:return[ \t]+)?\(?[ \t]*[A-Za-z_$][\w$]*[ \t]+instanceof[ \t]+\w*Error\b[^;\n?]*\?[ \t]*[A-Za-z_$][\w$]*\.message\b/g
+export function errorHelperHits(src) {
+  const out = []
+  for (const m of src.matchAll(ERR_HELPER)) {
+    out.push({ line: lineOf(src, m.index), text: `own error-to-text helper "${m[1] || m[2]}": use errorText from @uniops/shell` })
+  }
+  return out
+}
+
+/** UI-BTN-004 hits in one source: a fixed pixel height on a Shell button or one-line field. */
+export function heightHits(src) {
+  const out = []
+  for (const m of src.matchAll(new RegExp(String.raw`<(?:Button|IconButton|Select|Input|SearchInput)\b${TAG}>`, 'g'))) {
+    // h-[44px] and the Tailwind step h-11 (44px) are the same thing.
+    if (/(?<![\w-])(?:min-)?h-(?:\[\d+px\]|11)(?![\w-])/.test(m[0])) {
+      out.push({ line: lineOf(src, m.index), text: 'sets its own height: the Shell size sets it (size="sm" / "md" …)' })
     }
   }
   return out
@@ -621,7 +666,11 @@ export function check() {
       if (f.endsWith('.tsx')) {
         for (const h of spinnerHits(src)) hits.push({ rule: 'UI-BTN-003', file: rel(f), ...h })
         for (const h of footerHits(src)) hits.push({ rule: 'UI-DLG-004', file: rel(f), ...h })
+        for (const h of loaderHits(src)) hits.push({ rule: 'UI-LDG-001', file: rel(f), ...h })
+        for (const h of heightHits(src)) hits.push({ rule: 'UI-BTN-004', file: rel(f), ...h })
       }
+      for (const h of pagerHits(src)) hits.push({ rule: 'UI-PAG-001', file: rel(f), ...h })
+      for (const h of errorHelperHits(src)) hits.push({ rule: 'UI-ERR-001', file: rel(f), ...h })
       for (const h of shellCopyHits(src, shellNames)) {
         const key = h.fn ? `${rel(f)}:${h.fn}` : null
         if (key && SAME_NAME[key]) { usedSame.add(key); continue }
@@ -656,7 +705,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

@@ -12,8 +12,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
 import { ToastStack } from '@/components/Toast'
@@ -22,10 +22,6 @@ import { usePermissions } from '@/hooks/usePermissions'
 import {
   purchaseApi, type PurchaseLine, type PurchaseLineStatus,
 } from './purchaseApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** " (18 days ago)" — how late, not just that it is late. A date on its own
  *  makes the reader do the subtraction, and the answer decides whether this
@@ -76,7 +72,7 @@ export default function PurchaseSuggestionsPage() {
       await queryClient.invalidateQueries({ queryKey: ['purchase-runs'] })
       toasts.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not calculate purchase suggestions.')),
+    onError: (err) => toasts.error(errorText(err, 'Could not calculate purchase suggestions.', isApiError)),
   })
 
   const setStatus = useMutation({
@@ -85,7 +81,7 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['purchase-run', activeId] })
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not update this line.')),
+    onError: (err) => toasts.error(errorText(err, 'Could not update this line.', isApiError)),
   })
 
   async function handleExport() {
@@ -94,7 +90,7 @@ export default function PurchaseSuggestionsPage() {
       const { blob, filename } = await purchaseApi.exportRun(activeId)
       saveBlob(blob, filename, 'purchase-suggestions.xlsx')
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not export this calculation.'))
+      toasts.error(errorText(err, 'Could not export this calculation.', isApiError))
     }
   }
 
@@ -146,13 +142,13 @@ export default function PurchaseSuggestionsPage() {
             </Select>
           )}
           {run && (
-            <Button type="button" size="sm" variant="secondary" className="min-h-[44px]"
+            <Button type="button" size="sm" variant="secondary"
               onClick={() => { void handleExport() }}>
               <Download className="h-3.5 w-3.5" /> Export
             </Button>
           )}
           {canExecute && (
-            <Button type="button" size="sm" className="min-h-[44px]"
+            <Button type="button" size="sm"
               disabled={generate.isPending}
               onClick={() => generate.mutate()} loading={generate.isPending} icon={<RefreshCw className="h-3.5 w-3.5" />}>
               Calculate

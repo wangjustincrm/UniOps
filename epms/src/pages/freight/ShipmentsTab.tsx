@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Loader2, Package, Pencil, Ban, ScanLine, Eye, Paperclip } from 'lucide-react'
+import { Plus, Search, Package, Pencil, Ban, ScanLine, Eye, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from '@/components/ui/Pagination'
@@ -16,8 +16,8 @@ import {
   freightService, readWaybill, shipmentAttachmentService,
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
-import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince, errorMessage } from './freightUi'
-import { Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions } from '@uniops/shell'
+import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince } from './freightUi'
+import { Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
@@ -106,10 +106,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
         </div>
 
         {isPending ? (
-          <div className="flex flex-col items-center justify-center py-16">
-            <Loader2 className="h-8 w-8 text-fg-faint mb-3 animate-spin" />
-            <p className="text-sm text-fg-muted">Loading shipments…</p>
-          </div>
+          <LoadingState label="Loading shipments…" />
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <Package className="h-10 w-10 text-fg-faint mb-3" />
@@ -317,7 +314,7 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
         await shipmentAttachmentService.upload(shipment.id, file, 'waybill')
         qc.invalidateQueries({ queryKey: ['freight', 'shipments'] })
       } catch (err) {
-        keepMsg = `The label could not be attached: ${errorMessage(err, 'upload failed')}`
+        keepMsg = `The label could not be attached: ${errorText(err, 'upload failed', (e) => e instanceof Error)}`
       }
     } else {
       setLabelFile(file)
@@ -406,7 +403,7 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
           try {
             await shipmentAttachmentService.upload(created.id, file, kind)
           } catch (err) {
-            failed.push(`${file.name} (${errorMessage(err, 'upload failed')})`)
+            failed.push(`${file.name} (${errorText(err, 'upload failed', (e) => e instanceof Error)})`)
           }
         }
         setAttaching(false)
@@ -435,7 +432,7 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
       }
     } catch (e) {
       setAttaching(false)
-      setError(errorMessage(e, 'Could not save the shipment'))
+      setError(errorText(e, 'Could not save the shipment', (e) => e instanceof Error))
     }
   }
 

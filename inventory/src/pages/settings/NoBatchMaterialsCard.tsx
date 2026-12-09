@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr } from '@uniops/shell'
+import { Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, errorText } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
 import type { useToasts } from '@/hooks/useToasts'
 import { settingsApi, type NoBatchMaterial } from './settingsApi'
@@ -199,7 +199,7 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
           // A refusal shows in the dialog, which stays open.
           onConfirm={() => del.mutateAsync(deleting.material_code)}
           failureFallback="Delete failed."
-          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
           message={<div className="space-y-2">
             <p>
               Remove <span className="font-mono">{deleting.material_code}</span> (since {formatDate(deleting.since_date)}) from the list?

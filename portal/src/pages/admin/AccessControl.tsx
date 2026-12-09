@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Lock, Loader2, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Lock, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card } from '@uniops/shell'
+import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -113,14 +113,6 @@ function useAllUsers() {
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
 
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-muted">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
-
 function ErrorBlock({ message }: { message: string }) {
   return (
     <div className="flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
@@ -219,7 +211,7 @@ function PermissionMatrixTab() {
     return out
   }, [permissions])
 
-  if (defsQ.isLoading || matrixQ.isLoading) return <LoadingBlock />
+  if (defsQ.isLoading || matrixQ.isLoading) return <LoadingState />
   if (defsQ.isError || matrixQ.isError) {
     return <ErrorBlock message="Failed to load the permission matrix. Please refresh and try again." />
   }
@@ -469,7 +461,7 @@ function UserRolesTab() {
     primary: (u) => roleLabel(u.role),
   })
 
-  if (defsQ.isLoading || usersQ.isLoading || userRolesQ.isLoading) return <LoadingBlock />
+  if (defsQ.isLoading || usersQ.isLoading || userRolesQ.isLoading) return <LoadingState />
   if (defsQ.isError || usersQ.isError || userRolesQ.isError) {
     return <ErrorBlock message="Failed to load users. Please refresh and try again." />
   }

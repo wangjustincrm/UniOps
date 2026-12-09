@@ -9,6 +9,7 @@ import { SortTh } from './sortable'
 import { FileInput, Select, Switch, Textarea } from './controls'
 import { Input } from './input'
 import { Amount } from './data'
+import { FormField } from './form-field'
 
 describe('Button', () => {
   it('loading disables it so a double click cannot fire twice', () => {
@@ -403,5 +404,22 @@ describe('FileInput (ISS-0323)', () => {
     }
     expect(screen.getByTestId('a').className.split(/\s+/)).toContain('sr-only')
     expect(screen.getByTestId('b').className.split(/\s+/)).toContain('hidden')
+  })
+})
+
+describe('FormField', () => {
+  it('points its label at a single Shell field without htmlFor (ISS-0350)', () => {
+    render(<FormField label="Vendor name"><Input /></FormField>)
+    expect(screen.getByLabelText('Vendor name').tagName).toBe('INPUT')
+    render(<FormField label="Notes"><Textarea /></FormField>)
+    expect(screen.getByLabelText('Notes').tagName).toBe('TEXTAREA')
+  })
+
+  it('keeps the id the page gave and leaves other children alone', () => {
+    render(<FormField label="Code"><Input id="code-x" /></FormField>)
+    expect(screen.getByLabelText('Code').id).toBe('code-x')
+    const { container } = render(<FormField label="Pick"><div data-testid="picker">x</div></FormField>)
+    expect(container.querySelector('label')?.getAttribute('for')).toBeNull()
+    expect(screen.getByTestId('picker').id).toBe('')
   })
 })

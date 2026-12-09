@@ -9,8 +9,7 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass, ClampText, TableScroll } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
@@ -164,7 +163,7 @@ export default function BudgetActualPage() {
         </div>
 
         {isFetching && !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="space-y-5">
             {(data?.categories ?? []).map((cat) => (

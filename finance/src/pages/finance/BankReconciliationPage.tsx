@@ -26,8 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle, CheckCircle2, Download, FileText, History, Landmark, Link2, Loader2,
-  Paperclip,
+  AlertTriangle, CheckCircle2, Download, FileText, History, Landmark, Link2, Paperclip,
   Lock, LockOpen, Sparkles, Undo2, Upload,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
@@ -37,7 +36,7 @@ import {
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -609,7 +608,7 @@ export default function BankReconciliationPage() {
             Pick an account and a period, then Open period.
           </div>
         ) : periodLoading && !period ? (
-          <div className="p-10 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : !period ? null : (
           <>
             {/* ── the numbers ───────────────────────────────────────────── */}
@@ -681,7 +680,7 @@ export default function BankReconciliationPage() {
                        disabled={!canManage || frozen || setBasis.isPending}
                        onChange={(e) => setBasis.mutate(e.target.checked)} />
                 Include unposted vouchers
-                {setBasis.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {setBasis.isPending && <Spinner className="h-3.5 w-3.5 text-current" />}
               </label>
               {canManage && !frozen && (
                 <>
@@ -820,7 +819,7 @@ export default function BankReconciliationPage() {
                   <span className="font-semibold text-fg-muted">
                     Ledger lines that could make up this statement line
                   </span>
-                  {candidatesLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-fg-muted" />}
+                  {candidatesLoading && <Spinner className="h-3.5 w-3.5 text-fg-muted" />}
                   <span className="ml-auto text-fg-muted">
                     tick what belongs — the totals above say when it balances
                   </span>

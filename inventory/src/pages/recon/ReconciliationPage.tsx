@@ -10,12 +10,12 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { Download, Search, X } from 'lucide-react'
-import { Button, Checkbox, Chip as ShellChip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card } from '@uniops/shell'
+import { Button, Checkbox, Chip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty } from '@/lib/number'
 import { previousMonthEnd, todayToronto } from '@/lib/time'
 import { MATERIAL_CLASSES } from '@/pages/nc/ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, Pager } from '@/pages/nc/NcUi'
+import { EmptyRow, ErrorBox } from '@/pages/nc/NcUi'
 import { useDebounced } from '@/pages/nc/useDebounced'
 import { usePageFor } from '@/pages/nc/usePageFor'
 import { WmsHistoryNote } from '@/components/WmsHistoryNote'
@@ -35,17 +35,6 @@ const SORTS: { key: ReconSort; label: string }[] = [
   { key: 'ia_ic', label: 'Largest unexplained IA−IC' },
   { key: 'gl_ia', label: 'Largest unexplained GL−IA' },
 ]
-
-function Chip({ active, onClick, children, title }: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-  title?: string
-}) {
-  return (
-    <span title={title}><ShellChip pressed={active} onClick={onClick}>{children}</ShellChip></span>
-  )
-}
 
 function Tile({ label, value, sub, title }: { label: string; value: string; sub?: string; title?: string }) {
   return (
@@ -258,7 +247,7 @@ export default function ReconciliationPage() {
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Status">
             <span className="text-xs text-fg-muted">Status</span>
             {STATUSES.map((s) => (
-              <Chip key={s.key} active={status.includes(s.key)} onClick={() => toggleStatus(s.key)}>{s.label}</Chip>
+              <Chip key={s.key} pressed={status.includes(s.key)} onClick={() => toggleStatus(s.key)}>{s.label}</Chip>
             ))}
           </div>
           <label className="flex items-center gap-2 text-sm text-fg-secondary">
@@ -277,9 +266,9 @@ export default function ReconciliationPage() {
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Causes">
             <span className="text-xs text-fg-muted">Causes</span>
             {data.categories.map((c) => (
-              <Chip key={c.code} active={category.includes(c.code)} onClick={() => toggleCategory(c.code)} title={c.label}>
-                {c.label}
-              </Chip>
+              <span key={c.code} title={c.label}>
+                <Chip pressed={category.includes(c.code)} onClick={() => toggleCategory(c.code)}>{c.label}</Chip>
+              </span>
             ))}
             {category.length > 0 && (
               <Button variant="link" type="button" onClick={() => setParams({ cat: '' })}
@@ -365,7 +354,7 @@ export default function ReconciliationPage() {
               </Tr>
             </THead>
             <TBody>
-              {q.isLoading && <LoadingRows cols={cols} />}
+              {q.isLoading && Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
               {data && data.items.length === 0 && (
                 <EmptyRow cols={cols}>
                   {search ? `Nothing matches "${search}".` : 'No materials match these filters on this date.'}
@@ -381,7 +370,7 @@ export default function ReconciliationPage() {
         </ScrollTable>
       )}
 
-      <Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPage={setPage} />
+      <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPageChange={setPage} className="" />
 
       {data && (
         <div className="grid gap-4 md:grid-cols-2">

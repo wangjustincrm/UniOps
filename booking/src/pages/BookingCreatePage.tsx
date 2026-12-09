@@ -8,8 +8,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, AlertCircle, Loader2, Info } from 'lucide-react'
-import { cn, todayISO } from '@/lib/utils'
+import { ArrowLeft, CheckCircle2, AlertCircle, Info } from 'lucide-react'
+import { cn, formatTime, isoDateInZone, todayISO, wallClockToISO } from '@/lib/utils'
 import { ApiError } from '@/lib/api'
 import { useRoomDetail, usePrecheckBooking, useCreateBooking } from '@/services/api'
 import type { DirectoryUserOut, SeriesSpec } from '@/lib/types'
@@ -19,9 +19,8 @@ import { RecurrencePicker } from '@/components/RecurrencePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import type { RoomWithStatusOut } from '@/lib/types'
 import { useBookingAuth } from '@/store/auth'
-import { isoToHMInZone, isoToDateInZone, zonedToISO } from '@/lib/tz'
 
-import { Button, Checkbox, Input, Select, Textarea, cardClass } from '@uniops/shell'
+import { Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass } from '@uniops/shell'
 // ── Time options (15-min steps, 06:00–23:00) ──────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -38,13 +37,13 @@ function buildTimeOptions(startHour: number, endHour: number): string[] {
 const TIME_OPTIONS = buildTimeOptions(6, 23)
 
 /** Date+time (plant wall clock) → UTC ISO string */
-const toISO = (date: string, time: string) => zonedToISO(date, time)
+const toISO = (date: string, time: string) => wallClockToISO(date, time)
 
 /** UTC ISO → "HH:MM" in the plant time zone */
-const isoToHM = (iso: string) => isoToHMInZone(iso)
+const isoToHM = (iso: string) => formatTime(iso)
 
 /** UTC ISO → "YYYY-MM-DD" in the plant time zone */
-const isoToDate = (iso: string) => isoToDateInZone(iso)
+const isoToDate = (iso: string) => isoDateInZone(new Date(iso))
 
 // ── Toast (simple inline) ─────────────────────────────────────────────────────
 
@@ -61,34 +60,6 @@ interface FormState {
   attendees?: DirectoryUserOut[]
   needsVideoConf?: boolean
   series?: SeriesSpec | null
-}
-
-// ── Form field helpers ────────────────────────────────────────────────────────
-
-function Field({ label, required, children, hint }: {
-  label: string
-  required?: boolean
-  children: React.ReactNode
-  hint?: string
-}) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-fg-secondary">
-        {label}{required && <span className="text-danger-fg ml-0.5">*</span>}
-      </label>
-      <div className="mt-1">{children}</div>
-      {hint && <p className="mt-1 text-xs text-fg-muted">{hint}</p>}
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-xs font-semibold text-fg-muted">{title}</h2>
-      <div className="space-y-4">{children}</div>
-    </section>
-  )
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -303,10 +274,7 @@ export default function BookingCreatePage() {
   // ── Render: loading / error for room ───────────────────────────────────────
   if (roomLoading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-fg-muted">
-        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading room…
-      </div>
+      <LoadingState label="Loading room…" className="h-full" />
     )
   }
 
@@ -371,8 +339,8 @@ export default function BookingCreatePage() {
 
         {/* Form */}
         <form onSubmit={handleSubmit} className={cn(cardClass(), 'p-6 space-y-6')}>
-          <Section title="Details">
-            <Field label="Title" required>
+          <Section title="Details" className="gap-4">
+            <FormField label="Title" required>
               <Input
                 type="text"
                 value={title}
@@ -380,9 +348,9 @@ export default function BookingCreatePage() {
                 placeholder="Meeting title…"
                 autoFocus
               />
-            </Field>
+            </FormField>
 
-            <Field label="Description">
+            <FormField label="Description">
               <Textarea
                 value={description}
                 onChange={(e) => setDesc(e.target.value)}
@@ -390,21 +358,21 @@ export default function BookingCreatePage() {
                 placeholder="Optional agenda or notes…"
                 className="resize-y"
               />
-            </Field>
+            </FormField>
           </Section>
 
-          <Section title="Time">
-            <Field label="Date" required>
+          <Section title="Time" className="gap-4">
+            <FormField label="Date" required>
               <Input
                 type="date"
                 value={date}
                 min={today}
                 onChange={(e) => setDate(e.target.value)}
               />
-            </Field>
+            </FormField>
 
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Start time" required>
+              <FormField label="Start time" required>
                 <Select
                   value={startTime}
                   onChange={(e) => setStart(e.target.value)}
@@ -414,8 +382,8 @@ export default function BookingCreatePage() {
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </Select>
-              </Field>
-              <Field label="End time" required>
+              </FormField>
+              <FormField label="End time" required>
                 <Select
                   value={endTime}
                   onChange={(e) => setEnd(e.target.value)}
@@ -425,7 +393,7 @@ export default function BookingCreatePage() {
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </Select>
-              </Field>
+              </FormField>
             </div>
           </Section>
 
@@ -434,7 +402,7 @@ export default function BookingCreatePage() {
             <div>
               {precheck.isPending && (
                 <div className="flex items-center gap-2 text-xs text-fg-muted">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <Spinner className="h-3 w-3" />
                   Checking availability…
                 </div>
               )}
@@ -456,12 +424,12 @@ export default function BookingCreatePage() {
             </div>
           )}
 
-          <Section title="Attendees">
+          <Section title="Attendees" className="gap-4">
             {/* B6: exclude organizer (current user) — they are auto-included server-side */}
             <AttendeePicker value={attendees} onChange={setAttendees} excludeUserId={currentUserId} />
           </Section>
 
-          <Section title="Options">
+          <Section title="Options" className="gap-4">
             {/* Video conference */}
             <label className="flex items-start gap-3 cursor-pointer">
               <Checkbox
@@ -488,7 +456,7 @@ export default function BookingCreatePage() {
             )}
           </Section>
 
-          <Section title="Recurrence">
+          <Section title="Recurrence" className="gap-4">
             <RecurrencePicker value={series} onChange={setSeries} />
           </Section>
 

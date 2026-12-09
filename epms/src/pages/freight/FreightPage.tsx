@@ -1,9 +1,9 @@
 import { useSearchParams } from 'react-router-dom'
-import { Loader2, Truck } from 'lucide-react'
+import { Truck } from 'lucide-react'
 import { useFreightAccess } from '@/hooks/useFreight'
 import { ShipmentsTab } from './ShipmentsTab'
 import { CarriersTab } from './CarriersTab'
-import { Tabs } from '@uniops/shell'
+import { Tabs, LoadingState } from '@uniops/shell'
 
 type TabKey = 'shipments' | 'carriers'
 
@@ -30,9 +30,7 @@ export default function FreightPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-6 w-6 animate-spin text-fg-faint" />
-      </div>
+      <LoadingState className="py-24" />
     )
   }
 

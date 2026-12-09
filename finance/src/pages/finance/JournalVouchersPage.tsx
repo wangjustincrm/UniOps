@@ -7,8 +7,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronLeft, ChevronRight, DatabaseZap, Loader2, Search, Send, SlidersHorizontal, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Check, DatabaseZap, Search, Send, SlidersHorizontal, X } from 'lucide-react'
+import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
@@ -152,7 +152,6 @@ export default function JournalVouchersPage() {
   })
   const items = list.data?.items ?? []
   const total = list.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const flash = (kind: 'ok' | 'err', text: string) => {
     setBanner({ kind, text }); setTimeout(() => setBanner(null), 6000)
@@ -350,7 +349,7 @@ export default function JournalVouchersPage() {
         )}
 
         {list.isFetching && !list.data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             {/* table-fixed, and every column but Summary carries a width.
@@ -463,18 +462,8 @@ export default function JournalVouchersPage() {
               </Table>
             </TableScroll>
 
-            <div className="mt-3 flex items-center justify-between text-sm text-fg-muted">
-              <span>{total.toLocaleString()} voucher{total === 1 ? '' : 's'}</span>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="md" onClick={() => gotoPage(Math.max(0, page - 1))} disabled={page === 0}>
-                  <ChevronLeft className="h-4 w-4" /> Prev
-                </Button>
-                <span>Page {page + 1} / {pageCount}</span>
-                <Button variant="secondary" size="md" onClick={() => gotoPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1}>
-                  Next <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
+            <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'voucher' : 'vouchers'}
+                        onPageChange={(p) => gotoPage(p - 1)} className="mt-3" />
           </>
         )}
       </div>

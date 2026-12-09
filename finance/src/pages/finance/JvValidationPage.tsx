@@ -18,8 +18,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Loader2 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Download } from 'lucide-react'
+import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, todayISO } from '@/lib/utils'
@@ -189,7 +189,7 @@ export default function JvValidationPage() {
         )}
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
             <Table density="compact" fit>
@@ -271,7 +271,7 @@ export default function JvValidationPage() {
               <TBody>
                 {loadingLines && !lines && (
                   <Tr><Td align="center" colSpan={8}>
-                    <Loader2 className="mx-auto h-4 w-4 animate-spin text-fg-muted" /></Td></Tr>
+                    <LoadingState className="py-0" /></Td></Tr>
                 )}
                 {lines && lines.rows.length === 0 && (
                   <Tr><Td align="center" colSpan={8} className="text-xs text-fg-muted">
@@ -323,15 +323,8 @@ export default function JvValidationPage() {
             </Table>
           </TableScroll>
           {lines && lines.total > PAGE && (
-            <div className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-xs text-fg-muted">
-              <span>{offset + 1}–{Math.min(offset + PAGE, lines.total)} of {lines.total.toLocaleString()}</span>
-              <span className="flex gap-2">
-                <Button variant="link" size="xs"  disabled={offset === 0}
-                        onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</Button>
-                <Button variant="link" size="xs"  disabled={offset + PAGE >= lines.total}
-                        onClick={() => setOffset(offset + PAGE)}>Next</Button>
-              </span>
-            </div>
+            <Pagination page={Math.floor(offset / PAGE) + 1} pageSize={PAGE} total={lines.total}
+                        onPageChange={(p) => setOffset((p - 1) * PAGE)} className="border-t border-line-subtle px-3 py-2" />
           )}
         </div>
       </div>

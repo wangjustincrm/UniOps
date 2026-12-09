@@ -14,7 +14,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Loader2,
   AlertCircle,
   Plus,
   Upload,
@@ -23,7 +22,7 @@ import {
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -296,10 +295,7 @@ export default function RoomsAdminPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading rooms…
-          </div>
+          <LoadingState label="Loading rooms…" />
         )}
 
         {!isLoading && error && (

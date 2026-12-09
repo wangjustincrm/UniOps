@@ -5,19 +5,18 @@
  * 2026-10-29). A row opens the shared JvDetailModal.
  *
  * The standard list parts: SortTh headers (server-sorted — the API pages the
- * list), ListPager, and a header row locked at the top of the scrolling box
+ * list), Pagination, and a header row locked at the top of the scrolling box
  * (the table is wide, so it scrolls both ways inside the box).
  */
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Loader2, Search, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
+import { Download, Search, X } from 'lucide-react'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { JvDetailModal } from './JvDetailModal'
 
 const PAGE_SIZE = 50
@@ -189,7 +188,7 @@ export default function JvLinesPage() {
         {err && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
 
         {list.isFetching && !list.data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <TableScroll bare maxHeight="max-h-[calc(100vh-15rem)]" className="min-h-[16rem] rounded-lg border border-line">
@@ -240,8 +239,8 @@ export default function JvLinesPage() {
               </Table>
             </TableScroll>
 
-            <ListPager page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'line' : 'lines'}
-                       onPage={(n) => setPage(n - 1)} />
+            <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'line' : 'lines'}
+                        onPageChange={(n) => setPage(n - 1)} className="mt-3" />
           </>
         )}
       </div>

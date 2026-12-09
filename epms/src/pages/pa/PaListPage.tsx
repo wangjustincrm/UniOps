@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Search, FileText, CreditCard, Loader2, Truck, FileInput, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, type BadgeTone, Card, ClampText } from '@uniops/shell'
+import { Plus, Search, FileText, CreditCard, Truck, FileInput, AlertTriangle } from 'lucide-react'
+import { SortTh, sortParams, useSort, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, type BadgeTone, Card, ClampText, LoadingState } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -191,10 +191,7 @@ export default function PaListPage() {
         </div>
 
         {isPending || (isFetching && pas.length === 0) ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <Loader2 className="h-8 w-8 text-fg-faint mb-3 animate-spin" />
-            <p className="text-sm text-fg-muted">Loading payment applications…</p>
-          </div>
+          <LoadingState label="Loading payment applications…" />
         ) : pas.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <CreditCard className="h-10 w-10 text-fg-faint mb-3" />

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys } from '@uniops/shell'
+import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -15,7 +15,7 @@ import { ProcurementTypeSelector } from '@/components/pr/ProcurementTypeSelector
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
 import { budgetAccountError, requiresBudgetAccount, budgetCheckPayload } from '@/lib/prBudget'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConfig } from '@/hooks/useConfig'
 import { useBudgetOverview, useFactors, useBalance } from '@/hooks/useBudget'
@@ -496,7 +496,7 @@ export default function PrCreatePage() {
       // click saved another draft (PR-20261028-0005…0009, ISS-0166). Once the
       // PR exists it is a draft — go to it, with the reason, and submit from
       // there. Before that, the form stays and says why.
-      const message = errorMessage(err, 'The purchase request could not be submitted')
+      const message = errorText(err, 'The purchase request could not be submitted', (e) => e instanceof Error)
       if (newPr) {
         rememberSubmitFailure(newPr.id, `Saved as a draft but not submitted: ${message}`)
         replaceTab(`/pr/${newPr.id}/edit`)

@@ -7,13 +7,9 @@
 // convention for a small create/update form that doesn't need its own page.
 import { useId, useState, type FormEvent } from 'react'
 import { AlertTriangle, Lightbulb } from 'lucide-react'
-import { Button, Input, FormField, Textarea, Modal } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Button, Input, FormField, Textarea, Modal, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { intentApi, type IntentProduct } from './intentApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 export function AddIntentProductModal({
   onClose, onCreated, notifySuccess, notifyError,
@@ -55,7 +51,7 @@ export function AddIntentProductModal({
       onCreated(created)
       onClose()
     } catch (err) {
-      const msg = errMsg(err, 'Could not create this intent product — please retry.')
+      const msg = errorText(err, 'Could not create this intent product — please retry.', isApiError)
       setSubmitError(msg)
       notifyError(msg)
     } finally {

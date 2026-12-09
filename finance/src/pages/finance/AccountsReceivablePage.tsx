@@ -13,14 +13,13 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, FileText, HandCoins, Loader2, Plus, Send, Trash2, X,
+  Check, FileText, HandCoins, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 
 const PAGE_SIZE = 50
 /** GET /ar/invoices sort keys (finance-api ar._INVOICE_SORT). */
@@ -174,7 +173,7 @@ export default function AccountsReceivablePage() {
                 <TBody>
                   {isFetching && (
                     <Tr><Td align="center" colSpan={8} className="text-fg-muted">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!isFetching && invoices.length === 0 && (
                     <Tr><Td align="center" colSpan={8} className="text-fg-muted">No invoices.</Td></Tr>
@@ -218,7 +217,7 @@ export default function AccountsReceivablePage() {
                 </TBody>
               </Table>
             </TableScroll>
-            <ListPager page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPage={setPage} />
+            <Pagination page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPageChange={setPage} className="mt-3" />
           </>
         ) : (
           <TableScroll scroll="x" bare className="rounded-lg border border-line">

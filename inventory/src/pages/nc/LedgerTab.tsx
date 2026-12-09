@@ -5,11 +5,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
+import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, isNegative } from '@/lib/number'
 import { ncApi, type LedgerAccountRow, type LedgerRow, type LedgerSort } from './ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, Pager, Uom, tableWrapCls } from './NcUi'
+import { EmptyRow, ErrorBox, Uom, tableWrapCls } from './NcUi'
 import { usePageFor } from './usePageFor'
 import { ScrollTable } from '@/components/ScrollTable'
 
@@ -99,7 +99,7 @@ function VoucherLines({ row, date, includeUnposted }: { row: LedgerRow; date: st
             </Tr>
           </THead>
           <TBody>
-            {q.isLoading && <LoadingRows cols={cols} rows={4} />}
+            {q.isLoading && Array.from({ length: 4 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
             {q.data && q.data.items.length === 0 && <EmptyRow cols={cols}>No voucher lines up to this date.</EmptyRow>}
             {q.data?.items.map((l, i) => (
               <Tr key={i}>
@@ -124,7 +124,7 @@ function VoucherLines({ row, date, includeUnposted }: { row: LedgerRow; date: st
         </TableScroll>
       </Card>
       {q.data && q.data.total > LINES_PAGE_SIZE && (
-        <Pager page={page} pageSize={LINES_PAGE_SIZE} total={q.data.total} busy={q.isFetching} onPage={setPage} />
+        <Pagination page={page} pageSize={LINES_PAGE_SIZE} total={q.data.total} busy={q.isFetching} onPageChange={setPage} className="" />
       )}
     </div>
   )
@@ -181,7 +181,7 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
 
       {q.isLoading && (
         <div className={cn(tableWrapCls, 'sm:max-w-3xl')}>
-          <Table fit className="min-w-full"><TBody><LoadingRows cols={3} rows={3} /></TBody></Table>
+          <Table fit className="min-w-full"><TBody>{Array.from({ length: 3 }, (_, i) => <SkeletonRow key={i} cols={3} />)}</TBody></Table>
         </div>
       )}
       {data && <AccountsTable accounts={data.accounts} impairment={data.impairment} showAmt={showAmt} />}
@@ -202,7 +202,7 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
               </Tr>
             </THead>
             <TBody>
-              {q.isLoading && <LoadingRows cols={cols} />}
+              {q.isLoading && Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
               {data && data.items.length === 0 && (
                 <EmptyRow cols={cols}>{search ? `Nothing matches "${search}".` : 'No ledger balances on this date for these filters.'}</EmptyRow>
               )}
@@ -266,7 +266,7 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
         </ScrollTable>
       )}
 
-      <Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPage={setPage} />
+      <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPageChange={setPage} className="" />
     </div>
   )
 }

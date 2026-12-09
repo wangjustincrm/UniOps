@@ -22,8 +22,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Check, Landmark, Link2, Loader2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Ban, Check, Landmark, Link2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
+import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -282,7 +282,7 @@ export default function BankStatementCsvPage() {
                 <TBody>
                   {txnsLoading && (
                     <Tr><Td align="center" colSpan={6} className="text-fg-muted">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!txnsLoading && txns.length === 0 && (
                     <Tr><Td align="center" colSpan={6} className="text-fg-muted">

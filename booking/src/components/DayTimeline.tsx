@@ -8,8 +8,7 @@
  *   day        — "YYYY-MM-DD" string; used to detect today + filter bookings
  */
 import type { BookingSlimOut } from '@/lib/types'
-import { cn, formatTime, todayISO, zonedParts } from '@/lib/utils'
-import { zonedToISO } from '@/lib/tz'
+import { cn, formatTime, todayISO, wallClockToISO, zonedParts } from '@/lib/utils'
 
 interface Props {
   openStart: string | null | undefined
@@ -37,8 +36,8 @@ export function DayTimeline({ openStart, openEnd, bookings, day }: Props) {
   if (spanMin <= 0) return null
 
   // Filter bookings that overlap this day (the plant's day, not the browser's)
-  const dayStart = new Date(zonedToISO(day, '00:00'))
-  const dayEnd   = new Date(new Date(zonedToISO(day, '23:59')).getTime() + 59_000)
+  const dayStart = new Date(wallClockToISO(day, '00:00'))
+  const dayEnd   = new Date(new Date(wallClockToISO(day, '23:59')).getTime() + 59_000)
   const dayBookings = bookings.filter((b) => {
     const s = new Date(b.starts_at)
     const e = new Date(b.ends_at)

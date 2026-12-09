@@ -5,7 +5,7 @@
  * declaration (answers + e-signature) in a read-only modal.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams, Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
 import { Eye, Search, ShieldCheck, ShieldAlert } from 'lucide-react'
 import {
   useAreaRules, useBrowseHealthDeclarations, type HealthDeclarationListItem,
@@ -31,7 +31,6 @@ export default function HealthDeclarationsPage() {
   })
   const items = data?.items ?? []
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div>
@@ -133,26 +132,7 @@ export default function HealthDeclarationsPage() {
 
       {/* Pagination */}
       {total > PAGE_SIZE && (
-        <div className="mt-3 flex items-center justify-between text-xs text-fg-muted">
-          <span>{total} total</span>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="xs"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-             
-            >
-              Prev
-            </Button>
-            <span>Page {page} / {totalPages}</span>
-            <Button variant="secondary" size="xs"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-             
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} className="mt-3" />
       )}
 
       {view && (

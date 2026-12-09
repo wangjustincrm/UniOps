@@ -11,8 +11,8 @@ import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, Download, Loader2, Route } from 'lucide-react'
-import { Badge, Button, Checkbox, Input, Skeleton, Card, cardClass } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, Route } from 'lucide-react'
+import { Badge, Button, Checkbox, Input, Skeleton, Card, cardClass, Spinner } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isZero } from '@/lib/number'
@@ -256,7 +256,7 @@ function TraceView({ material }: { material: string }) {
             <Input type="date" value={date} max={today}
               onChange={(e) => setParams({ date: e.target.value && e.target.value !== today ? e.target.value : '' })} />
           </label>
-          {q.isFetching && <Loader2 aria-label="Loading" className="h-4 w-4 animate-spin text-fg-muted" />}
+          {q.isFetching && <Spinner />}
         </div>
         {batchLocked && <p className="text-xs text-fg-muted">{noBatchNote(t!.no_batch_since!)}</p>}
         {t?.batch && (

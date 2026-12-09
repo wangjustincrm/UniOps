@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { Plus, Pencil, Loader2 } from 'lucide-react'
+import { Plus, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDepartments } from '@/hooks/useDepartments'
@@ -7,8 +7,8 @@ import { useCostCenters } from '@/hooks/useCostCenters'
 import { useVendors } from '@/hooks/useVendors'
 import { useFreightCarriersAll, useFreightSettings, useSaveCarrier, useSaveFreightSettings } from '@/hooks/useFreight'
 import type { FreightCarrier } from '@/services/freight'
-import { CostCenterSelect, errorMessage } from './freightUi'
-import { SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { CostCenterSelect } from './freightUi'
+import { SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card, LoadingState, Spinner, errorText } from '@uniops/shell'
 
 /** Couriers paid through Freight. Doubles as the whitelist: only a vendor set
  *  up here can be paid by a Freight PA (design §1.1). epms.freight.admin only. */
@@ -45,7 +45,7 @@ export function CarriersTab() {
         </Button>
       </div>
       {isLoading ? (
-        <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-fg-faint" /></div>
+        <LoadingState className="py-12" />
       ) : carriers.length === 0 ? (
         <p className="py-12 text-center text-sm text-fg-muted">No carriers yet. Add UPS, FedEx, Purolator…</p>
       ) : (
@@ -111,7 +111,7 @@ function ProjectFreightSetting({ costCenters, departments }: {
   const change = (id: string) => {
     if (save.isPending) return
     setError(null)
-    save.mutate(id || null, { onError: (e) => setError(errorMessage(e, 'Could not save the setting')) })
+    save.mutate(id || null, { onError: (e) => setError(errorText(e, 'Could not save the setting', (e) => e instanceof Error)) })
   }
   return (
     <Card className="px-5 py-4">
@@ -122,7 +122,7 @@ function ProjectFreightSetting({ costCenters, departments }: {
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label className="text-xs font-medium text-fg-secondary">Default cost center</label>
-        {isPending ? <Loader2 className="h-4 w-4 animate-spin text-fg-faint" /> : (
+        {isPending ? <Spinner className="text-fg-faint" /> : (
           <CostCenterSelect
             value={settings?.project_cost_center_id ?? ''} onChange={change}
             costCenters={costCenters} departments={departments}
@@ -167,7 +167,7 @@ function CarrierDialog({ carrier, costCenters, departments, onClose }: {
       } })
       onClose()
     } catch (e) {
-      setError(errorMessage(e, 'Could not save the carrier'))
+      setError(errorText(e, 'Could not save the carrier', (e) => e instanceof Error))
     }
   }
 

@@ -10,9 +10,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
-import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
+import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { ToastStack } from '@/components/Toast'
 import { StatusBadge } from '@/components/StatusBadge'
 import { RunPicker, SetActiveButton } from './RunPicker'
@@ -28,10 +28,6 @@ import { ProductionMatrix } from './ProductionMatrix'
 import { PlanningRulesPanel } from './PlanningRulesPanel'
 import { AdjustDrawer } from './AdjustDrawer'
 import { WeekDrawer } from './WeekDrawer'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
@@ -90,7 +86,7 @@ function AdjustCellPicker({
               key={line.id}
               type="button"
               onClick={() => onPick(line)}
-              className="min-h-[44px] justify-between"
+              className="justify-between"
             >
               <span className="text-fg-secondary">demand {line.demand_month}</span>
               <span className="font-mono text-fg">{formatValue(Number(line.qty))}</span>
@@ -391,7 +387,7 @@ export default function ProductionPlanPage() {
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
       toasts.success(`Generated ${result.run_no} — ${result.lines.length} line(s).`)
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not generate the MPS run — please retry.'))
+      toasts.error(errorText(err, 'Could not generate the MPS run — please retry.', isApiError))
     } finally {
       setGenerating(false)
     }
@@ -405,7 +401,7 @@ export default function ProductionPlanPage() {
       toasts.success(`Recalculated ${result.run_no} — ${result.lines.length} line(s).`)
       await invalidateRunAndList()
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not recalculate this run — please retry.'))
+      toasts.error(errorText(err, 'Could not recalculate this run — please retry.', isApiError))
     } finally {
       setRecalculating(false)
     }
@@ -452,7 +448,7 @@ export default function ProductionPlanPage() {
       saveBlob(blob, null, 'production-plan.xlsx')
       toasts.success('Production plan exported.')
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not export this run — please retry.'))
+      toasts.error(errorText(err, 'Could not export this run — please retry.', isApiError))
     } finally {
       setExporting(false)
     }
@@ -585,7 +581,6 @@ export default function ProductionPlanPage() {
               type="button"
               size="sm"
               variant={comparing ? 'primary' : 'secondary'}
-              className="min-h-[44px]"
               aria-pressed={comparing}
               disabled={!runId}
               title="Show what changed against the previous version of this plan"
@@ -611,7 +606,7 @@ export default function ProductionPlanPage() {
                 variant={displayUnit === 'kg' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 'kg'}
                 onClick={() => setDisplayUnit('kg')}
-                className="h-11 min-w-11 rounded-none border-0"
+                className="rounded-none border-0"
               >
                 KG
               </Button>
@@ -621,7 +616,7 @@ export default function ProductionPlanPage() {
                 variant={displayUnit === 't' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 't'}
                 onClick={() => setDisplayUnit('t')}
-                className="h-11 min-w-11 rounded-none border-0 border-l border-line"
+                className="rounded-none border-0 border-l border-line"
               >
                 Tonne
               </Button>
@@ -649,7 +644,7 @@ export default function ProductionPlanPage() {
                 />
               </FormField>
               <Button
-                type="button" size="sm" className="min-h-[44px]"
+                type="button" size="sm"
                 onClick={handleGenerate}
                 disabled={!selectedVersionId || generating}
                 loading={generating}
@@ -658,7 +653,7 @@ export default function ProductionPlanPage() {
                 Generate
               </Button>
               <Button
-                type="button" variant="secondary" size="sm" className="min-h-[44px]"
+                type="button" variant="secondary" size="sm"
                 onClick={handleRecalculate}
                 disabled={!run || isReleased || recalculating}
                 loading={recalculating}
@@ -670,7 +665,7 @@ export default function ProductionPlanPage() {
           )}
           {run && canView && (
             <Button
-              type="button" variant="secondary" size="sm" className="min-h-[44px]"
+              type="button" variant="secondary" size="sm"
               onClick={handleExport}
               disabled={exporting}
               loading={exporting}
@@ -681,7 +676,7 @@ export default function ProductionPlanPage() {
           )}
           {run && !isReleased && canRelease && (
             <Button
-              type="button" size="sm" className="min-h-[44px]"
+              type="button" size="sm"
               onClick={() => setReleaseConfirmOpen(true)}
               disabled={recalculating || releasing}
             >
@@ -706,14 +701,12 @@ export default function ProductionPlanPage() {
 
       {runQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errMsg(runQuery.error, 'Could not load this MPS run.')}
+          {errorText(runQuery.error, 'Could not load this MPS run.', isApiError)}
         </p>
       )}
 
       {runId && runQuery.isLoading && (
-        <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-fg-muted">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading run…
-        </p>
+        <LoadingState label="Loading run…" className="py-12" />
       )}
 
       {/* A generated run with zero lines is not an error and not a capacity-rule
@@ -757,7 +750,7 @@ export default function ProductionPlanPage() {
 
       {exceptionsQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errMsg(exceptionsQuery.error, 'Could not load capacity exceptions — maintenance-week markers below may be incomplete.')}
+          {errorText(exceptionsQuery.error, 'Could not load capacity exceptions — maintenance-week markers below may be incomplete.', isApiError)}
         </p>
       )}
 
@@ -812,7 +805,7 @@ export default function ProductionPlanPage() {
           onClose={() => setConfirmActivate(false)}
           onConfirm={handleSetActive}
           failureFallback="Could not switch the active plan — please retry."
-          formatError={errMsg}
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
           message={<>
             This rewrites the demand purchasing works from, and the next plan will inherit
             its frozen months from this version.
@@ -908,7 +901,7 @@ export default function ProductionPlanPage() {
           existingException={weekException}
           skuClosure={weekSkuClosure}
           existingExceptionLoading={exceptionsQuery.isLoading}
-          existingExceptionError={exceptionsQuery.isError ? errMsg(exceptionsQuery.error, 'Could not load this week\'s current exception state.') : null}
+          existingExceptionError={exceptionsQuery.isError ? errorText(exceptionsQuery.error, 'Could not load this week\'s current exception state.', isApiError) : null}
           canWrite={canWriteParams}
           onClose={() => setWeekDrawerTarget(null)}
           onSaved={() => { void invalidateRun(); void invalidateExceptions() }}
@@ -932,7 +925,7 @@ export default function ProductionPlanPage() {
           onClose={() => setReleaseConfirmOpen(false)}
           onConfirm={handleConfirmRelease}
           failureFallback="Could not release this run — please retry."
-          formatError={errMsg}
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
           message={<div className="space-y-2">
             {/* Task 10 (design §8, "one active released plan"): confirm-release
                 always overwrites the entire active mrp_demands MPS lineage,

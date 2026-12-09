@@ -15,7 +15,7 @@ import type { ApiPart, CreatePartBody, UpdatePartBody } from '@/services/parts'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText } from '@uniops/shell'
+import { FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
@@ -386,7 +386,6 @@ export default function PartsListPage() {
   })
   const parts = partsData?.items ?? []
   const total = partsData?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const filtered = parts
 
   // Total count (unfiltered)
@@ -698,42 +697,8 @@ export default function PartsListPage() {
             </TBody>
           </Table>
         </div>
-        {/* Pagination footer */}
-        <div className="flex items-center justify-between border-t border-line bg-surface-subtle px-4 py-2.5 text-xs text-fg-muted gap-4 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span>Rows per page:</span>
-            <Select selectSize="sm"
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-             
-            >
-              {[10, 20, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
-            </Select>
-            <span>
-              {total === 0 ? '0' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)}`} of {total}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage(1)} disabled={page === 1}
-             >«</Button>
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-             >‹</Button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              const start = Math.max(1, Math.min(page - 2, totalPages - 4))
-              const p = start + i
-              return (
-                <Button key={p} size="icon-xs" variant={p === page ? 'primary' : 'subtle'} onClick={() => setPage(p)}
-                  aria-current={p === page ? 'page' : undefined} className="text-xs">
-                  {p}
-                </Button>
-              )
-            })}
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-             >›</Button>
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage(totalPages)} disabled={page === totalPages}
-             >»</Button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
+          className="border-t border-line bg-surface-subtle px-4 py-2.5" />
       </div>
     </div>
   )

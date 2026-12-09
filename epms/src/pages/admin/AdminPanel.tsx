@@ -32,7 +32,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel } from '@uniops/shell'
+import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -1292,9 +1292,6 @@ function UserManagement() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
 
-  const asSaveError = (err: unknown, fallback: string) =>
-    err instanceof Error ? err.message : fallback
-
   const handleReset = () => {
     if (!resetTarget || !tempPwd.trim() || tempPwd.length < 8) return
     updateUserMutation.mutate({ id: resetTarget, body: { password: tempPwd } })
@@ -1415,7 +1412,7 @@ function UserManagement() {
           setSaveError(null)
           createUser.mutate(
             { full_name: d.full_name, email: d.email, role: d.role as ApiUserRole, erp_person_code: d.erp_person_code.trim(), department_id: d.department_id || undefined, is_active: d.is_active, password: INITIAL_PASSWORD, teams_account: d.teams_account || null },
-            { onSuccess: () => setMode('none'), onError: (err) => setSaveError(asSaveError(err, 'Failed to create user')) },
+            { onSuccess: () => setMode('none'), onError: (err) => setSaveError(errorText(err, 'Failed to create user', (e) => e instanceof Error)) },
           )
         }}
         onCancel={() => { setMode('none'); setSaveError(null) }} />}
@@ -1425,7 +1422,7 @@ function UserManagement() {
           setSaveError(null)
           updateUserMutation.mutate(
             { id: (mode as { edit: string }).edit, body: { full_name: d.full_name, email: d.email, role: d.role as ApiUserRole, erp_person_code: d.erp_person_code.trim(), department_id: d.department_id || undefined, is_active: d.is_active, teams_account: d.teams_account || null, supervisor_id: d.supervisor_id || null } },
-            { onSuccess: () => setMode('none'), onError: (err) => setSaveError(asSaveError(err, 'Failed to update user')) },
+            { onSuccess: () => setMode('none'), onError: (err) => setSaveError(errorText(err, 'Failed to update user', (e) => e instanceof Error)) },
           )
         }}
         onCancel={() => { setMode('none'); setSaveError(null) }} />}

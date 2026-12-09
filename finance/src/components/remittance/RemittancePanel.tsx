@@ -19,7 +19,7 @@
  */
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Eye, Loader2, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, Eye, RefreshCw } from 'lucide-react'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import {
   fetchPreview, renderRemittance, scopeKey, sendRemittance,
@@ -27,7 +27,7 @@ import {
 } from '@/services/remittance'
 import { RemittanceEmailPreview } from './RemittanceEmailPreview'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 type Recipient = { recipient_kind: string; party_id: string; resend: boolean }
 
 /** What the operator is looking at on the confirmation step, frozen at the
@@ -264,7 +264,7 @@ export function RemittancePanel({ scope, onSent }: {
   }
 
   if (isLoading) {
-    return <div className="py-8 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+    return <LoadingState className="py-8" />
   }
 
   if (error) {

@@ -8,8 +8,8 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2, Mail, RefreshCw } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
+import { AlertTriangle, Download, Mail, RefreshCw } from 'lucide-react'
+import { Button, Input, Modal as ShellModal, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { qboApi, ENTITY_TABS, type QboBackfillResult, type QboDetail } from '@/services/qboApi'
 import { financeDownload } from '@/lib/api'
 import { cn, formatDate, formatDateTime } from '@/lib/utils'
@@ -83,7 +83,7 @@ export default function QboMirrorPage() {
           {running && (
             <div className="rounded-lg border border-line px-3 py-3 text-sm">
               <div className="flex items-center gap-2 font-medium text-fg-secondary">
-                <Loader2 className="h-4 w-4 animate-spin" /> Running ({running.mode})…
+                <Spinner className="h-4 w-4 text-current" /> Running ({running.mode})…
               </div>
               <ul className="mt-2 grid grid-cols-2 gap-x-6 gap-y-0.5 font-mono text-xs text-fg-muted md:grid-cols-3">
                 {Object.entries(running.counters).map(([k, v]) => (
@@ -175,7 +175,6 @@ function QboTabs() {
   const items = data?.items ?? []
   const cols = items[0] ? Object.keys(items[0]).filter((c) => c !== 'raw') : []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const switchTab = (slug: string) => {
     setTab(slug); setQ(''); setQInput(''); setPage(1); setOpenId(null); setExportError(null)
@@ -247,7 +246,7 @@ function QboTabs() {
             <TBody>
               {isFetching && (
                 <Tr><Td align="center" colSpan={cols.length || 1} className="text-fg-muted">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && items.length === 0 && (
                 <Tr><Td align="center" colSpan={cols.length || 1} className="text-fg-muted">No rows.</Td></Tr>
@@ -270,18 +269,8 @@ function QboTabs() {
         </Table>
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-sm text-fg-muted">
-        <span>{total.toLocaleString()} row{total === 1 ? '' : 's'}</span>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="md" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>
-            <ChevronLeft className="h-4 w-4" /> Prev
-          </Button>
-          <span>Page {page} / {pageCount}</span>
-          <Button variant="secondary" size="md" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={page >= pageCount}>
-            Next <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'row' : 'rows'}
+                  onPageChange={setPage} className="mt-3" />
 
       {openId && <DetailModal entity={tab} id={openId} onClose={() => setOpenId(null)} />}
     </section>
@@ -315,7 +304,7 @@ function DetailModal({ entity, id, onClose }: { entity: string; id: string; onCl
   return createPortal(
     <ShellModal open onClose={onClose} title={<>{entity} · {id}</>} closeOnBackdrop size="full" className="max-w-3xl">
       {!data && (
-        <div className="py-8 text-center text-fg-muted"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+        <LoadingState className="py-8" />
       )}
 
       {data && (

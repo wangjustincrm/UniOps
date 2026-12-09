@@ -60,6 +60,8 @@ export class ApiError extends Error {
   }
 }
 
+export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError
+
 function detailToMessage(detail: unknown, fallback: string): string {
   if (detail == null) return fallback
   if (typeof detail === 'string') return detail

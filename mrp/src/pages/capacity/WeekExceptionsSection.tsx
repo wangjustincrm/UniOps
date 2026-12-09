@@ -36,18 +36,14 @@
 // that before save, not to replace the backend's own week math.
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, Plus } from 'lucide-react'
-import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Plus } from 'lucide-react'
+import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card, LoadingState, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import {
   capacityApi, WEEK_START_DOW_LABEL, type WeekStartDow, CONSTRAINT_TYPE_LABEL, findExistingException,
   type CapacityConstraintType, type CapacityException, type WeekCalendarMode,
 } from './capacityApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
@@ -216,7 +212,7 @@ export function WeekExceptionsSection({
       setForm(initialForm())
       await invalidate()
     } catch (err) {
-      const msg = errMsg(err, 'Could not save this exception — please retry.')
+      const msg = errorText(err, 'Could not save this exception — please retry.', isApiError)
       setSubmitError(msg)
       notifyError(msg)
     } finally {
@@ -240,7 +236,7 @@ export function WeekExceptionsSection({
       notifySuccess(`Deactivated week exception — ${formatDate(row.week_start)} · ${CONSTRAINT_TYPE_LABEL[row.constraint_type]}.`)
       await invalidate()
     } catch (err) {
-      const msg = errMsg(err, 'Could not deactivate this exception — please retry.')
+      const msg = errorText(err, 'Could not deactivate this exception — please retry.', isApiError)
       setDeactivateError(msg)
       notifyError(msg)
     } finally {
@@ -259,7 +255,7 @@ export function WeekExceptionsSection({
           </p>
         </div>
         {canWrite && (
-          <Button type="button" size="sm" className="min-h-[44px]" onClick={() => { setForm(initialForm()); setErrors({}); setFormOpen(true) }}>
+          <Button type="button" size="sm" onClick={() => { setForm(initialForm()); setErrors({}); setFormOpen(true) }}>
             <Plus className="h-3.5 w-3.5" /> Add exception
           </Button>
         )}
@@ -273,14 +269,12 @@ export function WeekExceptionsSection({
 
       {exceptionsQuery.isError && (
         <p role="alert" className="mt-3 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errMsg(exceptionsQuery.error, 'Could not load week exceptions.')}
+          {errorText(exceptionsQuery.error, 'Could not load week exceptions.', isApiError)}
         </p>
       )}
 
       {exceptionsQuery.isLoading ? (
-        <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-fg-muted">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading exceptions…
-        </p>
+        <LoadingState label="Loading exceptions…" className="py-8" />
       ) : exceptions.length === 0 ? (
         <p className="mt-3 text-sm text-fg-muted">No week exceptions yet.</p>
       ) : (
@@ -345,8 +339,8 @@ export function WeekExceptionsSection({
           className="max-w-md"
           bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
           footer={<>
-            <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
-            <Button type="submit" form={formId} size="sm" className="min-h-[44px]" loading={submitting} disabled={submitting}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
+            <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting}>
               Save
             </Button>
           </>}

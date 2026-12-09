@@ -11,12 +11,12 @@
  * often covers several arrivals or several POs.
  */
 import { Link } from 'react-router-dom'
-import { Check, Minus, X, Loader2, Truck, ExternalLink } from 'lucide-react'
+import { Check, Minus, X, Truck, ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { BackLink } from '@/components/BackLink'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { usePoFeeStatus } from '@/hooks/usePoFee'
-import { TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { TBody, THead, Table, Td, Th, Tr, LoadingState } from '@uniops/shell'
 import {
   FEE_STATUS_LABEL, FEE_TYPE_LABEL,
   type FeeStatus, type PoFeeInvoice,
@@ -76,9 +76,7 @@ export function PoFeePanel({ poId, canEditDetails }: { poId: string; canEditDeta
   const { data, isLoading } = usePoFeeStatus(poId)
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center rounded-xl bg-surface p-6 text-fg-muted shadow-sm">
-        <Loader2 className="h-5 w-5 animate-spin" />
-      </div>
+      <LoadingState className="rounded-xl bg-surface p-6 shadow-sm" />
     )
   }
   if (!data || !data.applies) return null

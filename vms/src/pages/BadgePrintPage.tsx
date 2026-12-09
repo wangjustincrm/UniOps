@@ -13,13 +13,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { AlertCircle, ArrowLeft, Loader2, Printer } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Printer } from 'lucide-react'
 import {
   useVisit, useVisitor, useUserBrief, usePrintBadge, useBadgeConfig,
 } from '@/services/api'
 import { BadgePreview } from '@/components/BadgePreview'
 
-import { Button } from '@uniops/shell'
+import { Button, Spinner } from '@uniops/shell'
 /** Printed badge size as a fraction of the designed size (140mm wide).
  *  0.7 is what operators were setting by hand in the print dialog. */
 const BADGE_PRINT_SCALE = 0.7
@@ -105,7 +105,7 @@ export default function BadgePrintPage() {
       )}
       {loading && (
         <div className="no-print mb-4 flex items-center gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           {vLoading ? 'Loading visit…' : 'Recording check-in…'}
         </div>
       )}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card } from '@uniops/shell'
+import { useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, AlertTriangle, CheckCircle2, Package, Paperclip, X, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -784,28 +784,6 @@ function LineRow({
 
 function isOverReceipt(line: FormGrLineItem): boolean {
   return line.open !== null && line.qty_received > 0 && line.qty_received > line.open
-}
-
-function FormField({
-  label, required, hint, error, children,
-}: {
-  label: string
-  required?: boolean
-  hint?: string
-  error?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium text-fg-secondary">
-        {label}
-        {required && <span className="text-danger-fg ml-1">*</span>}
-      </label>
-      {children}
-      {hint && !error && <p className="text-xs text-fg-muted">{hint}</p>}
-      {error && <p className="text-xs text-danger-fg">{error}</p>}
-    </div>
-  )
 }
 
 function MetaRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {

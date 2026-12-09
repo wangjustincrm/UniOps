@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
-import { Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot, Upload, X } from 'lucide-react'
@@ -19,7 +19,7 @@ import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
 import { useGrsForPos } from '@/hooks/useGrs'
 import { useAgreement } from '@/hooks/useAgreements'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { isPaRequesterScoped, scopedRequesterMayPay } from '@/lib/paCreateScope'
 import type { ApiPo } from '@/services/po'
 import type { ApiInvoice } from '@/services/invoices'
@@ -795,7 +795,7 @@ function PoPaCreate() {
   }
 
   const shownErrors = createPa.isError
-    ? [...errors, errorMessage(createPa.error, 'Failed to create payment application')]
+    ? [...errors, errorText(createPa.error, 'Failed to create payment application', (e) => e instanceof Error)]
     : errors
 
   // Drives the red styling on the invoice block — same condition the validation

@@ -3,9 +3,9 @@
  * a PA's document chain (PR/PO/GR/INV/PA), with single + bulk download/print.
  */
 import { useState } from 'react'
-import { Button, Drawer, IconButton } from '@uniops/shell'
+import { Button, Drawer, IconButton, Spinner } from '@uniops/shell'
 import {
-  Download, Printer, FileText, Package, Warehouse, Receipt, CreditCard, Loader2, ImageIcon,
+  Download, Printer, FileText, Package, Warehouse, Receipt, CreditCard, ImageIcon,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth.store'
 import { useChainAttachments, type ChainDocGroup, type ChainAttachment } from '@/hooks/useChainAttachments'
@@ -118,7 +118,7 @@ export function ChainAttachmentsPanel({
           </Button>
           {busy && (
             <span className="ml-auto inline-flex items-center gap-1 text-xs text-fg-muted">
-              <Loader2 className="h-3 w-3 animate-spin" />{busy}
+              <Spinner className="h-3 w-3" />{busy}
             </span>
           )}
         </div>
@@ -132,7 +132,7 @@ export function ChainAttachmentsPanel({
         <div className="flex-1 overflow-auto px-4 py-3">
           {isLoading ? (
             <p className="flex items-center gap-2 text-xs text-fg-muted">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading attachments…
+              <Spinner className="h-3.5 w-3.5" /> Loading attachments…
             </p>
           ) : total === 0 ? (
             error ? (
@@ -163,7 +163,7 @@ export function ChainAttachmentsPanel({
                           <p className="truncate font-medium text-fg-secondary">{a.filename}</p>
                           <p className="text-2xs text-fg-muted">{formatBytes(a.sizeBytes)}</p>
                         </div>
-                        {rowBusy === a.id && <Loader2 className="h-3.5 w-3.5 animate-spin text-fg-muted" />}
+                        {rowBusy === a.id && <Spinner className="h-3.5 w-3.5" />}
                         <IconButton
                           label="Print"
                           title={a.printable ? 'Print' : 'Preview/print not supported — download instead'}

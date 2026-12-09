@@ -9,8 +9,8 @@
  * an unmarked one reads as a voucher that is already in the ledger.
  */
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { BookOpen } from 'lucide-react'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 
@@ -53,7 +53,7 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
   return (
     <ShellModal open onClose={onClose} title={title} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop size="full" className="max-w-4xl">
       {isLoading ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-10" />
       ) : (
         <TableScroll scroll="x" bare className="rounded-lg border border-line">
           <Table density="compact" fit>

@@ -7,8 +7,7 @@ import {
   useDeleteShipmentAttachment, useShipmentAttachments, useUploadShipmentAttachment,
 } from '@/hooks/useFreight'
 import { shipmentAttachmentService, type ShipmentAttachment } from '@/services/freight'
-import { errorMessage } from './freightUi'
-import { useConfirmDialog } from '@uniops/shell'
+import { useConfirmDialog, errorText } from '@uniops/shell'
 
 import { FileInput, Badge } from '@uniops/shell'
 export function ShippingLabelBadge() {
@@ -68,7 +67,7 @@ export function ShipmentAttachmentsPanel({ shipmentId, editable }: { shipmentId:
       try {
         await upload.mutateAsync({ file })
       } catch (e) {
-        setError(`${file.name}: ${errorMessage(e, 'upload failed')}`)
+        setError(`${file.name}: ${errorText(e, 'upload failed', (e) => e instanceof Error)}`)
         return
       }
     }
@@ -85,12 +84,12 @@ export function ShipmentAttachmentsPanel({ shipmentId, editable }: { shipmentId:
       confirmLabel: 'Remove',
       onConfirm: () => {
         setError(null)
-        remove.mutate(a.id, { onError: (e) => setError(errorMessage(e, 'Could not remove the file')) })
+        remove.mutate(a.id, { onError: (e) => setError(errorText(e, 'Could not remove the file', (e) => e instanceof Error)) })
       },
     })
   }
 
-  const run = (p: Promise<void>) => p.catch((e) => setError(errorMessage(e, 'Could not open the file')))
+  const run = (p: Promise<void>) => p.catch((e) => setError(errorText(e, 'Could not open the file', (e) => e instanceof Error)))
 
   return (
     <div className="flex flex-col gap-2">

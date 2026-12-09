@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Upload, Loader2, Info, X, Paperclip } from 'lucide-react'
+import { Upload, Info, X, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
@@ -15,7 +15,7 @@ import {
   type ReceiptVendorValue,
 } from '@/components/agreements/ReceiptVendorPicker'
 import { UserCombobox } from '@/components/agreements/UserCombobox'
-import { useNoticeDialog } from '@uniops/shell'
+import { useNoticeDialog, Spinner } from '@uniops/shell'
 
 import { FileInput, Textarea } from '@uniops/shell'
 interface ReceiptEntryFormProps {
@@ -466,7 +466,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
             unreachable on the other types — no need to guard them separately. */}
         {ocrState === 'loading' && (
           <p className="flex items-center gap-1.5 text-xs text-fg-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading receipt…
+            <Spinner className="h-3.5 w-3.5" /> Reading receipt…
           </p>
         )}
         {ocrState === 'success' && (

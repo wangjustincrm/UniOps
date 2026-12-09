@@ -18,12 +18,11 @@ import {
   CalendarDays,
   Users,
   Repeat,
-  Loader2,
   AlertCircle,
   Pencil,
   X as XIcon,
 } from 'lucide-react'
-import { Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Button, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useMyBookingsPaged, useCancelBooking } from '@/services/api'
 import type { BookingOut } from '@/lib/types'
@@ -214,18 +213,6 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
   )
 }
 
-// ── Empty state ───────────────────────────────────────────────────────────────
-
-function EmptyState({ message }: { message: string }) {
-  return (
-    <Tr>
-      <Td align="center" colSpan={6} className="text-sm text-fg-muted">
-        {message}
-      </Td>
-    </Tr>
-  )
-}
-
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 type Tab = 'upcoming' | 'past'
@@ -350,10 +337,7 @@ export default function MyBookingsPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading bookings…
-          </div>
+          <LoadingState label="Loading bookings…" />
         )}
 
         {!isLoading && error && (
@@ -379,13 +363,11 @@ export default function MyBookingsPage() {
               </THead>
               <TBody>
                 {displayed.length === 0 ? (
-                  <EmptyState
-                    message={
-                      activeTab === 'upcoming'
-                        ? 'No upcoming bookings. Book a room to get started.'
-                        : 'No past bookings.'
-                    }
-                  />
+                  <TableMessage colSpan={6}>
+                    {activeTab === 'upcoming'
+                      ? 'No upcoming bookings. Book a room to get started.'
+                      : 'No past bookings.'}
+                  </TableMessage>
                 ) : (
                   displayed.map((b) => (
                     <BookingRow

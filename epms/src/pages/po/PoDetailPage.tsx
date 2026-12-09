@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, Loader2, SearchX, Factory,
+  CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, SearchX, Factory,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -24,8 +24,7 @@ import { useGrs } from '@/hooks/useGrs'
 
 import { useTasks } from '@/hooks/useTasks'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
-import { useConfirmDialog } from '@uniops/shell'
-import { errorMessage } from '@/lib/submitFailure'
+import { useConfirmDialog, LoadingState, errorText } from '@uniops/shell'
 import { poService } from '@/services/po'
 import type { ApiPo, ApiPoLineItem } from '@/services/po'
 import { useApprovalReminder } from '@/hooks/useApprovalReminder'
@@ -983,9 +982,7 @@ export default function PoDetailPage() {
             <div className="rounded-xl bg-surface shadow-sm p-6">
               <h2 className="text-sm font-semibold text-fg-muted mb-4">Linked Goods Receipts</h2>
               {grsLoading ? (
-                <div className="flex items-center justify-center py-12 text-fg-muted">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                </div>
+                <LoadingState className="py-12" />
               ) : linkedGrs.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {linkedGrs.map((gr) => (
@@ -1174,7 +1171,7 @@ export default function PoDetailPage() {
           onConfirm={(comment) => handleConfirm(pendingAction, comment)}
           onClose={() => { setPendingAction(null); poAction.reset() }}
           isPending={poAction.isPending}
-          error={poAction.isError ? errorMessage(poAction.error, 'Purchase order action failed') : null}
+          error={poAction.isError ? errorText(poAction.error, 'Purchase order action failed', (e) => e instanceof Error) : null}
         />
       )}
 

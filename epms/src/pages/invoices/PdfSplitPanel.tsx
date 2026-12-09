@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Loader2, Scissors, AlertTriangle, X, ChevronLeft, ChevronRight, Maximize2, Minimize2,
+  Scissors, AlertTriangle, X, ChevronLeft, ChevronRight, Maximize2, Minimize2,
 } from 'lucide-react'
 import { pdfjsLib, type PDFDocumentProxy, type RenderTask } from '@/lib/pdfjs'
 import {
   MAX_SPLITTABLE_PAGES, describeGroup, groupsFromCuts, type PageGroup,
 } from '@/lib/pdf-split'
 import { Button } from '@/components/ui/button'
-import { ChoiceCard, Overlay } from '@uniops/shell'
+import { ChoiceCard, Overlay, LoadingState, Spinner } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 // Where a multi-page PDF is cut into one file per invoice — by a person,
@@ -146,7 +146,7 @@ function PagePreview({ pdf, page, pageCount, groupIndex, startsInvoice, onToggle
            onClick={(e) => e.stopPropagation()}>
         {rendering && (
           <div className="flex h-full items-center justify-center gap-2 text-sm text-fg-on-inverse-muted">
-            <Loader2 className="h-4 w-4 animate-spin" /> Rendering…
+            <Spinner className="text-current" /> Rendering…
           </div>
         )}
         {/* mx-auto, not a centring flex parent: a centred flex item that
@@ -257,9 +257,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
   )
 
   if (!pageCount) return (
-    <div className="flex flex-1 items-center justify-center gap-2 text-sm text-fg-muted">
-      <Loader2 className="h-4 w-4 animate-spin" /> Reading pages…
-    </div>
+    <LoadingState label="Reading pages…" className="flex-1 py-0" />
   )
 
   return (
@@ -314,7 +312,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
                       >
                         {thumbs[page - 1]
                           ? <img src={thumbs[page - 1]} alt={`Page ${page}`} className="max-h-full max-w-full" />
-                          : <Loader2 className="h-4 w-4 animate-spin text-fg-faint" />}
+                          : <Spinner className="text-fg-faint" />}
                         <span className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-inverse/50 group-hover:flex">
                           <Maximize2 className="h-4 w-4 text-white" />
                         </span>

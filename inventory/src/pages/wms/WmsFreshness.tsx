@@ -20,11 +20,6 @@ import { formatDateTimeToronto } from '@/lib/time'
 import { freshness, relativeAge, syncApi } from './syncApi'
 import type { useToasts } from '@/hooks/useToasts'
 
-/** The tooltip's absolute times, on the plant's clock like the rest of this
- *  module. The strip itself says "6 min ago", which needs no timezone at all;
- *  this is what somebody checks when the relative age is not precise enough. */
-const formatDateTime = (iso: string) => formatDateTimeToronto(iso)
-
 export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> }) {
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
@@ -108,10 +103,10 @@ export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> 
         className={cn('flex items-center gap-1.5 text-xs', tone)}
         title={[
           status.last_success_at
-            ? `Snapshot taken ${formatDateTime(status.last_success_at)}`
+            ? `Snapshot taken ${formatDateTimeToronto(status.last_success_at)}`
             : 'The mirror has never been synced.',
           status.last_synced_at && status.last_synced_at !== status.last_success_at
-            ? `Last attempt ${formatDateTime(status.last_synced_at)} (${status.status})`
+            ? `Last attempt ${formatDateTimeToronto(status.last_synced_at)} (${status.status})`
             : null,
           `${status.row_count.toLocaleString('en-US')} batches in the last snapshot`,
           schedule,

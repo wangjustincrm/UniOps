@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  AlertCircle, ArrowLeft, Calendar, Check, Clock, Eye, HardHat, Loader2, Pencil, RotateCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, Undo2, Users,
+  AlertCircle, ArrowLeft, Calendar, Check, Clock, Eye, HardHat, Pencil, RotateCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, Undo2, Users,
 } from 'lucide-react'
 import {
   useVisit, useVisitor, useUserBrief, useCancelVisit, useVerifyVisitorId,
@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Textarea, Badge, cardClass, useConfirmDialog, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { Button, Checkbox, Modal, Spinner, Textarea, Badge, cardClass, useConfirmDialog, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function getRole(): string | null {
   try {
@@ -456,7 +456,7 @@ export default function VisitDetailPage() {
                     passport, etc.). Required before the badge can print (PRD VMS-CI-005).
                   </p>
                 </div>
-                {pending && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
+                {pending && <Spinner className="ml-auto text-current" />}
               </label>
             )
           })}

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertCircle, ChevronDown, Loader2 } from 'lucide-react'
+import { AlertCircle, ChevronDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { adminApi, type DelegationCreate, type DelegationOut, type DelegationUpdate } from '@/services/adminApi'
@@ -92,14 +92,6 @@ function deriveStatus(row: DelegationOut, today: string): DelegationStatus {
 }
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
-
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-muted">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
 
 function ErrorBlock({ message }: { message: string }) {
   return (
@@ -345,7 +337,7 @@ function ApprovalDelegationBody() {
     }
   }
 
-  if (delegationsQ.isLoading || usersQ.isLoading) return <LoadingBlock />
+  if (delegationsQ.isLoading || usersQ.isLoading) return <LoadingState />
   if (delegationsQ.isError || usersQ.isError) {
     return <ErrorBlock message="Failed to load approval delegations. Please refresh and try again." />
   }

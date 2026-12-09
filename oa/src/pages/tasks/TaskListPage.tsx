@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Segmented, Select, Badge, type BadgeTone } from '@uniops/shell'
+import { Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
   Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
@@ -193,20 +193,10 @@ function TaskCard({ task }: { task: OaTaskItem }) {
 
 // ── Empty state ───────────────────────────────────────────────────────────────
 
-function EmptyState({ tab }: { tab: Tab }) {
-  const messages: Record<Tab, { heading: string; sub: string }> = {
-    all: { heading: 'All caught up', sub: 'No pending OA items.' },
-    action: { heading: 'Nothing needs your action', sub: 'No approvals, revisions, or payments pending.' },
-    mine: { heading: 'No submissions in progress', sub: 'Your submitted items will appear here.' },
-  }
-  const { heading, sub } = messages[tab]
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <Inbox className="h-10 w-10 text-fg-faint mb-3" />
-      <p className="text-base font-medium text-fg-muted">{heading}</p>
-      <p className="mt-1 text-sm text-fg-muted">{sub}</p>
-    </div>
-  )
+const EMPTY_MESSAGES: Record<Tab, { title: string; description: string }> = {
+  all: { title: 'All caught up', description: 'No pending OA items.' },
+  action: { title: 'Nothing needs your action', description: 'No approvals, revisions, or payments pending.' },
+  mine: { title: 'No submissions in progress', description: 'Your submitted items will appear here.' },
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -369,7 +359,7 @@ export default function TaskListPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState tab={tab} />
+        <EmptyState icon={<Inbox />} {...EMPTY_MESSAGES[tab]} />
       ) : (
         <div className="flex flex-col gap-6">
           {groups.map(group => {

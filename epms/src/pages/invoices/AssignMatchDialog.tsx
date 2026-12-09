@@ -1,11 +1,11 @@
 import { useDeferredValue, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2, Search, UserPlus } from 'lucide-react'
+import { Search, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAssignMatch } from '@/hooks/useInvoices'
 import { userService } from '@/services/users'
 
-import { Input, MenuItem, Modal } from '@uniops/shell'
+import { Input, MenuItem, Modal, LoadingState } from '@uniops/shell'
 export function AssignMatchDialog({ invoiceId, currentAssigneeName, courier = false, onClose, onAssigned }: {
   invoiceId: string
   currentAssigneeName?: string | null
@@ -68,7 +68,7 @@ export function AssignMatchDialog({ invoiceId, currentAssigneeName, courier = fa
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto rounded-lg border border-line divide-y divide-line-subtle">
             {isLoading ? (
-              <div className="flex justify-center py-6 text-fg-faint"><Loader2 className="h-5 w-5 animate-spin" /></div>
+              <LoadingState className="py-6" />
             ) : isError ? (
               <p className="py-6 text-center text-xs text-danger-fg">Failed to load users — please retry</p>
             ) : users.length === 0 ? (

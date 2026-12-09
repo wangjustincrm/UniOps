@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Checkbox, Drawer, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort } from '@uniops/shell'
+import { Button, Checkbox, Drawer, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Pagination } from '@uniops/shell'
 import { mdmApi, api } from '@/lib/api'
 import { PRESET_PAYMENT_TERMS } from '@/lib/paymentTerms'
 
@@ -59,9 +59,6 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
   })
 
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const rangeEnd = Math.min(page * PAGE_SIZE, total)
 
   const toggle = (code: string) => {
     setSelected(prev => {
@@ -187,20 +184,8 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
               }
             </div>
 
-            <div className="border-t border-line px-4 py-2 flex items-center justify-between text-xs text-fg-muted">
-              <span>{total === 0 ? 'No suppliers' : `Showing ${rangeStart}–${rangeEnd} of ${total.toLocaleString()}`}</span>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="xs"
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={page <= 1 || isLoading}
-                 >Prev</Button>
-                <span>Page {page} / {totalPages}</span>
-                <Button variant="secondary" size="xs"
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  disabled={page >= totalPages || isLoading}
-                 >Next</Button>
-              </div>
-            </div>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} noun="suppliers"
+              busy={isLoading} className="border-t border-line px-4 py-2" />
           </>
         )}
     </Drawer>

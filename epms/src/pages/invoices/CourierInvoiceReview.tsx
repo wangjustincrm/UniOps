@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Loader2, Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
@@ -9,8 +9,8 @@ import {
   freightService, readFreightInvoice,
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
-import { CHARGE_TYPE_LABEL, addDaysISO, cents, errorMessage, isDateOnly, num } from '@/pages/freight/freightUi'
-import { useNoticeDialog } from '@uniops/shell'
+import { CHARGE_TYPE_LABEL, addDaysISO, cents, isDateOnly, num } from '@/pages/freight/freightUi'
+import { useNoticeDialog, Spinner, errorText } from '@uniops/shell'
 
 import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
@@ -217,7 +217,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         })),
       })
     } catch (e) {
-      setSaveError(errorMessage(e, 'Could not save the invoice'))
+      setSaveError(errorText(e, 'Could not save the invoice', (e) => e instanceof Error))
       return
     }
     if (file) {
@@ -228,7 +228,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         // the invoice page can attach it again.
         await notice.show({
           title: 'PDF not attached',
-          message: `The invoice was saved, but the PDF did not attach: ${errorMessage(e)}. Attach it again from the invoice page.`,
+          message: `The invoice was saved, but the PDF did not attach: ${errorText(e, 'Something went wrong', (e) => e instanceof Error)}. Attach it again from the invoice page.`,
         })
       }
     }
@@ -239,7 +239,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   if (step === 'reading' && embedded) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
-        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+        <Spinner className="shrink-0 text-current" />
         {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
       </div>
     )
@@ -250,7 +250,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
       <Modal open onClose={onClose} title="Courier invoice" description={`${carrier.name}${file ? ` · ${file.name}` : ''}`}
         closeOnEscape={false} size="full" className="max-w-lg">
         <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
         </div>
       </Modal>

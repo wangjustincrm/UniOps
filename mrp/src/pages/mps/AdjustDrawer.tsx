@@ -51,15 +51,11 @@
 // locked rows can share a slot only if a planner moved one onto another".
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
-import { Button, Input, FormField, Checkbox, Select, Drawer } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Button, Input, FormField, Checkbox, Select, Drawer, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { todayISO } from '@/lib/utils'
 import { mpsApi, type MpsLine, type WeekGridEntry } from './mpsApi'
 import { currentGridWeekStart } from './weekColumns'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 interface FormErrors {
   qty?: string
@@ -216,7 +212,7 @@ export function AdjustDrawer({
         { isWeekChange: weekStart !== line.plan_week_start, action: 'moved' },
       )
     } catch (err) {
-      const msg = errMsg(err, 'Could not save this adjustment — please retry.')
+      const msg = errorText(err, 'Could not save this adjustment — please retry.', isApiError)
       setSubmitError(msg)
       notifyError(msg)
     } finally {
@@ -249,7 +245,7 @@ export function AdjustDrawer({
         { isWeekChange: true, action: 'merged' },
       )
     } catch (err) {
-      const msg = errMsg(err, 'Could not merge into that week — please retry.')
+      const msg = errorText(err, 'Could not merge into that week — please retry.', isApiError)
       setSubmitError(msg)
       notifyError(msg)
     } finally {
@@ -268,10 +264,10 @@ export function AdjustDrawer({
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
       footer={saveResult ? (
-        <Button type="button" size="sm" className="min-h-[44px]" onClick={onClose}>Done</Button>
+        <Button type="button" size="sm" onClick={onClose}>Done</Button>
       ) : <>
-        <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>Cancel</Button>
-        <Button type="submit" form={formId} size="sm" className="min-h-[44px]" loading={submitting} disabled={submitting || mergingDirection !== null}>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting || mergingDirection !== null}>
           Save Changes
         </Button>
       </>}
@@ -344,9 +340,11 @@ export function AdjustDrawer({
 
               <div>
                 <p className="mb-1.5 text-2xs font-medium text-fg-muted">Merge into adjacent week</p>
-                <div className="flex gap-2">
+                {/* One under the other: side by side the two week labels are wider
+                    than the drawer and it scrolled sideways (ISS-0351). */}
+                <div className="flex flex-col gap-2">
                   <Button
-                    type="button" variant="secondary" size="sm" className="min-h-[44px] flex-1"
+                    type="button" variant="secondary" size="sm" className="w-full"
                     onClick={() => handleMerge('prev')}
                     disabled={!canMerge || !prevWeek || qtyDirty || submitting || mergingDirection !== null}
                     loading={mergingDirection === 'prev'}
@@ -354,7 +352,7 @@ export function AdjustDrawer({
                     &larr; Previous{prevWeek ? ` (${weekOptionLabel(prevWeek)})` : ''}
                   </Button>
                   <Button
-                    type="button" variant="secondary" size="sm" className="min-h-[44px] flex-1"
+                    type="button" variant="secondary" size="sm" className="w-full"
                     onClick={() => handleMerge('next')}
                     disabled={!canMerge || !nextWeek || qtyDirty || submitting || mergingDirection !== null}
                     loading={mergingDirection === 'next'}
@@ -373,7 +371,7 @@ export function AdjustDrawer({
                 </p>
               </div>
 
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-fg-secondary">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-fg-secondary">
                 <Checkbox
                  
                   checked={locked}

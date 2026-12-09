@@ -12,8 +12,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CreditCard, Landmark, Loader2, Pencil, Plus } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Check, CreditCard, Landmark, Pencil, Plus } from 'lucide-react'
+import { SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -123,7 +123,7 @@ export default function BankSettingsPage() {
             <TBody>
               {isFetching && (
                 <Tr><Td align="center" colSpan={9} className="text-fg-muted">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && rows.length === 0 && (
                 <Tr><Td align="center" colSpan={9} className="text-fg-muted">No accounts.</Td></Tr>

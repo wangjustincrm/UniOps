@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { ACTION, STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -269,7 +269,7 @@ export default function ExpenseListPage() {
           onConfirm={() => cancelClaim.mutateAsync(pendingCancel.id)}
           onClose={() => setPendingCancel(null)}
           failureFallback="Withdraw failed"
-          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
         />
       )}
     </div>

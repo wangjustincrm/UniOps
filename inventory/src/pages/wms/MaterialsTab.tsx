@@ -10,20 +10,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X,
+  AlertTriangle, ChevronDown, ChevronUp, Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, ClampText, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { SortTh, sortParams, useSort, Checkbox, ClampText, Input, TBody, THead, Table, Td, Th, Tr, Button, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDateOnly, inventoryApi, isPositiveQty, qty, type MaterialSortKey } from './inventoryApi'
 import { isZero } from '@/lib/number'
 import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** The PO lines behind one material's on-order figure. */
 function OpenPoLines({ materialCode }: { materialCode: string }) {
@@ -39,7 +35,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
     return (
       <p role="alert" className="flex items-start gap-1.5 px-3 py-2 text-xs text-danger-fg">
         <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        {errMsg(query.error, 'Could not load the purchase orders behind this figure.')}
+        {errorText(query.error, 'Could not load the purchase orders behind this figure.', isApiError)}
       </p>
     )
   }
@@ -147,9 +143,6 @@ export function MaterialsTab({
 
   const items = query.data?.items ?? []
   const total = query.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
 
   return (
     <div className="flex flex-col gap-3">
@@ -186,7 +179,7 @@ export function MaterialsTab({
       {query.isError && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(query.error, 'Could not load material stock.')}
+          {errorText(query.error, 'Could not load material stock.', isApiError)}
         </p>
       )}
 
@@ -295,25 +288,11 @@ export function MaterialsTab({
         </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs text-fg-muted">
-          {from}–{to} of {total.toLocaleString('en-US')}
-          {query.data && <> · expiry checked against {formatDateOnly(query.data.as_of)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || query.isFetching} aria-label="Previous page"
-           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || query.isFetching} aria-label="Next page"
-           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {query.data && (
+        <p className="text-2xs text-fg-muted">Expiry checked against {formatDateOnly(query.data.as_of)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={query.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

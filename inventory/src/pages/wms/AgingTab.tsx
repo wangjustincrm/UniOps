@@ -13,9 +13,9 @@
 // still shown, underneath, as the secondary figure it is.
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Info } from 'lucide-react'
-import { Button, ChoiceCard, ClampText, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Info } from 'lucide-react'
+import { ChoiceCard, ClampText, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   AGING_BUCKET_ORDER, formatDateOnly, inventoryApi, qty,
@@ -53,10 +53,6 @@ const CARD_STYLE: Record<AgingBucketKey, { idle: string; active: string }> = {
     idle: 'border-line bg-surface hover:bg-surface-subtle',
     active: 'border-primary-500 bg-primary-50 ring-1 ring-primary-500',
   },
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
 }
 
 export function AgingTab({
@@ -110,14 +106,13 @@ export function AgingTab({
   const byKey = new Map(buckets.map((b) => [b.key, b]))
   const items = lotsQuery.data?.items ?? []
   const total = lotsQuery.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div className="flex flex-col gap-3">
       {agingQuery.isError && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(agingQuery.error, 'Could not load the shelf-life summary.')}
+          {errorText(agingQuery.error, 'Could not load the shelf-life summary.', isApiError)}
         </p>
       )}
 
@@ -170,7 +165,7 @@ export function AgingTab({
       {lotsQuery.isError && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(lotsQuery.error, 'Could not load the stock in this band.')}
+          {errorText(lotsQuery.error, 'Could not load the stock in this band.', isApiError)}
         </p>
       )}
 
@@ -252,25 +247,11 @@ export function AgingTab({
         </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs text-fg-muted">
-          {total.toLocaleString('en-US')} batch(es) in this band
-          {asOf && <> · shelf life measured from {formatDateOnly(asOf)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || lotsQuery.isFetching} aria-label="Previous page"
-           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || lotsQuery.isFetching} aria-label="Next page"
-           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {asOf && (
+        <p className="text-2xs text-fg-muted">Shelf life measured from {formatDateOnly(asOf)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun="batch(es) in this band" busy={lotsQuery.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

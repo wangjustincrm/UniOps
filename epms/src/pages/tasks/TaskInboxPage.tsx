@@ -11,7 +11,7 @@ import type { TaskType } from '@/lib/taskTypes'
 import type { ApiTask } from '@/services/tasks'
 import { groupTasks } from '@/lib/groupTasks'
 
-import { Segmented, Select, Badge, Card } from '@uniops/shell'
+import { Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 type TabValue = 'all' | 'urgent' | 'normal' | 'completed'
@@ -225,19 +225,6 @@ function FullTaskCard({ task }: FullTaskCardProps) {
   )
 }
 
-// ─── Empty state ──────────────────────────────────────────────────────────────
-
-function EmptyState({ tab }: { tab: TabValue }) {
-  const msg = EMPTY_MESSAGES[tab]
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <Inbox className="h-10 w-10 text-fg-faint mb-3" />
-      <p className="text-base font-medium text-fg-muted">{msg.heading}</p>
-      <p className="mt-1 text-sm text-fg-muted">{msg.sub}</p>
-    </div>
-  )
-}
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function TaskInboxPage() {
@@ -425,7 +412,7 @@ export default function TaskInboxPage() {
 
       {/* ── Task list (grouped by type) ── */}
       {tabFiltered.length === 0 ? (
-        <EmptyState tab={activeTab} />
+        <EmptyState icon={<Inbox />} title={EMPTY_MESSAGES[activeTab].heading} description={EMPTY_MESSAGES[activeTab].sub} />
       ) : visible.length === 0 ? (
         <p className="py-12 text-center text-sm text-fg-muted">No tasks match this search.</p>
       ) : (

@@ -12,13 +12,13 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, CalendarClock, Check, Loader2, Lock, Plus, Scale, Trash2 } from 'lucide-react'
+import { BookOpen, CalendarClock, Check, Lock, Plus, Scale, Trash2 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 
 interface TBRow {
   account_code: string; account_name: string; account_type: string | null
@@ -169,12 +169,8 @@ function Balanced({ ok }: { ok: boolean }) {
   )
 }
 
-function Loading() {
-  return <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
-}
-
 function TrialBalanceTab({ q, onDrill }: { q: any; onDrill: (c: string) => void }) {
-  if (q.isFetching && !q.data) return <Loading />
+  if (q.isFetching && !q.data) return <LoadingState className="py-10" />
   const tb: TrialBalance | undefined = q.data
   if (!tb) return null
   return (
@@ -228,7 +224,7 @@ function TrialBalanceTab({ q, onDrill }: { q: any; onDrill: (c: string) => void 
   )
 }
 
-function Section({ title, rows, total }: { title: string; rows: StatementRow[]; total: string }) {
+function StatementTable({ title, rows, total }: { title: string; rows: StatementRow[]; total: string }) {
   return (
     <div className="mb-4">
       <h3 className="mb-1 text-sm font-semibold text-fg-secondary">{title}</h3>
@@ -255,15 +251,15 @@ function Section({ title, rows, total }: { title: string; rows: StatementRow[]; 
 }
 
 function BalanceSheetTab({ q }: { q: any }) {
-  if (q.isFetching && !q.data) return <Loading />
+  if (q.isFetching && !q.data) return <LoadingState className="py-10" />
   const bs: BalanceSheet | undefined = q.data
   if (!bs) return null
   return (
     <>
       <div className="mb-2 flex justify-end"><Balanced ok={bs.balanced} /></div>
-      <Section title="Assets" rows={bs.assets} total={bs.assets_total} />
-      <Section title="Liabilities" rows={bs.liabilities} total={bs.liabilities_total} />
-      <Section title="Equity" rows={bs.equity} total={bs.equity_total} />
+      <StatementTable title="Assets" rows={bs.assets} total={bs.assets_total} />
+      <StatementTable title="Liabilities" rows={bs.liabilities} total={bs.liabilities_total} />
+      <StatementTable title="Equity" rows={bs.equity} total={bs.equity_total} />
       <div className="flex justify-end gap-8 rounded-lg bg-surface-subtle px-4 py-3 text-sm font-semibold">
         <span>Assets: <span className="font-mono">{money(bs.assets_total)}</span></span>
         <span>Liabilities + Equity: <span className="font-mono">{money(bs.liabilities_and_equity_total)}</span></span>
@@ -281,10 +277,10 @@ function IncomeStatementTab({ q, ytd, setYtd }: { q: any; ytd: boolean; setYtd: 
           <Checkbox checked={ytd} onChange={(e) => setYtd(e.target.checked)} /> Year-to-date
         </label>
       </div>
-      {q.isFetching && !s ? <Loading /> : s && (
+      {q.isFetching && !s ? <LoadingState className="py-10" /> : s && (
         <>
-          <Section title="Revenue" rows={s.revenue} total={s.revenue_total} />
-          <Section title="Expenses" rows={s.expense} total={s.expense_total} />
+          <StatementTable title="Revenue" rows={s.revenue} total={s.revenue_total} />
+          <StatementTable title="Expenses" rows={s.expense} total={s.expense_total} />
           <div className="flex justify-end rounded-lg bg-surface-subtle px-4 py-3 text-base font-semibold">
             Net income: <span className={cn('ml-2 font-mono', num(s.net_income) >= 0 ? 'text-success-fg' : 'text-danger-fg')}>
               {money(s.net_income)}</span>
@@ -296,7 +292,7 @@ function IncomeStatementTab({ q, ytd, setYtd }: { q: any; ytd: boolean; setYtd: 
 }
 
 function JournalTab({ q }: { q: any }) {
-  if (q.isFetching && !q.data) return <Loading />
+  if (q.isFetching && !q.data) return <LoadingState className="py-10" />
   const entries: any[] = q.data ?? []
   if (entries.length === 0) return <div className="rounded-lg border border-dashed border-line-strong p-10 text-center text-sm text-fg-muted">No posted journal vouchers this period.</div>
   return (
@@ -337,7 +333,7 @@ function AccountLedgerModal({ code, period, onClose }: { code: string; period: s
     // Read-only: closes on Escape (ISS-0347).
     <Modal open onClose={onClose} title={`Ledger — ${code} ${data?.account_name ?? ''} · ${period}`}
       icon={<BookOpen className="h-4 w-4" />} size="full" className="max-w-3xl">
-      {isLoading ? <Loading /> : data && (
+      {isLoading ? <LoadingState className="py-10" /> : data && (
         <>
           <div className="mb-2 flex justify-between text-sm text-fg-secondary">
             <span>Opening: <span className="font-mono">{money(data.opening)}</span></span>

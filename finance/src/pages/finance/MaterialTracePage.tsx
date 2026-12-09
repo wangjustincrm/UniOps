@@ -13,8 +13,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { SortTh, useSortableRows, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Spinner, Section } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
@@ -83,16 +83,6 @@ const FLOW_COLS: [string, string][] = [
   ['consumption', 'Consumed'], ['cogs', 'Cost of sales'], ['out_adjust', 'Issue adj.'],
   ['in_adjust', 'Receipt adj.'],
 ]
-
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="mb-6">
-      <h2 className="text-sm font-semibold text-fg">{title}</h2>
-      {hint && <p className="mb-2 mt-0.5 text-xs text-fg-muted">{hint}</p>}
-      {children}
-    </section>
-  )
-}
 
 const th = 'px-2 py-1.5 font-medium'
 const td = 'px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap'
@@ -205,7 +195,7 @@ export default function MaterialTracePage() {
                  >
             Trace
           </Button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
 
         {!material ? (
@@ -213,7 +203,7 @@ export default function MaterialTracePage() {
             Pick a material to rebuild its cost month by month.
           </div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <p className="mb-4 text-sm">
@@ -228,7 +218,7 @@ export default function MaterialTracePage() {
             </h2>
 
             <Section title="Month by month"
-                     hint="Opening + receipts − issues = closing, rebuilt from every NC ledger line. Closed months are held against NC's month-end balance. Transfers between warehouses (incl. production picking) are shown net — they move stock, they do not consume it.">
+                     description="Opening + receipts − issues = closing, rebuilt from every NC ledger line. Closed months are held against NC's month-end balance. Transfers between warehouses (incl. production picking) are shown net — they move stock, they do not consume it." className="mb-6">
               <TableScroll scroll="x" bare className="rounded-lg border border-line">
                 <Table density="compact" fit>
                   <THead>
@@ -288,7 +278,7 @@ export default function MaterialTracePage() {
 
             {data.product_cost.length > 0 && (
               <Section title="Product cost in NC, split by where each input's value came from"
-                       hint="Consumed = issues this cost object took in the month. Settlement adjustment = amount-only adjustments (a provisional price settled differently, after the stock was used). Carried in = cost collected in an earlier month with no output, rolled into this one.">
+                       description="Consumed = issues this cost object took in the month. Settlement adjustment = amount-only adjustments (a provisional price settled differently, after the stock was used). Carried in = cost collected in an earlier month with no output, rolled into this one." className="mb-6">
                 {data.product_cost.map((p) => (
                   <div key={p.period} className="mb-3 overflow-hidden rounded-lg border border-line">
                     <div className="flex flex-wrap gap-4 bg-surface-subtle px-3 py-2 text-xs">
@@ -334,7 +324,7 @@ export default function MaterialTracePage() {
 
             {data.settlements.length > 0 && (
               <Section title="Provisional receipts and their settlement"
-                       hint="A receipt entered at a provisional price is reversed and re-entered at the settled price. If the stock was already used, the variance cannot stay in inventory and NC pushes it onto a later consumption.">
+                       description="A receipt entered at a provisional price is reversed and re-entered at the settled price. If the stock was already used, the variance cannot stay in inventory and NC pushes it onto a later consumption." className="mb-6">
                 <TableScroll scroll="x" bare className="rounded-lg border border-line">
                   <Table density="compact" fit>
                     <THead><Tr>
@@ -368,7 +358,7 @@ export default function MaterialTracePage() {
 
             {data.out_adjustments.length > 0 && (
               <Section title="Issue adjustments (IA) and where they landed"
-                       hint="Value NC moved onto a consumption after the fact — settlement variances, and the month-end tail when quantity reaches zero but value does not.">
+                       description="Value NC moved onto a consumption after the fact — settlement variances, and the month-end tail when quantity reaches zero but value does not." className="mb-6">
                 <TableScroll scroll="x" bare className="rounded-lg border border-line">
                   <Table density="compact" fit>
                     <THead><Tr>
@@ -398,7 +388,7 @@ export default function MaterialTracePage() {
 
             {data.vouchers.length > 0 && (
               <Section title={`Vouchers behind the adjustments — unposted included${data.vouchers_unposted ? ` (${data.vouchers_unposted} unposted)` : ''}`}
-                       hint="Every GL voucher NC generated for this material's adjustments and for the issues they sit on, whatever its status. An unposted voucher is not in NC's ledger yet, so a posted-only report would not show it.">
+                       description="Every GL voucher NC generated for this material's adjustments and for the issues they sit on, whatever its status. An unposted voucher is not in NC's ledger yet, so a posted-only report would not show it." className="mb-6">
                 <TableScroll scroll="x" bare className="rounded-lg border border-line">
                   <Table density="compact" fit>
                     <THead><Tr>
@@ -434,7 +424,7 @@ export default function MaterialTracePage() {
             )}
 
             {data.consumers.length > 0 && (
-              <Section title="Who consumed it" hint="From NC's cost collection, by cost object. Adjustment rows are amount-only value moved onto that cost object.">
+              <Section title="Who consumed it" description="From NC's cost collection, by cost object. Adjustment rows are amount-only value moved onto that cost object." className="mb-6">
                 <TableScroll scroll="x" bare className="rounded-lg border border-line">
                   <Table density="compact" fit>
                     <THead><Tr>
@@ -462,7 +452,7 @@ export default function MaterialTracePage() {
               </Section>
             )}
 
-            <Section title={`NC ledger lines (${data.lines.length})`}>
+            <Section title={`NC ledger lines (${data.lines.length})`} className="mb-6">
               <Button variant="link" onClick={() => setShowLines(!showLines)}
                       className="mb-2 text-xs">
                 {showLines ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}

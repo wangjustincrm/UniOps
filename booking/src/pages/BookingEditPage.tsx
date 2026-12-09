@@ -23,8 +23,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, AlertCircle, Loader2, Info } from 'lucide-react'
-import { formatDate, todayISO } from '@/lib/utils'
+import { ArrowLeft, CheckCircle2, AlertCircle, Info } from 'lucide-react'
+import { formatDate, formatTime, isoDateInZone, todayISO, wallClockToISO } from '@/lib/utils'
 import { ApiError } from '@/lib/api'
 import {
   useBooking,
@@ -38,9 +38,8 @@ import type { PrecheckOut } from '@/services/api'
 import { AttendeePicker } from '@/components/AttendeePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import { useBookingAuth } from '@/store/auth'
-import { isoToHMInZone, isoToDateInZone, zonedToISO } from '@/lib/tz'
 
-import { Button, Input, Select, Textarea, cardClass } from '@uniops/shell'
+import { Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // ── Time helpers ──────────────────────────────────────────────────────────────
 
@@ -58,37 +57,11 @@ function buildTimeOptions(startHour: number, endHour: number): string[] {
 const TIME_OPTIONS = buildTimeOptions(6, 23)
 
 /** Shorthand wrappers in the plant time zone */
-const isoToHM = (iso: string) => isoToHMInZone(iso)
-const isoToDate = (iso: string) => isoToDateInZone(iso)
-const toISO = (date: string, time: string) => zonedToISO(date, time)
+const isoToHM = (iso: string) => formatTime(iso)
+const isoToDate = (iso: string) => isoDateInZone(new Date(iso))
+const toISO = (date: string, time: string) => wallClockToISO(date, time)
 
 // ── Form UI helpers (mirrors BookingCreatePage style) ─────────────────────────
-
-function Field({ label, required, children, hint }: {
-  label: string
-  required?: boolean
-  children: React.ReactNode
-  hint?: string
-}) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-fg-secondary">
-        {label}{required && <span className="text-danger-fg ml-0.5">*</span>}
-      </label>
-      <div className="mt-1">{children}</div>
-      {hint && <p className="mt-1 text-xs text-fg-muted">{hint}</p>}
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-xs font-semibold text-fg-muted">{title}</h2>
-      <div className="space-y-4">{children}</div>
-    </section>
-  )
-}
 
 // ── Occurrence conflict list (series conflict response) ───────────────────────
 
@@ -399,10 +372,7 @@ export default function BookingEditPage() {
   // ── Render: loading ──────────────────────────────────────────────────────────
   if (!booking || !formInitialised) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-fg-muted">
-        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading booking…
-      </div>
+      <LoadingState label="Loading booking…" className="h-full" />
     )
   }
 
@@ -443,8 +413,8 @@ export default function BookingEditPage() {
 
         {/* Form */}
         <form onSubmit={handleSubmit} className={cn(cardClass(), 'p-6 space-y-6')}>
-          <Section title="Details">
-            <Field label="Title" required>
+          <Section title="Details" className="gap-4">
+            <FormField label="Title" required>
               <Input
                 type="text"
                 value={title}
@@ -452,9 +422,9 @@ export default function BookingEditPage() {
                 placeholder="Meeting title…"
                 autoFocus
               />
-            </Field>
+            </FormField>
 
-            <Field label="Description">
+            <FormField label="Description">
               <Textarea
                 value={description}
                 onChange={(e) => setDesc(e.target.value)}
@@ -462,11 +432,11 @@ export default function BookingEditPage() {
                 placeholder="Optional agenda or notes…"
                 className="resize-y"
               />
-            </Field>
+            </FormField>
           </Section>
 
-          <Section title="Room">
-            <Field label="Room" required>
+          <Section title="Room" className="gap-4">
+            <FormField label="Room" required>
               <Select
                 value={roomId}
                 onChange={(e) => setRoomId(e.target.value)}
@@ -483,24 +453,24 @@ export default function BookingEditPage() {
                   </option>
                 ))}
               </Select>
-            </Field>
+            </FormField>
           </Section>
 
-          <Section title="Time">
+          <Section title="Time" className="gap-4">
             {/* Date input: hidden in series mode (pattern is fixed; date is per-occurrence) */}
             {!isSeries && (
-              <Field label="Date" required>
+              <FormField label="Date" required>
                 <Input
                   type="date"
                   value={date}
                   min={today}
                   onChange={(e) => setDate(e.target.value)}
                 />
-              </Field>
+              </FormField>
             )}
 
             <div className="grid grid-cols-2 gap-3">
-              <Field
+              <FormField
                 label="Start time"
                 required
                 hint={isSeries ? 'Applied to all upcoming occurrences' : undefined}
@@ -514,8 +484,8 @@ export default function BookingEditPage() {
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </Select>
-              </Field>
-              <Field label="End time" required>
+              </FormField>
+              <FormField label="End time" required>
                 <Select
                   value={endTime}
                   onChange={(e) => setEnd(e.target.value)}
@@ -525,7 +495,7 @@ export default function BookingEditPage() {
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </Select>
-              </Field>
+              </FormField>
             </div>
           </Section>
 
@@ -534,7 +504,7 @@ export default function BookingEditPage() {
             <div>
               {precheck.isPending && (
                 <div className="flex items-center gap-2 text-xs text-fg-muted">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <Spinner className="h-3 w-3" />
                   Checking availability…
                 </div>
               )}
@@ -561,8 +531,8 @@ export default function BookingEditPage() {
             <OccurrenceConflictList items={occurrenceConflicts} />
           )}
 
-          <Section title="Attendees">
-            <Field
+          <Section title="Attendees" className="gap-4">
+            <FormField
               label="Additional attendees"
               hint={
                 booking.attendee_ids.length > 0
@@ -575,7 +545,7 @@ export default function BookingEditPage() {
                 onChange={(val) => { setAttendeesTouched(true); setAttendees(val) }}
                 excludeUserId={currentUserId}
               />
-            </Field>
+            </FormField>
           </Section>
 
           {/* Form error */}

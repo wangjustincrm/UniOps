@@ -8,9 +8,9 @@
  * Designed as a modal-style overlay (caller controls open/close).
  */
 import { useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, Loader2, RotateCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, RotateCw } from 'lucide-react'
 import SignatureCanvas from 'react-signature-canvas'
-import { Checkbox, Radio, Button, Modal } from '@uniops/shell'
+import { Checkbox, Radio, Button, Modal, Spinner } from '@uniops/shell'
 import {
   useHealthQuestions, useSubmitHealthDeclaration,
 } from '@/services/api'
@@ -122,7 +122,7 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
         <div className="overflow-y-auto px-5 py-4">
           {tplLoading && (
             <p className="text-sm text-fg-muted">
-              <Loader2 className="inline h-4 w-4 animate-spin" /> Loading questionnaire…
+              <Spinner className="inline" /> Loading questionnaire…
             </p>
           )}
 

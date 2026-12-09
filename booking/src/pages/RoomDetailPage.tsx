@@ -19,7 +19,7 @@ import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 import { DayTimeline } from '@/components/DayTimeline'
 import { WeekStrip } from '@/components/WeekStrip'
 import { AuthImage } from '@/components/AuthImage'
-import { Badge, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { Badge, Card, DetailHeader, DetailBackButton, DocAction, Skeleton } from '@uniops/shell'
 
 // ── Equipment icon map ────────────────────────────────────────────────────────
 
@@ -29,19 +29,6 @@ const EQUIPMENT_ICONS: Record<EquipmentOption, LucideIcon> = {
   whiteboard: PenLine,
   video_conf: Video,
   phone_conf: Phone,
-}
-
-// ── Skeleton ──────────────────────────────────────────────────────────────────
-
-function Skeleton() {
-  return (
-    <Card className="animate-pulse space-y-4 p-6">
-      <div className="h-7 w-1/2 rounded bg-surface-strong" />
-      <div className="h-4 w-1/3 rounded bg-surface-sunken" />
-      <div className="h-4 w-1/4 rounded bg-surface-sunken" />
-      <div className="mt-6 h-8 w-full rounded bg-surface-strong" />
-    </Card>
-  )
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -68,7 +55,12 @@ export default function RoomDetailPage() {
               <ArrowLeft className="h-4 w-4" />
               Back to Rooms
             </BackLink>
-            <Skeleton />
+            <Card className="space-y-4 p-6">
+              <Skeleton className="h-7 w-1/2 bg-surface-strong" />
+              <Skeleton className="w-1/3" />
+              <Skeleton className="w-1/4" />
+              <Skeleton className="mt-6 h-8 w-full bg-surface-strong" />
+            </Card>
           </div>
         </div>
       </div>

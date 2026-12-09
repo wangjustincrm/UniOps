@@ -1,7 +1,7 @@
-// Small pieces the three NC tabs share: error box, loading rows, pager,
-// material cell. (Sortable headers: SortTh from @uniops/shell.)
-import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Skeleton, Td, Tr, Button, ClampText, cardClass } from '@uniops/shell'
+// Small pieces the three NC tabs share: error box, empty row, material
+// cell. (Sortable headers: SortTh from @uniops/shell.)
+import { AlertTriangle } from 'lucide-react'
+import { Td, Tr, ClampText, cardClass } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -16,59 +16,11 @@ export function ErrorBox({ error, fallback }: { error: unknown; fallback: string
   )
 }
 
-export function LoadingRows({ cols, rows = 6 }: { cols: number; rows?: number }) {
-  return (
-    <>
-      {Array.from({ length: rows }).map((_, r) => (
-        <Tr key={r}>
-          {Array.from({ length: cols }).map((__, c) => (
-            <Td key={c}>
-              <Skeleton className={c === 0 ? 'w-32' : 'w-16'} />
-            </Td>
-          ))}
-        </Tr>
-      ))}
-    </>
-  )
-}
-
 export function EmptyRow({ cols, children }: { cols: number; children: React.ReactNode }) {
   return (
     <Tr>
       <Td align="center" colSpan={cols} className="text-sm text-fg-muted">{children}</Td>
     </Tr>
-  )
-}
-
-export function Pager({ page, pageSize, total, busy, onPage }: {
-  page: number
-  pageSize: number
-  total: number
-  busy?: boolean
-  onPage: (p: number) => void
-}) {
-  const pageCount = Math.max(1, Math.ceil(total / pageSize))
-  const from = total === 0 ? 0 : (page - 1) * pageSize + 1
-  const to = Math.min(page * pageSize, total)
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-2xs text-fg-muted">
-        {from.toLocaleString('en-US')}–{to.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
-      </span>
-      <div className="flex items-center gap-1">
-        <Button variant="subtle" size="icon-sm" type="button" onClick={() => onPage(Math.max(1, page - 1))}
-          disabled={page <= 1 || busy} aria-label="Previous page"
-         >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-        <Button variant="subtle" size="icon-sm" type="button" onClick={() => onPage(Math.min(pageCount, page + 1))}
-          disabled={page >= pageCount || busy} aria-label="Next page"
-         >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
-    </div>
   )
 }
 

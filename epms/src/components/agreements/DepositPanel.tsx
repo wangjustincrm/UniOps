@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CreditCard, Paperclip, RotateCcw, Undo2, Upload, X } from 'lucide-react'
 import {
   Alert, Card, DescriptionList, FileInput, IconButton, Modal, Table, TableScroll, TBody, Td, Textarea, Th, THead, Tr,
-  useConfirmDialog,
+  useConfirmDialog, errorText,
 } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +13,7 @@ import { StatusBadge } from '@/components/ui/badge'
 import { useCreatePa, usePas, useRecordDepositRefund, useReturnDepositRefund, useConfirmSettlement } from '@/hooks/usePas'
 import { paService, type ApiPa } from '@/services/pa'
 import type { ApiAgreement } from '@/services/agreement'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { depositPaBlockReasons } from '@/lib/agreements'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { formatAmount, formatDate, formatBytes } from '@/lib/utils'
@@ -212,7 +212,7 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
         notes: notes.trim() || undefined,
       })
     } catch (err) {
-      setError(errorMessage(err, 'The deposit PA could not be created.'))
+      setError(errorText(err, 'The deposit PA could not be created.', (e) => e instanceof Error))
       setBusy(false)
       return
     }
@@ -223,7 +223,7 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
     } catch (err) {
       rememberSubmitFailure(
         created.id,
-        `Deposit PA created, but it could not be submitted for approval: ${errorMessage(err, 'Unknown error')} ` +
+        `Deposit PA created, but it could not be submitted for approval: ${errorText(err, 'Unknown error', (e) => e instanceof Error)} ` +
         'It has been saved as a draft — use Submit to try again.',
       )
     }
@@ -330,7 +330,7 @@ export function RecordRefundDialog({ deposit, onClose, onRecorded }: {
           if (onRecorded) onRecorded(created)
           else navigate(`/pa/${created.id}`)
         },
-        onError: (err) => setError(errorMessage(err, 'The refund could not be recorded.')),
+        onError: (err) => setError(errorText(err, 'The refund could not be recorded.', (e) => e instanceof Error)),
       },
     )
   }
@@ -496,7 +496,7 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
           )}
         </div>
       )}
-      {err && <Alert tone="danger">{errorMessage(err, 'The action failed')}</Alert>}
+      {err && <Alert tone="danger">{errorText(err, 'The action failed', (e) => e instanceof Error)}</Alert>}
       {confirmDlg.dialog}
     </Card>
   )

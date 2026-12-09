@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card } from '@uniops/shell'
+import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Upload, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,7 +23,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { PaymentTermsField } from '@/components/po/PaymentTermsField'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 
 // PO lines can originate from a PR line — carry that source id so the backend
 // can persist pr_line_id and keep the PO↔PR line link.
@@ -275,7 +275,7 @@ export default function PoCreatePage() {
       // As New PR does (ISS-0166): once the PO exists it is a draft — go to it
       // with the reason rather than stay here, where each click would save
       // another draft. Before that, the form stays and says why.
-      const message = errorMessage(err, 'The purchase order could not be saved')
+      const message = errorText(err, 'The purchase order could not be saved', (e) => e instanceof Error)
       if (newPo) {
         rememberSubmitFailure(newPo.id, `Saved as a draft but not submitted: ${message}`)
         replaceTab(`/po/${newPo.id}/edit`)

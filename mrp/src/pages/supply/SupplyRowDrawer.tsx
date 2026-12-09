@@ -154,11 +154,11 @@ export function SupplyRowDrawer({
       closeOnEscape={false}
       className="max-w-md"
       footer={<>
-        <Button type="button" variant="secondary" size="sm" className="min-h-[44px]"
+        <Button type="button" variant="secondary" size="sm"
           onClick={onClose} disabled={saving}>
           Cancel
         </Button>
-        <Button type="button" size="sm" className="min-h-[44px]"
+        <Button type="button" size="sm"
           onClick={() => { void handleSubmit() }} disabled={saving} loading={saving}>
           {isEdit ? 'Save' : 'Add'}
         </Button>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Loader2, RefreshCw, CheckCircle2, RotateCcw, Trash2, CreditCard, AlertTriangle, UserPlus,
+  RefreshCw, CheckCircle2, RotateCcw, Trash2, CreditCard, AlertTriangle, UserPlus,
   FileText, ExternalLink, Upload, Link2,
 } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
@@ -20,10 +20,10 @@ import {
 } from '@/services/freight'
 import {
   CHARGE_TYPE_LABEL, CostCenterSelect, FreightInvoiceStatusBadge, MatchBadge, ProjectBadge,
-  cents, errorMessage, num,
+  cents, num,
 } from '@/pages/freight/freightUi'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
-import { useConfirmDialog } from '@uniops/shell'
+import { useConfirmDialog, LoadingState, DescriptionList, errorText } from '@uniops/shell'
 import { linkChoices, notOnThisInvoice } from './courierPending'
 import { otherPackages, trackingChangeNotice, trackingEdit } from './courierTracking'
 
@@ -89,12 +89,12 @@ export function CourierInvoiceView({ id }: { id: string }) {
   const pending = pendingData?.items ?? []
 
   if (isLoading) {
-    return <div className="flex justify-center py-24"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+    return <LoadingState className="py-24" />
   }
   if (!inv) {
     return (
       <div className="flex flex-col items-center justify-center py-24">
-        <p className="text-fg-muted">{loadError ? errorMessage(loadError, 'Freight invoice not found.') : 'Freight invoice not found.'}</p>
+        <p className="text-fg-muted">{loadError ? errorText(loadError, 'Freight invoice not found.', (e) => e instanceof Error) : 'Freight invoice not found.'}</p>
         <BackLink to="/invoices" className="mt-4"><Button variant="secondary">Back to Invoices</Button></BackLink>
       </div>
     )
@@ -102,7 +102,7 @@ export function CourierInvoiceView({ id }: { id: string }) {
 
   const run = (p: Promise<unknown>, fallback: string) => {
     setActionError(null)
-    p.catch((e) => setActionError(errorMessage(e, fallback)))
+    p.catch((e) => setActionError(errorText(e, fallback, (e) => e instanceof Error)))
   }
 
   const setNote = (lineId: string, note: string | null) =>
@@ -194,21 +194,25 @@ export function CourierInvoiceView({ id }: { id: string }) {
         <div className="2xl:col-span-3 min-w-0 flex flex-col gap-5">
           {/* Header card */}
           <Card className="p-5">
-            <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm md:grid-cols-4">
-              <Field label="Carrier" value={inv.carrier_code ?? '—'} />
-              <Field label="Invoice date" value={formatDate(inv.invoice_date)} />
-              <Field label="Due date" value={
-                <span className={cn(dueUrgent && 'text-danger-fg font-semibold')}>
-                  {formatDate(inv.due_date)}{due.label && <span className="ml-1 text-xs">({due.label})</span>}
-                </span>} />
-              <Field label="Payment application" value={inv.pa_id
-                ? <Link to={`/pa/${inv.pa_id}`} className="font-mono text-primary-700 hover:underline">{inv.pa_number}</Link>
-                : <span className="text-fg-muted">—</span>} />
-              <Field label="Amount before tax" value={<span className="font-mono">{formatAmount(num(inv.amount), ccy)}</span>} />
-              <Field label="Tax" value={<span className="font-mono">{formatAmount(num(inv.tax_amount), ccy)}</span>} />
-              <Field label="Total" value={<span className="font-mono font-semibold">{formatAmount(num(inv.total_amount), ccy)}</span>} />
-              <Field label="Currency" value={ccy} />
-            </div>
+            <DescriptionList
+              columns={2}
+              className="grid-cols-2 gap-x-8 gap-y-3 md:grid-cols-4"
+              items={[
+                { label: 'Carrier', value: inv.carrier_code ?? '—' },
+                { label: 'Invoice date', value: formatDate(inv.invoice_date) },
+                { label: 'Due date', value:
+                  <span className={cn(dueUrgent && 'text-danger-fg font-semibold')}>
+                    {formatDate(inv.due_date)}{due.label && <span className="ml-1 text-xs">({due.label})</span>}
+                  </span> },
+                { label: 'Payment application', value: inv.pa_id
+                  ? <Link to={`/pa/${inv.pa_id}`} className="font-mono text-primary-700 hover:underline">{inv.pa_number}</Link>
+                  : <span className="text-fg-muted">—</span> },
+                { label: 'Amount before tax', value: <span className="font-mono">{formatAmount(num(inv.amount), ccy)}</span> },
+                { label: 'Tax', value: <span className="font-mono">{formatAmount(num(inv.tax_amount), ccy)}</span> },
+                { label: 'Total', value: <span className="font-mono font-semibold">{formatAmount(num(inv.total_amount), ccy)}</span> },
+                { label: 'Currency', value: ccy },
+              ]}
+            />
             {inv.notes && <p className="mt-4 border-t border-line-subtle pt-3 text-sm text-fg-secondary whitespace-pre-wrap">{inv.notes}</p>}
           </Card>
 
@@ -363,15 +367,6 @@ export function CourierInvoiceView({ id }: { id: string }) {
           <InvoicePdfPanel invoiceId={inv.id} />
         </div>
       </div>
-    </div>
-  )
-}
-
-function Field({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div>
-      <p className="text-xs text-fg-muted">{label}</p>
-      <div className="font-medium text-fg mt-0.5">{value}</div>
     </div>
   )
 }
@@ -576,7 +571,7 @@ function InvoicePdfPanel({ invoiceId }: { invoiceId: string }) {
     e.target.value = ''
     if (!file || upload.isPending) return
     setErr(null)
-    upload.mutate({ invoiceId, file }, { onError: (x) => setErr(errorMessage(x, 'Upload failed')) })
+    upload.mutate({ invoiceId, file }, { onError: (x) => setErr(errorText(x, 'Upload failed', (e) => e instanceof Error)) })
   }
 
   return (
@@ -599,7 +594,7 @@ function InvoicePdfPanel({ invoiceId }: { invoiceId: string }) {
             <div key={a.id} className="flex items-center gap-2 text-xs">
               <FileText className="h-4 w-4 text-fg-muted shrink-0" />
               <span className="min-w-0 flex-1 truncate text-fg-secondary">{a.file_name}</span>
-              <Button variant="secondary" size="xs" onClick={() => freightAttachmentService.open(a.id).catch((x) => setErr(errorMessage(x)))}
+              <Button variant="secondary" size="xs" onClick={() => freightAttachmentService.open(a.id).catch((x) => setErr(errorText(x, 'Something went wrong', (e) => e instanceof Error)))}
                >
                 <ExternalLink className="h-3 w-3" /> Open
               </Button>

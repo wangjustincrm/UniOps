@@ -5,12 +5,11 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { useConfirmPeriod } from '@/hooks/useAgreements'
-import { errorMessage } from '@/lib/submitFailure'
 import type { ApiScheduleRow } from '@/services/agreement'
 import type { ApiTask } from '@/services/tasks'
 import type { ApiUserBrief } from '@/services/users'
 
-import { TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
 interface ScheduleTableProps {
   scheduleType: 'period' | 'milestone'
   rows: ApiScheduleRow[]
@@ -99,7 +98,7 @@ export function ScheduleTable({
       {/* A refused Confirm, shown above the table (was a browser alert). */}
       {confirmPeriod.isError && (
         <p role="alert" className="border-b border-danger-line bg-danger-soft px-4 py-2 text-sm text-danger-fg">
-          {errorMessage(confirmPeriod.error, 'Failed to confirm the period')}
+          {errorText(confirmPeriod.error, 'Failed to confirm the period', (e) => e instanceof Error)}
         </p>
       )}
       <div className="overflow-x-auto">

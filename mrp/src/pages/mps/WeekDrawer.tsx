@@ -5,7 +5,7 @@
 // for a Planned cell (AdjustDrawer) — clicking a week COLUMN HEADER opens
 // this, no right-click anywhere. Copies AdjustDrawer's skeleton verbatim:
 // `createPortal` to document.body, `fixed inset-0 z-[90] flex justify-end
-// bg-black/40`, Cancel/Save, `min-h-[44px]` touch targets.
+// bg-black/40`, Cancel/Save in the Shell sizes.
 //
 // A "maintenance week" is a `max_output_qty=0` capacity exception, scoped
 // factory-wide (design §8: no product_family/line capacity this phase) —
@@ -87,17 +87,13 @@
 // TRUE state of the max_output_qty row so nothing is misrepresented while
 // it is disabled.
 import { useId, useState, type FormEvent } from 'react'
-import { AlertTriangle, Info, Loader2, Wrench } from 'lucide-react'
-import { Button, FormField, Checkbox, Textarea, Drawer } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Info, Wrench } from 'lucide-react'
+import { Button, FormField, Checkbox, Textarea, Drawer, Spinner, errorText } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import type { ToastAction } from '@/hooks/useToasts'
 import type { WeekGridEntry } from './mpsApi'
 import { capacityApi, findExistingException, type CapacityException } from '../capacity/capacityApi'
 import { findSkuClosure } from '../capacity/closedWeek'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** `week.label` is `'Aug W1 · Aug 3–9'` (short label + day range) when the
  *  server provides one — split it so the drawer can show both, same
@@ -293,7 +289,7 @@ export function WeekDrawer({
       onSaved()
       onClose()
     } catch (err2) {
-      const msg = errMsg(err2, 'Could not save this week exception — please retry.')
+      const msg = errorText(err2, 'Could not save this week exception — please retry.', isApiError)
       setSubmitError(msg)
       notifyError(msg)
     } finally {
@@ -313,11 +309,11 @@ export function WeekDrawer({
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
       footer={<>
-        <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>
           {canWrite && !readOnlySlot ? 'Cancel' : 'Close'}
         </Button>
         {canWrite && !readOnlySlot && (
-          <Button type="submit" form={formId} size="sm" className="min-h-[44px]" loading={submitting} disabled={formDisabled}>
+          <Button type="submit" form={formId} size="sm" loading={submitting} disabled={formDisabled}>
             Save Changes
           </Button>
         )}
@@ -327,7 +323,7 @@ export function WeekDrawer({
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {existingExceptionLoading && (
               <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading this week's current state…
+                <Spinner /> Loading this week's current state…
               </p>
             )}
 
@@ -362,7 +358,7 @@ export function WeekDrawer({
               </p>
             )}
 
-            <label className="flex min-h-[44px] cursor-pointer items-start gap-2 text-sm text-fg-secondary">
+            <label className="flex cursor-pointer items-start gap-2 text-sm text-fg-secondary">
               <Checkbox
                
                 checked={maintenance}

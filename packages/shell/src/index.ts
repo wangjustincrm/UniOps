@@ -44,6 +44,8 @@ export {
 // Role display names (PORTAL.md §4.2), the same in every module's header.
 export { ROLE_LABELS, roleLabel } from './lib/roles'
 
+export { errorText } from './lib/errors'
+
 export { THEMES, getTheme, getThemeChoice, getSystemTheme, setTheme, setSystemTheme, useTheme, DEFAULT_THEME, THEME_COOKIE, THEME_DEFAULT_COOKIE, type ThemeDef, type ThemeState } from './theme/theme'
 
 // Money on screen (ISS-0307): "CA$1,234.00", "US$…", "€…", "£…", "CN¥…",

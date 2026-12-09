@@ -5,11 +5,11 @@
  */
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, DatabaseZap, Loader2 } from 'lucide-react'
+import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Input, Radio, Modal as ShellModal, Button } from '@uniops/shell'
+import { Input, Radio, Modal as ShellModal, Button, Spinner } from '@uniops/shell'
 
 const FULL_CONFIRM = 'FULL RELOAD'
 
@@ -101,7 +101,7 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
         {running ? (
           <div className="rounded-lg border border-line px-3 py-3 text-sm">
             <div className="flex items-center gap-2 text-fg-secondary">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Spinner className="h-4 w-4 text-current" />
               Sync in progress ({running.mode})…
             </div>
             <div className="mt-2 font-mono text-xs text-fg-muted">

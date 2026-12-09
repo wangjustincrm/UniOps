@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { CheckCircle2, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, type BadgeTone, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, type BadgeTone, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -31,7 +31,7 @@ import { buildApprovalNodes } from '@/lib/approvalTimeline'
 import type { InvoiceStatus } from '@/services/invoices'
 import { isAgreementAdmissible } from '@/lib/agreements'
 import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
-import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
+import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
 import { useConfirmDialog } from '@uniops/shell'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
@@ -879,8 +879,8 @@ export default function AgreementDetailPage() {
             {(uploadAttachment.isError || deleteAttachment.isError) && (
               <p role="alert" className="mb-3 text-xs text-danger-fg">
                 {uploadAttachment.isError
-                  ? errorMessage(uploadAttachment.error, 'Failed to upload attachment')
-                  : errorMessage(deleteAttachment.error, 'Failed to delete attachment')}
+                  ? errorText(uploadAttachment.error, 'Failed to upload attachment', (e) => e instanceof Error)
+                  : errorText(deleteAttachment.error, 'Failed to delete attachment', (e) => e instanceof Error)}
               </p>
             )}
             {attachmentsLoading ? (

@@ -9,14 +9,14 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, qty, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Node {
   material_code: string; material_name: string | null; period: string; made_in_house: boolean
   qty?: number; amount?: number; unit?: number | null; abnormal?: boolean
@@ -52,7 +52,7 @@ function CompositionSection({ material, period }: { material: string; period: st
     queryFn: () => financeApi.get<Composition>(`/cost-analysis/composition?material=${encodeURIComponent(material)}&period=${period}`),
   })
   if (error) return <AccessMessage error={error} />
-  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Drilling the cost down…</p>
+  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Drilling the cost down…</p>
   if (!data.available) return <p className="mb-6 text-sm text-fg-muted">{data.headline}</p>
   const pos = (data.buckets ?? []).filter((b) => b.amount > 0)
   const posTotal = pos.reduce((s, b) => s + b.amount, 0)
@@ -205,13 +205,13 @@ export default function CostChainPage() {
                  className="w-56 font-mono" />
           <Input inputSize="sm" type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Show chain</Button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
 
         {!material ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">Pick a product and a month.</div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <div className={cn('mb-6 rounded-lg border p-4', data.abnormal.length ? 'border-primary-700/30 bg-primary-50/40' : 'border-line bg-surface-subtle')}>

@@ -1,5 +1,5 @@
+import { LoadingState } from '@uniops/shell'
 import { useParams } from 'react-router-dom'
-import { Loader2 } from 'lucide-react'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { EDITABLE_STATUSES, useEditableClaim } from '@/lib/editableClaim'
 import ExpenseCreatePage from '@/pages/expenses/ExpenseCreatePage'
@@ -29,9 +29,7 @@ export default function ExpenseEditPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <Loader2 className="h-6 w-6 animate-spin text-fg-muted" />
-      </div>
+      <LoadingState />
     )
   }
   if (error) return <ErrorBanner message={error.message} />

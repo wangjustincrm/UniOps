@@ -15,11 +15,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin,
+  AlertTriangle, ChevronDown, ChevronUp, MapPin,
   Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, type BadgeTone } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, type BadgeTone, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   formatDateOnly, inventoryApi, qty,
@@ -68,10 +68,6 @@ const QUALITY_TONE: Record<string, BadgeTone> = {
   Mixed: 'neutral',
 }
 
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
 /** Where one batch physically sits — the expander under a batch row.
  *
  *  The WMS lot number is what the warehouse system calls a pile of stock; the
@@ -97,7 +93,7 @@ function BatchLocations({
     return (
       <p role="alert" className="flex items-start gap-1.5 px-3 py-2 text-xs text-danger-fg">
         <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        {errMsg(query.error, 'Could not load where this batch is stored.')}
+        {errorText(query.error, 'Could not load where this batch is stored.', isApiError)}
       </p>
     )
   }
@@ -211,9 +207,6 @@ export function BatchesTab({
   const items = batchQuery.data?.items ?? []
   const total = batchQuery.data?.total ?? 0
   const totalLots = batchQuery.data?.total_lots ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
 
   return (
     <div className="flex flex-col gap-3">
@@ -272,7 +265,7 @@ export function BatchesTab({
         // single most repeated bug in this project.
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(batchQuery.error, 'Could not load inventory.')}
+          {errorText(batchQuery.error, 'Could not load inventory.', isApiError)}
         </p>
       )}
 
@@ -420,25 +413,11 @@ export function BatchesTab({
         </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs text-fg-muted">
-          {from}–{to} of {total.toLocaleString('en-US')}
-          {batchQuery.data && <> · expiry checked against {formatDateOnly(batchQuery.data.as_of)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || batchQuery.isFetching} aria-label="Previous page"
-           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || batchQuery.isFetching} aria-label="Next page"
-           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {batchQuery.data && (
+        <p className="text-2xs text-fg-muted">Expiry checked against {formatDateOnly(batchQuery.data.as_of)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={batchQuery.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

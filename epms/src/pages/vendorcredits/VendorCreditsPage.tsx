@@ -7,7 +7,7 @@ import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
 import { canApproveVendorCredit } from '@/lib/documentActions'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -25,9 +25,6 @@ const TABS = [
 
 // Screen money format, "CA$1,234.00" (was "CAD 1,234.00"; ISS-0307).
 const fmt = (v: string, ccy: string) => formatAmount(Number(v), ccy)
-
-const errorMessage = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback
 
 export function VendorCreditsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('pending_review')
@@ -74,7 +71,7 @@ export function VendorCreditsPage() {
   // at which action the failed call was for.
   const approveError =
     review.isError && review.variables?.action === 'approve'
-      ? errorMessage(review.error, 'Approve failed')
+      ? errorText(review.error, 'Approve failed', (e) => e instanceof Error)
       : null
 
   return (
@@ -257,7 +254,7 @@ export function VendorCreditsPage() {
               rows={3} value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Reason (required)" />
             {review.isError && review.variables?.action === noteFor.action && (
-              <Alert tone="danger">{errorMessage(review.error, `${noteFor.action === 'reject' ? 'Reject' : 'Void'} failed`)}
+              <Alert tone="danger">{errorText(review.error, `${noteFor.action === 'reject' ? 'Reject' : 'Void'} failed`, (e) => e instanceof Error)}
               </Alert>
             )}
         </Modal>

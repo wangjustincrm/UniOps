@@ -17,13 +17,13 @@
  */
 import { type ReactNode, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Download, Loader2 } from 'lucide-react'
+import { ChevronRight, Download } from 'lucide-react'
 import { financeApi, financeDownload } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { UnallocatedLinesModal } from './UnallocatedLinesModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card } from '@uniops/shell'
+import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -194,7 +194,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
           Include unposted vouchers
         </label>
         <span className="ml-auto text-xs text-fg-muted">
-          {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `${windowLabel} ${fiscalYear}`}
+          {isFetching ? <Spinner className="h-3.5 w-3.5" /> : `${windowLabel} ${fiscalYear}`}
         </span>
       </div>
       {includeUnposted && (
@@ -204,7 +204,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
       )}
 
       {!data ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-10" />
       ) : (
         <>
           {/* company — clicking the header resets the composition to everything */}

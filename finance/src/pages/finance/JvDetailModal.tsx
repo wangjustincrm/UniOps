@@ -6,13 +6,13 @@
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Check, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react'
+import { BookOpen, Check, RotateCcw, Send, Undo2 } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
-import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState } from '@uniops/shell'
 
 // "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
 function money(v: string | null | undefined, ccy?: string | null) {
@@ -150,7 +150,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
           </>
         )}
       </>) : undefined}>
-      {isLoading && <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>}
+      {isLoading && <LoadingState className="py-10" />}
 
       {v && (
         <>

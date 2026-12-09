@@ -11,9 +11,9 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChoiceCard, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows } from '@uniops/shell'
+import { ChoiceCard, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
-import { ChevronDown, ChevronRight, Loader2, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -67,7 +67,7 @@ function Why({ a }: { a: Anomaly }) {
     staleTime: 60_000,
   })
   if (!enabled) return null
-  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Analysing…</p>
+  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Analysing…</p>
   if (error || !data) return null
   return <DiagnosisPanel d={data} compact />
 }
@@ -208,7 +208,7 @@ export default function CostAnomaliesPage() {
                    placeholder="Material or NC document"
                    className="w-64 pl-7 pr-2" />
           </div>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
           {data && data.open_periods.length > 0 && (
             <span className="ml-auto text-xs text-fg-muted">
               Not closed in NC yet: {data.open_periods.join(', ')} — figures there can still change.
@@ -217,7 +217,7 @@ export default function CostAnomaliesPage() {
         </div>
 
         {error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <div className="mb-4 grid gap-2 sm:grid-cols-4 lg:grid-cols-7">

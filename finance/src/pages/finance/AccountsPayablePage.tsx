@@ -18,8 +18,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Upload, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { Upload, AlertTriangle } from 'lucide-react'
+import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -213,7 +213,6 @@ export default function AccountsPayablePage() {
   })
   const invoices = data?.items ?? []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const pickedCount = invoices.filter((i) => selected.has(i.id)).length
   const { data: aging = [] } = useQuery({
     queryKey: ['ap-aging'],
@@ -353,7 +352,7 @@ export default function AccountsPayablePage() {
                 <TBody>
                   {isFetching && (
                     <Tr><Td align="center" colSpan={12} className="text-fg-muted">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!isFetching && invoices.length === 0 && (
                     <Tr><Td align="center" colSpan={12} className="text-fg-muted">No AP invoices.</Td></Tr>
@@ -392,17 +391,8 @@ export default function AccountsPayablePage() {
               </Table>
             </div>
 
-            <div className="mt-3 flex items-center justify-between text-sm text-fg-muted">
-              <span>{total.toLocaleString()} invoice{total === 1 ? '' : 's'}</span>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => gotoPage(Math.max(0, page - 1))} disabled={page === 0}
-                       >Prev</Button>
-                <span>Page {page + 1} / {pageCount}</span>
-                <Button variant="secondary" size="sm" onClick={() => gotoPage(Math.min(pageCount - 1, page + 1))}
-                        disabled={page >= pageCount - 1}
-                       >Next</Button>
-              </div>
-            </div>
+            <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'invoice' : 'invoices'}
+                        onPageChange={(p) => gotoPage(p - 1)} className="mt-3" />
           </>
         ) : (
           <TableScroll scroll="x" bare className="rounded-lg border border-line">

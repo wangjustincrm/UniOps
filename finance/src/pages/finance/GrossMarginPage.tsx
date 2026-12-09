@@ -10,8 +10,7 @@
 import { Fragment, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, type SortValue, Input, TBody, THead, Table, Td, Tr, Button } from '@uniops/shell'
+import { SortTh, useSortableRows, type SortValue, Input, TBody, THead, Table, Td, Tr, Button, LoadingState, Spinner } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
@@ -82,11 +81,11 @@ export default function GrossMarginPage() {
           <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)} />
           <label className="text-xs text-fg-muted">To</label>
           <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)} />
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </div>
 
         {error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /><p className="mt-2 text-xs text-fg-muted">Analysing every product-month…</p></div>
+          <LoadingState label="Analysing every product-month…" className="py-10" />
         ) : (
           <>
             <div className="mb-6 rounded-lg border border-primary-700/30 bg-primary-50/40 p-4">

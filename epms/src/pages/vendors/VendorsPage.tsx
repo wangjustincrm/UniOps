@@ -18,7 +18,7 @@ import {
   PRESET_PAYMENT_TERMS, MAX_NET_DAYS, customDaysToTerms, formatPaymentTerms, isPresetTerms, netDays,
 } from '@/lib/paymentTerms'
 import { ErpVendorImportDrawer } from './ErpVendorImportDrawer'
-import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText } from '@uniops/shell'
+import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
 
 type VendorSortKey =
   | 'code' | 'erp_id' | 'name' | 'category' | 'contact'
@@ -387,8 +387,6 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
-
 export default function VendorsPage() {
   const createVendor = useCreateVendor()
   const updateVendor = useUpdateVendor()
@@ -504,8 +502,7 @@ export default function VendorsPage() {
     setMode({ edit: vendor.id })
   }
 
-  const asMessage = (err: unknown) =>
-    err instanceof Error ? err.message : 'Failed to save vendor'
+  const asMessage = (err: unknown) => errorText(err, 'Failed to save vendor', (e) => e instanceof Error)
 
   // On edit only a CHANGED name / ERP ID is checked, so a vendor that already
   // has a twin does not warn on every contact-detail edit.
@@ -883,59 +880,8 @@ export default function VendorsPage() {
             </TBody>
           </Table>
         </div>
-        {/* Pagination footer */}
-        <div className="border-t border-line bg-surface-subtle px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-fg-muted">
-            <span>Rows per page:</span>
-            <Select selectSize="sm"
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-             
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </Select>
-            <span className="text-fg-muted">
-              {total === 0 ? '0' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)}`} of {total}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage(1)}
-              disabled={page === 1}
-              className="text-sm"
-            >«</Button>
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="text-sm"
-            >‹</Button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              const start = Math.max(1, Math.min(page - 2, totalPages - 4))
-              const p = start + i
-              return (
-                <Button
-                  key={p}
-                  size="icon-sm"
-                  variant={p === page ? 'primary' : 'secondary'}
-                  aria-current={p === page ? 'page' : undefined}
-                  onClick={() => setPage(p)}
-                >{p}</Button>
-              )
-            })}
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="text-sm"
-            >›</Button>
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage(totalPages)}
-              disabled={page === totalPages}
-              className="text-sm"
-            >»</Button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
+          className="border-t border-line bg-surface-subtle px-4 py-3" />
       </div>
       {showErpImport && <ErpVendorImportDrawer vendorCategories={vendorCategories} onClose={() => setShowErpImport(false)} />}
     </div>

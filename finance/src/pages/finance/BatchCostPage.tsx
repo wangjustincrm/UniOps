@@ -11,8 +11,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
-import { Button, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, useSortableRows } from '@uniops/shell'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Button, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -64,7 +64,7 @@ function BatchDetail({ material, batch }: { material: string; batch: string }) {
   })
   const [ev, setEv] = useState(false)
   if (error) return <AccessMessage error={error} />
-  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Costing the batch…</p>
+  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Costing the batch…</p>
   const b = data.batch
   return (
     <div className="space-y-3 py-2">
@@ -137,12 +137,12 @@ export default function BatchCostPage() {
           <label className="text-xs text-fg-muted">To</label>
           <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} className="w-40" aria-label="To" />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Show batches</Button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
         {!material ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">Pick a product.</div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <div className="mb-6 rounded-lg border border-primary-700/30 bg-primary-50/40 p-4">

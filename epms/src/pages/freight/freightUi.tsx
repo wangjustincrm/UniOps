@@ -171,7 +171,3 @@ export const num = (v: string | number | null | undefined): number => {
 
 /** Round to cents to avoid 0.1 + 0.2 noise in the live checks. */
 export const cents = (n: number): number => Math.round(n * 100) / 100
-
-export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
-  return err instanceof Error ? err.message : fallback
-}

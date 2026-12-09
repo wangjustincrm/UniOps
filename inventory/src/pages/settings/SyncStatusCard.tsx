@@ -7,12 +7,11 @@
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, XCircle } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Pagination, DescriptionList } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, displayTimeZone } from '@/lib/utils'
 import { formatDateTimeToronto, formatDuration, formatNumber, relativeAge } from '@/lib/time'
 import type { useToasts } from '@/hooks/useToasts'
-import { Pager } from '@/pages/nc/NcUi'
 import { usePageFor } from '@/pages/nc/usePageFor'
 import {
   settingsApi, tieoutCheckLabel, type NcSyncStatus, type TieoutSort,
@@ -56,15 +55,6 @@ const SOURCES: Record<SyncSource, {
     },
     refreshTitle: 'Pull the WMS transaction history now',
   },
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-0.5 text-sm text-fg">{children}</dd>
-    </div>
-  )
 }
 
 function CountsTable({ status, name }: { status: NcSyncStatus; name: string }) {
@@ -181,7 +171,7 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
           </TBody>
         </Table>
       </TableScroll>
-      <Pager page={page} pageSize={ISSUES_PAGE_SIZE} total={data.total} busy={q.isFetching} onPage={setPage} />
+      <Pagination page={page} pageSize={ISSUES_PAGE_SIZE} total={data.total} busy={q.isFetching} onPageChange={setPage} className="" />
     </div>
   )
 }
@@ -268,37 +258,52 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
                 The {cfg.name} connection is not configured on this server, so {source === 'wms' ? 'the history' : 'the mirrors'} cannot be refreshed.
               </div>
             )}
-            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Last successful sync">
-                {s.last_success_at ? (
+            <DescriptionList columns={2} className="gap-4 lg:grid-cols-4" items={[
+              {
+                label: 'Last successful sync',
+                value: (
                   <>
-                    <span className="font-medium">{age}</span>
-                    <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_success_at)}</span>
+                    {s.last_success_at ? (
+                      <>
+                        <span className="font-medium">{age}</span>
+                        <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_success_at)}</span>
+                      </>
+                    ) : 'Never'}
                   </>
-                ) : 'Never'}
-              </Field>
-              <Field label="Last attempt">
-                {s.running ? (
-                  <Badge variant="info">Running</Badge>
-                ) : s.status === 'success' ? (
-                  <Badge variant="success">Success</Badge>
-                ) : s.status === 'failed' ? (
-                  <Badge variant="danger">Failed</Badge>
-                ) : (
-                  <Badge>None yet</Badge>
-                )}
-                {s.last_synced_at && s.last_synced_at !== s.last_success_at && (
-                  <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_synced_at)}</span>
-                )}
-              </Field>
-              <Field label="Duration">{formatDuration(s.duration_ms)}</Field>
-              <Field label="Automatic sync">
-                {s.interval_minutes > 0 ? `Every ${s.interval_minutes} min` : 'Off'}
-                {s.next_due_at && (
-                  <span className="block text-xs text-fg-muted">Next due {formatDateTimeToronto(s.next_due_at)}</span>
-                )}
-              </Field>
-            </dl>
+                ),
+              },
+              {
+                label: 'Last attempt',
+                value: (
+                  <>
+                    {s.running ? (
+                      <Badge variant="info">Running</Badge>
+                    ) : s.status === 'success' ? (
+                      <Badge variant="success">Success</Badge>
+                    ) : s.status === 'failed' ? (
+                      <Badge variant="danger">Failed</Badge>
+                    ) : (
+                      <Badge>None yet</Badge>
+                    )}
+                    {s.last_synced_at && s.last_synced_at !== s.last_success_at && (
+                      <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_synced_at)}</span>
+                    )}
+                  </>
+                ),
+              },
+              { label: 'Duration', value: formatDuration(s.duration_ms) },
+              {
+                label: 'Automatic sync',
+                value: (
+                  <>
+                    {s.interval_minutes > 0 ? `Every ${s.interval_minutes} min` : 'Off'}
+                    {s.next_due_at && (
+                      <span className="block text-xs text-fg-muted">Next due {formatDateTimeToronto(s.next_due_at)}</span>
+                    )}
+                  </>
+                ),
+              },
+            ]} />
 
             {s.status === 'failed' && s.last_error && (
               <div className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
