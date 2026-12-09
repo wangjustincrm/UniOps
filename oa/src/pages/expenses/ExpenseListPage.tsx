@@ -5,10 +5,9 @@ import { Plus, ChevronDown, Receipt, Car, Plane, FileText, Ban } from 'lucide-re
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { ACTION, STATUS } from '@/lib/status'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -79,7 +78,6 @@ export default function ExpenseListPage() {
   const [sort, onSort] = useSort<ExpenseSortKey>(null, () => setPage(1))
   const qc = useQueryClient()
   const [pendingCancel, setPendingCancel] = useState<ExpenseClaim | null>(null)
-  const [cancelError, setCancelError] = useState('')
 
   const { data, isLoading } = useQuery<ExpenseList>({
     queryKey: ['expense-list', activeStatus, activeType, page, pageSize, sort],
@@ -110,7 +108,6 @@ export default function ExpenseListPage() {
       qc.invalidateQueries({ queryKey: ['oa-tasks'] })
       setPendingCancel(null)
     },
-    onError: (e: unknown) => setCancelError(e instanceof Error ? e.message : 'Withdraw failed'),
   })
 
   // Active custom forms power the "New Claim" dropdown's CFM entries.
@@ -240,7 +237,7 @@ export default function ExpenseListPage() {
                     {c.can_cancel && (
                       <Button type="button" variant="danger-ghost" size="icon-sm" aria-label="Withdraw claim"
                         // The row itself navigates to the detail page.
-                        onClick={(e) => { e.stopPropagation(); setCancelError(''); setPendingCancel(c) }}
+                        onClick={(e) => { e.stopPropagation(); setPendingCancel(c) }}
                         title="Withdraw this claim"
                       >
                         <Ban className="h-4 w-4" />
@@ -269,11 +266,10 @@ export default function ExpenseListPage() {
           title={`Withdraw ${pendingCancel.claim_number}?`}
           message={CANCEL_MESSAGE}
           confirmLabel="Withdraw"
-          loadingLabel="Withdrawing…"
-          onConfirm={() => cancelClaim.mutate(pendingCancel.id)}
+          onConfirm={() => cancelClaim.mutateAsync(pendingCancel.id)}
           onClose={() => setPendingCancel(null)}
-          loading={cancelClaim.isPending}
-          error={cancelError}
+          failureFallback="Withdraw failed"
+          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
         />
       )}
     </div>

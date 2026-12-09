@@ -164,8 +164,7 @@ function AcknowledgeModal({
     <Modal
       open
       onClose={onCancel}
-      // Closed only by its buttons, as before (the header X runs Cancel).
-      closeOnEscape={false}
+      // Closed by its buttons; the header X and Escape run Cancel.
       title="Acknowledge Receipt"
       footer={<>
         <Button variant="secondary" onClick={onCancel}>Cancel</Button>

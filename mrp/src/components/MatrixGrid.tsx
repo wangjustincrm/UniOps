@@ -25,7 +25,7 @@ import {
   type ReactNode, type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { Undo2, Redo2, Lock, AlertTriangle, History } from 'lucide-react'
-import { Button, Badge, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, Badge, ConfirmDialog, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   initHistory, commitCells, commitCellsAndRows, undo as undoHistory, redo as redoHistory,
@@ -40,7 +40,6 @@ import {
   type PasteAnchor, type RangeSelection, type MaterialResolver, type CellWrite,
 } from './matrixGrid/pasteLogic'
 import { pruneFocus, type FocusCell } from './matrixGrid/focus'
-import { ConfirmDialog } from './ConfirmDialog'
 
 export type { GridRow, GridCol }
 
@@ -605,66 +604,72 @@ export function MatrixGrid({
       )}
 
       {confirmPlan && confirmPlan.kind === 'rect' && (
-        // Reuses the shared ConfirmDialog (portal + backdrop) instead of the
+        // The Shell ConfirmDialog (portal + backdrop) instead of the
         // inline banner this used to be — the backdrop is also what makes
         // the "gate mouse interaction with the grid" half of `locked` work
         // for free; the disabled-input / effect-level checks above handle
         // the keyboard half a backdrop alone can't cover.
         <ConfirmDialog
+          stacked
+          tone="primary"
           title="Large paste — confirm before applying"
           confirmLabel={`Apply ${confirmPlan.plan.updates.length} cell${confirmPlan.plan.updates.length === 1 ? '' : 's'}`}
-          onCancel={() => setConfirmPlan(null)}
+          onClose={() => setConfirmPlan(null)}
           onConfirm={() => {
             applyRectPlan(confirmPlan.plan)
             setConfirmPlan(null)
           }}
-        >
-          <p className="flex items-start gap-1.5 text-warning-fg">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>
-              This paste affects <strong>{confirmPlan.plan.affectedRows}</strong> row{confirmPlan.plan.affectedRows === 1 ? '' : 's'} x{' '}
-              <strong>{confirmPlan.plan.affectedCols}</strong> column{confirmPlan.plan.affectedCols === 1 ? '' : 's'} ={' '}
-              <strong>{confirmPlan.plan.totalCells}</strong> cells.
-              {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} of those are frozen and will be skipped.</>}
-              {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
-            </span>
-          </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
-            {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
-            {(confirmPlan.plan.clippedRows || confirmPlan.plan.clippedCols) && <Badge variant="warning">clipped to grid bounds</Badge>}
-          </div>
-        </ConfirmDialog>
+          message={<div className="space-y-2">
+            <p className="flex items-start gap-1.5 text-warning-fg">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                This paste affects <strong>{confirmPlan.plan.affectedRows}</strong> row{confirmPlan.plan.affectedRows === 1 ? '' : 's'} x{' '}
+                <strong>{confirmPlan.plan.affectedCols}</strong> column{confirmPlan.plan.affectedCols === 1 ? '' : 's'} ={' '}
+                <strong>{confirmPlan.plan.totalCells}</strong> cells.
+                {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} of those are frozen and will be skipped.</>}
+                {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
+              </span>
+            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
+              {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
+              {(confirmPlan.plan.clippedRows || confirmPlan.plan.clippedCols) && <Badge variant="warning">clipped to grid bounds</Badge>}
+            </div>
+          </div>}
+        />
       )}
 
       {confirmPlan && confirmPlan.kind === 'fullTable' && (
         <ConfirmDialog
+          stacked
+          tone="primary"
           title="Large paste — confirm before applying"
           confirmLabel={`Apply ${confirmPlan.plan.updates.length} cell${confirmPlan.plan.updates.length === 1 ? '' : 's'}${confirmPlan.plan.newRows.length > 0 ? ` (${confirmPlan.plan.newRows.length} new row${confirmPlan.plan.newRows.length === 1 ? '' : 's'})` : ''}`}
-          onCancel={() => setConfirmPlan(null)}
+          onClose={() => setConfirmPlan(null)}
           onConfirm={() => {
             applyFullTablePlan(confirmPlan.plan)
             setConfirmPlan(null)
           }}
-        >
-          <p className="flex items-start gap-1.5 text-warning-fg">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>
-              This paste affects <strong>{confirmPlan.plan.totalRows}</strong> product row{confirmPlan.plan.totalRows === 1 ? '' : 's'}
-              {' '}(<strong>{confirmPlan.plan.newRows.length}</strong> new) across <strong>{confirmPlan.plan.updates.length}</strong> cells.
-              {confirmPlan.plan.skippedRows > 0 && <> {confirmPlan.plan.skippedRows} row(s) will be skipped — unknown product code.</>}
-              {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} cell(s) are frozen and will be skipped.</>}
-              {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
-            </span>
-          </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            {confirmPlan.plan.newRows.length > 0 && <Badge variant="info">{confirmPlan.plan.newRows.length} new row{confirmPlan.plan.newRows.length === 1 ? '' : 's'}</Badge>}
-            {confirmPlan.plan.skippedRows > 0 && <Badge variant="danger">{confirmPlan.plan.skippedRows} unknown code{confirmPlan.plan.skippedRows === 1 ? '' : 's'}</Badge>}
-            {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
-            {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
-            {confirmPlan.plan.unmatchedMonthColumns > 0 && <Badge variant="warning">{confirmPlan.plan.unmatchedMonthColumns} month column{confirmPlan.plan.unmatchedMonthColumns === 1 ? '' : 's'} not in this version</Badge>}
-          </div>
-        </ConfirmDialog>
+          message={<div className="space-y-2">
+            <p className="flex items-start gap-1.5 text-warning-fg">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                This paste affects <strong>{confirmPlan.plan.totalRows}</strong> product row{confirmPlan.plan.totalRows === 1 ? '' : 's'}
+                {' '}(<strong>{confirmPlan.plan.newRows.length}</strong> new) across <strong>{confirmPlan.plan.updates.length}</strong> cells.
+                {confirmPlan.plan.skippedRows > 0 && <> {confirmPlan.plan.skippedRows} row(s) will be skipped — unknown product code.</>}
+                {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} cell(s) are frozen and will be skipped.</>}
+                {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
+              </span>
+            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              {confirmPlan.plan.newRows.length > 0 && <Badge variant="info">{confirmPlan.plan.newRows.length} new row{confirmPlan.plan.newRows.length === 1 ? '' : 's'}</Badge>}
+              {confirmPlan.plan.skippedRows > 0 && <Badge variant="danger">{confirmPlan.plan.skippedRows} unknown code{confirmPlan.plan.skippedRows === 1 ? '' : 's'}</Badge>}
+              {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
+              {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
+              {confirmPlan.plan.unmatchedMonthColumns > 0 && <Badge variant="warning">{confirmPlan.plan.unmatchedMonthColumns} month column{confirmPlan.plan.unmatchedMonthColumns === 1 ? '' : 's'} not in this version</Badge>}
+            </div>
+          </div>}
+        />
       )}
 
       {/* Single scroll container for BOTH axes — deliberately not the earlier

@@ -87,8 +87,7 @@ function CancelDialog({ booking, onConfirm, onClose, isPending }: CancelDialogPr
       onClose={onClose}
       busy={isPending}
       title="Cancel booking"
-      // Closes by Keep / the close button only, as before.
-      closeOnEscape={false}
+      // Closes by Keep, the close button or Escape (= Keep).
       size="full"
       className="max-w-sm"
     >

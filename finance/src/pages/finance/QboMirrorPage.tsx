@@ -104,7 +104,7 @@ export default function QboMirrorPage() {
         </Card>
 
         {confirming && (
-          <ShellModal open onClose={() => setConfirming(false)} title="Full reload" closeOnBackdrop closeOnEscape={false}
+          <ShellModal open onClose={() => setConfirming(false)} title="Full reload" closeOnBackdrop
             icon={<AlertTriangle className="h-4 w-4 text-danger-fg" />} size="full" className="max-w-md"
             footer={<>
               <Button variant="secondary" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
@@ -315,7 +315,7 @@ function DetailModal({ entity, id, onClose }: { entity: string; id: string; onCl
   }
 
   return createPortal(
-    <ShellModal open onClose={onClose} title={<>{entity} · {id}</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-3xl">
+    <ShellModal open onClose={onClose} title={<>{entity} · {id}</>} closeOnBackdrop size="full" className="max-w-3xl">
       {!data && (
         <div className="py-8 text-center text-fg-muted"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
       )}
@@ -418,7 +418,7 @@ function VendorEmailBackfill() {
       </Button>
 
       {confirming && (
-        <ShellModal open onClose={() => setConfirming(false)} busy={busy} title="Fill Remittance Emails" closeOnBackdrop closeOnEscape={false}
+        <ShellModal open onClose={() => setConfirming(false)} busy={busy} title="Fill Remittance Emails" closeOnBackdrop
           icon={<Mail className="h-4 w-4" />} size="full" className="max-w-md"
           footer={<>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
@@ -438,7 +438,7 @@ function VendorEmailBackfill() {
       )}
 
       {result && (
-        <ShellModal open onClose={() => setResult(null)} title="Backfill result" closeOnBackdrop closeOnEscape={false} size="full" className="max-w-2xl">
+        <ShellModal open onClose={() => setResult(null)} title="Backfill result" closeOnBackdrop size="full" className="max-w-2xl">
           <p className="text-sm text-fg-secondary">
             {result.updated.length} filled · {result.skipped_has_value} already had a value ·{' '}
             {result.ambiguous.length} ambiguous · {result.unmatched_qbo.length} unmatched

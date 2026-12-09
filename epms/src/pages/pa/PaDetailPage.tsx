@@ -41,7 +41,7 @@ import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
 import { DEPOSIT_SETTLED_STEP, depositRefundSteps } from '@/lib/depositSteps'
 
-import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
 // ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<PaStatus, { label: string; variant: BadgeTone }> = {
@@ -436,6 +436,9 @@ export default function PaDetailPage() {
   const [createSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
   useEffect(() => { clearSubmitFailure(id) }, [id])
   const confirmSettlement = useConfirmSettlement(id ?? '')
+  // Confirm Settlement asks first (ISS-0346, Cassie 09/12): it completes the
+  // reconciliation, and the PRD gives it no way back.
+  const settleDlg = useConfirmDialog()
   // Assigned below paPoLinks so it covers EVERY PO on the payment — the line
   // variance panel matches an invoice line to its PO line by id, and an invoice
   // that belongs to the second PO would otherwise be compared against the
@@ -825,12 +828,21 @@ export default function PaDetailPage() {
           {!depositRefund && pa.pa_type === 'settlement' && pa.status === 'submitted' && Number(pa.payment_amount) === 0 && canProcess && (
             <DocAction
               action="confirm"
-              onClick={() => confirmSettlement.mutate()}
+              onClick={() => settleDlg.ask({
+                title: 'Confirm Settlement',
+                subtitle: pa.pa_number,
+                message: `Confirm settlement ${pa.pa_number}? Nothing is paid to the vendor: confirming completes the reconciliation, the invoices are marked paid and the prepayment is settled${pa.settlement_variance !== undefined && pa.settlement_variance !== null ? ` (variance ${formatAmount(pa.settlement_variance, pa.currency)})` : ''}.`,
+                confirmLabel: 'Confirm Settlement',
+                tone: 'primary',
+                // A refusal shows in the dialog, which stays open.
+                onConfirm: () => confirmSettlement.mutateAsync(),
+              })}
               disabled={confirmSettlement.isPending}
             >
               {confirmSettlement.isPending ? 'Confirming…' : 'Confirm Settlement'}
             </DocAction>
           )}
+          {settleDlg.dialog}
         </>
         }
       />

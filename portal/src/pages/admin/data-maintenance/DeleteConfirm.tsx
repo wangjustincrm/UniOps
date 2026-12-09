@@ -36,7 +36,7 @@ export function DeleteConfirm({ schema, record, onClose }: Props) {
 
   return (
     <ShellModal open onClose={onClose} title={<>Delete {schema.label} · {String(record[schema.number_field] ?? '')}</>} description="This cascades across the shared database and cannot be undone."
-      icon={<AlertTriangle className="h-4 w-4 text-danger-fg" />} closeOnEscape={false} size="full" className="max-w-md"
+      icon={<AlertTriangle className="h-4 w-4 text-danger-fg" />} size="full" className="max-w-md"
       footer={<>
         <Button variant="subtle" size="xs" onClick={onClose} className="text-sm">Cancel</Button>
         <Button variant="danger" size="sm" onClick={confirm} disabled={del.isPending || !cascade || isBlocked}>

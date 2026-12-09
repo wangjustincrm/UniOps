@@ -59,9 +59,9 @@ export function CoaSyncModal({ onClose, onSynced }:
   }
 
   return (
-    // No backdrop / Escape close (as before). The close button does what the
+    // No backdrop close (as before). The close button and Escape do what the
     // dialog's own buttons do: Close (refresh) after a sync, Cancel before it.
-    <Modal open onClose={result ? onSynced : onClose} busy={busy !== null} closeOnEscape={false}
+    <Modal open onClose={result ? onSynced : onClose} busy={busy !== null}
       title="Sync Chart of Accounts from NC"
       description="NC is the source of truth. Accounts NC no longer returns are deactivated, never deleted."
       size="full" className="max-w-3xl">

@@ -80,7 +80,6 @@ export function OutlookViewerModal({
       title={`Outlook ${version.version_no}`}
       icon={<Sparkles className="h-4 w-4" />}
       description={<>Anchor {version.source_anchor_month ?? '—'} · {version.horizon_months}-month horizon{version.confirmed_at && <> · frozen {formatDateTime(version.confirmed_at)}</>}{' '}— read-only snapshot.</>}
-      closeOnEscape={false}
       size="full"
       className="max-w-6xl"
       bodyClassName="flex min-h-0 flex-col p-0"

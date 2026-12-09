@@ -717,9 +717,6 @@ function VersionHistoryDrawer({
     <Drawer
       open
       onClose={onClose}
-      // Backdrop closes, Escape did not: kept.
-      // (Drawer closes on its backdrop by default.)
-      closeOnEscape={false}
       className="max-w-md"
       icon={<History />}
       title={<>Version History — FY {fiscalYear}</>}

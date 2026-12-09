@@ -21,10 +21,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, Lightbulb, Link2, Loader2, Lock, Sparkles, Trash2, X } from 'lucide-react'
-import { Badge, Button } from '@uniops/shell'
+import { Badge, Button, ConfirmDialog } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { cellKey, parseCellKey } from '@/components/matrixGrid/pasteLogic'
 import type { CellValueMap } from '@/components/matrixGrid/history'
 import { ToastStack } from '@/components/Toast'
@@ -198,23 +197,16 @@ export default function SalesForecastPage() {
   const [addIntentOpen, setAddIntentOpen] = useState(false)
   const [bindTarget, setBindTarget] = useState<IntentProduct | null>(null)
   const [dropTarget, setDropTarget] = useState<IntentProduct | null>(null)
-  const [dropBusy, setDropBusy] = useState(false)
 
+  // A refusal throws: the dialog shows it and stays open. The backend 409s a
+  // bound intent product with a human sentence — surfaced verbatim, the same
+  // contract bind follows.
   async function handleConfirmDrop() {
     if (!dropTarget) return
-    setDropBusy(true)
-    try {
-      await intentApi.drop(dropTarget.id)
-      await queryClient.invalidateQueries({ queryKey: ['intent-products'] })
-      toasts.success(`Dropped "${dropTarget.name}".`)
-      setDropTarget(null)
-    } catch (err) {
-      // The backend 409s a bound intent product with a human sentence —
-      // surfaced verbatim, the same contract bind follows.
-      toasts.error(err instanceof ApiError ? err.message : 'Could not drop this planned product.')
-    } finally {
-      setDropBusy(false)
-    }
+    await intentApi.drop(dropTarget.id)
+    await queryClient.invalidateQueries({ queryKey: ['intent-products'] })
+    toasts.success(`Dropped "${dropTarget.name}".`)
+    setDropTarget(null)
   }
   const [bindBusy, setBindBusy] = useState(false)
   const [bindError, setBindError] = useState<string | null>(null)
@@ -1231,7 +1223,6 @@ export default function SalesForecastPage() {
           canWrite={canWriteForecast}
           onView={setViewingVersion}
           notifySuccess={toasts.success}
-          notifyError={toasts.error}
         />
       )}
 
@@ -1268,17 +1259,19 @@ export default function SalesForecastPage() {
 
       {dropTarget && (
         <ConfirmDialog
+          stacked
           title={`Drop "${dropTarget.name}"?`}
           confirmLabel="Drop"
-          danger
-          busy={dropBusy}
-          onCancel={() => setDropTarget(null)}
-          onConfirm={() => { void handleConfirmDrop() }}
-        >
-          This planned product was never bound to a material code. Its forecast quantities
-          stay in the grid until you clear them — dropping only retires the placeholder so
-          it stops being offered.
-        </ConfirmDialog>
+          onClose={() => setDropTarget(null)}
+          onConfirm={handleConfirmDrop}
+          failureFallback="Could not drop this planned product."
+          formatError={(e, fallback) => (e instanceof ApiError ? e.message : fallback)}
+          message={<>
+            This planned product was never bound to a material code. Its forecast quantities
+            stay in the grid until you clear them — dropping only retires the placeholder so
+            it stops being offered.
+          </>}
+        />
       )}
 
       {viewingVersion && (

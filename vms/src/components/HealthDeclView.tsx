@@ -38,8 +38,7 @@ export function HealthDeclView({
       onClose={onClose}
       title={`Health declaration — ${visitorName}`}
       description={`Filed ${formatDateTime(submittedAt)}`}
-      // Closes by Cancel / the close button only (no Escape, no backdrop), as before.
-      closeOnEscape={false}
+      // Closes by Cancel, the close button or Escape; not by the backdrop.
       size="full"
       className="max-w-2xl"
       bodyClassName="flex min-h-0 flex-col p-0"

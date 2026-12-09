@@ -16,10 +16,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Search, Trash2, X } from 'lucide-react'
-import { Button, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
+import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
 
 const PAGE_SIZE = 10
@@ -45,14 +44,13 @@ function errMsg(err: unknown, fallback: string): string {
 }
 
 export function OutlooksPanel({
-  canWrite, onView, notifySuccess, notifyError,
+  canWrite, onView, notifySuccess,
 }: {
   /** mrp.demand.write — the permission that freezes an outlook, and so the
    *  one that may discard it. */
   canWrite: boolean
   onView: (version: ForecastVersion) => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -100,10 +98,6 @@ export function OutlooksPanel({
       notifySuccess(`Outlook ${version.version_no} deleted.`)
       setDeleteTarget(null)
     },
-    // 409 = a production plan was generated from it, and the message names
-    // the plan. Passing it through beats "could not delete", which leaves
-    // the planner with nothing to act on.
-    onError: (err) => notifyError(errMsg(err, 'Could not delete this outlook.')),
   })
 
   const from = (page - 1) * PAGE_SIZE + 1
@@ -232,28 +226,32 @@ export function OutlooksPanel({
 
       {deleteTarget && (
         <ConfirmDialog
+          stacked
           title="Delete this outlook?"
           confirmLabel="Delete"
-          danger
-          busy={deleteMutation.isPending}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={() => deleteMutation.mutate(deleteTarget)}
-        >
-          <p>
-            <strong>{deleteTarget.version_no}</strong> (anchor{' '}
-            {deleteTarget.source_anchor_month ?? '—'}, frozen{' '}
-            {formatDateTime(deleteTarget.created_at)}) and its frozen quantities will be
-            removed. This cannot be undone.
-          </p>
-          <p className="flex items-start gap-1.5 text-xs text-fg-muted">
-            <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              The forecast itself is not affected — an outlook is a frozen copy of it. An
-              outlook a production plan was generated from cannot be deleted; you will be told
-              which plan.
-            </span>
-          </p>
-        </ConfirmDialog>
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteMutation.mutateAsync(deleteTarget)}
+          // 409 = a production plan was generated from it, and the message names
+          // the plan: shown in the dialog as it is, so the planner can act on it.
+          failureFallback="Could not delete this outlook."
+          formatError={errMsg}
+          message={<div className="space-y-2">
+            <p>
+              <strong>{deleteTarget.version_no}</strong> (anchor{' '}
+              {deleteTarget.source_anchor_month ?? '—'}, frozen{' '}
+              {formatDateTime(deleteTarget.created_at)}) and its frozen quantities will be
+              removed. This cannot be undone.
+            </p>
+            <p className="flex items-start gap-1.5 text-xs text-fg-muted">
+              <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                The forecast itself is not affected — an outlook is a frozen copy of it. An
+                outlook a production plan was generated from cannot be deleted; you will be told
+                which plan.
+              </span>
+            </p>
+          </div>}
+        />
       )}
     </Card>
   )

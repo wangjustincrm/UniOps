@@ -14,9 +14,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardPaste, Loader2, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Button, ClampText, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ToastStack } from '@/components/Toast'
 import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -153,7 +152,6 @@ export default function SupplyParametersPage() {
       toasts.success('Removed.')
       setDeleteTarget(null)
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not remove this row.')),
   })
 
   return (
@@ -357,66 +355,82 @@ export default function SupplyParametersPage() {
       )}
 
       {pasteOpen && (
-        <ConfirmDialog
+        <Modal
+          open
+          stacked
+          onClose={() => { setPasteOpen(false); setResult(null) }}
           title="Paste supply parameters"
-          confirmLabel="Import"
-          busy={bulkMutation.isPending}
-          onCancel={() => { setPasteOpen(false); setResult(null) }}
-          onConfirm={() => bulkMutation.mutate(pasteText)}
+          // A form: Escape would throw the pasted rows away (UI-DLG-002).
+          closeOnEscape={false}
+          size="full"
+          className="max-w-md"
+          footer={<>
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setPasteOpen(false); setResult(null) }} disabled={bulkMutation.isPending}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" onClick={() => bulkMutation.mutate(pasteText)} disabled={bulkMutation.isPending} className={bulkMutation.isPending ? 'cursor-wait' : undefined}>
+              {bulkMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Import
+            </Button>
+          </>}
         >
-          <div className="flex flex-col gap-2">
-            <p className="text-xs text-fg-muted">
-              Copy the columns straight out of Excel, in this order:<br />
-              <span className="font-medium text-fg-secondary">{PASTE_COLUMNS}</span><br />
-              A header row is skipped automatically. Existing rows for the same material and
-              supplier are updated; a blank cell leaves that value as it is.
-            </p>
-            <Textarea
-              value={pasteText}
-              onChange={(e) => setPasteText(e.target.value)}
-              rows={8}
-              className="w-full p-2 font-mono"
-              placeholder={'CR0001\tSUP-A\t30\t500\t\tyes'}
-            />
-            {bulkMutation.isPending && (
-              <p className="flex items-center gap-1.5 text-xs text-fg-muted">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing…
+          <div className="space-y-2 text-sm text-fg-secondary">
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-fg-muted">
+                Copy the columns straight out of Excel, in this order:<br />
+                <span className="font-medium text-fg-secondary">{PASTE_COLUMNS}</span><br />
+                A header row is skipped automatically. Existing rows for the same material and
+                supplier are updated; a blank cell leaves that value as it is.
               </p>
-            )}
-            {result && result.errors.length > 0 && (
-              // Good rows were saved; only the listed ones were not. Saying so
-              // matters — otherwise the planner re-pastes everything and
-              // wonders why the counts look wrong.
-              <div className="rounded-md border border-danger-line bg-danger-soft p-2 text-xs text-danger-fg">
-                <p className="font-medium">
-                  {result.created + result.updated} row(s) saved, {result.errors.length} could not be:
+              <Textarea
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                rows={8}
+                className="w-full p-2 font-mono"
+                placeholder={'CR0001\tSUP-A\t30\t500\t\tyes'}
+              />
+              {bulkMutation.isPending && (
+                <p className="flex items-center gap-1.5 text-xs text-fg-muted">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing…
                 </p>
-                <ul className="mt-1 list-inside list-disc">
-                  {result.errors.slice(0, 10).map((e) => (
-                    <li key={`${e.row}-${e.material_code}`}>
-                      Row {e.row} ({e.material_code || '—'} / {e.partner_code || '—'}): {e.message}
-                    </li>
-                  ))}
-                </ul>
-                {result.errors.length > 10 && <p className="mt-1">…and {result.errors.length - 10} more.</p>}
-              </div>
-            )}
+              )}
+              {result && result.errors.length > 0 && (
+                // Good rows were saved; only the listed ones were not. Saying so
+                // matters — otherwise the planner re-pastes everything and
+                // wonders why the counts look wrong.
+                <div className="rounded-md border border-danger-line bg-danger-soft p-2 text-xs text-danger-fg">
+                  <p className="font-medium">
+                    {result.created + result.updated} row(s) saved, {result.errors.length} could not be:
+                  </p>
+                  <ul className="mt-1 list-inside list-disc">
+                    {result.errors.slice(0, 10).map((e) => (
+                      <li key={`${e.row}-${e.material_code}`}>
+                        Row {e.row} ({e.material_code || '—'} / {e.partner_code || '—'}): {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                  {result.errors.length > 10 && <p className="mt-1">…and {result.errors.length - 10} more.</p>}
+                </div>
+              )}
+            </div>
           </div>
-        </ConfirmDialog>
+        </Modal>
       )}
 
       {deleteTarget && (
         <ConfirmDialog
+          stacked
           title="Remove this supplier row?"
           confirmLabel="Remove"
-          danger
-          busy={deleteMutation.isPending}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={() => deleteMutation.mutate(deleteTarget)}
-        >
-          {deleteTarget.material_code} / {deleteTarget.partner_code} will no longer be considered
-          when purchase suggestions pick a supplier.
-        </ConfirmDialog>
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteMutation.mutateAsync(deleteTarget)}
+          failureFallback="Could not remove this row."
+          formatError={errMsg}
+          message={<>
+            {deleteTarget.material_code} / {deleteTarget.partner_code} will no longer be considered
+            when purchase suggestions pick a supplier.
+          </>}
+        />
       )}
     </div>
   )

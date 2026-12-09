@@ -13,11 +13,10 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { Button, ClampText, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge } from '@uniops/shell'
+import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { ToastStack } from '@/components/Toast'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { capacityApi, SCOPE_TYPE_LABEL, CONSTRAINT_TYPE_LABEL, type CapacityRule } from './capacityApi'
@@ -71,7 +70,6 @@ export default function CapacityRulesPage() {
 
   const [drawerRule, setDrawerRule] = useState<CapacityRule | 'new' | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CapacityRule | null>(null)
-  const [deleting, setDeleting] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(() => loadBannerDismissed())
 
   function dismissBanner() {
@@ -87,19 +85,13 @@ export default function CapacityRulesPage() {
     return queryClient.invalidateQueries({ queryKey: ['capacity-rules'] })
   }
 
+  // A refusal throws: the dialog shows it and stays open.
   async function handleDelete() {
     if (!deleteTarget) return
-    setDeleting(true)
-    try {
-      await capacityApi.remove(deleteTarget.id)
-      toasts.success(`Deleted rule — ${scopeLabel(deleteTarget)} · ${CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]}.`)
-      setDeleteTarget(null)
-      await invalidate()
-    } catch (err) {
-      toasts.error(errMsg(err, 'Could not delete this rule — please retry.'))
-    } finally {
-      setDeleting(false)
-    }
+    await capacityApi.remove(deleteTarget.id)
+    toasts.success(`Deleted rule — ${scopeLabel(deleteTarget)} · ${CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]}.`)
+    setDeleteTarget(null)
+    await invalidate()
   }
 
   return (
@@ -166,19 +158,21 @@ export default function CapacityRulesPage() {
 
       {deleteTarget && (
         <ConfirmDialog
+          stacked
           title="Delete capacity rule?"
           confirmLabel="Delete"
-          danger
-          busy={deleting}
-          onCancel={() => setDeleteTarget(null)}
+          onClose={() => setDeleteTarget(null)}
           onConfirm={handleDelete}
-        >
-          <p>
-            This removes the {CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]} rule for{' '}
-            <strong>{scopeLabel(deleteTarget)}</strong> ({formatQty(Number(deleteTarget.limit_value))}
-            {deleteTarget.uom ? ` ${deleteTarget.uom}` : ''}). This cannot be undone.
-          </p>
-        </ConfirmDialog>
+          failureFallback="Could not delete this rule — please retry."
+          formatError={errMsg}
+          message={<>
+            <p>
+              This removes the {CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]} rule for{' '}
+              <strong>{scopeLabel(deleteTarget)}</strong> ({formatQty(Number(deleteTarget.limit_value))}
+              {deleteTarget.uom ? ` ${deleteTarget.uom}` : ''}). This cannot be undone.
+            </p>
+          </>}
+        />
       )}
 
       <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />

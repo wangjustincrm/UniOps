@@ -1972,7 +1972,7 @@ function ApprovalWorkflows() {
       </div>
 
       {preview && (
-        <ShellModal open onClose={() => setPreview(null)} title="Documents already in approval" closeOnEscape={false} size="full" className="max-w-2xl">
+        <ShellModal open onClose={() => setPreview(null)} title="Documents already in approval" size="full" className="max-w-2xl">
           <div className="flex flex-col gap-3 text-sm">
             {preview.unavailable ? (
               <p className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">

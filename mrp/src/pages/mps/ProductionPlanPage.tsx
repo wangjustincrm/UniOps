@@ -11,10 +11,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
-import { Button, FormField, Input, Select, MenuItem, Modal, Badge, Card } from '@uniops/shell'
+import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { ToastStack } from '@/components/Toast'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { StatusBadge } from '@/components/StatusBadge'
 import { RunPicker, SetActiveButton } from './RunPicker'
 import { useToasts } from '@/hooks/useToasts'
@@ -81,7 +80,6 @@ function AdjustCellPicker({
       onClose={onClose}
       title="Select a line"
       description={<span className="font-mono text-xs">{code}{name && name !== code ? ` · ${name}` : ''}</span>}
-      closeOnEscape={false}
       size="full"
       className="max-w-sm"
       bodyClassName="p-0"
@@ -267,17 +265,16 @@ export default function ProductionPlanPage() {
 
   async function handleSetActive() {
     if (!runId) return
+    // A refusal throws: the dialog shows it and stays open.
     setActivating(true)
     try {
       await mpsApi.setDefault(runId)
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
       await invalidateRun()
       toasts.success('This plan is now the one purchasing works from.')
-    } catch (err) {
-      toasts.error(errMsg(err, 'Could not switch the active plan — please retry.'))
+      setConfirmActivate(false)
     } finally {
       setActivating(false)
-      setConfirmActivate(false)
     }
   }
 
@@ -518,14 +515,13 @@ export default function ProductionPlanPage() {
 
   async function handleConfirmRelease() {
     if (!runId) return
+    // A refusal throws: the dialog shows it and stays open.
     setReleasing(true)
     try {
       const result = await mpsApi.confirmRelease(runId)
       toasts.success(`Released ${result.run_no} — demand written to the MRP requirements table.`)
       setReleaseConfirmOpen(false)
       await invalidateRunAndList()
-    } catch (err) {
-      toasts.error(errMsg(err, 'Could not release this run — please retry.'))
     } finally {
       setReleasing(false)
     }
@@ -806,15 +802,19 @@ export default function ProductionPlanPage() {
 
       {confirmActivate && (
         <ConfirmDialog
+          stacked
+          tone="primary"
           title="Make this the active plan?"
           confirmLabel="Set as active"
-          busy={activating}
-          onConfirm={() => { void handleSetActive() }}
-          onCancel={() => setConfirmActivate(false)}
-        >
-          This rewrites the demand purchasing works from, and the next plan will inherit
-          its frozen months from this version.
-        </ConfirmDialog>
+          onClose={() => setConfirmActivate(false)}
+          onConfirm={handleSetActive}
+          failureFallback="Could not switch the active plan — please retry."
+          formatError={errMsg}
+          message={<>
+            This rewrites the demand purchasing works from, and the next plan will inherit
+            its frozen months from this version.
+          </>}
+        />
       )}
 
       {/* The matrix and the rules it was laid out under, side by side. The
@@ -922,46 +922,49 @@ export default function ProductionPlanPage() {
 
       {releaseConfirmOpen && run && releaseSummary && (
         <ConfirmDialog
+          stacked
+          tone={releaseSummary.gapCount > 0 || !isLatestOutlook ? 'danger' : 'primary'}
           title={`Confirm & Release ${run.run_no}`}
           confirmLabel="Confirm & Release"
+          onClose={() => setReleaseConfirmOpen(false)}
           onConfirm={handleConfirmRelease}
-          onCancel={() => setReleaseConfirmOpen(false)}
-          busy={releasing}
-          danger={releaseSummary.gapCount > 0 || !isLatestOutlook}
-        >
-          {/* Task 10 (design §8, "one active released plan"): confirm-release
-              always overwrites the entire active mrp_demands MPS lineage,
-              regardless of which confirmed outlook produced it (T4 dropped
-              the single-confirmed-version invariant, so several outlooks
-              can be confirmed at once). Releasing a non-latest outlook is
-              legitimate (deliberate rollback) so this warns, it does not
-              block — the button below stays enabled either way. */}
-          {!isLatestOutlook && (
-            <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-danger-fg">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                This MPS was generated from an older outlook
-                {runVersion ? <> (<strong>{runVersion.version_no}</strong> / anchor <strong>{runVersion.source_anchor_month ?? '—'}</strong>)</> : ''},
-                not the latest. Releasing it will overwrite the active MRP plan with that older forecast.
-              </span>
+          failureFallback="Could not release this run — please retry."
+          formatError={errMsg}
+          message={<div className="space-y-2">
+            {/* Task 10 (design §8, "one active released plan"): confirm-release
+                always overwrites the entire active mrp_demands MPS lineage,
+                regardless of which confirmed outlook produced it (T4 dropped
+                the single-confirmed-version invariant, so several outlooks
+                can be confirmed at once). Releasing a non-latest outlook is
+                legitimate (deliberate rollback) so this warns, it does not
+                block — the button below stays enabled either way. */}
+            {!isLatestOutlook && (
+              <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-danger-fg">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  This MPS was generated from an older outlook
+                  {runVersion ? <> (<strong>{runVersion.version_no}</strong> / anchor <strong>{runVersion.source_anchor_month ?? '—'}</strong>)</> : ''},
+                  not the latest. Releasing it will overwrite the active MRP plan with that older forecast.
+                </span>
+              </p>
+            )}
+            <p>
+              This will release <strong>{releaseSummary.productCount}</strong> product{releaseSummary.productCount === 1 ? '' : 's'} totaling{' '}
+              <strong>{formatQty(releaseSummary.totalQty)} kg</strong> into the MRP requirements table, and{' '}
+              <strong>{releaseSummary.prebuildCount}</strong> line{releaseSummary.prebuildCount === 1 ? '' : 's'} {releaseSummary.prebuildCount === 1 ? 'is' : 'are'} pre-built early.
             </p>
-          )}
-          <p>
-            This will release <strong>{releaseSummary.productCount}</strong> product{releaseSummary.productCount === 1 ? '' : 's'} totaling{' '}
-            <strong>{formatQty(releaseSummary.totalQty)} kg</strong> into the MRP requirements table, and{' '}
-            <strong>{releaseSummary.prebuildCount}</strong> line{releaseSummary.prebuildCount === 1 ? '' : 's'} {releaseSummary.prebuildCount === 1 ? 'is' : 'are'} pre-built early.
-          </p>
-          <p>This run becomes immutable once released — no further locking, adjusting, or recalculating.</p>
-          {releaseSummary.gapCount > 0 && (
-            <p className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                <strong>{releaseSummary.gapCount}</strong> line{releaseSummary.gapCount === 1 ? '' : 's'} {releaseSummary.gapCount === 1 ? 'has' : 'have'} an unresolved capacity gap and will be
-                left out of this release entirely — that demand will not be planned this cycle.
-              </span>
-            </p>
-          )}
-        </ConfirmDialog>
+            <p>This run becomes immutable once released — no further locking, adjusting, or recalculating.</p>
+            {releaseSummary.gapCount > 0 && (
+              <p className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  <strong>{releaseSummary.gapCount}</strong> line{releaseSummary.gapCount === 1 ? '' : 's'} {releaseSummary.gapCount === 1 ? 'has' : 'have'} an unresolved capacity gap and will be
+                  left out of this release entirely — that demand will not be planned this cycle.
+                </span>
+              </p>
+            )}
+          </div>}
+        />
       )}
 
       <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />

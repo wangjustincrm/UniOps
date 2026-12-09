@@ -9,8 +9,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr } from '@uniops/shell'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
 import type { useToasts } from '@/hooks/useToasts'
 import { settingsApi, type NoBatchMaterial } from './settingsApi'
@@ -113,7 +112,6 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
       toasts.success(`${code} removed.`)
       setDeleting(null)
     },
-    onError: (err) => toasts.error(err instanceof Error ? err.message : 'Delete failed.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['inv-no-batch'] }),
   })
 
@@ -195,20 +193,23 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
       </CardContent>
       {deleting && (
         <ConfirmDialog
+          stacked
           title="Remove material"
           confirmLabel="Remove"
-          danger
-          busy={del.isPending}
-          onCancel={() => { if (!del.isPending) setDeleting(null) }}
-          onConfirm={() => { if (!del.isPending) del.mutate(deleting.material_code) }}
-        >
-          <p>
-            Remove <span className="font-mono">{deleting.material_code}</span> (since {formatDate(deleting.since_date)}) from the list?
-          </p>
-          <p className="text-fg-muted">
-            Its WMS-vs-NC difference will no longer be explained as "NC does not track batches".
-          </p>
-        </ConfirmDialog>
+          onClose={() => setDeleting(null)}
+          // A refusal shows in the dialog, which stays open.
+          onConfirm={() => del.mutateAsync(deleting.material_code)}
+          failureFallback="Delete failed."
+          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
+          message={<div className="space-y-2">
+            <p>
+              Remove <span className="font-mono">{deleting.material_code}</span> (since {formatDate(deleting.since_date)}) from the list?
+            </p>
+            <p className="text-fg-muted">
+              Its WMS-vs-NC difference will no longer be explained as "NC does not track batches".
+            </p>
+          </div>}
+        />
       )}
     </Card>
   )

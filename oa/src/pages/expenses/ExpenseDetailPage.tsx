@@ -9,11 +9,10 @@ import { STATUS, ACTION, isEditable, isInApproval } from '@/lib/status'
 import ProcessPaymentModal from '@/components/ProcessPaymentModal'
 import { StatusBadge } from '@/components/ui/badge'
 import { ActionModal } from '@/components/ui/ActionModal'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -519,14 +518,12 @@ export default function ExpenseDetailPage() {
   // TRA-only: hard-delete an unapproved Travel Application. `deleteMutation`
   // above is the attachment delete — different thing.
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
   const deleteClaim = useMutation({
     mutationFn: () => api.delete(`/api/v1/expenses/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['travel-list'] })
       navigate('/travel')
     },
-    onError: (e: unknown) => setDeleteError(e instanceof Error ? e.message : 'Delete failed'),
   })
 
   // Withdraw (= cancel, as in EPMS) a draft / returned claim (ISS-0327).
@@ -534,7 +531,6 @@ export default function ExpenseDetailPage() {
   // page reloads in place showing Cancelled. Its revise task (if returned)
   // is closed by approval-api, hence the inbox refresh.
   const [confirmingCancel, setConfirmingCancel] = useState(false)
-  const [cancelError, setCancelError] = useState('')
   const cancelClaim = useMutation({
     mutationFn: () => api.post(`/api/v1/expenses/${id}/action`, { action: ACTION.CANCEL, comment: null }),
     onSuccess: () => {
@@ -542,7 +538,6 @@ export default function ExpenseDetailPage() {
       invalidateAll()
       qc.invalidateQueries({ queryKey: ['oa-tasks'] })
     },
-    onError: (e: unknown) => setCancelError(e instanceof Error ? e.message : 'Withdraw failed'),
   })
 
   // TRA-only: regenerate the Travel Application PDF and refresh the attachments card.
@@ -658,14 +653,14 @@ export default function ExpenseDetailPage() {
           )}
           {canCancel && (
             <DocAction action="withdraw"
-              onClick={() => { setCancelError(''); setConfirmingCancel(true) }}
+              onClick={() => setConfirmingCancel(true)}
             >
               Withdraw
             </DocAction>
           )}
           {canDelete && (
             <DocAction action="delete"
-              onClick={() => { setDeleteError(''); setConfirmingDelete(true) }}
+              onClick={() => setConfirmingDelete(true)}
             >
               Delete
             </DocAction>
@@ -954,11 +949,10 @@ export default function ExpenseDetailPage() {
           title={`Withdraw ${claim.claim_number}?`}
           message={CANCEL_MESSAGE}
           confirmLabel="Withdraw"
-          loadingLabel="Withdrawing…"
-          onConfirm={() => cancelClaim.mutate()}
+          onConfirm={() => cancelClaim.mutateAsync()}
           onClose={() => setConfirmingCancel(false)}
-          loading={cancelClaim.isPending}
-          error={cancelError}
+          failureFallback="Withdraw failed"
+          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
         />
       )}
 
@@ -967,10 +961,11 @@ export default function ExpenseDetailPage() {
         <ConfirmDialog
           title={`Delete ${claim.claim_number}?`}
           message="This travel application and its approval history will be permanently deleted. This cannot be undone."
-          onConfirm={() => deleteClaim.mutate()}
+          confirmLabel="Delete"
+          onConfirm={() => deleteClaim.mutateAsync()}
           onClose={() => setConfirmingDelete(false)}
-          loading={deleteClaim.isPending}
-          error={deleteError}
+          failureFallback="Delete failed"
+          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
         />
       )}
     </div>

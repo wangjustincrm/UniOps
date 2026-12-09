@@ -17,10 +17,16 @@
  *               type. Without one it is a submit button: a click (or Enter in
  *               a field) saves, submits or cancels by accident. (ISS-0325,
  *               ISS-0326, ISS-0331, ISS-0335, ISS-0336)
- *               Also one level down (08/12): a component used inside a form
- *               may not draw a button without a type itself, and a component
- *               that hands its props to a button (IconButton) needs a type
- *               where the form uses it.
+ *               Also further down (08/12, 09/12): a component used inside a
+ *               form may not draw a button without a type, itself or through
+ *               the components it uses (at any depth), and a component that
+ *               hands its props to a button (IconButton) needs a type where
+ *               it is used. Components are found through the file they are
+ *               imported from, so two components with one name are not mixed
+ *               up. (ISS-0345)
+ *   UI-DLG-002  A dialog or drawer closes on Escape (the Shell default). Only
+ *               the forms and steps listed in ESCAPE_OFF may turn it off.
+ *               (ISS-0345, Cassie 09/12)
  *   UI-TBL-003  A table header takes its look from the Shell (08/12): no
  *               className on a <Tr> inside <THead>, and a <THead> repeats none
  *               of what the Shell THead / Th set (sticky, top-0, z-10,
@@ -38,9 +44,11 @@
  * The ui-guard metric 'thead-row-bg' (baseline 0) checks part of UI-TBL-003
  * too; this guard checks all of it.
  *
- * Limits: the checks read source text. Components are matched by name and only
- * one level down; a number built in two steps (prefix in one variable, counter
- * in another) is not seen. The Shell form-keys guard still stops Enter.
+ * Limits: the checks read source text. A component reached through a
+ * re-export (an index file) is matched by name when the name is unique, and
+ * skipped when it is not; a number built in two steps (prefix in one
+ * variable, counter in another) is not seen. The Shell form-keys guard still
+ * stops Enter.
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, resolve, dirname, basename } from 'node:path'
@@ -64,6 +72,91 @@ export const EXCEPTIONS = {
   // Table headers (08/12):
   'finance/src/pages/finance/BudgetActualBreakdown.tsx:Tr=border-b-2 bg-white/95 text-sm font-semibold text-fg backdrop-blur':
     'the totals row, kept in the sticky header on purpose (white, bold)',
+}
+
+/** UI-DLG-002 (09/12, Cassie): a dialog or drawer closes on Escape, as the
+ *  Shell does by default. Only a window where Escape would throw away what
+ *  was typed (a form) or break a step in progress may turn it off. The files
+ *  below are those, with how many windows in each; any other closeOnEscape=
+ *  {false} fails, and so does a count that went down (lower it here).
+ *  The six local Modal wrappers (marked "wrapper") turn it off for every
+ *  window they show; they go in ISS-0347 point 2. */
+export const ESCAPE_OFF = {
+  // booking
+  'booking/src/pages/admin/RoomFormModal.tsx': 1,
+  'booking/src/pages/admin/RoomImportModal.tsx': 1,
+  'booking/src/pages/admin/RoomsAdminPage.tsx': 1,
+  // epms
+  'epms/src/components/dashboard/ReturnRejectDialog.tsx': 1,
+  'epms/src/components/layout/Header.tsx': 1,
+  'epms/src/pages/admin/AdminPanel.tsx': 1,
+  'epms/src/pages/agreements/AgreementDetailPage.tsx': 1,
+  'epms/src/pages/budget/BreakdownMatrixModal.tsx': 1, // wrapper (ISS-0347 point 2)
+  'epms/src/pages/budget/BudgetCatalogPage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'epms/src/pages/budget/BudgetPlanEditPage.tsx': 1,
+  'epms/src/pages/budget/BudgetPlanListPage.tsx': 1,
+  'epms/src/pages/freight/freightUi.tsx': 1, // wrapper (ISS-0347 point 2)
+  'epms/src/pages/invoices/AssignMatchDialog.tsx': 1,
+  'epms/src/pages/invoices/InvoiceListPage.tsx': 2,
+  'epms/src/pages/invoices/PdfSplitPanel.tsx': 1, // handles Escape itself (closes the page view)
+  'epms/src/pages/invoices/UnmatchDialog.tsx': 1,
+  'epms/src/pages/pa/PaDetailPage.tsx': 2,
+  'epms/src/pages/po/PoDetailPage.tsx': 2,
+  'epms/src/pages/pr/PrDetailPage.tsx': 1,
+  'epms/src/pages/vendorcredits/CreditDetailDrawer.tsx': 1,
+  'epms/src/pages/vendorcredits/ManualCreditModal.tsx': 1,
+  'epms/src/pages/vendorcredits/VendorCreditsPage.tsx': 1,
+  'epms/src/pages/vendors/ErpVendorImportDrawer.tsx': 1,
+  'epms/src/pages/vendors/VendorsPage.tsx': 1,
+  // finance
+  'finance/src/components/remittance/RemittanceDialog.tsx': 1,
+  'finance/src/pages/finance/AccountBalancePage.tsx': 1,
+  'finance/src/pages/finance/AccountsReceivablePage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'finance/src/pages/finance/ApDuplicateInvoicesPage.tsx': 1,
+  'finance/src/pages/finance/ApLedgerHealthPage.tsx': 1,
+  'finance/src/pages/finance/BankSettingsPage.tsx': 1,
+  'finance/src/pages/finance/BankStatementCsvPage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'finance/src/pages/finance/CoaConfigPage.tsx': 1,
+  'finance/src/pages/finance/GeneralLedgerPage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'finance/src/pages/finance/NcSyncModal.tsx': 1,
+  'finance/src/pages/finance/TaxSettingsPage.tsx': 1,
+  // mrp
+  'mrp/src/pages/capacity/RuleDrawer.tsx': 1,
+  'mrp/src/pages/capacity/WeekExceptionsSection.tsx': 1,
+  'mrp/src/pages/forecast/AddIntentProductModal.tsx': 1,
+  'mrp/src/pages/forecast/BindIntentModal.tsx': 1,
+  'mrp/src/pages/forecast/GenerateOutlookModal.tsx': 1,
+  'mrp/src/pages/mps/AdjustDrawer.tsx': 1,
+  'mrp/src/pages/mps/WeekDrawer.tsx': 1,
+  'mrp/src/pages/supply/SupplyParametersPage.tsx': 1,
+  'mrp/src/pages/supply/SupplyRowDrawer.tsx': 1,
+  // oa
+  'oa/src/components/ProcessPaymentModal.tsx': 1,
+  'oa/src/components/ui/ActionModal.tsx': 1,
+  // portal
+  'portal/src/components/layout/TopHeader.tsx': 1,
+  'portal/src/pages/admin/AdminPanel.tsx': 3,
+  'portal/src/pages/admin/data-maintenance/RecordEditForm.tsx': 1,
+  'portal/src/pages/admin/UnitsOfMeasure.tsx': 1,
+  'portal/src/pages/mdm/staff/StaffList.tsx': 1,
+  // vms
+  'vms/src/components/CheckOutConfirm.tsx': 1,
+  'vms/src/components/EditVisitModal.tsx': 1,
+  'vms/src/components/HealthDeclForm.tsx': 1,
+  'vms/src/pages/admin/ZonesPage.tsx': 1,
+  'vms/src/pages/VisitDetailPage.tsx': 2,
+}
+
+/** UI-DLG-002 hits in one source, against the number of windows allowed. */
+export function escapeHits(src, allowed = 0) {
+  const at = [...src.matchAll(/closeOnEscape=\{false\}/g)].map((m) => lineOf(src, m.index))
+  if (at.length > allowed) {
+    return [{ rule: 'UI-DLG-002', line: at[allowed], text: `closeOnEscape={false} ${at.length}× (allowed ${allowed}): only a form or a step in progress may turn Escape off (ESCAPE_OFF)` }]
+  }
+  if (at.length < allowed) {
+    return [{ rule: 'UI-DLG-002', line: 0, text: `ESCAPE_OFF allows ${allowed} but the file has ${at.length}: lower it` }]
+  }
+  return []
 }
 
 // One JSX opening tag: attribute text, with {…} values up to three levels deep
@@ -110,26 +203,124 @@ export function headHits(src) {
   return out
 }
 
-/** What each component (by name) draws: `fixed` = a button without a type of
- *  its own (a submit button wherever it lands), `passes` = it hands its props
- *  to a button (IconButton): then the caller must give the type. Buttons inside
- *  the component's own <form> are checked there already. */
-export function componentButtons(sources) {
-  const map = new Map()
-  for (const [file, src] of sources) {
-    const defs = [...src.matchAll(COMPONENT)].map((m) => ({ name: m[1] || m[2], i: m.index }))
-    defs.forEach((d, k) => {
-      const body = src.slice(d.i, k + 1 < defs.length ? defs[k + 1].i : src.length).replace(FORM, blank)
-      for (const b of body.matchAll(RULES['UI-BTN-002'])) {
-        if (hasType(b[0])) continue
-        const entry = map.get(d.name) ?? { fixed: [], passes: false }
-        if (/\{\s*\.\.\.\w+\s*\}/.test(b[0])) entry.passes = true
-        else entry.fixed.push(`${rel(file)}:${lineOf(src, d.i + b.index)}`)
-        map.set(d.name, entry)
+/** Imports of one source: local name → { spec, name } (name 'default' for a
+ *  default import). Type-only imports and namespace imports are skipped. */
+export function importsOf(src) {
+  const out = new Map()
+  for (const m of src.matchAll(/import\s+(?!type\b)([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g)) {
+    const clause = m[1].trim()
+    const spec = m[2]
+    const def = clause.match(/^([A-Za-z_$][\w$]*)\s*(?:,|$)/)
+    if (def) out.set(def[1], { spec, name: 'default' })
+    const named = clause.match(/\{([\s\S]*)\}/)
+    if (named) {
+      for (const part of named[1].split(',')) {
+        const p = part.trim().replace(/^type\s+/, '')
+        if (!p) continue
+        const [orig, alias] = p.split(/\s+as\s+/)
+        out.set((alias ?? orig).trim(), { spec, name: orig.trim() })
       }
+    }
+  }
+  return out
+}
+
+/** The file an import points at, among the known sources (null: a package
+ *  other than the Shell, or not found). '@/' is the module's own src folder. */
+function resolveSpec(spec, from, known) {
+  let base
+  if (spec === '@uniops/shell') return 'SHELL'
+  if (spec.startsWith('@/')) {
+    const parts = from.split(/[\/]/)
+    const i = parts.lastIndexOf('src')
+    if (i < 0) return null
+    base = join(parts.slice(0, i + 1).join('/'), spec.slice(2))
+  } else if (spec.startsWith('.')) {
+    base = join(dirname(from), spec)
+  } else return null
+  for (const ext of ['.tsx', '.ts', '/index.tsx', '/index.ts', '']) {
+    const p = (base + ext).replace(/\\/g, '/')
+    if (known.has(p)) return p
+  }
+  return null
+}
+
+/** What each component draws, followed through the components it uses (in
+ *  the file it is imported from, not just by name):
+ *    fixed  = it (or a component it uses, at any depth) draws a button
+ *             without a type: a submit button wherever it lands;
+ *    passes = it hands its props to a button (IconButton): then the caller
+ *             must give the type.
+ *  Buttons inside the component's own <form> are checked there already.
+ *  Returns { lookup(file, name) → entry | undefined }, also usable as
+ *  `.get(name)` (by name only, when the name is unique). */
+export function componentButtons(sources) {
+  const norm = (f) => f.replace(/\\/g, '/')
+  const files = new Map(sources.map(([f, s]) => [norm(f), s]))
+  const defs = new Map()     // key file#Name → { file, name, body }
+  const byName = new Map()   // Name → [keys]
+  const defaults = new Map() // file → Name of its default export
+  const imports = new Map()  // file → importsOf
+  for (const [file, src] of files) {
+    imports.set(file, importsOf(src))
+    const d = src.match(/export\s+default\s+(?:function\s+)?([A-Z]\w*)/)
+    if (d) defaults.set(file, d[1])
+    const list = [...src.matchAll(COMPONENT)].map((m) => ({ name: m[1] || m[2], i: m.index }))
+    list.forEach((c, k) => {
+      const body = src.slice(c.i, k + 1 < list.length ? list[k + 1].i : src.length).replace(FORM, blank)
+      const key = `${file}#${c.name}`
+      defs.set(key, { file, name: c.name, src, start: c.i, body })
+      byName.set(c.name, [...(byName.get(c.name) ?? []), key])
     })
   }
-  return map
+  const keyFor = (file, name, own) => {
+    if (defs.has(`${file}#${name}`)) return `${file}#${name}`
+    const imp = (imports.get(file) ?? own)?.get(name)
+    if (imp) {
+      const target = resolveSpec(imp.spec, file, files)
+      if (target === 'SHELL') {
+        const shell = (byName.get(imp.name) ?? []).filter((k) => k.includes('packages/shell/'))
+        return shell.length === 1 ? shell[0] : undefined
+      }
+      if (target) {
+        const n = imp.name === 'default' ? defaults.get(target) : imp.name
+        if (n && defs.has(`${target}#${n}`)) return `${target}#${n}`
+      }
+      if (target === null && !imp.spec.startsWith('.') && !imp.spec.startsWith('@/')) return undefined
+    }
+    // not found through the imports (a re-export, or a test): by name, if unique
+    const all = byName.get(name) ?? []
+    return all.length === 1 ? all[0] : undefined
+  }
+  const memo = new Map()
+  const entryOf = (key, seen = new Set()) => {
+    if (memo.has(key)) return memo.get(key)
+    if (seen.has(key)) return { fixed: [], passes: false }
+    seen.add(key)
+    const d = defs.get(key)
+    const entry = { fixed: [], passes: false }
+    for (const b of d.body.matchAll(RULES['UI-BTN-002'])) {
+      if (hasType(b[0])) continue
+      if (/\{\s*\.\.\.\w+\s*\}/.test(b[0])) entry.passes = true
+      else entry.fixed.push(`${rel(d.file)}:${lineOf(d.src, d.start + b.index)}`)
+    }
+    if (!entry.fixed.length) {
+      for (const t of d.body.matchAll(new RegExp(String.raw`<([A-Z]\w*)\b${TAG}>`, 'g'))) {
+        if (t[1] === 'Button' || t[1] === d.name) continue
+        const k = keyFor(d.file, t[1])
+        if (!k) continue
+        const inner = entryOf(k, seen)
+        if (inner.fixed.length) { entry.fixed.push(`through <${t[1]}>, ${inner.fixed[0].replace(/^through <[^>]+>, /, '')}`); break }
+        if (inner.passes && !hasType(t[0])) { entry.fixed.push(`through <${t[1]}>, ${rel(defs.get(k).file)}`); break }
+      }
+    }
+    memo.set(key, entry)
+    return entry
+  }
+  return {
+    lookup: (file, name, src) => { const k = keyFor(norm(file), name, src === undefined ? undefined : importsOf(src)); return k ? entryOf(k) : undefined },
+    get: (name) => { const all = byName.get(name) ?? []; return all.length === 1 ? entryOf(all[0]) : undefined },
+  }
 }
 
 function walk(dir, test, out = []) {
@@ -172,8 +363,9 @@ export function frontendHits(src, file, components = new Map()) {
       }
     }
     for (const t of form[0].matchAll(new RegExp(String.raw`<([A-Z]\w*)\b${TAG}>`, 'g'))) {
-      const c = components.get(t[1])
-      if (!c || t[1] === 'Button') continue
+      if (t[1] === 'Button') continue
+      const c = components.lookup ? components.lookup(file, t[1], src) : components.get(t[1])
+      if (!c) continue
       const line = lineOf(src, form.index + t.index)
       if (c.fixed.length) out.push({ rule: 'UI-BTN-002', line, text: `<${t[1]}> draws a button without a type (${c.fixed[0]})` })
       else if (c.passes && !hasType(t[0])) out.push({ rule: 'UI-BTN-002', line, text: `<${t[1]}> needs a type here (it hands its props to a button)` })
@@ -233,6 +425,12 @@ export function check() {
       if (key && EXCEPTIONS[key]) { used.add(key); continue }
       hits.push({ file: rel(f), ...h })
     }
+    if (!rel(f).startsWith('packages/shell/')) {
+      for (const h of escapeHits(src, ESCAPE_OFF[rel(f)] ?? 0)) hits.push({ file: rel(f), ...h })
+    }
+  }
+  for (const file of Object.keys(ESCAPE_OFF)) {
+    if (![...sources.keys()].some((f) => rel(f) === file)) hits.push({ rule: 'UI-DLG-002', file, line: 0, text: 'file is gone: remove it from ESCAPE_OFF' })
   }
   const services = readdirSync(ROOT).filter((d) => d.endsWith('-api') && existsSync(join(ROOT, d, 'app')))
   for (const svc of services) {
@@ -255,7 +453,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

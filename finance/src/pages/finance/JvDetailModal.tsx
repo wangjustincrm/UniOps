@@ -113,7 +113,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
   // portal to document.body, so mount order alone would decide the winner; the
   // explicit higher layer says what is meant: the voucher is the child overlay.
   return (
-    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop closeOnEscape={false} stacked size="full" className="max-w-6xl">
+    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop stacked size="full" className="max-w-6xl">
       {isLoading && <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>}
 
       {v && (

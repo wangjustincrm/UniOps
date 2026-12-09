@@ -7,8 +7,7 @@ import { api } from '@/lib/api'
 import { STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { Button, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, ConfirmDialog, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 
 type TravelSortKey = 'claim_number' | 'employee_name' | 'department_name' | 'travel_destination' | 'submission_date' | 'status'
 
@@ -46,7 +45,6 @@ export default function TravelApplicationsListPage() {
 
   const qc = useQueryClient()
   const [pendingDelete, setPendingDelete] = useState<TravelApp | null>(null)
-  const [deleteError, setDeleteError] = useState('')
 
   const { data, isLoading } = useQuery<TravelAppList>({
     queryKey: ['travel-list', activeStatus, page, pageSize, sort],
@@ -67,7 +65,6 @@ export default function TravelApplicationsListPage() {
       qc.invalidateQueries({ queryKey: ['travel-list'] })
       setPendingDelete(null)
     },
-    onError: (e: unknown) => setDeleteError(e instanceof Error ? e.message : 'Delete failed'),
   })
 
   return (
@@ -141,7 +138,7 @@ export default function TravelApplicationsListPage() {
                     {a.can_delete && (
                       <Button variant="danger-ghost" size="icon-sm" aria-label="Remove"
                         // The row itself navigates to the detail page.
-                        onClick={(e) => { e.stopPropagation(); setDeleteError(''); setPendingDelete(a) }}
+                        onClick={(e) => { e.stopPropagation(); setPendingDelete(a) }}
                         title="Delete this travel application"
                        
                       >
@@ -170,10 +167,11 @@ export default function TravelApplicationsListPage() {
         <ConfirmDialog
           title={`Delete ${pendingDelete.claim_number}?`}
           message="This travel application and its approval history will be permanently deleted. This cannot be undone."
-          onConfirm={() => del.mutate(pendingDelete.id)}
+          confirmLabel="Delete"
+          onConfirm={() => del.mutateAsync(pendingDelete.id)}
           onClose={() => setPendingDelete(null)}
-          loading={del.isPending}
-          error={deleteError}
+          failureFallback="Delete failed"
+          formatError={(e, fallback) => (e instanceof Error && e.message ? e.message : fallback)}
         />
       )}
     </div>

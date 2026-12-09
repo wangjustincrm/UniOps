@@ -124,4 +124,37 @@ describe('rules-guard', () => {
     // outside a form nothing is asked
     expect(rules('<div><FormFooter /><IconBtn label="x" /></div>')).toEqual([])
   })
+
+  it('UI-BTN-002 at any depth, through the file a component is imported from (09/12)', async () => {
+    const guard = await load()
+    const components = guard.componentButtons([
+      // Outer draws no button itself, but Inner (two files away) does
+      ['app/src/parts/Outer.tsx', "import { Middle } from './Middle'\nexport function Outer() {\n  return <div><Middle /></div>\n}"],
+      ['app/src/parts/Middle.tsx', "import Inner from '@/parts/Inner'\nexport function Middle() {\n  return <section><Inner /></section>\n}"],
+      ['app/src/parts/Inner.tsx', 'export default function Inner() {\n  return <Button variant="ghost">Remove</Button>\n}'],
+      // two components called Footer: only the imported one counts
+      ['app/src/a/Footer.tsx', 'export function Footer() {\n  return <Button>Cancel</Button>\n}'],
+      ['app/src/b/Footer.tsx', 'export function Footer() {\n  return <Button type="button">Cancel</Button>\n}'],
+    ])
+    const texts = (src: string, file = 'app/src/pages/Page.tsx') =>
+      (guard.frontendHits(src, file, components) as Hit[]).map((h) => h.text)
+    const deep = texts("import { Outer } from '@/parts/Outer'\n<form><Outer /></form>")
+    expect(deep).toHaveLength(1)
+    expect(deep[0]).toMatch(/^<Outer> draws a button without a type \(through <Middle>, .*Inner\.tsx:2\)$/)
+    expect(texts("import { Footer } from '../b/Footer'\n<form><Footer /></form>")).toEqual([])
+    expect(texts("import { Footer } from '../a/Footer'\n<form><Footer /></form>")).toHaveLength(1)
+    // a same-named component in another package is not guessed at
+    expect(texts("import { Footer } from 'some-lib'\n<form><Footer /></form>")).toEqual([])
+  })
+
+  it('UI-DLG-002: Escape stays on unless the file is allowed (09/12)', async () => {
+    const guard = await load()
+    const texts = (src: string, allowed = 0) => (guard.escapeHits(src, allowed) as Hit[]).map((h) => h.rule)
+    expect(texts('<Modal open onClose={c} title="x">')).toEqual([])
+    expect(texts('<Modal open onClose={c} closeOnEscape={false} title="x">')).toEqual(['UI-DLG-002'])
+    expect(texts('<Modal open onClose={c} closeOnEscape={false} title="x">', 1)).toEqual([])
+    // one more than allowed fails, and so does one fewer (lower the allowance)
+    expect(texts('<Modal closeOnEscape={false} /><Drawer closeOnEscape={false} />', 1)).toEqual(['UI-DLG-002'])
+    expect(texts('<Modal open onClose={c} title="x">', 1)).toEqual(['UI-DLG-002'])
+  })
 })

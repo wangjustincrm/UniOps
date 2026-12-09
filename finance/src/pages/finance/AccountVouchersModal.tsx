@@ -51,7 +51,7 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
   })
 
   return (
-    <ShellModal open onClose={onClose} title={title} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-4xl">
+    <ShellModal open onClose={onClose} title={title} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop size="full" className="max-w-4xl">
       {isLoading ? (
         <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CreditCard, Paperclip, RotateCcw, Undo2, Upload, X } from 'lucide-react'
 import {
   Alert, Card, DescriptionList, FileInput, IconButton, Modal, Table, TableScroll, TBody, Td, Textarea, Th, THead, Tr,
+  useConfirmDialog,
 } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -429,7 +430,10 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
   const refunded = Number(pa.deposit_refund_amount ?? 0)
   const retained = depositAmount !== null ? depositAmount - refunded : null
   const busy = confirm.isPending || ret.isPending
-  const err = confirm.error ?? ret.error
+  // Confirming asks first (ISS-0346, Cassie 09/12); its refusal shows in that
+  // dialog, so only a Return refusal shows here.
+  const confirmDlg = useConfirmDialog()
+  const err = ret.error
 
   return (
     <Card className="flex flex-col gap-4 p-5">
@@ -469,7 +473,14 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
             </>
           ) : (
             <div className="flex gap-2">
-              <Button size="sm" disabled={busy} onClick={() => confirm.mutate()}>
+              <Button size="sm" disabled={busy} onClick={() => confirmDlg.ask({
+                title: 'Confirm Refund Received',
+                subtitle: pa.pa_number,
+                message: `Confirm that the vendor's refund of ${formatAmount(refunded, pa.currency)} has been received (evidence under Attachments)? Confirming completes the deposit refund.`,
+                confirmLabel: 'Confirm Refund Received',
+                tone: 'primary',
+                onConfirm: () => confirm.mutateAsync(),
+              })}>
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {confirm.isPending ? 'Confirming…' : 'Confirm Refund Received'}
               </Button>
@@ -482,6 +493,7 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
         </div>
       )}
       {err && <Alert tone="danger">{errorMessage(err, 'The action failed')}</Alert>}
+      {confirmDlg.dialog}
     </Card>
   )
 }
