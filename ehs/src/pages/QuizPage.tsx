@@ -32,6 +32,8 @@ interface Quiz {
   id: string; course_id: string | null; document_id: string | null; title: string; intro: string | null
   pass_mark_percent: number; max_attempts: number | null
   is_active: boolean; qr_token: string | null; question_count: number; marked_count: number
+  /** How many times it has been answered, by anybody. */
+  attempt_count: number
 }
 interface LearnerQuestion {
   id: string; seq: number; prompt: string; kind: string
@@ -78,6 +80,8 @@ export default function QuizPage() {
   const navigate = useNavigate()
   const { can } = usePermissions()
   const mayWrite = can('ehs.training.write')
+  // ★ UAT 22: the results are read with the training register's permission.
+  const mayReadResults = can('ehs.training.read')
   const [creating, setCreating] = useState(false)
   // ★ UAT 14: "Create a way to copy quizzes and rename them."
   const [copying, setCopying] = useState<Quiz | null>(null)
@@ -164,7 +168,7 @@ export default function QuizPage() {
                       {q.max_attempts && ` · ${q.max_attempts} attempts`}
                     </span>
                   </span>
-                  <span className="flex shrink-0 gap-2">
+                  <span className="flex min-w-0 shrink-0 flex-wrap gap-2">
                     <button type="button" className={secondaryButton}
                             onClick={() => navigate(`/quizzes/${q.id}/take`)}>
                       Take it
@@ -173,6 +177,16 @@ export default function QuizPage() {
                       <button type="button" className={secondaryButton}
                               onClick={() => navigate(`/quizzes/${q.id}/edit`)}>
                         Edit
+                      </button>
+                    )}
+                    {/* ★ UAT 22: "once a course quiz has been completed on the
+                        list of quizzes add an additional button titled results
+                        … similar to the way results are displayed now when the
+                        edit button on completed quizzes is pressed." */}
+                    {mayReadResults && q.attempt_count > 0 && (
+                      <button type="button" className={secondaryButton}
+                              onClick={() => navigate(`/quizzes/${q.id}/results`)}>
+                        Results
                       </button>
                     )}
                     {mayWrite && renaming?.id !== q.id && (
@@ -773,11 +787,6 @@ export function EditQuizPage() {
     queryKey: ['quiz-key', id],
     queryFn: () => api.get<AuthorQuestion[]>(`/api/v1/quizzes/${id}/answer-key`),
   })
-  const results = useQuery({
-    queryKey: ['quiz-results', id],
-    queryFn: () => api.get<Results>(`/api/v1/quizzes/${id}/results`),
-  })
-
   const [draft, setDraft] = useState<AuthorQuestion[] | null>(null)
   const rows = draft ?? questions.data ?? []
 
@@ -834,63 +843,7 @@ export function EditQuizPage() {
         <QuizCodeScreen quiz={quiz.data} onClose={() => setPresenting(false)} />
       )}
 
-      {(results.data?.people ?? 0) > 0 && (results.data?.by_question.length ?? 0) > 0 && (
-        <Card className="mb-4">
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <Stat label="Passed" value={`${results.data?.passed} of ${results.data?.people}`} />
-            <Stat label="Average" value={`${results.data?.average_score ?? '—'}%`} />
-            <Stat label="Attempts" value={String(results.data?.total_attempts ?? 0)} />
-          </div>
-          <SectionTitle className="mb-1 mt-3">Hardest questions</SectionTitle>
-          <ul className="flex flex-col gap-1">
-            {results.data?.by_question.slice(0, 3).map((row) => (
-              <li key={row.question_id} className="flex items-baseline gap-2 text-sm">
-                <span className={`font-mono font-semibold tabular-nums ${
-                  row.got_it_wrong > 0 ? 'text-warning-700' : 'text-neutral-400'}`}>
-                  {row.got_it_wrong}/{row.of}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-neutral-700">{row.prompt}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-neutral-500">
-            A question everybody got wrong is a gap in the training, not in the
-            people.
-          </p>
-        </Card>
-      )}
-
-      {(results.data?.feedback ?? []).length > 0 && (results.data?.people ?? 0) > 0 && (
-        <Card className="mb-4">
-          <SectionTitle className="mb-2">Course feedback</SectionTitle>
-          <ul className="flex flex-col gap-3">
-            {results.data!.feedback!.map((f) => (
-              <li key={f.question_id} className="text-sm">
-                <p className="font-medium text-neutral-900">{f.prompt}</p>
-                <p className="text-xs text-neutral-500">
-                  {f.answered} of {f.of} answered{f.average !== null && ` · average ${f.average} stars`}
-                </p>
-                {f.counts.length > 0 && (
-                  <ul className="mt-1 flex flex-wrap gap-1.5">
-                    {f.counts.map((c) => (
-                      <li key={c.key} className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700">
-                        {c.label} <b className="tabular-nums">{c.count}</b>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {f.comments.length > 0 && (
-                  <ul className="mt-1 flex flex-col gap-1 border-l-2 border-neutral-200 pl-2.5 text-neutral-700">
-                    {f.comments.map((c, k) => <li key={k} className="whitespace-pre-wrap">{c}</li>)}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <WhoTookIt quizId={id} />
+      <QuizResultsCards quizId={id} />
 
       <SectionTitle className="mb-2">Questions</SectionTitle>
 
@@ -1022,6 +975,106 @@ export function EditQuizPage() {
         Questions cannot be changed once anybody has answered — their scores
         would stop meaning the same thing as everyone else&rsquo;s.
       </p>
+    </div>
+  )
+}
+
+/**
+ * How everybody did on a quiz: the totals, the hardest questions, the course
+ * feedback and who took it. On the quiz's edit page, and — ★ UAT 22 — on its
+ * own read-only Results page, opened from the list.
+ */
+function QuizResultsCards({ quizId }: { quizId: string }) {
+  const results = useQuery({
+    queryKey: ['quiz-results', quizId],
+    queryFn: () => api.get<Results>(`/api/v1/quizzes/${quizId}/results`),
+  })
+  return (
+    <>
+      {(results.data?.people ?? 0) > 0 && (results.data?.by_question.length ?? 0) > 0 && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <Stat label="Passed" value={`${results.data?.passed} of ${results.data?.people}`} />
+            <Stat label="Average" value={`${results.data?.average_score ?? '—'}%`} />
+            <Stat label="Attempts" value={String(results.data?.total_attempts ?? 0)} />
+          </div>
+          <SectionTitle className="mb-1 mt-3">Hardest questions</SectionTitle>
+          <ul className="flex flex-col gap-1">
+            {results.data?.by_question.slice(0, 3).map((row) => (
+              <li key={row.question_id} className="flex items-baseline gap-2 text-sm">
+                <span className={`font-mono font-semibold tabular-nums ${
+                  row.got_it_wrong > 0 ? 'text-warning-700' : 'text-neutral-400'}`}>
+                  {row.got_it_wrong}/{row.of}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-neutral-700">{row.prompt}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-neutral-500">
+            A question everybody got wrong is a gap in the training, not in the
+            people.
+          </p>
+        </Card>
+      )}
+
+      {(results.data?.feedback ?? []).length > 0 && (results.data?.people ?? 0) > 0 && (
+        <Card className="mb-4">
+          <SectionTitle className="mb-2">Course feedback</SectionTitle>
+          <ul className="flex flex-col gap-3">
+            {results.data!.feedback!.map((f) => (
+              <li key={f.question_id} className="text-sm">
+                <p className="font-medium text-neutral-900">{f.prompt}</p>
+                <p className="text-xs text-neutral-500">
+                  {f.answered} of {f.of} answered{f.average !== null && ` · average ${f.average} stars`}
+                </p>
+                {f.counts.length > 0 && (
+                  <ul className="mt-1 flex flex-wrap gap-1.5">
+                    {f.counts.map((c) => (
+                      <li key={c.key} className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700">
+                        {c.label} <b className="tabular-nums">{c.count}</b>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {f.comments.length > 0 && (
+                  <ul className="mt-1 flex flex-col gap-1 border-l-2 border-neutral-200 pl-2.5 text-neutral-700">
+                    {f.comments.map((c, k) => <li key={k} className="whitespace-pre-wrap">{c}</li>)}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <WhoTookIt quizId={quizId} />
+    </>
+  )
+}
+
+/**
+ * ★ UAT 22: the results of a quiz, read-only — nothing on this page changes
+ * the quiz or shows its answers. For whoever may read the training register.
+ */
+export function QuizResultsPage() {
+  const { id = '' } = useParams()
+  const quiz = useQuery({
+    queryKey: ['quiz', id],
+    queryFn: () => api.get<Quiz>(`/api/v1/quizzes/${id}`),
+  })
+  const attempts = useQuery({
+    queryKey: ['quiz-attempts', id],
+    queryFn: () => api.get<AttemptRow[]>(`/api/v1/quizzes/${id}/attempts`),
+  })
+  return (
+    <div className="p-4">
+      <PageHeader title={quiz.data ? `Results: ${quiz.data.title}` : 'Quiz results'}
+                  subtitle="Every attempt, by everyone who has taken it" />
+      {quiz.isError && <LoadFailedNote what="this quiz" />}
+      {attempts.isError && <ErrorNote error={attempts.error} />}
+      {attempts.isPending && <p className="text-sm text-neutral-500">Loading…</p>}
+      {attempts.data?.length === 0 && <Empty>Nobody has taken this quiz yet.</Empty>}
+      <QuizResultsCards quizId={id} />
     </div>
   )
 }

@@ -177,12 +177,25 @@ LIVE_STATUSES = ("open", "controlled")
 # for to open them.
 NOT_ASSESSED = "none"
 
+# ★ UAT 22: when a hazard was eliminated. No column holds it; the History of
+# changes does (services/change_log.py records every status change at the
+# flush, whichever screen made it). The last change to eliminated, or — for
+# a hazard eliminated before that trail, or written without it — when the row
+# was last saved. `{h}` is the hazards table's alias, a constant from the
+# caller. The dashboard's chart and the register's filter both use this.
+ELIMINATED_AT_SQL = (
+    "coalesce((select max(c.changed_at) from ehs_change_log c"
+    " where c.table_name = 'ehs_hazards' and c.row_id = {h}.id::text"
+    " and c.field = 'status' and c.new_value = 'eliminated'), {h}.updated_at)")
+
 
 async def hazard_register(
     db: AsyncSession, *, search: str | None = None, status_in: list[str] | None = None,
     recorded_from: date | None = None, recorded_to: date | None = None,
     sort: str | None = None, dir: str = "asc", offset: int = 0, limit: int = 50,
     assessed_only: bool = False, rating: str | None = None,
+    judged_on: str | None = None, eliminated_from: date | None = None,
+    eliminated_to: date | None = None, not_eliminated: bool = False,
 ) -> tuple[list[Hazard], int]:
     """★ The register as a paged list (the list standard, 11-10). It was the
     latest 300 searched and paged in the browser: past 300 a hazard could not
@@ -200,6 +213,25 @@ async def hazard_register(
         conds.append(Hazard.current_rating.is_(None))
     elif rating:
         conds.append(Hazard.current_rating == rating)
+    if judged_on == NOT_ASSESSED:
+        # ★ UAT 22: the dashboard's "judged on" circle — a slice opens its own.
+        conds.append(Hazard.risk_assessment_id.is_(None))
+    elif judged_on:
+        conds.append(Hazard.risk_assessment_id.in_(
+            select(RiskAssessment.id).where(RiskAssessment.consequence_type == judged_on)))
+    if not_eliminated:
+        # ★ UAT 22: "created and not eliminated, any year".
+        conds.append(Hazard.status != "eliminated")
+    if eliminated_from or eliminated_to:
+        # ★ UAT 22: the hazards eliminated in a month, as the dashboard counts them.
+        from sqlalchemy import text as sql_text
+        at = ELIMINATED_AT_SQL.format(h="ehs_hazards")
+        e_start, e_end = day_bounds(eliminated_from, eliminated_to)
+        conds.append(Hazard.status == "eliminated")
+        if e_start is not None:
+            conds.append(sql_text(f"{at} >= :e_start").bindparams(e_start=e_start))
+        if e_end is not None:
+            conds.append(sql_text(f"{at} < :e_end").bindparams(e_end=e_end))
     start, end = day_bounds(recorded_from, recorded_to)
     if start is not None:
         conds.append(Hazard.created_at >= start)

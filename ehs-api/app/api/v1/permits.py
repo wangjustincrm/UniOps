@@ -53,6 +53,8 @@ class PermitIn(BaseModel):
     work_description: str = Field(min_length=1)
     location_id: uuid.UUID | None = None
     equipment_id: uuid.UUID | None = None
+    # ★ Round 23: several machines; given, it replaces `equipment_id`.
+    equipment_ids: list[uuid.UUID] | None = Field(default=None, max_length=30)
     jsa_id: uuid.UUID | None = None
     contractor_company: str | None = Field(default=None, max_length=200)
     valid_from: datetime | None = None
@@ -71,6 +73,7 @@ class PermitPatch(BaseModel):
     work_description: str | None = None
     location_id: uuid.UUID | None = None
     equipment_id: uuid.UUID | None = None
+    equipment_ids: list[uuid.UUID] | None = Field(default=None, max_length=30)
     jsa_id: uuid.UUID | None = None
     contractor_company: str | None = Field(default=None, max_length=200)
     valid_from: datetime | None = None
@@ -190,6 +193,8 @@ class PermitOut(BaseModel):
     location_path: str | None
     department_name: str | None
     equipment_id: uuid.UUID | None
+    # ★ Round 23: every machine named, in order, [{id, label}].
+    equipment_items: list = Field(default_factory=list)
     jsa_id: uuid.UUID | None
     contractor_company: str | None
     # Who raised it, so the page offers the edit only to whoever may make it.

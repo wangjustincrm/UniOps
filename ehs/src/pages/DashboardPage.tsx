@@ -29,7 +29,7 @@
  */
 import TabLink from '@/components/TabLink'
 import { DashboardTitles, MonthChange } from '@/components/dashboard/MonthChange'
-import { INVESTIGATIONS_NOTE, Tile } from '@/components/dashboard/Tile'
+import { INVESTIGATIONS_NOTE, Outstanding, Tile } from '@/components/dashboard/Tile'
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { TrendingUp } from 'lucide-react'
@@ -52,9 +52,12 @@ interface Headline {
   lost_time_hours: number; rir_note: string | null
   /** UAT 19 (SF-15): lost-time injuries with no hours entered; what the cost still needs. */
   lost_time_hours_missing?: number; cost_note?: string | null
+  /** UAT 22: the counts behind the rates, and the closure rate in DART's place. */
+  dart?: number; hours_worked?: number | null
+  capa_total?: number; capa_closed?: number; capa_closure_rate?: number | null
 }
 interface MonthRow { month: string; first_aid: number; medical_aid: number; lost_time: number }
-interface NearMissRow { month: string; this_year: number; last_year: number }
+interface NearMissRow { month: string; this_year: number; last_year: number; closed?: number }
 interface BodyRow extends CountRow { region?: string | null }
 interface ResolutionRow {
   month: string; reported: number; closed: number; average_days: number | null; still_open: number
@@ -63,6 +66,7 @@ interface ResolutionRow {
 }
 interface CapaRow { month: string; created: number; resolved: number }
 interface AssessmentRow { month: string; count: number; capa_resolved: number }
+interface HazardMonthRow { month: string; created: number; eliminated: number }
 type Tone = 'good' | 'warn' | 'bad' | null
 interface MonthChangeData {
   month: string; previous: string
@@ -86,6 +90,11 @@ interface Dashboard {
   /** UAT 20: corrective actions not closed (nor cancelled) today, any year. */
   capa_outstanding?: number
   assessments: AssessmentRow[]
+  /** UAT 22: hazards of the year by "judged on"; created and eliminated each
+   *  month; every one not eliminated, any year. */
+  hazards_judged_on?: CountRow[]
+  hazards_by_month?: HazardMonthRow[]
+  hazards_not_eliminated?: number
   jhsc: {
     available: boolean
     reason: string | null
@@ -197,6 +206,28 @@ function hazardDrill(year: number, monthIndex: number): string {
   return `/hazards?${q.toString()}`
 }
 
+/** ★ UAT 22: the hazards eliminated in a month — the chart's green bar. */
+function eliminatedDrill(year: number, monthIndex: number): string {
+  const last = new Date(year, monthIndex + 1, 0).getDate()
+  const q = new URLSearchParams({
+    eliminated_from: `${year}-${pad2(monthIndex + 1)}-01`,
+    eliminated_to: `${year}-${pad2(monthIndex + 1)}-${pad2(last)}`,
+    eliminated: 'include',
+    via: `hazards eliminated in ${MONTH_NAMES[monthIndex]} ${year}`,
+  })
+  return `/hazards?${q.toString()}`
+}
+
+/** ★ UAT 22: a whole year in Reports, with the records listed. */
+function yearReport(entity: string, year: number, via: string, filters: string[] = []): string {
+  const q = new URLSearchParams({ entity })
+  q.append('filter', `year:${year}`)
+  for (const f of filters) q.append('filter', f)
+  q.set('records', '1')
+  q.set('via', via)
+  return `/reports?${q.toString()}`
+}
+
 /** What "still open" means in the register: sent, and not closed. */
 const OPEN_STATUSES = ['submitted', 'under_investigation', 'investigated', 'pending_closure']
 
@@ -262,8 +293,10 @@ function Box({ value, label, tone, to, explain, empty, change }: {
   )
 }
 
-function Stat({ value, label, sub, subTo }: {
-  value: string | number; label: string; sub?: string; subTo?: string
+function Stat({ value, label, sub, subTo, note }: {
+  value: string | number; label: string; sub?: React.ReactNode; subTo?: string
+  /** ★ UAT 22: what the figure counts, in words, under it. */
+  note?: string
 }) {
   return (
     <div>
@@ -274,6 +307,7 @@ function Stat({ value, label, sub, subTo }: {
           {subTo ? <DrillLink to={subTo}>{sub}</DrillLink> : sub}
         </p>
       )}
+      {note && <p className="mt-0.5 text-[11px] leading-snug text-neutral-400">{note}</p>}
     </div>
   )
 }
@@ -294,7 +328,7 @@ const SUPERVISOR_PARTS = [
 
 /** Round 9: "a stacked column graph … grouped by supervisor for the current
  *  month. create a button on the graph to see last months data." HSE only. */
-function SupervisorPanel() {
+function SupervisorPanel({ className = 'lg:col-span-2' }: { className?: string }) {
   const [ago, setAgo] = useState<0 | 1>(0)
   // ★ UAT 19: a part of a column picked, and the records it counted.
   const [picked, setPicked] = useState<{ column: string; part: string } | null>(null)
@@ -318,7 +352,7 @@ function SupervisorPanel() {
                              toolbox_talk: c.toolbox_talk } }))
   return (
     <Panel title={`By supervisor — ${MONTH_NAMES[at.getMonth()]} ${at.getFullYear()}`}
-           className="lg:col-span-2"
+           className={className}
            note={'Counted for the person each record\'s author reports to now (Portal → Admin → Users); '
                  + 'a supervisor\'s own records in their own column. A hazard recorded by somebody with no '
                  + 'supervisor counts for its owner when the owner is a supervisor. Anybody else with no supervisor '
@@ -405,6 +439,10 @@ export default function DashboardPage() {
   // The chart by supervisor is HSE's; for anybody else it is not on offer.
   const offered = (key: string) => key !== 'supervisor_activity' || isHse
   const order = (layout.data?.panels ?? []).filter(offered)
+  // ★ UAT 22 (c22-other): "make the 'injuries by month', and the 'by
+  // supervisor' the same size and side by side." With both on, the chart by
+  // supervisor is drawn beside Injuries by month, wherever that is placed.
+  const paired = order.includes('injuries_by_month') && order.includes('supervisor_activity')
   const saveLayout = useMutation({
     mutationFn: (panels: string[]) =>
       api.put('/api/v1/dashboard/layout', { panels }),
@@ -437,10 +475,24 @@ export default function DashboardPage() {
   // UAT 15, I and UAT 16, O: "more someone was hurt, or equipment was involved
   // incidents is worse, more near misses recorded and more hazard assessments
   // are good. more corrective actions is good."
+  // UAT 22: hazard assessments, "up is more and a good thing".
   const UP_IS_GOOD = new Set(['near_misses', 'assessments', 'capa_raised'])
+  // ★ UAT 22 (c22-cornerlink): each corner number opens this month's records,
+  // counted as the number counts them (services/dashboard._month_counts).
+  const [mcYear, mcMonth] = mc.month.split('-').map(Number)
+  const mi = mcMonth - 1
+  const cornerTo: Record<string, string> = {
+    injuries: monthDrill(mcYear, mi, `injuries in ${MONTH_NAMES[mi]}`, { injured_only: 'true' }),
+    first_aid: monthDrill(mcYear, mi, `first aid injuries in ${MONTH_NAMES[mi]}`, { injury_class: 'first_aid' }),
+    medical_aid: monthDrill(mcYear, mi, `medical aid injuries in ${MONTH_NAMES[mi]}`, { injury_class: 'medical_aid' }),
+    lost_time: monthDrill(mcYear, mi, `lost time injuries in ${MONTH_NAMES[mi]}`, { injury_class: 'lost_time' }),
+    near_misses: monthDrill(mcYear, mi, `near misses in ${MONTH_NAMES[mi]}`, { form_kind: 'near_miss' }),
+    capa_raised: reportDrill('action', mcYear, mi, 'corrective actions raised in'),
+    assessments: hazardDrill(mcYear, mi),
+  }
   const change = (key: string, size: 'box' | 'tile' = 'box') => (
     <MonthChange now={mc.this[key] ?? 0} before={mc.last[key] ?? 0} month={mc.month} previous={mc.previous}
-                 upIsGood={UP_IS_GOOD.has(key)} size={size} />)
+                 upIsGood={UP_IS_GOOD.has(key)} size={size} to={cornerTo[key]} />)
   const nearThis = data.near_misses.reduce((n, r) => n + r.this_year, 0)
   const nearLast = data.near_misses.reduce((n, r) => n + r.last_year, 0)
   const thisMonth = new Date().getFullYear() === year ? new Date().getMonth() : 11
@@ -456,7 +508,7 @@ export default function DashboardPage() {
 
   const panels: Record<string, React.ReactNode> = {
     injuries_by_month: (
-      <Panel title="Injuries by month" className="lg:col-span-2" aside={change('injuries', 'tile')}>
+      <Panel title="Injuries by month" className={paired ? '' : 'lg:col-span-2'} aside={change('injuries', 'tile')}>
         <MonthColumns
           rows={data.medical_events.map((r) => ({ ...r }))}
           series={[{ key: 'first_aid', label: 'First aid', cls: 'bg-primary-300' },
@@ -469,23 +521,44 @@ export default function DashboardPage() {
           linkFor={(_, i) => monthDrill(year, i, `injuries in ${MONTH_NAMES[i]}`, { injured_only: 'true' })} />
       </Panel>
     ),
+    // ★ UAT 22 (c22-other): "look like the Corrective actions raised and
+    // closed graph with 2 columns, 1 created yellow bar, and 1 closed green
+    // bar for each month and keep the number and arrow in the top right".
     near_misses: (
       <Panel title={`Near misses recorded — ${nearThis}`}
              aside={<span className="flex items-baseline gap-3">
-               {nearLast > 0 && <span className="text-xs text-neutral-500">{nearLast} last year</span>}
+               {nearLast > 0 && (
+                 <DrillLink to={drillTo(year - 1, `near misses in ${year - 1}`, { form_kind: 'near_miss' })}
+                            className="text-xs text-neutral-500">{nearLast} last year</DrillLink>
+               )}
                {change('near_misses', 'tile')}
              </span>}
-             note="A rising line here is good — it means people are reporting what nearly happened.">
+             note={'Created: near misses and good catches that happened in the month. Closed: closed in the month '
+                   + '(the last close, if reopened). More reported is good — it means people are reporting what nearly happened.'}>
         <MonthColumns
-          rows={data.near_misses}
-          series={[{ key: 'this_year', label: 'This year', cls: 'bg-primary-500' },
-                   { key: 'last_year', label: 'Last year', cls: 'bg-neutral-200' }]}
-          seriesLinkFor={(_, i, key) => monthDrill(key === 'last_year' ? year - 1 : year, i,
-            `near misses in ${MONTH_NAMES[i]}`, { form_kind: 'near_miss' })} />
+          rows={data.near_misses.map((r) => ({ ...r, closed: r.closed ?? 0 }))}
+          series={[{ key: 'this_year', label: 'Created', cls: 'bg-warning-400' },
+                   { key: 'closed', label: 'Closed', cls: 'bg-success-500' }]}
+          seriesLinkFor={(_, i, key) => key === 'closed'
+            ? reportDrill('near_miss_closed', year, i, 'near misses closed in')
+            : monthDrill(year, i, `near misses in ${MONTH_NAMES[i]}`, { form_kind: 'near_miss' })} />
       </Panel>
     ),
     resolution: (
       <Panel title="Average days to resolve incidents"
+             // ★ UAT 22 (c22-other): "make the 'still Open' number and 'still
+             // open' wording black and the same size as the top right numbers
+             // that are on the Injuries by month graph and put this
+             // information in the top right corner of the graph."
+             aside={resolutionNow.still_open > 0 ? (
+               <DrillLink to={monthDrill(year, thisMonth, `incidents still open from ${MONTH_NAMES[thisMonth]}`,
+                                         { status: OPEN_STATUSES })}
+                          className="text-[17px] font-bold leading-none tabular-nums text-neutral-800">
+                {resolutionNow.still_open} still open
+              </DrillLink>
+             ) : (
+               <span className="text-[17px] font-bold leading-none tabular-nums text-neutral-800">0 still open</span>
+             )}
              note={'Days from the report being sent to the incident being closed (the last close, if it was '
                    + 'reopened), averaged over the incidents that happened that month and are closed. '
                    + 'Ones still open are counted beside it, not as zero days. '
@@ -498,11 +571,6 @@ export default function DashboardPage() {
           </p>
           <p className="text-xs text-neutral-600">
             days, {MONTH_NAMES[thisMonth]} · {resolutionNow.closed} closed
-            {resolutionNow.still_open > 0 && (
-              <> · <DrillLink to={monthDrill(year, thisMonth, `incidents still open from ${MONTH_NAMES[thisMonth]}`,
-                                             { status: OPEN_STATUSES })}>
-                {resolutionNow.still_open} still open</DrillLink></>
-            )}
           </p>
         </div>
         <MonthColumns
@@ -521,29 +589,25 @@ export default function DashboardPage() {
       </Panel>
     ),
     capa: (
-      <Panel title="Corrective actions raised and closed" aside={change('capa_raised', 'tile')}
-             note={'Raised in the month, and closed in the month — closed means closed, not just marked done. '
-                   + 'Outstanding counts every one not closed today, whenever raised; cancelled ones are not outstanding.'}>
+      // ★ UAT 22 (c22-other): "change the word closed to implemented.
+      // Corrective actions raised and implemented." Implemented is what the
+      // register calls closed: done, and verified where that is asked for.
+      <Panel title="Corrective actions raised and implemented" aside={change('capa_raised', 'tile')}
+             note={'Raised in the month, and implemented in the month — implemented means closed, not just marked done. '
+                   + 'Outstanding counts every one not implemented today, whenever raised; cancelled ones are not outstanding.'}>
         <MonthColumns
           rows={data.capa}
           series={[{ key: 'created', label: 'Raised', cls: 'bg-warning-400' },
-                   { key: 'resolved', label: 'Closed', cls: 'bg-success-500' }]}
+                   { key: 'resolved', label: 'Implemented', cls: 'bg-success-500' }]}
           seriesLinkFor={(_, i, key) => key === 'created'
             ? reportDrill('action', year, i, 'corrective actions raised in')
-            : reportDrill('action_closed', year, i, 'corrective actions closed in')} />
+            : reportDrill('action_closed', year, i, 'corrective actions implemented in')} />
         {/* ★ UAT 20: "in the bottom right corner, add a number of Corrective
             actions that are raised and not closed". Today's, any year. */}
         {data.capa_outstanding !== undefined && (
-          <p className="mt-1.5 text-right text-xs text-neutral-600">
-            {data.capa_outstanding > 0 ? (
-              <DrillLink to={`/reports?${new URLSearchParams({
-                entity: 'action_open', records: '1', via: 'corrective actions not closed' }).toString()}`}
-                         className="font-semibold text-neutral-900">
-                <span className="text-base tabular-nums">{data.capa_outstanding}</span> outstanding
-              </DrillLink>
-            ) : <><span className="text-base font-semibold tabular-nums">0</span> outstanding</>}
-            <span className="text-neutral-400"> — raised and not closed, any year</span>
-          </p>
+          <Outstanding value={data.capa_outstanding} words="raised and not implemented, any year"
+                       to={`/reports?${new URLSearchParams({
+                         entity: 'action_open', records: '1', via: 'corrective actions not implemented' }).toString()}`} />
         )}
       </Panel>
     ),
@@ -561,7 +625,49 @@ export default function DashboardPage() {
             : reportDrill('action_closed', year, i, 'hazard corrective actions closed in', ['source:hazard'])} />
       </Panel>
     ),
-    supervisor_activity: isHse ? <SupervisorPanel /> : null,
+    // ★ UAT 22: beside "Injuries by month", the same size, when both are on.
+    supervisor_activity: isHse ? <SupervisorPanel className={paired ? '' : 'lg:col-span-2'} /> : null,
+    // ★ UAT 22 (c22-other): "a circle graph displaying the hazard assessments
+    // created for the year and graphed based on the 'judged on' category."
+    hazards_judged_on: (
+      <Panel title={`Hazard assessments by what they were judged on — ${
+        (data.hazards_judged_on ?? []).reduce((n, r) => n + r.count, 0)}`}
+             note={'Hazards recorded this year, by what their current risk assessment was judged on '
+                   + '("Judged on", Settings → Lists). Each slice opens those hazards.'}>
+        {(data.hazards_judged_on ?? []).length === 0 ? <EmptyNote>No hazard recorded this year.</EmptyNote>
+          : <Donut rows={data.hazards_judged_on ?? []}
+                   linkFor={(r) => `/hazards?${new URLSearchParams({
+                     judged_on: r.id ?? 'none', recorded_from: `${year}-01-01`, recorded_to: `${year}-12-31`,
+                     eliminated: 'include', via: `hazards recorded in ${year} judged on ${r.label}`,
+                   }).toString()}`} />}
+      </Panel>
+    ),
+    // ★ UAT 22 (c22-other): "a bar graph displaying the Hazard assessment
+    // created and eliminated each month like the 'Corrective actions raised
+    // and closed' with the number created in the top right corner, arrow down
+    // or up, up is more and a good thing … and the number created and not
+    // eliminated, any year in the bottom right corner."
+    hazards_by_month: (
+      <Panel title={`Hazard assessments created and eliminated — ${
+        (data.hazards_by_month ?? []).reduce((n, r) => n + r.created, 0)}`}
+             aside={change('assessments', 'tile')}
+             note={'Created: hazards recorded in the month. Eliminated: marked eliminated in the month, and still '
+                   + 'eliminated. Not eliminated counts every hazard on the register today that is not eliminated — '
+                   + 'open, controlled or closed — whenever recorded.'}>
+        <MonthColumns
+          rows={data.hazards_by_month ?? []}
+          series={[{ key: 'created', label: 'Created', cls: 'bg-warning-400' },
+                   { key: 'eliminated', label: 'Eliminated', cls: 'bg-success-500' }]}
+          seriesLinkFor={(_, i, key) => key === 'created' ? hazardDrill(year, i) : eliminatedDrill(year, i)} />
+        {data.hazards_not_eliminated !== undefined && (
+          <Outstanding value={data.hazards_not_eliminated} what="not eliminated"
+                       words="created and not eliminated, any year"
+                       to={`/hazards?${new URLSearchParams({
+                         not_eliminated: 'true', eliminated: 'include',
+                         via: 'hazards not eliminated, any year' }).toString()}`} />
+        )}
+      </Panel>
+    ),
     injured_locations: (
       <Panel title="Where injuries are happening">
         {data.injured_locations.length === 0 ? <EmptyNote>No injuries recorded this year.</EmptyNote>
@@ -744,8 +850,23 @@ export default function DashboardPage() {
           </div>
           <Stat value={h.lost_time_rate ?? '—'} label="Lost time rate"
                 sub={h.lost_time_rate === null ? 'needs hours worked' : 'per 200,000 hours'} />
-          <Stat value={h.dart_rate ?? '—'} label="DART rate"
-                sub={h.dart_rate === null ? 'needs hours worked' : 'medical aid + lost time'} />
+          {/* ★ UAT 22 (c22-other): "remove the DART rate and replace it with
+              Annual Corrective Action Closure Rate which is calculated by
+              (corrective Actions closed ÷ total corrective actions) × 100".
+              DART is still worked out, under Settings → Rules. */}
+          <Stat value={h.capa_closure_rate != null ? `${h.capa_closure_rate}%` : '—'}
+                label="Annual Corrective Action Closure Rate"
+                sub={(h.capa_total ?? 0) > 0 ? (
+                  <>
+                    <DrillLink to={yearReport('action_counted', year, `corrective actions raised in ${year} and closed`,
+                                              ['status:closed'])}>{h.capa_closed} closed</DrillLink>
+                    {' of '}
+                    <DrillLink to={yearReport('action_counted', year,
+                                              `corrective actions raised in ${year}, cancelled ones left out`)}>
+                      {h.capa_total}</DrillLink>
+                  </>
+                ) : `none raised in ${year}`}
+                note={`Corrective actions raised in ${year}, cancelled ones left out; closed means closed today.`} />
           {/* ★ UAT 19 (SF-15): HSE's hours entered on each lost-time injury,
               and how many have none yet — a short total must not read as the whole. */}
           <Stat value={h.lost_time_hours || '—'} label="Lost time hours"
@@ -849,7 +970,10 @@ export default function DashboardPage() {
                              : [...full, panel.key])} />
                     {panel.label}
                   </label>
-                  {on && (
+                  {on && paired && panel.key === 'supervisor_activity' && (
+                    <span className="text-[11px] text-neutral-400">beside Injuries by month</span>
+                  )}
+                  {on && !(paired && panel.key === 'supervisor_activity') && (
                     <>
                       <button type="button" aria-label={`Move ${panel.label} up`}
                               disabled={at === 0 || saveLayout.isPending}
@@ -873,7 +997,20 @@ export default function DashboardPage() {
       )}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {order.map((key) => <Fragment key={key}>{panels[key]}</Fragment>)}
+        {order.map((key) => {
+          if (paired && key === 'supervisor_activity') return null
+          if (paired && key === 'injuries_by_month') {
+            // One full-width row of two equal halves, so they stay side by
+            // side whatever comes before them.
+            return (
+              <div key={key} className="grid grid-cols-1 gap-3 lg:col-span-2 lg:grid-cols-2">
+                {panels.injuries_by_month}
+                {panels.supervisor_activity}
+              </div>
+            )
+          }
+          return <Fragment key={key}>{panels[key]}</Fragment>
+        })}
       </div>
     </div>
   )

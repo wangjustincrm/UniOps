@@ -9,10 +9,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Award, Pencil, Plus, Printer, Sheet, Upload, X, Paperclip } from 'lucide-react'
+import { Award, Link2, Pencil, Plus, Printer, Sheet, Upload, X, Paperclip } from 'lucide-react'
 import MaterialsList from '@/components/MaterialsList'
 import { api, apiBlob, useFileOpener } from '@/lib/api'
-import { Pagination, useListView, DateRangeFilter, useDateFilter } from '@/components/ListView'
+import { Pagination, useListView, DateRangeFilter, SearchBox, useDateFilter } from '@/components/ListView'
 import { Pagination as ShellPagination, SortTh, sortParams, useSort } from '@uniops/shell'
 import { CoursePicker } from '@/components/CoursePicker'
 import AddByPosition from '@/components/AddByPosition'
@@ -20,7 +20,7 @@ import { formatDate, todayForInput } from '@/lib/formatDate'
 import { usePermissions } from '@/hooks/usePermissions'
 import { PersonPicker, EMPTY_PERSON, type PersonValue } from '@/components/PersonPicker'
 import {
-  Card, Empty, ErrorNote, Field, inputClass, PageHeader, primaryButton, secondaryButton, Tabs,
+  Card, Empty, ErrorNote, Field, inputClass, PageHeader, Pill, primaryButton, secondaryButton, Tabs,
 } from '@/components/ui'
 import TrainingGapsPanel from '@/pages/TrainingGapsPage'
 
@@ -28,6 +28,8 @@ interface Course {
   id: string; code: string; name: string; is_statutory: boolean
   applies_to_all: boolean; validity_months: number | null; is_active: boolean
   material_filename: string | null
+  /** When it was added to the catalogue. */
+  created_at: string | null
 }
 interface QuizSummary {
   id: string; title: string; course_id: string | null; question_count: number; marked_count: number
@@ -778,20 +780,31 @@ function NewRecordForm({ onClose, courseCode }: {
  * written to, so a course's own handout had to be attached to each session
  * separately or not at all.
  */
-type CourseSort = 'name' | 'validity_months'
+type CourseSort = 'name' | 'validity_months' | 'created_at'
 
 function CoursesTab({ mayWrite }: { mayWrite: boolean }) {
   const [adding, setAdding] = useState(false)
   // ★ Round 12, TRN-04: courses are searched by name — round 8 took the
-  // number off them and they carry no date. TRN-08: and corrected in place.
+  // number off them. TRN-08: and corrected in place. (UAT 22: and by the day
+  // they were added.)
   // ★ Review C7: a table under the list standard, paged on the server.
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [sort, onSort] = useSort<CourseSort>(null, () => setPage(1))
+  // ★ UAT 22: "add the date the course was created to the training course list
+  // and make it filterable and searchable" — the registers' own range control,
+  // read by the server. And "a way to retire or archive old training courses":
+  // retired ones are off the list until asked for, as positions are.
+  const added = useDateFilter(() => setPage(1))
+  const [showRetired, setShowRetired] = useState(false)
   const qs = new URLSearchParams({ page: String(page), page_size: String(pageSize), ...sortParams(sort) })
   if (search.trim()) qs.set('q', search.trim())
+  if (added.range.from) qs.set('created_from', added.range.from)
+  if (added.range.to) qs.set('created_to', added.range.to)
+  if (showRetired) qs.set('include_retired', 'true')
+  const narrowed = Boolean(search.trim() || added.range.from || added.range.to)
   const courses = useQuery({
     queryKey: ['training-courses', 'page', qs.toString()],
     queryFn: () => api.get<{ items: Course[]; total: number }>(`/api/v1/training/courses/page?${qs}`),
@@ -816,9 +829,15 @@ function CoursesTab({ mayWrite }: { mayWrite: boolean }) {
       )}
       {adding && <NewCourseForm onClose={() => setAdding(false)} />}
 
-      <input className="mb-3 h-10 w-full rounded-lg border border-neutral-200 px-3 text-sm"
-             value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-             placeholder="Search by course name" aria-label="Search courses" />
+      <SearchBox value={search} onChange={(v) => { setSearch(v); setPage(1) }}
+                 placeholder="Search by course name">
+        <DateRangeFilter {...added} />
+      </SearchBox>
+      <label className="mb-3 flex items-center gap-2 text-xs text-neutral-600">
+        <input type="checkbox" checked={showRetired}
+               onChange={(e) => { setShowRetired(e.target.checked); setPage(1) }} />
+        Include retired courses
+      </label>
 
       <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
         <div className="max-h-[calc(100vh-18rem)] overflow-auto">
@@ -827,6 +846,7 @@ function CoursesTab({ mayWrite }: { mayWrite: boolean }) {
               <tr>
                 <SortTh label="Course" sortKey="name" sort={sort} onSort={onSort} className={TH} />
                 <SortTh label="Valid for" sortKey="validity_months" sort={sort} onSort={onSort} className={TH} />
+                <SortTh label="Added" sortKey="created_at" sort={sort} onSort={onSort} className={TH} />
                 <th className={TH}>Quiz</th>
                 <th className={TH}>Material</th>
                 {mayWrite && <th className={TH}><span className="sr-only">Edit</span></th>}
@@ -834,11 +854,11 @@ function CoursesTab({ mayWrite }: { mayWrite: boolean }) {
             </thead>
             <tbody>
               {courses.isPending && (
-                <tr><td colSpan={5} className="p-6 text-center text-sm text-neutral-500">Loading…</td></tr>
+                <tr><td colSpan={6} className="p-6 text-center text-sm text-neutral-500">Loading…</td></tr>
               )}
               {courses.data && rows.length === 0 && (
-                <tr><td colSpan={5} className="p-8 text-center text-sm text-neutral-500">
-                  {search.trim() ? 'No course matches.' : 'No courses yet.'}
+                <tr><td colSpan={6} className="p-8 text-center text-sm text-neutral-500">
+                  {narrowed ? 'No course matches.' : 'No courses yet.'}
                 </td></tr>
               )}
               {rows.map((c) => {
@@ -846,7 +866,7 @@ function CoursesTab({ mayWrite }: { mayWrite: boolean }) {
                 if (editing === c.id) {
                   return (
                     <tr key={c.id} className="border-t border-neutral-100">
-                      <td colSpan={5} className="p-3.5">
+                      <td colSpan={6} className="p-3.5">
                         <EditCourseForm course={c} hasQuiz={Boolean(quiz)} onClose={() => setEditing(null)} />
                       </td>
                     </tr>
@@ -855,15 +875,21 @@ function CoursesTab({ mayWrite }: { mayWrite: boolean }) {
                 return (
                   <tr key={c.id} className="border-t border-neutral-100 align-top">
                     {/* ★ Round 8: the name is the course; the code stays internal. */}
-                    <td className="px-3 py-2 font-medium text-neutral-900">{c.name}</td>
+                    <td className="px-3 py-2 font-medium text-neutral-900">
+                      {c.name}
+                      {!c.is_active && <Pill className="ml-2">Retired</Pill>}
+                    </td>
                     <td className="px-3 py-2 text-xs text-neutral-600">
                       {c.validity_months ? `${c.validity_months} months` : 'Does not expire'}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-600">
+                      {c.created_at ? formatDate(c.created_at) : '—'}
                     </td>
                     {/* The quiz that belongs to this course, and how the room did on it. */}
                     <td className="px-3 py-2">
                       {quiz ? <CourseQuiz quiz={quiz} /> : <span className="text-xs text-neutral-400">No quiz</span>}
                     </td>
-                    <td className="px-3 py-2"><CourseMaterial course={c} mayWrite={mayWrite} /></td>
+                    <td className="px-3 py-2"><CourseMaterial course={c} mayWrite={mayWrite && c.is_active} /></td>
                     {mayWrite && (
                       <td className="px-3 py-2 text-right">
                         <button type="button" onClick={() => setEditing(c.id)}
@@ -945,6 +971,42 @@ function EditCourseForm({ course, hasQuiz, onClose }: {
           {save.isPending ? 'Saving…' : 'Save the course'}
         </button>
       </div>
+      <RetireCourseBox course={course} onDone={onClose} />
+    </div>
+  )
+}
+
+/**
+ * ★ UAT 22: "need a way to retire or archive old training courses." As a
+ * position is retired (UAT 19): off the list, nothing deleted, restored here.
+ * The server refuses while a position or everybody still has to take it, or a
+ * session of it is still open, and says which.
+ */
+function RetireCourseBox({ course, onDone }: { course: Course; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const act = useMutation({
+    mutationFn: () => api.post(
+      `/api/v1/training/courses/${course.id}/${course.is_active ? 'retire' : 'restore'}`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['training-courses'] })
+      // The session and record forms read the same list under another key.
+      queryClient.invalidateQueries({ queryKey: ['courses'] })
+      onDone()
+    },
+  })
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-neutral-100 pt-3">
+      <p className="min-w-0 flex-1 text-xs text-neutral-500">
+        {course.is_active
+          ? 'Retiring takes it off the course list and the session and record forms. '
+            + 'Its records, certificates, past sessions, material and quiz results are kept; it can be restored.'
+          : 'Retired. Restoring it puts it back on the list, ready to schedule.'}
+      </p>
+      <button type="button" className={secondaryButton} disabled={act.isPending}
+              onClick={() => { if (!act.isPending) act.mutate() }}>
+        {act.isPending ? 'Saving…' : course.is_active ? 'Retire this course' : 'Restore this course'}
+      </button>
+      <div className="w-full"><ErrorNote error={act.error} /></div>
     </div>
   )
 }
@@ -1107,11 +1169,23 @@ function NewCourseForm({ onClose }: { onClose: () => void }) {
   // with the course and sent in the same press, once the course exists — the
   // way a training record takes its files (round 8). The course's own list
   // (MaterialsList) holds them afterwards, as it does any added later.
+  // ★ UAT 22, TC-13: "it limits the number of attachments to 1 only … allow
+  // for a link and more than 1 attachment". The box was a single file input:
+  // choosing a second file replaced the first, and there was no link at all.
+  // Each choice now adds to a list, and links are listed the same way, as the
+  // course's own material list takes them.
   const [files, setFiles] = useState<File[]>([])
+  const [links, setLinks] = useState<{ url: string; title: string }[]>([])
+  const [linkUrl, setLinkUrl] = useState('')
+  const [linkTitle, setLinkTitle] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
   // Which of them reached the server, so a retry sends only the rest.
   const [sent, setSent] = useState<string[]>([])
   // Once the course is saved, a failed upload must not add it a second time.
   const [savedId, setSavedId] = useState<string | null>(null)
+  const fileKey = (f: File) => `file:${f.name}:${f.size}:${f.lastModified}`
+  const linkKey = (l: { url: string }) => `link:${l.url}`
+  const total = files.length + links.length
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['training-courses'] })
     // The session and record forms read the same list under another key.
@@ -1130,11 +1204,18 @@ function NewCourseForm({ onClose }: { onClose: () => void }) {
         setSavedId(id)
       }
       for (const f of files) {
-        const key = `${f.name}:${f.size}:${f.lastModified}`
+        const key = fileKey(f)
         if (sent.includes(key)) continue
         const body = new FormData()
         body.append('file', f)
         await api.upload(`/api/v1/training/courses/${id}/materials`, body)
+        setSent((done) => [...done, key])
+      }
+      for (const l of links) {
+        const key = linkKey(l)
+        if (sent.includes(key)) continue
+        await api.post(`/api/v1/training/courses/${id}/materials/link`,
+                       { url: l.url, title: l.title || null })
         setSent((done) => [...done, key])
       }
     },
@@ -1143,6 +1224,14 @@ function NewCourseForm({ onClose }: { onClose: () => void }) {
     onError: refresh,
   })
   const locked = savedId !== null
+  const addLink = () => {
+    const url = linkUrl.trim()
+    if (!url || links.some((l) => l.url === url)) return
+    setLinks([...links, { url, title: linkTitle.trim() }])
+    setLinkUrl('')
+    setLinkTitle('')
+  }
+  const chip = 'flex min-w-0 items-center gap-1.5 rounded-full bg-neutral-100 px-2.5 py-1 text-xs text-neutral-700'
   return (
     <Card className="mb-4">
       <h3 className="mb-3 text-sm font-semibold text-neutral-900">Add a course</h3>
@@ -1153,24 +1242,81 @@ function NewCourseForm({ onClose }: { onClose: () => void }) {
           <input className={inputClass} type="number" min={1} value={months} disabled={locked}
                  onChange={(e) => setMonths(e.target.value)} />
         </Field>
+      </div>
+      <div className="mt-3">
         <Field label="Training material"
-               hint="Optional. Any number of files — documents, pictures, videos. Links, and more files, can be added to the course once it is saved">
-          <input type="file" multiple className="block min-h-[44px] w-full text-sm"
-                 onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+               hint="Optional. As many files and links as the course needs — documents, pictures, videos; a long video goes in as a link. More can be added to the course once it is saved">
+          <div className="flex flex-col gap-2">
+            <input ref={fileInput} type="file" multiple className="hidden"
+                   onChange={(e) => {
+                     const picked = Array.from(e.target.files ?? [])
+                     setFiles((had) => [...had, ...picked.filter(
+                       (f) => !had.some((h) => fileKey(h) === fileKey(f)))])
+                     e.target.value = ''
+                   }} />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button type="button" className={secondaryButton} disabled={create.isPending}
+                      onClick={() => fileInput.current?.click()}>
+                <Paperclip className="h-4 w-4" aria-hidden />
+                Add files
+              </button>
+              <input className={`${inputClass} min-w-0 flex-1`} value={linkUrl}
+                     onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://…"
+                     aria-label="Link address"
+                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink() } }} />
+              <input className={`${inputClass} min-w-0 flex-1`} value={linkTitle}
+                     onChange={(e) => setLinkTitle(e.target.value)} placeholder="What it is (optional)"
+                     aria-label="Link title"
+                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink() } }} />
+              <button type="button" className={secondaryButton}
+                      disabled={!linkUrl.trim() || create.isPending} onClick={addLink}>
+                Add the link
+              </button>
+            </div>
+            {total > 0 && (
+              <ul className="flex flex-wrap gap-1.5" aria-label="Material to add">
+                {files.map((f) => (
+                  <li key={fileKey(f)} className={chip}>
+                    <Paperclip className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden />
+                    <span className="truncate">{f.name}</span>
+                    {sent.includes(fileKey(f)) ? <span className="text-success-700">added</span> : (
+                      <button type="button" aria-label={`Remove ${f.name}`} disabled={create.isPending}
+                              onClick={() => setFiles(files.filter((x) => fileKey(x) !== fileKey(f)))}
+                              className="text-neutral-400 hover:text-neutral-700">
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+                {links.map((l) => (
+                  <li key={linkKey(l)} className={chip}>
+                    <Link2 className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden />
+                    <span className="truncate">{l.title || l.url}</span>
+                    {sent.includes(linkKey(l)) ? <span className="text-success-700">added</span> : (
+                      <button type="button" aria-label={`Remove ${l.title || l.url}`} disabled={create.isPending}
+                              onClick={() => setLinks(links.filter((x) => x.url !== l.url))}
+                              className="text-neutral-400 hover:text-neutral-700">
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </Field>
       </div>
       {locked && create.isError && (
         <p role="alert" className="mt-3 text-sm text-amber-800">
-          The course is saved; {files.length - sent.length} of {files.length} file
-          {files.length === 1 ? '' : 's'} did not upload. Press Attach to retry them, or close and
-          add them to the course.
+          The course is saved; {total - sent.length} of the {total} files and links did not go
+          on. Press Attach to retry them, or close and add them to the course.
         </p>
       )}
       <ErrorNote error={create.error} />
       <div className="mt-3 flex justify-end gap-2">
         <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
         <button type="button" className={primaryButton}
-                disabled={!name.trim() || create.isPending || (locked && files.length === sent.length)}
+                disabled={!name.trim() || create.isPending || (locked && total === sent.length)}
                 onClick={() => { if (!create.isPending) create.mutate() }}>
           {create.isPending ? 'Adding…' : locked ? 'Attach' : 'Add'}
         </button>

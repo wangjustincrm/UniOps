@@ -36,7 +36,7 @@ import QrLandingPage from '@/pages/QrLandingPage'
 import TaskRedirectPage from '@/pages/TaskRedirectPage'
 import MovedTo from '@/components/MovedTo'
 import CurrentSdsPage from '@/pages/CurrentSdsPage'
-import QuizPage, { EditQuizPage, TakeQuizPage } from '@/pages/QuizPage'
+import QuizPage, { EditQuizPage, QuizResultsPage, TakeQuizPage } from '@/pages/QuizPage'
 import SafetyEquipmentPage from '@/pages/SafetyEquipmentPage'
 import ReportsPage from '@/pages/ReportsPage'
 import ToolboxTalksPage from '@/pages/ToolboxTalksPage'
@@ -243,6 +243,12 @@ export const ehsRoutes: RouteDef[] = [
     path: '/quizzes/:id/edit',
     element: <EditQuizPage />,
     tab: { title: 'Quiz', icon: 'ClipboardList', keyStrategy: 'param', paramName: 'id' },
+  },
+  {
+    // ★ UAT 22: a quiz's results, read-only, from the Results button on the list.
+    path: '/quizzes/:id/results',
+    element: <QuizResultsPage />,
+    tab: { title: 'Quiz results', icon: 'ClipboardList', keyStrategy: 'param', paramName: 'id' },
   },
   {
     path: '/chemicals',

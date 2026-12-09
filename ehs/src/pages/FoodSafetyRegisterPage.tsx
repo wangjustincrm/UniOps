@@ -53,6 +53,23 @@ export default function FoodSafetyRegisterPage() {
   const [inDept, setInDept] = useState(Boolean(deptId || noDept))
   if (inDept && deptId) qs.set('plant_department_id', deptId)
   else if (inDept && noDept) qs.set('no_plant_department', 'true')
+  // ★ UAT 22 (c22-cornerlink): a risk box's corner number opens only the open
+  // ones — not closed, as the dashboard counts them.
+  const [openOnly, setOpenOnly] = useState(params.get('open_only') === 'true')
+  if (openOnly) qs.set('open_only', 'true')
+  // ★ UAT 22: this tab stays open, so a second figure opened from the
+  // dashboard arrives as a new address, not a new page. Follow it.
+  const linked = params.toString()
+  const [lastLinked, setLastLinked] = useState(linked)
+  if (linked !== lastLinked) {
+    setLastLinked(linked)
+    const b = params.get('band') ?? ''
+    setBand(['critical', 'high', 'medium', 'low'].includes(b) ? b : '')
+    setPeriod(Boolean(from && to))
+    setInDept(Boolean(deptId || noDept))
+    setOpenOnly(params.get('open_only') === 'true')
+    setPage(1)
+  }
   const list = useQuery({
     queryKey: ['food-safety-register', qs.toString()],
     queryFn: () => api.get<{ items: Row[]; total: number }>(`/api/v1/food-safety/register?${qs}`),
@@ -74,6 +91,14 @@ export default function FoodSafetyRegisterPage() {
           Near misses that happened {formatDate(from)} – {formatDate(to)}, as on the Food Safety dashboard.
           <button type="button" className="font-semibold underline" onClick={() => { setPeriod(false); setPage(1) }}>
             Show all
+          </button>
+        </p>
+      )}
+      {openOnly && (
+        <p className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-primary-50 px-3 py-1.5 text-xs text-primary-800">
+          Only those still open (not closed), as the number in the corner of the dashboard&rsquo;s risk box.
+          <button type="button" className="font-semibold underline" onClick={() => { setOpenOnly(false); setPage(1) }}>
+            Show closed ones too
           </button>
         </p>
       )}

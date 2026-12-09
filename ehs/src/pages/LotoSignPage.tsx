@@ -31,6 +31,9 @@ interface LotoMe {
   cannot_log_on: string | null
   signed_on: LotoWorker | null
   workers_on: number
+  /** ★ Round 23: what is locked out, so the worker knows it is the right LOTO. */
+  work_description?: string | null
+  equipment?: string[]
 }
 
 const GREEN = `${buttonClass} min-h-[52px] bg-success-700 text-white hover:bg-success-800`
@@ -102,6 +105,17 @@ export default function LotoSignPage() {
             <p className="text-xs text-neutral-500">
               {m.live ? 'Live' : `Not live (${m.status})`} · {m.workers_on} signed on
             </p>
+            {m.work_description && (
+              <p className="mt-1 break-words text-sm text-neutral-700">{m.work_description}</p>
+            )}
+            {(m.equipment ?? []).length > 0 && (
+              <div className="mt-1.5">
+                <p className="text-xs font-medium text-neutral-500">Equipment</p>
+                <ul className="list-disc pl-5 text-sm text-neutral-900">
+                  {m.equipment!.map((e, i) => <li key={i} className="break-words">{e}</li>)}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
       </Card>

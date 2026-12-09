@@ -111,6 +111,12 @@ async def create_delivery(
     course = await db.get(Course, course_id)
     if course is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found")
+    if not course.is_active:
+        # ★ UAT 22: a retired course is off the form; this is the server's half.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{course.name} has been retired. Restore it under Training → Courses "
+            "to schedule it again.")
 
     delivery = CourseDelivery(
         id=uuid.uuid4(),

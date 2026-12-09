@@ -70,10 +70,12 @@ async def test_a_new_incident_email_in_hse_words(test_engine, db_session, hse_ma
     assert len(got) == 1, got
     m = got[0]
     no = (await hse.get(f"/api/v1/incidents/{iid}")).json()["incident_no"]
-    # ★ UAT 19: the incident category in the subject, and the category in the
-    # body, added where HSE's wording leaves them out ({kind} it already has).
-    assert m.subject == f"New First Aid Injury: {no} — First Aid Injury"
-    assert m.body_text.startswith("Incident category: First Aid Injury\n\nA First Aid Injury was reported")
+    # ★ UAT 22 (c22-reopenemail): HSE's wording as written — a subject naming
+    # {kind} is not given " — First Aid Injury" after it, nor the body lines
+    # the wording does not have.
+    assert m.subject == f"New First Aid Injury: {no}"
+    assert m.body_text.startswith("A First Aid Injury was reported")
+    assert "Incident category" not in m.body_text
     assert "What kind of incident was this" not in m.body_text
     assert "Title: Slipped by the dryer" in m.body_text
     assert "Ministry:" not in m.body_text          # empty → the line is left out

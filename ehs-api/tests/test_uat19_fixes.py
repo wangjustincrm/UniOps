@@ -515,9 +515,12 @@ async def test_set_to_awaiting_hse_verification_by_hand_asks_hse_too(
 
 # ── Emails carry the incident's kind and category ────────────────────────────
 
-async def test_hse_s_own_wording_still_carries_the_kind_and_category(
+async def test_hse_s_own_wording_is_sent_as_written(
         hse_manager, test_engine, db_session):
-    """HSE reworded five of these emails on the dev system, without them."""
+    """HSE reworded five of these emails on the dev system, without them.
+    ★ UAT 22 (c22-reopenemail): "remove the — Near Miss as that wording was not
+    in the subject code" — HSE's own wording is sent as written; nothing is
+    added to it."""
     from tests.test_incident_anonymity_and_edit import _report
     _, hse = hse_manager
     assert (await hse.put("/api/v1/settings/email-templates/incident_reported", json={
@@ -527,9 +530,10 @@ async def test_hse_s_own_wording_still_carries_the_kind_and_category(
     [m] = (await db_session.execute(select(Communication).where(
         Communication.template_key == "incident_reported",
         Communication.doc_id == uuid.UUID(iid)))).scalars().all()
-    assert m.subject.endswith(" — First Aid Injury")
-    assert m.body_text.startswith("What kind of incident was this: First Aid Injury\n"
-                                  "Incident category: First Aid Injury\n\nIncident ")
+    assert m.subject == f"Safety incident {m.subject.split()[-1]}"
+    assert "First Aid Injury" not in m.subject
+    assert m.body_text.startswith("Incident ")
+    assert "What kind of incident was this" not in m.body_text
 
 
 async def test_an_action_on_an_incident_carries_its_category_and_others_do_not(

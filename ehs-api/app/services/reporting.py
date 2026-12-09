@@ -116,6 +116,22 @@ ENTITIES: tuple[Entity, ...] = (
            where=("status not in ('closed', 'cancelled')",),
            ref="t.action_no", title="t.title", path="/actions/{id}",
            records_permission="ehs.action.read"),
+    # ★ UAT 22 (c22-other): the Annual Corrective Action Closure Rate on the
+    # dashboard counts the actions raised in the year, cancelled ones left out
+    # (services/dashboard.CLOSURE_COUNTED); its numbers open these, by year,
+    # and the closed ones with status:closed.
+    Entity("action_counted", "Corrective actions not cancelled", "ehs_actions", "created_at",
+           ("status", "priority", "owner", "source", "month", "year"),
+           where=("status <> 'cancelled'",),
+           ref="t.action_no", title="t.title", path="/actions/{id}",
+           records_permission="ehs.action.read"),
+    # ★ UAT 22 (c22-other): the near misses chart's green bar — near misses
+    # closed in the month, by when they were closed (the last close), as the
+    # corrective actions chart counts closed (services/dashboard.near_misses_by_month).
+    Entity("near_miss_closed", "Near misses closed", "ehs_incidents", "closed_at",
+           ("location", "department", "category", "month"),
+           where=("form_kind = 'near_miss'", "status = 'closed'"),
+           ref="t.incident_no", title="t.title", path="/incidents/{id}"),
     # ★ Round 5: the register was rewritten into incidents and its screen
     # removed, so "first aid" is a slice of the incident register now. Pointed at
     # the table that holds the records rather than left on the one they were
@@ -290,6 +306,9 @@ DIMENSIONS: dict[str, Dimension] = {
     # 31st into September.
     "month": Dimension("month", "Month",
                        "to_char(timezone('America/Toronto', {date_col}), 'YYYY-MM')"),
+    # ★ UAT 22: a whole year, the same way — the closure rate's numbers.
+    "year": Dimension("year", "Year",
+                      "to_char(timezone('America/Toronto', {date_col}), 'YYYY')"),
 }
 
 

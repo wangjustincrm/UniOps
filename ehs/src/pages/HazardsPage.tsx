@@ -135,17 +135,30 @@ export default function HazardsPage() {
   const { from, to } = dateFilter.range
   const [rating, setRating] = useState<string | null>(params.get('rating'))
   const cameFrom = params.get('via')
-  const linked = `${params.get('rating') ?? ''}|${params.get('eliminated') ?? ''}`
+  // ★ UAT 22: the dashboard's hazard charts — what a hazard was judged on,
+  // the month it was eliminated, and every one not eliminated. Held only while
+  // the link that set them is the page's; "Show the whole register" lets go.
+  const readLinked = () => ({
+    judgedOn: params.get('judged_on'),
+    eliminatedFrom: params.get('eliminated_from'), eliminatedTo: params.get('eliminated_to'),
+    notEliminated: params.get('not_eliminated') === 'true',
+  })
+  const [linkedFilters, setLinkedFilters] = useState(readLinked)
+  const linked = [params.get('rating'), params.get('eliminated'), params.get('judged_on'),
+    params.get('eliminated_from'), params.get('eliminated_to'), params.get('not_eliminated'),
+    params.get('via')].map((v) => v ?? '').join('|')
   const [lastLinked, setLastLinked] = useState(linked)
   if (linked !== lastLinked) {
     setLastLinked(linked)
     setRating(params.get('rating'))
     setShowEliminated(params.get('eliminated') === 'include')
+    setLinkedFilters(readLinked())
     setPage(1)
   }
+  const { judgedOn, eliminatedFrom, eliminatedTo, notEliminated } = linkedFilters
 
   const hazards = useQuery({
-    queryKey: ['hazards', 'register', showEliminated, search, from, to, rating, sort, page, pageSize],
+    queryKey: ['hazards', 'register', showEliminated, search, from, to, rating, linkedFilters, sort, page, pageSize],
     queryFn: () => {
       const qs = new URLSearchParams({
         limit: String(pageSize), offset: String((page - 1) * pageSize), ...sortParams(sort) })
@@ -154,6 +167,10 @@ export default function HazardsPage() {
       if (from) qs.set('recorded_from', from)
       if (to) qs.set('recorded_to', to)
       if (rating) qs.set('rating', rating)
+      if (judgedOn) qs.set('judged_on', judgedOn)
+      if (eliminatedFrom) qs.set('eliminated_from', eliminatedFrom)
+      if (eliminatedTo) qs.set('eliminated_to', eliminatedTo)
+      if (notEliminated) qs.set('not_eliminated', 'true')
       return api.get<{ items: Hazard[]; total: number }>(`/api/v1/hazards/register?${qs}`)
     },
     placeholderData: (prev) => prev,
@@ -164,7 +181,7 @@ export default function HazardsPage() {
   })
   const rows = hazards.data?.items ?? []
   const total = hazards.data?.total ?? 0
-  const narrowed = Boolean(search || from || to || rating)
+  const narrowed = Boolean(search || from || to || rating || judgedOn || eliminatedFrom || eliminatedTo || notEliminated)
   const ratingLabel = summary.data?.find((r) => r.value === rating)?.rating ?? rating
 
   return (
@@ -216,7 +233,10 @@ export default function HazardsPage() {
             {rating && <> rated <span className="capitalize">{ratingLabel}</span></>}
             {hazards.data && <> — {total} {total === 1 ? 'hazard' : 'hazards'}</>}.
           </p>
-          <Link to="/hazards" onClick={() => setRating(null)}
+          <Link to="/hazards" onClick={() => {
+            setRating(null)
+            setLinkedFilters({ judgedOn: null, eliminatedFrom: null, eliminatedTo: null, notEliminated: false })
+          }}
                 className="shrink-0 text-xs font-semibold text-primary-700 underline">
             Show the whole register
           </Link>

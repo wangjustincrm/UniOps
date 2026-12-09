@@ -35,6 +35,12 @@ class Headline(BaseModel):
     rir: float | None
     lost_time_rate: float | None
     dart_rate: float | None
+    # ★ UAT 22: the counts behind the rates (shown under Settings → Rules), and
+    # the Annual Corrective Action Closure Rate that took DART's place.
+    dart: int = 0
+    capa_total: int = 0
+    capa_closed: int = 0
+    capa_closure_rate: float | None = None
     days_since_last_incident: int | None
     cost_total: float
     cost_average: float | None
@@ -61,6 +67,8 @@ class NearMissRow(BaseModel):
     month: str
     this_year: int
     last_year: int
+    # ★ UAT 22: near misses closed in the month.
+    closed: int = 0
 
 
 class CountRow(BaseModel):
@@ -87,6 +95,13 @@ class CapaMonth(BaseModel):
     month: str
     created: int
     resolved: int
+
+
+class HazardMonth(BaseModel):
+    """★ UAT 22: hazards recorded, and eliminated, in the month."""
+    month: str
+    created: int
+    eliminated: int
 
 
 class AssessmentMonth(BaseModel):
@@ -151,6 +166,11 @@ class DashboardOut(BaseModel):
     # ★ UAT 20: corrective actions raised and not closed yet, any year.
     capa_outstanding: int = 0
     assessments: list[AssessmentMonth]
+    # ★ UAT 22: hazards of the year by what they were judged on; created and
+    # eliminated each month; and every one not eliminated, any year.
+    hazards_judged_on: list[CountRow] = []
+    hazards_by_month: list[HazardMonth] = []
+    hazards_not_eliminated: int = 0
     jhsc: Jhsc
     # The colour each figure has earned under HSE's numbers, None for none.
     tones: dict[str, str | None]
@@ -202,6 +222,9 @@ async def get_dashboard(
         capa=await svc.capa_by_month(db, year=year),
         capa_outstanding=await svc.capa_outstanding(db),
         assessments=await svc.assessments_by_month(db, year=year),
+        hazards_judged_on=await svc.hazards_judged_on(db, year=year),
+        hazards_by_month=await svc.hazards_by_month(db, year=year),
+        hazards_not_eliminated=await svc.hazards_not_eliminated(db),
         jhsc=await svc.jhsc_attendance(db, year=year),
         tones={k: ds.tone(k, v, thresholds) for k, v in figures.items()},
         chart_styles=ds.chart_styles(config.dashboard_chart_styles if config else {}),
@@ -235,6 +258,8 @@ class FsDepartmentRow(BaseModel):
 class FoodSafetyOut(BaseModel):
     year: int
     total: int
+    # ★ UAT 22: food safety near misses not closed today, any year.
+    outstanding: int = 0
     month: FsMonth
     bands: dict[str, int]
     # ★ UAT 21: of each band, those not closed.
@@ -407,8 +432,11 @@ PANELS: tuple[tuple[str, str], ...] = (
     ("injuries_by_month", "Injuries by month"),
     ("near_misses", "Near misses and good catches"),
     ("resolution", "Average days to resolve incidents"),
-    ("capa", "Corrective actions raised and closed"),
+    ("capa", "Corrective actions raised and implemented"),
     ("assessments", "Hazard assessments completed"),
+    # ★ UAT 22 (c22-other): the two hazard charts HSE asked for.
+    ("hazards_judged_on", "Hazard assessments by what they were judged on"),
+    ("hazards_by_month", "Hazard assessments created and eliminated"),
     ("supervisor_activity", "Near misses, assessments and talks by supervisor"),
     ("injured_locations", "Where injuries are happening"),
     ("injured_departments", "Injured by department (staff record)"),

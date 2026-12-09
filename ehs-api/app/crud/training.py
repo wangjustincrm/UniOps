@@ -82,6 +82,57 @@ async def create_course(db: AsyncSession, payload) -> Course:
     return course
 
 
+async def retire_course(db: AsyncSession, course: Course) -> Course:
+    """★ UAT 22: "need a way to retire or archive old training courses."
+
+    Off the course list, the session and record forms and the position
+    checklist; nothing is deleted. Its records, certificates, past sessions,
+    material and quiz results stay where they are, and Restore puts it back.
+
+    Only once nothing still depends on it — the same rule as retiring a
+    position (UAT 19). A course somebody still has to take would keep counting
+    against them in the compliance report from a course nobody could schedule
+    or see; a session still to be held would be run for a course that is gone.
+    Each refusal says what to do first.
+    """
+    from app.models.course import CourseDelivery
+    from app.models.worker import JobPosition
+    if not course.is_active:
+        return course
+    if course.applies_to_all:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Every employee has to take {course.name}. Take it off what everybody "
+            "takes first; a course can be retired once nobody has to take it.")
+    positions = list((await db.execute(
+        select(JobPosition.name)
+        .join(PositionRequirement, PositionRequirement.position_id == JobPosition.id)
+        .where(PositionRequirement.course_id == course.id,
+               PositionRequirement.requirement_type == "training",
+               JobPosition.is_active.is_(True))
+        .order_by(JobPosition.name))).scalars().unique())
+    if positions:
+        named = ", ".join(positions[:5]) + (f" and {len(positions) - 5} more" if len(positions) > 5 else "")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{len(positions)} position{'s require' if len(positions) != 1 else ' requires'} "
+            f"{course.name}: {named}. Take it off them under Settings → Positions first; "
+            "a course can be retired once nobody has to take it.")
+    pending = (await db.execute(
+        select(func.count()).select_from(CourseDelivery).where(
+            CourseDelivery.course_id == course.id,
+            CourseDelivery.status == "scheduled"))).scalar() or 0
+    if pending:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{pending} session{'s' if pending != 1 else ''} of {course.name} "
+            f"{'are' if pending != 1 else 'is'} still open. Close or cancel "
+            f"{'them' if pending != 1 else 'it'} under Course sessions first.")
+    course.is_active = False
+    await db.flush()
+    return course
+
+
 async def update_course(db: AsyncSession, course: Course, fields: dict) -> Course:
     """★ Round 12, TRN-08 / Q14: "certificates should stay once issued. a new
     valid for period should only affect new course sessions." A record keeps

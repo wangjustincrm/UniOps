@@ -381,7 +381,11 @@ _REFERENCES: tuple[tuple[str, str], ...] = (
     ("incidents", "select count(*) from ehs_incidents where equipment_id = :id"),
     ("hazards", "select count(*) from ehs_hazards where equipment_id = :id"),
     ("job analyses", "select count(*) from ehs_jsa where equipment_id = :id"),
-    ("work permits", "select count(*) from ehs_permits where equipment_id = :id"),
+    # ★ Round 23: a permit names several machines; the first is also kept in
+    # equipment_id.
+    ("work permits", "select count(*) from ehs_permits where equipment_id = :id "
+                     "or equipment_items @> jsonb_build_array(jsonb_build_object("
+                     "'id', cast(cast(:id as uuid) as text)))"),
 )
 
 

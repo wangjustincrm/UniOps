@@ -209,8 +209,9 @@ export default function ReportsPage() {
           Moved, not copied — one place for the figure, worked out by the same
           function either way. */}
       <p className="mb-4 text-xs text-neutral-500">
-        The recordable, lost-time and DART rates are on the{' '}
-        <TabLink to="/dashboard" className="font-medium text-primary-700 hover:underline">dashboard</TabLink>.
+        The recordable and lost-time rates are on the{' '}
+        <TabLink to="/dashboard" className="font-medium text-primary-700 hover:underline">dashboard</TabLink>;
+        how each is worked out, and the DART rate, under Settings → Rules.
       </p>
 
       {cameFrom && (

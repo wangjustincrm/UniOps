@@ -18,6 +18,8 @@ class CourseOut(BaseModel):
     validity_months: int | None
     is_active: bool
     material_filename: str | None = None
+    # ★ UAT 22: "add the date the course was created to the training course list".
+    created_at: datetime | None = None
 
 
 class CourseIn(BaseModel):
@@ -48,6 +50,8 @@ class CoursePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     applies_to_all: bool | None = None
     validity_months: int | None = Field(default=None, ge=1, le=600)
+    # ★ UAT 22: retiring goes through POST …/retire, which checks it may be.
+    # Kept here (it has always been accepted) and sent the same way.
     is_active: bool | None = None
 
 

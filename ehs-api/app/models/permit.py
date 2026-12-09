@@ -77,8 +77,15 @@ class Permit(UUIDPrimaryKey, TimestampMixin, Base):
     location_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     department_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ★ Round 23: the first machine of `equipment_items`, kept in step on every
+    # write so reports by equipment and a downgrade still read.
     equipment_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("ehs_equipment.id", ondelete="SET NULL"), nullable=True)
+    # ★ Round 23, HSE (c22-other): "on the loto permit, add a way to add
+    # multiple pieces of equipment." Machines from the equipment register,
+    # in the order picked, snapshotted like the hazards: [{id, label}].
+    equipment_items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list,
+                                                  server_default="[]")
     # The method statement this work follows, where there is one.
     jsa_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("ehs_jsa.id", ondelete="SET NULL"), nullable=True)

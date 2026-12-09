@@ -18,12 +18,14 @@ import { api } from '@/lib/api'
 import TabLink from '@/components/TabLink'
 import { SectionTitle } from '@/components/ui'
 import { MONTH_NAMES, MonthColumns, StackedBars } from '@/components/dashboard/charts'
-import { CornerCount, INVESTIGATIONS_NOTE, Tile, tileCls } from '@/components/dashboard/Tile'
+import { CornerCount, INVESTIGATIONS_NOTE, Outstanding, Tile, tileCls } from '@/components/dashboard/Tile'
 import { DashboardTitles, MonthChange } from '@/components/dashboard/MonthChange'
 import { BandBadge, useFoodSafetyScales } from '@/components/FoodSafetyRisk'
 
 interface FoodSafety {
   year: number; total: number
+  /** UAT 22: not closed today, any year. */
+  outstanding?: number
   month: { month: string; count: number; previous: string; previous_count: number; change_percent: number | null }
   bands: Record<string, number>; not_assessed: number
   /** UAT 21: of each band, those not closed. */
@@ -126,20 +128,35 @@ export default function FoodSafetyDashboardPage() {
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Section title="Risk Rating of all Food Safety Near Misses"
-                 note={`By each near miss's latest Food Safety Risk Assessment. The small number in each box's corner is how many of them are still open (not closed). ${data.not_assessed} not assessed yet. This month's figures are the month so far.`}>
+                 note={`By each near miss's latest Food Safety Risk Assessment. The small number in each box's corner is how many of them are still open (not closed); pressing it opens only those. ${data.not_assessed} not assessed yet. This month's figures are the month so far.`}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {order.map((code) => {
               const open = data.bands_open?.[code] ?? 0
+              const q = new URLSearchParams({ band: code, occurred_from: yearFrom, occurred_to: yearTo })
+              // ★ UAT 22 (c22-cornerlink): "the corner number on any graph
+              // that has it, should only open those specific records." The
+              // box opens all of its rating; the corner, only the open ones.
+              // Two links side by side, not one inside the other.
               return (
-                <TabLink key={code} to={`/food-safety?band=${code}&occurred_from=${yearFrom}&occurred_to=${yearTo}`}
-                         className={tileCls}
-                         title="Open these in the Food Safety Risk Register">
-                  <span className="flex items-start justify-between gap-2">
+                <div key={code} className="relative">
+                  <TabLink to={`/food-safety?${q.toString()}`}
+                           className={`${tileCls} h-full`}
+                           title="Open these in the Food Safety Risk Register">
                     <span className="text-3xl font-bold tabular-nums leading-none text-neutral-900">{data.bands[code] ?? 0}</span>
-                    {data.bands_open && <CornerCount value={open} words={`${open} still open`} />}
-                  </span>
-                  <span className="mt-2"><BandBadge band={code} bands={bands} /></span>
-                </TabLink>
+                    <span className="mt-2"><BandBadge band={code} bands={bands} /></span>
+                  </TabLink>
+                  {data.bands_open && (
+                    <span className="absolute right-4 top-4">
+                      {open > 0 ? (
+                        <TabLink to={`/food-safety?${q.toString()}&open_only=true`}
+                                 title={`${open} still open — open only these`}
+                                 className="rounded-sm underline decoration-transparent underline-offset-2 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500">
+                          <CornerCount value={open} words={`${open} still open`} />
+                        </TabLink>
+                      ) : <CornerCount value={open} words={`${open} still open`} />}
+                    </span>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -158,14 +175,17 @@ export default function FoodSafetyDashboardPage() {
           </div>
         </Section>
 
-        <Section title="Corrective actions"
-                 note="Only those raised on a food safety near miss. Each opens the near misses they were raised on.">
+        {/* ★ UAT 22 (c22-other): "rename the 'Corrective actions' graph to be
+            'Food Safety Corrective actions raised and implemented' and change
+            the completed to be implemented." Implemented means closed. */}
+        <Section title="Food Safety Corrective actions raised and implemented"
+                 note="Only those raised on a food safety near miss. Implemented means closed. Each opens the near misses they were raised on.">
           <div className="grid grid-cols-3 gap-2">
             <Tile value={data.capa.created} label="Created"
                   to={incidents(`food safety near misses with a corrective action in ${y}`, yearFrom, yearTo,
                                 { has_actions: 'true' })} />
-            <Tile value={data.capa.completed} label="Completed"
-                  to={incidents(`food safety near misses with a corrective action completed in ${y}`, yearFrom, yearTo,
+            <Tile value={data.capa.completed} label="Implemented"
+                  to={incidents(`food safety near misses with a corrective action implemented in ${y}`, yearFrom, yearTo,
                                 { actions_state: 'completed' })} />
             <Tile value={data.capa.outstanding} label="Outstanding"
                   to={incidents(`food safety near misses with a corrective action outstanding in ${y}`, yearFrom, yearTo,
@@ -180,6 +200,15 @@ export default function FoodSafetyDashboardPage() {
                           const [f, t] = monthRange(`${y}-${pad(i + 1)}`)
                           return incidents(`food safety near misses in ${MONTH_NAMES[i]} ${y}`, f, t)
                         }} />
+          {/* ★ UAT 22 (c22-other): "add outstanding near misses that are
+              raised and not closed, any year … the same as the Corrective
+              actions raised and closed graphic". */}
+          {data.outstanding !== undefined && (
+            <Outstanding value={data.outstanding} words="raised and not closed, any year"
+                         to={`/incidents?${new URLSearchParams([
+                           ['food_safety', 'true'], ...NOT_CLOSED.map((st) => ['status', st]),
+                           ['via', 'food safety near misses not closed, any year']]).toString()}`} />
+          )}
         </Section>
 
         {/* ★ UAT 21: "create a graph of food safety near misses by department.

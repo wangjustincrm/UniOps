@@ -178,6 +178,8 @@ async def register(
         default=None, description="UAT 21: those that happened in this plant department"),
     no_plant_department: bool = Query(
         default=False, description="UAT 21: no place, or a place in no plant department"),
+    open_only: bool = Query(
+        default=False, description="UAT 22: only those not closed — a risk box's corner number"),
 ):
     """Each assessed food-safety near miss, by its latest assessment: "a separate
     risk register on all food safety near misses". Searched, sorted and paged on
@@ -203,6 +205,11 @@ async def register(
                      | Incident.title.ilike(like, escape="\\"))
     if band:
         where.append(a.band == band)
+    if open_only:
+        # ★ UAT 22 (c22-cornerlink): "the corner number on any graph that has
+        # it, should only open those specific records" — the dashboard counts
+        # a band's open ones as not closed (services/dashboard.food_safety).
+        where.append(Incident.status != "closed")
     # ★ UAT 21: the Food Safety dashboard's chart by department opens these.
     if no_plant_department or plant_department_id:
         from sqlalchemy import text as sql_text

@@ -43,3 +43,29 @@ export function CornerCount({ value, words }: { value: number; words: string }) 
  *  investigation while signed and not closed, then closed. */
 export const INVESTIGATIONS_NOTE =
   'Open: reported, the investigation not yet signed. Investigation completed: signed, and not closed while its corrective actions are completed and verified. Closed: closed.'
+
+/**
+ * ★ UAT 20 / UAT 22: the bottom right corner of a month-by-month chart — how
+ * many are still outstanding today, whenever they were raised, opening
+ * exactly those. First on "Corrective actions raised and implemented"; HSE
+ * asked for "the same" on the near misses and the hazard assessments.
+ */
+export function Outstanding({ value, to, words, what = 'outstanding' }: {
+  value: number; to: string
+  /** "raised and not closed, any year" */
+  words: string
+  what?: string
+}) {
+  return (
+    <p className="mt-1.5 text-right text-xs text-neutral-600">
+      {value > 0 ? (
+        <TabLink to={to}
+                 title={`${value} ${what} — ${words}: open these`}
+                 className="rounded-sm font-semibold text-neutral-900 underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500">
+          <span className="text-base tabular-nums">{value}</span> {what}
+        </TabLink>
+      ) : <><span className="text-base font-semibold tabular-nums">0</span> {what}</>}
+      <span className="text-neutral-400"> — {words}</span>
+    </p>
+  )
+}

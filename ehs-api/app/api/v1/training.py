@@ -86,25 +86,57 @@ class CoursePage(BaseModel):
 async def course_page(
     db: SessionDep, user: CanReadTraining,  # noqa: ARG001
     q: str | None = Query(default=None, max_length=100, description="Course name"),
-    sort: str | None = Query(default=None, pattern="^(name|validity_months)$"),
+    sort: str | None = Query(default=None, pattern="^(name|validity_months|created_at)$"),
     dir: str = Query(default="asc", pattern="^(asc|desc)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
+    created_from: date | None = Query(default=None, description="Added on or after this day"),
+    created_to: date | None = Query(default=None, description="Added on or before this day"),
+    include_retired: bool = Query(default=False),
 ):
     """★ Review of round 12 (C7): the Courses tab under the list standard —
-    searched by name (TRN-04), sorted and paged on the server."""
+    searched by name (TRN-04), sorted and paged on the server.
+
+    ★ UAT 22: "add the date the course was created to the training course list
+    and make it filterable and searchable" — the day it was added, between two
+    plant days; and "a way to retire or archive old training courses" — retired
+    ones are left out unless asked for."""
     from app.crud._list_order import sort_clauses
-    where = [Course.is_active.is_(True)]
+    from app.services.day_range import day_bounds
+    where = [] if include_retired else [Course.is_active.is_(True)]
     if q and q.strip():
         term = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         where.append(Course.name.ilike(f"%{term}%", escape="\\"))
+    start, end = day_bounds(created_from, created_to)
+    if start is not None:
+        where.append(Course.created_at >= start)
+    if end is not None:
+        where.append(Course.created_at < end)
     total = (await db.execute(select(func.count()).select_from(Course).where(*where))).scalar() or 0
     order = sort_clauses(sort, dir, {"name": func.lower(Course.name),
-                                     "validity_months": Course.validity_months},
+                                     "validity_months": Course.validity_months,
+                                     "created_at": Course.created_at},
                          [Course.id]) or [func.lower(Course.name), Course.id]
     rows = (await db.execute(select(Course).where(*where).order_by(*order)
                              .offset((page - 1) * page_size).limit(page_size))).scalars()
     return CoursePage(items=[CourseOut.model_validate(c) for c in rows], total=total)
+
+
+@router.post("/courses/{course_id}/retire", response_model=CourseOut)
+async def retire_course(course_id: uuid.UUID, db: SessionDep, user: CanWriteTraining):  # noqa: ARG001
+    """★ UAT 22: "need a way to retire or archive old training courses." See
+    crud.retire_course for when it may be."""
+    course = await crud.get_course(db, course_id)
+    return CourseOut.model_validate(await crud.retire_course(db, course))
+
+
+@router.post("/courses/{course_id}/restore", response_model=CourseOut)
+async def restore_course(course_id: uuid.UUID, db: SessionDep, user: CanWriteTraining):  # noqa: ARG001
+    """A retired course put back on the list, as it was."""
+    course = await crud.get_course(db, course_id)
+    course.is_active = True
+    await db.flush()
+    return CourseOut.model_validate(course)
 
 
 @router.post("/courses", response_model=CourseOut, status_code=status.HTTP_201_CREATED)
@@ -140,8 +172,11 @@ async def update_course(
     regulation, not from us.
     """
     course = await crud.get_course(db, course_id)
-    return CourseOut.model_validate(
-        await crud.update_course(db, course, payload.model_dump(exclude_unset=True)))
+    fields = payload.model_dump(exclude_unset=True)
+    # ★ UAT 22: retiring is checked the same way whichever door it comes in by.
+    if fields.get("is_active") is False and course.is_active:
+        await crud.retire_course(db, course)
+    return CourseOut.model_validate(await crud.update_course(db, course, fields))
 
 
 @router.post("/courses/{course_id}/material", response_model=CourseOut)

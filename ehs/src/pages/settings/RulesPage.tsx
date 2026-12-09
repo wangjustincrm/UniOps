@@ -239,6 +239,8 @@ export default function RulesPage() {
         ))}
       </section>
 
+      <RatesMath />
+
       {save.isError && (
         <p className="mb-2 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">
           {(save.error as ApiError).message}
@@ -256,6 +258,92 @@ export default function RulesPage() {
         {save.isPending ? 'Saving…' : 'Save'}
       </button>
     </div>
+  )
+}
+
+interface RatesHeadline {
+  year: number; medical: number; lost_time: number; recordable: number
+  rir: number | null; dart_rate: number | null; lost_time_rate: number | null
+  hours_worked?: number | null; dart?: number
+  capa_total?: number; capa_closed?: number; capa_closure_rate?: number | null
+}
+
+/**
+ * ★ UAT 22 (c22-other): "on the rules register, show the math on how
+ * Recordable incident rate is calculated as well as the math on how the DART
+ * rate is calculated." This year's figures, from the dashboard's own call, so
+ * the numbers here are the ones the dashboard used. Nothing to set.
+ */
+function RatesMath() {
+  const q = useQuery({
+    queryKey: ['dashboard', ''],
+    queryFn: () => api.get<{ headline: RatesHeadline }>('/api/v1/dashboard'),
+  })
+  const h = q.data?.headline
+  const n = (v: number | null | undefined) => (v ?? 0).toLocaleString()
+  const hours = h?.hours_worked ? h.hours_worked.toLocaleString() : null
+  const rate = (count: number, r: number | null) => hours
+    ? <>{n(count)} × 200,000 ÷ {hours} hours = <b>{r ?? '—'}</b></>
+    : <>needs the hours worked (Settings → Hours worked)</>
+  const dart = h?.dart ?? 0
+  const molOnly = h ? h.recordable - dart : 0
+  return (
+    <section className="mb-4 rounded-xl border border-neutral-200 bg-white p-4">
+      <SectionTitle className="mb-1">How the dashboard&rsquo;s rates are worked out</SectionTitle>
+      <p className="mb-3 max-w-[68ch] text-xs text-neutral-500">
+        Nothing to set here. The figures are this year&rsquo;s, as on the dashboard: incidents sent (not drafts)
+        that happened this year, plant time, and the hours worked entered for this year so far.
+        200,000 hours is 100 people working a year.
+      </p>
+      {q.isPending && <p className="text-sm text-neutral-500">Loading…</p>}
+      {q.isError && <p className="text-sm text-danger-700">Could not load this year&rsquo;s figures.</p>}
+      {h && (
+        <dl className="flex flex-col gap-3 text-sm text-neutral-700">
+          <div>
+            <dt className="font-semibold text-neutral-900">Recordable incident rate</dt>
+            <dd className="mt-0.5">
+              Recordable incidents × 200,000 ÷ hours worked. Recordable = medical aid ({n(h.medical)})
+              + lost time ({n(h.lost_time)}) + any other incident reported to the Ministry of Labour ({n(molOnly)})
+              = {n(h.recordable)}.
+            </dd>
+            <dd className="mt-0.5 tabular-nums">{h.year}: {rate(h.recordable, h.rir)}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-neutral-900">DART rate (no longer on the dashboard)</dt>
+            <dd className="mt-0.5">
+              DART cases × 200,000 ÷ hours worked. DART cases, as counted here = medical aid ({n(h.medical)})
+              + lost time ({n(h.lost_time)}) = {n(dart)}.
+            </dd>
+            <dd className="mt-0.5 tabular-nums">{h.year}: {rate(dart, h.dart_rate)}</dd>
+            <dd className="mt-1 max-w-[68ch] text-xs text-neutral-500">
+              {molOnly === 0
+                ? `The two rates are the same this year because every recordable incident is a medical aid or lost time injury — no other incident was reported to the Ministry of Labour — so both count the same ${n(dart)} incidents over the same hours. `
+                : `The recordable rate counts ${n(molOnly)} more: incidents reported to the Ministry of Labour that are not a medical aid or lost time injury. `}
+              DART usually means days away, restricted duty or job transfer. A medical aid injury with no time off and
+              no modified duties is recordable but not usually a DART case; this module does not record restricted
+              duty on the incident, so it counts every medical aid injury as DART.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-neutral-900">Lost time rate</dt>
+            <dd className="mt-0.5 tabular-nums">{h.year}: {rate(h.lost_time, h.lost_time_rate)}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-neutral-900">Annual Corrective Action Closure Rate</dt>
+            <dd className="mt-0.5">
+              Corrective actions closed ÷ corrective actions raised × 100. Raised: every corrective action raised
+              this year (by the day it was raised, plant time), cancelled ones left out. Closed: those of them closed
+              today — closed means closed (verified where that is asked for), not just marked done by the owner.
+            </dd>
+            <dd className="mt-0.5 tabular-nums">
+              {h.year}: {(h.capa_total ?? 0) > 0
+                ? <>{n(h.capa_closed)} ÷ {n(h.capa_total)} × 100 = <b>{h.capa_closure_rate}%</b></>
+                : 'no corrective action raised yet'}
+            </dd>
+          </div>
+        </dl>
+      )}
+    </section>
   )
 }
 

@@ -7,7 +7,9 @@
  * and a mark that cannot says so by not being a link.
  */
 import type { CSSProperties, ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import TabLink from '@/components/TabLink'
+import { useRetargetTab } from '@/hooks/useRetargetTab'
 
 export interface CountRow { label: string; count: number; id?: string | null }
 
@@ -94,6 +96,12 @@ export function Donut({ rows, linkFor }: {
   const total = rows.reduce((n, r) => n + r.count, 0)
   const R = 40
   const C = 2 * Math.PI * R
+  // ★ UAT 22: "clickable slices" — a slice opens what its line in the key
+  // opens. The key's lines stay the links a keyboard or a screen reader uses;
+  // the ring is the same thing for a pointer.
+  const navigate = useNavigate()
+  const retarget = useRetargetTab()
+  const follow = (to: string) => { retarget(to); navigate(to) }
   let at = 0
   const segments = [
     ...shown.map((r, i) => ({ row: r as CountRow | null, n: r.count, ...RING[i] })),
@@ -106,11 +114,13 @@ export function Donut({ rows, linkFor }: {
         <circle cx="50" cy="50" r={R} fill="none" strokeWidth="16" className="stroke-neutral-100" />
         {segments.map((s, i) => {
           const len = (s.n / Math.max(total, 1)) * C
+          const to = s.row && linkFor ? linkFor(s.row) : null
           const el = (
             <circle key={i} cx="50" cy="50" r={R} fill="none" strokeWidth="16"
-                    className={s.stroke}
-                    strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-at}>
-              <title>{`${s.row?.label ?? 'Everything else'}: ${s.n}`}</title>
+                    className={`${s.stroke}${to ? ' cursor-pointer transition-opacity hover:opacity-80' : ''}`}
+                    strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-at}
+                    onClick={to ? () => follow(to) : undefined}>
+              <title>{`${s.row?.label ?? 'Everything else'}: ${s.n}${to ? ' — open these' : ''}`}</title>
             </circle>
           )
           at += len

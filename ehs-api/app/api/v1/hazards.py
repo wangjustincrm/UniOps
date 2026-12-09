@@ -252,6 +252,15 @@ async def hazard_register(
     rating: str | None = Query(
         default=None, max_length=20,
         description="UAT 19: one rating, or 'none' for not assessed — a figure above the register"),
+    judged_on: str | None = Query(
+        default=None, max_length=40,
+        description="UAT 22: what the current assessment was judged on, or 'none' for not assessed"),
+    eliminated_from: date | None = Query(
+        default=None, description="UAT 22: eliminated on or after this day (plant time)"),
+    eliminated_to: date | None = Query(
+        default=None, description="UAT 22: eliminated on or before this day (plant time)"),
+    not_eliminated: bool = Query(
+        default=False, description="UAT 22: every hazard but the eliminated ones"),
 ):
     """The register, a page at a time, with the total. Newest first unless a
     column is chosen (HAZ-07). Someone who cannot write hazards sees the
@@ -259,7 +268,9 @@ async def hazard_register(
     rows, total = await crud.hazard_register(
         db, search=search, status_in=status_in, recorded_from=recorded_from,
         recorded_to=recorded_to, sort=sort, dir=dir, offset=offset, limit=limit,
-        assessed_only=not await _writes_hazards(db, user), rating=rating)
+        assessed_only=not await _writes_hazards(db, user), rating=rating,
+        judged_on=judged_on, eliminated_from=eliminated_from, eliminated_to=eliminated_to,
+        not_eliminated=not_eliminated)
     return HazardPage(items=[HazardOut.model_validate(r) for r in rows], total=total)
 
 

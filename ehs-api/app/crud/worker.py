@@ -153,7 +153,10 @@ async def set_requirements(
     Wholesale rather than a diff: the editor is a checklist of courses plus a
     short list of PPE, and it is re-submitted whole every time.
     """
+    had = set()
     for existing in await requirements_for(db, position.id):
+        if existing.course_id is not None:
+            had.add(existing.course_id)
         await db.delete(existing)
     await db.flush()
 
@@ -167,6 +170,13 @@ async def set_requirements(
                     status.HTTP_404_NOT_FOUND, "A required course no longer exists")
             # Snapshot the name so a renamed course does not rewrite the
             # matrix, per the module-wide rule.
+            # ★ UAT 22: a retired course is not newly required of anybody;
+            # one the position already had is kept as it was.
+            if not course.is_active and course.id not in had:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"{course.name} has been retired. Restore it under Training → "
+                    "Courses before a position requires it.")
             label = label or course.name
         row = PositionRequirement(
             id=uuid.uuid4(), position_id=position.id,

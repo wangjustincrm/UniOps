@@ -529,6 +529,9 @@ class LotoMeOut(BaseModel):
     cannot_log_on: str | None = None
     signed_on: LotoWorkerOut | None = None
     workers_on: int
+    # ★ Round 23: what is locked out, so the worker sees it is the right LOTO.
+    work_description: str | None = None
+    equipment: list[str] = Field(default_factory=list)
 
 
 class LotoMeIn(BaseModel):
@@ -557,7 +560,9 @@ async def _loto_me(db, user: dict, permit) -> LotoMeOut:
         permit_id=permit.id, permit_no=permit.permit_no, status=state, live=state == "issued",
         person_name=await paper._name(db, me), has_loto_cert=has_cert, cannot_log_on=reason,
         signed_on=LotoWorkerOut.model_validate(mine) if mine else None,
-        workers_on=len(active))
+        workers_on=len(active), work_description=permit.work_description,
+        equipment=[str(i.get("label") or "") for i in (permit.equipment_items or [])
+                   if isinstance(i, dict) and i.get("label")])
 
 
 @router.get("/permits/{permit_id}/loto-me", response_model=LotoMeOut)

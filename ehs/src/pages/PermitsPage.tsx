@@ -18,7 +18,10 @@
  * board still says ACTIVE" is how a crew re-enters a space on yesterday's
  * authorisation.
  */
-import EquipmentSelect, { EquipmentName } from '@/components/EquipmentSelect'
+import { EquipmentName } from '@/components/EquipmentSelect'
+import EquipmentMultiSelect, {
+  equipmentSummary, type EquipmentPick,
+} from '@/components/EquipmentMultiSelect'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useTabTitle } from '@uniops/shell'
@@ -63,6 +66,8 @@ interface Permit {
   id: string; permit_no: string; type_id: string | null; type_label: string
   work_description: string; location_id: string | null; location_path: string | null
   equipment_id?: string | null
+  /** ★ Round 23: every machine named, in order; the first is equipment_id. */
+  equipment_items?: EquipmentPick[]
   department_name: string | null; contractor_company: string | null
   requested_by: string | null; requested_by_name: string | null
   valid_from: string | null; valid_to: string | null
@@ -181,7 +186,7 @@ function LinkedPermit({ id }: { id: string }) {
         <div className="flex items-start gap-3 p-3.5" data-print-row="" data-print-target="">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-neutral-400" aria-hidden />
           <span className="min-w-0 flex-1 text-xs text-neutral-500">
-            {p.permit_no}<EquipmentName id={p.equipment_id} />
+            {p.permit_no}<PermitEquipmentName permit={p} />
             {p.contractor_company && ` · ${p.contractor_company}`}
             {p.valid_to && <span className="mt-0.5 block">
               {validityNote(p)}
@@ -237,6 +242,7 @@ function PermitList() {
   const list = useListView(shown, (x) => [
     x.permit_no, x.type_label, x.work_description, x.location_path,
     x.contractor_company, x.requested_by_name, x.status,
+    ...(x.equipment_items ?? []).map((e) => e.label),
   ], { dateOf: (x) => x.valid_from ?? x.issued_at })
   const tabs = TABS.map((t) => ({
     ...t,
@@ -277,7 +283,7 @@ function PermitList() {
 
       <SearchBox value={list.query} onChange={list.setQuery}
 
-                 placeholder="Search by number, type, work, area or contractor">
+                 placeholder="Search by number, type, work, area, equipment or contractor">
         <DateRangeFilter {...list.dateFilter} />
       </SearchBox>
 
@@ -305,7 +311,7 @@ function PermitList() {
                     </span>
                     <span className="mt-0.5 block text-xs text-neutral-500">
                       {p.permit_no}
-                      {p.location_path && ` · ${p.location_path}`}<EquipmentName id={p.equipment_id} />
+                      {p.location_path && ` · ${p.location_path}`}<PermitEquipmentName permit={p} />
                       {p.contractor_company && ` · ${p.contractor_company}`}
                     </span>
                     <span className="mt-1 block text-sm text-neutral-700">
@@ -339,6 +345,14 @@ function PermitList() {
                   loaded={(permits.data ?? []).length} />
     </div>
   )
+}
+
+/** " · EQ-12 — Capper, EQ-14 — Filler +1 more" after the permit number. */
+function PermitEquipmentName({ permit }: { permit: Permit }) {
+  const items = permit.equipment_items ?? []
+  // A permit read before round 23's list (none should remain) names one by id.
+  if (!items.length) return <EquipmentName id={permit.equipment_id} />
+  return <>{` · ${equipmentSummary(items)}`}</>
 }
 
 /** When it runs, in the words its status calls for. */
@@ -461,6 +475,9 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
 
       {mayChange && <PermitTimes key={permit.id} permit={permit} onSaved={invalidate} />}
 
+      <PermitEquipment key={`eq-${permit.id}`} permit={permit} editable={mayChange}
+                       onSaved={invalidate} />
+
       <PermitHazards key={`hz-${permit.id}`} permit={permit} editable={mayChange} onSaved={invalidate} />
 
       {type && (
@@ -549,6 +566,52 @@ function PermitDetail({ permit, mayIssue }: { permit: Permit; mayIssue: boolean 
       <div data-print="hide">
         <RecordPhotos type="permit" ownerId={permit.id} canAdd={mayRequest} />
       </div>
+    </div>
+  )
+}
+
+/**
+ * ★ Round 23, HSE: "on the loto permit, add a way to add multiple pieces of
+ * equipment." Every machine the permit names, from the equipment register;
+ * changed while it can be (draft or suspended). Shown on the printout.
+ */
+function PermitEquipment({ permit, editable, onSaved }: {
+  permit: Permit; editable: boolean; onSaved: () => void
+}) {
+  const items = permit.equipment_items ?? []
+  const [ids, setIds] = useState(items.map((e) => e.id))
+  const [dirty, setDirty] = useState(false)
+  const save = useMutation({
+    mutationFn: () => api.patch(`/api/v1/permits/${permit.id}`, { equipment_ids: ids }),
+    onSuccess: () => { setDirty(false); onSaved() },
+  })
+  if (!editable) {
+    if (!items.length) return null
+    return (
+      <div className="mb-4 text-sm">
+        <p className="text-xs font-medium text-neutral-500">
+          Equipment{items.length > 1 ? ` (${items.length})` : ''}
+        </p>
+        <ul className="mt-0.5 list-disc pl-5 text-neutral-900">
+          {items.map((e) => <li key={e.id}>{e.label}</li>)}
+        </ul>
+      </div>
+    )
+  }
+  return (
+    <div className="mb-4">
+      <EquipmentMultiSelect value={ids} known={items} locationId={permit.location_id}
+                            hint="Add every piece of equipment this permit covers"
+                            onChange={(next) => { setIds(next); setDirty(true) }} />
+      {dirty && (
+        <div className="mt-2 flex items-center justify-end gap-2" data-print="hide">
+          <ErrorNote error={save.error} />
+          <button type="button" className={primaryButton} disabled={save.isPending}
+                  onClick={() => { if (!save.isPending) save.mutate() }}>
+            {save.isPending ? 'Saving…' : 'Save the equipment'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -1094,7 +1157,7 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
   const [typeId, setTypeId] = useState('')
   const [description, setDescription] = useState('')
   const [locationId, setLocationId] = useState<string | null>(null)
-  const [equipmentId, setEquipmentId] = useState<string | null>(null)
+  const [equipmentIds, setEquipmentIds] = useState<string[]>([])
   const [contractor, setContractor] = useState('')
   const [hazardIds, setHazardIds] = useState<string[]>([])
   const [controlIds, setControlIds] = useState<string[]>([])
@@ -1129,7 +1192,7 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         type_id: typeId,
         work_description: description,
         location_id: locationId,
-        equipment_id: equipmentId,
+        equipment_ids: equipmentIds,
         contractor_company: contractor || null,
         valid_from: from ? new Date(from).toISOString() : null,
         valid_to: to ? new Date(to).toISOString() : null,
@@ -1167,10 +1230,11 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         <Field label="Where">
           <LocationSelect value={locationId} onChange={(id) => setLocationId(id)} />
         </Field>
-        {/* Round 10: the equipment register, as on the incident forms. */}
-        <Field label="Equipment">
-          <EquipmentSelect value={equipmentId} onChange={setEquipmentId} locationId={locationId} />
-        </Field>
+        {/* Round 10: the equipment register, as on the incident forms.
+            ★ Round 23: as many pieces as the work covers. */}
+        <EquipmentMultiSelect value={equipmentIds} onChange={setEquipmentIds}
+                              locationId={locationId}
+                              hint="Pick one, then add more if the work covers several" />
         <div className="sm:col-span-2">
           <Field label="What is being done">
             <textarea className={`${inputClass} min-h-[60px] py-2`} value={description}
@@ -1237,7 +1301,7 @@ function NewPermitForm({ onClose }: { onClose: () => void }) {
         <p className="mt-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
           {isCs
             ? 'Follows HSE-CS001: once raised, fill in the permit boxes, name and sign the rescue team, first aid attendant, supervisors, attendant, workers and gas tester, and record the pre-entry gas test. The Confined Space Supervisor makes it live.'
-            : 'Follows the Group LOTO permit ENG-F600.01: once raised, list the isolation points, sign approved / prepared / completed / verified, then issue it. Authorized workers sign on and off on ENG-F601.01.'}
+            : 'Follows the Group LOTO permit ENG-F600.01: name every piece of equipment above (more can be added while it is being prepared); once raised, list the isolation points, sign approved / prepared / completed / verified, then issue it. Authorized workers sign on and off on ENG-F601.01.'}
         </p>
       )}
       {type && !isCs && !isLoto && (

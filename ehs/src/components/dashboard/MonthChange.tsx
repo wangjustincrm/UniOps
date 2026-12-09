@@ -26,7 +26,7 @@ function monthName(ym: string): string {
  * (near misses, hazard assessments), where more is better — those pass
  * `upIsGood`. TC-13: the size is half the figure it sits beside.
  */
-export function MonthChange({ now, before, month, previous, percent, upIsGood = false, size = 'box' }: {
+export function MonthChange({ now, before, month, previous, percent, upIsGood = false, size = 'box', to }: {
   now: number; before: number
   /** "2026-11" */
   month: string; previous: string
@@ -35,6 +35,10 @@ export function MonthChange({ now, before, month, previous, percent, upIsGood = 
   upIsGood?: boolean
   /** Half of a box's 36px number, or of a panel's or tile's 30px. */
   size?: 'box' | 'tile'
+  /** ★ UAT 22 (c22-cornerlink): "the corner number on any graph that has
+   *  it, should only open those specific records" — this month's, counted
+   *  as the number is. */
+  to?: string
 }) {
   const up = now > before
   const down = now < before
@@ -50,9 +54,10 @@ export function MonthChange({ now, before, month, previous, percent, upIsGood = 
   // UAT 16, O: "make the fonts 2 points larger."
   const text = size === 'box' ? 'text-xl' : 'text-[17px]'
   const icon = size === 'box' ? 'h-6 w-6' : 'h-5 w-5'
-  return (
-    <span className={`inline-flex items-center gap-0.5 font-bold leading-none tabular-nums text-neutral-800 ${text}`}
-          title={`${words}${better ? ' — better' : worse ? ' — worse' : ''}`}>
+  const cls = `inline-flex items-center gap-0.5 font-bold leading-none tabular-nums text-neutral-800 ${text}`
+  const title = `${words}${better ? ' — better' : worse ? ' — worse' : ''}`
+  const body = (
+    <>
       <span className="sr-only">{words}{better ? ', better' : worse ? ', worse' : ''}</span>
       <span aria-hidden>{now}</span>
       {up && <ArrowUp className={`${icon} ${tone}`} strokeWidth={3} aria-hidden />}
@@ -63,8 +68,14 @@ export function MonthChange({ now, before, month, previous, percent, upIsGood = 
           {percent > 0 ? '+' : ''}{percent}%
         </span>
       )}
-    </span>
+    </>
   )
+  return to && now > 0 ? (
+    <TabLink to={to} title={`${title} — open these ${now}`}
+             className={`${cls} rounded-sm underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500`}>
+      {body}
+    </TabLink>
+  ) : <span className={cls} title={title}>{body}</span>
 }
 
 /** ★ UAT 14: "beside the 'HSE Dashboard' at the top of the page, create a

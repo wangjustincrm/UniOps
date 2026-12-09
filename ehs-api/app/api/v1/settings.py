@@ -735,11 +735,9 @@ async def preview_email_template(key: str, payload: EmailTemplateIn,
     found = et.problems(key, payload.subject, payload.body)
     if found:
         return EmailPreviewOut(subject="", html="", problems=found)
-    subj, text = payload.subject, payload.body
-    if t.incident_fields:
-        # ★ UAT 19: as it is sent — the incident's kind and category added
-        # where the wording leaves them out (email_templates.with_incident).
-        subj, text = et.with_incident(subj, text)
+    # ★ UAT 22: as it is sent — exactly the wording, nothing added to it
+    # (email_templates.compose).
+    subj, text = et.drop_empty_category(payload.subject, t.sample), payload.body
     subject = et.one_line(et.fill(subj, t.sample, drop_empty_lines=False))
     body = et.fill(text, t.sample).strip()
     links = {t.sample[k]: "#" for k in t.linked if t.sample.get(k)}

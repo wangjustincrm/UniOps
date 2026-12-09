@@ -126,6 +126,40 @@ async def _lists(db: AsyncSession, fields: dict, permit: Permit | None = None) -
                                               getattr(permit, out_key) if permit else None)
 
 
+async def _equipment(db: AsyncSession, fields: dict, permit: Permit | None = None) -> None:
+    """★ Round 23, HSE: "on the loto permit, add a way to add multiple pieces
+    of equipment." `equipment_ids` becomes `equipment_items` ([{id, label}],
+    in the order picked) and `equipment_id` its first machine. A caller that
+    still sends the single `equipment_id` is read as a list of one.
+
+    Each new machine must be in the register and in service; one the permit
+    already names is kept, with its wording, even if retired since."""
+    ids = fields.pop("equipment_ids", None)
+    if ids is None:
+        if "equipment_id" not in fields:
+            return
+        ids = [fields["equipment_id"]] if fields["equipment_id"] else []
+    from app.models.equipment import Equipment
+    from app.services import equipment_ref
+    had = {str(i.get("id")): i for i in (getattr(permit, "equipment_items", None) or [])
+           if isinstance(i, dict)}
+    if permit is not None and permit.equipment_id is not None:
+        had.setdefault(str(permit.equipment_id), {})
+    items: list[dict] = []
+    for eid in dict.fromkeys(ids):
+        await equipment_ref.check(db, eid, eid if str(eid) in had else None)
+        known = had.get(str(eid)) or {}
+        label = known.get("label")
+        if not label:
+            row = await db.get(Equipment, eid)
+            if row is None:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No such equipment")
+            label = f"{row.asset_no} — {row.name}" if row.asset_no else row.name
+        items.append({"id": str(eid), "label": label})
+    fields["equipment_items"] = items
+    fields["equipment_id"] = uuid.UUID(items[0]["id"]) if items else None
+
+
 async def _paper_form(db: AsyncSession, permit_type: PermitType,
                       payload: dict) -> tuple[dict, str | None, uuid.UUID | None]:
     """★ Round 20: a confined space or LOTO permit follows HSE's paper form.
@@ -167,8 +201,7 @@ async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.U
     await _lists(db, payload)
     permit_type = await get_type(db, payload["type_id"])
     path, dept_id, dept_name = await _place(db, payload.get("location_id"))
-    from app.services import equipment_ref
-    await equipment_ref.check(db, payload.get("equipment_id"))
+    await _equipment(db, payload)
     details, document_no, master_id = await _paper_form(db, permit_type, payload)
 
     permit = Permit(
@@ -180,6 +213,7 @@ async def create_permit(db: AsyncSession, payload: dict, *, requester_id: uuid.U
         location_id=payload.get("location_id"),
         location_path=path, department_id=dept_id, department_name=dept_name,
         equipment_id=payload.get("equipment_id"),
+        equipment_items=payload.get("equipment_items") or [],
         jsa_id=payload.get("jsa_id"),
         contractor_company=payload.get("contractor_company"),
         requested_by=requester_id,
@@ -224,9 +258,7 @@ async def update_permit(db: AsyncSession, permit: Permit, fields: dict,
     if "location_id" in fields:
         (permit.location_path, permit.department_id,
          permit.department_name) = await _place(db, fields["location_id"])
-    if "equipment_id" in fields:
-        from app.services import equipment_ref
-        await equipment_ref.check(db, fields["equipment_id"], permit.equipment_id)
+    await _equipment(db, fields, permit)
     for key, value in fields.items():
         setattr(permit, key, value)
     await db.flush()

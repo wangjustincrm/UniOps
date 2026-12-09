@@ -95,6 +95,9 @@ class QuizOut(BaseModel):
     # Questions with a right answer. None of them, and there is no pass mark to
     # speak of: the quiz is course feedback (UAT 16 TC-09).
     marked_count: int = 0
+    # ★ UAT 22: "once a course quiz has been completed, on the list of quizzes
+    # add a results button" — offered once there is something to show.
+    attempt_count: int = 0
 
 
 class AttemptIn(BaseModel):
@@ -207,6 +210,11 @@ async def _quiz_out(db, quiz) -> QuizOut:
     questions = await crud.questions_for(db, quiz.id)
     item.question_count = len(questions)
     item.marked_count = sum(1 for q in questions if q.kind not in crud.FEEDBACK_KINDS)
+    from sqlalchemy import func, select
+    from app.models.quiz import QuizAttempt
+    item.attempt_count = (await db.execute(
+        select(func.count()).select_from(QuizAttempt)
+        .where(QuizAttempt.quiz_id == quiz.id))).scalar() or 0
     return item
 
 

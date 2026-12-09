@@ -48,8 +48,9 @@ class Template:
     # The placeholders whose value becomes a link to the record in the email.
     linked: tuple[str, ...] = ()
     # ★ UAT 19: an email about an incident, or about an action raised on one —
-    # it carries the incident's category in the subject and the kind and the
-    # category in the body, whatever wording it is sent in (`with_incident`).
+    # its default wording carries the incident's category in the subject and
+    # the kind and the category in the body. ★ UAT 22: HSE's own wording is
+    # sent as written; nothing is added to it any more.
     incident_fields: bool = False
 
 
@@ -69,9 +70,6 @@ _INCIDENT_FIELDS = {
                        "“A near miss”, “An environmental”",
     "area": "The plant area, from its department down (“102 – Pretreatment/Dosing”)",
 }
-# The placeholders that already name the incident's category.
-CATEGORY_NAMES = frozenset({"category", "incident_kind", "a_incident_kind"})
-KIND_NAMES = frozenset({"kind", "incident_kind", "a_incident_kind"})
 KIND_LINE = "What kind of incident was this: {kind}"
 CATEGORY_LINE = "Incident category: {category}"
 
@@ -197,7 +195,7 @@ _MORE: tuple[Template, ...] = (
         "statutory_escalation", "A legal deadline is close or has passed",
         "HSE",
         "As a Ministry, WSIB or JHSC deadline comes close, and again when it passes",
-        "{state}: {what} — {record}",
+        "{state}: {what} — {record} — {category}",
         "The {what} deadline for {record} {when}.\n\n"
         f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "{regulation}. Due {due}.",
@@ -380,7 +378,7 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         "action_owner_told", "A corrective action is assigned",
         "Its owner, and whoever Settings → Who is told → Corrective actions adds",
         "When a corrective action is raised for somebody",
-        "Corrective action {action_no} assigned to {owner_name}",
+        "Corrective action {action_no} assigned to {owner_name} — {category}",
         "Hello {owner_name},\n\n"
         "A corrective action has been assigned to you.\n\n"
         "Corrective action: {action_no}\n"
@@ -397,7 +395,7 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         "action_reassigned", "A corrective action is reassigned",
         "The new owner, the previous owner, and whoever Who is told adds",
         "When a corrective action is given to somebody else, or handed over from somebody who left",
-        "Corrective action {action_no} reassigned to {owner_name}",
+        "Corrective action {action_no} reassigned to {owner_name} — {category}",
         "Hello {owner_name},\n\n"
         "Corrective action {action_no} has been reassigned from {previous_owner} to you "
         "by {reassigned_by}.\n"
@@ -417,7 +415,7 @@ TEMPLATES: dict[str, Template] = {t.key: t for t in (
         "action_escalation", "A corrective action is overdue",
         "Its owner and their supervisor; the HSE Manager at the last step",
         "When a corrective action passes the overdue steps under Settings → Rules",
-        "Overdue {days_late} days: corrective action {action_no}",
+        "Overdue {days_late} days: corrective action {action_no} — {category}",
         "Corrective action {action_no} was due on {due_date} and is still open.\n\n"
         f"{KIND_LINE}\n{CATEGORY_LINE}\n\n"
         "Owner: {owner_name}\n"
@@ -585,34 +583,26 @@ async def wording(db: AsyncSession, key: str) -> tuple[str, str]:
     return subject, body
 
 
-def with_incident(subject: str, body: str) -> tuple[str, str]:
-    """★ UAT 19: the incident's category in the subject, and the kind and the
-    category in the body, in whatever wording the email is sent in. HSE's own
-    wording saved before this (Settings → Email wording) does not name them —
-    five of these emails were reworded on the dev system — so what it leaves
-    out is added: the category after the subject, and the two lines at the top
-    of the message. Wording that names them already is left as it is. Empty
-    values drop out as any line does, so an action not raised on an incident
-    reads as before."""
-    names_s, names_b = set(placeholders_in(subject)), set(placeholders_in(body))
-    # ★ UAT 20, TC-09: {incident_kind} carries the category with it, so a
-    # subject naming it is not given the category a second time.
-    if not names_s & CATEGORY_NAMES:
-        subject = subject + " — {category}"
-    top = [line for names, line in ((KIND_NAMES, KIND_LINE), (CATEGORY_NAMES, CATEGORY_LINE))
-           if not names_b & names]
-    if top:
-        body = "\n".join(top) + "\n\n" + body
-    return subject, body
+def drop_empty_category(subject: str, values: dict) -> str:
+    """The default subjects end " — {category}" (UAT 19); on an action not
+    raised on an incident there is none, and the dash goes with it."""
+    if not str(values.get("category") or "").strip():
+        return subject.replace(" — {category}", "")
+    return subject
 
 
 async def compose(db: AsyncSession, key: str, values: dict) -> tuple[str, str]:
+    # ★ UAT 22 (c22-reopenemail): "remove the — Near Miss as that wording was
+    # not in the subject code. same on the body of the email." The email says
+    # what the wording says and nothing more. UAT 19 added the incident's
+    # category to the subject, and its kind and category to the top of the
+    # body, wherever HSE's own wording left them out — so a subject naming
+    # {kind} still had " — Near Miss" put after it. The default wording names
+    # them itself now (the four subjects that relied on the addition end
+    # " — {category}"), so an email in the default wording reads as before,
+    # and HSE's own wording is sent as written.
     subject, body = await wording(db, key)
-    if TEMPLATES[key].incident_fields:
-        subject, body = with_incident(subject, body)
-        if not str(values.get("category") or "").strip():
-            # Nothing to add: the subject's " — {category}" goes with it.
-            subject = subject.replace(" — {category}", "")
+    subject = drop_empty_category(subject, values)
     return one_line(fill(subject, values, drop_empty_lines=False)), fill(body, values).strip()
 
 

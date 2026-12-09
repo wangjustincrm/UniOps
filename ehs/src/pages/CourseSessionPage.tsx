@@ -40,6 +40,8 @@ interface Session {
   reopened_at: string | null; reopened_by_name: string | null; reopen_reason: string | null
   /** The end was taken from the first quiz pass, not typed by anybody. */
   end_time_from_quiz: boolean
+  /** Who scheduled it. */
+  created_by: string | null
 }
 
 /** 1 h 30 min, 45 min — the same words as the printed report. */
@@ -111,7 +113,12 @@ export default function CourseSessionPage() {
   if (!session.data) return <LoadProblem error={null} noun="course session" />
   const s = session.data
   // Whoever may manage training at all, or the person this session was given to.
+  // ★ UAT 22: "we will add area supervisors to allow them to create training
+  // schedules and open training sessions." A supervisor who scheduled it runs
+  // it as well, whoever they named — the server has let them since round 22
+  // (_require_roster_rights); the page showed them a read-only session.
   const mayRun = can('ehs.training.write') || (Boolean(me) && s.coordinator_id === me)
+    || (Boolean(me) && s.created_by === me && can('ehs.training.session'))
   const open = s.status === 'scheduled'
 
   return (

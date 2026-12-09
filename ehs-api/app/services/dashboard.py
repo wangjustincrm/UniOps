@@ -53,6 +53,11 @@ def _year_bounds(year: int) -> tuple[datetime, datetime]:
     return day_bounds(date(year, 1, 1), date(year, 12, 31))
 
 
+# ★ UAT 22: which corrective actions the Annual Corrective Action Closure
+# Rate counts — every one raised in the year but the cancelled ones.
+CLOSURE_COUNTED = "status <> 'cancelled'"
+
+
 async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -> dict:  # noqa: PLR0914
     """The five boxes along the top, and the rates and cost under them."""
     start, end = _year_bounds(year)
@@ -132,6 +137,20 @@ async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -
     hours = Decimal(str(hours_worked)) if hours_worked else entered.usable
     rir = per_base_hours(recordable, hours)
 
+    # ★ UAT 22 (c22-other): "remove the DART rate and replace it with Annual
+    # Corrective Action Closure Rate which is calculated by (corrective
+    # Actions closed ÷ total corrective actions) × 100". The actions raised in
+    # the year (created_at, plant time), cancelled ones left out — decided
+    # against, so neither owed nor done; closed meaning closed today, as the
+    # corrective actions chart counts closed. A cohort, so it can never pass
+    # 100 %, and an action raised in December still counts against its year.
+    capa_total, capa_closed = (await db.execute(text(f"""
+        select count(*) filter (where {CLOSURE_COUNTED}),
+               count(*) filter (where status = 'closed')
+          from ehs_actions
+         where created_at >= :start and created_at < :end
+    """), {"start": start, "end": end})).one()
+
     return {
         "year": year,
         "incidents": incidents,
@@ -145,6 +164,12 @@ async def headline(db: AsyncSession, *, year: int, hours_worked: float | None) -
         # dashboard near the top"), worked out by the same function.
         "lost_time_rate": per_base_hours(lost_time, hours),
         "dart_rate": per_base_hours(dart, hours),
+        # ★ UAT 22: the counts behind the rates, for the math under Settings →
+        # Rules. DART is no longer on the dashboard itself (c22-other).
+        "dart": dart,
+        "capa_total": capa_total or 0,
+        "capa_closed": capa_closed or 0,
+        "capa_closure_rate": (round(capa_closed * 100.0 / capa_total, 1) if capa_total else None),
         "days_since_last_incident": days_since,
         # Only what has been entered. `cost_known_count` of `incidents` carry a
         # cost at all; the page says so, so a partial sum is not read as the
@@ -216,10 +241,24 @@ async def near_misses_by_month(db: AsyncSession, *, year: int) -> list[dict]:
       group by 1, 2
     """), {"start": start, "end": end})).all()
 
-    out = {f"{m:02d}": {"month": f"{m:02d}", "this_year": 0, "last_year": 0}
+    out = {f"{m:02d}": {"month": f"{m:02d}", "this_year": 0, "last_year": 0, "closed": 0}
            for m in range(1, 13)}
     for y, m, n in rows:
         out[m]["this_year" if y == year else "last_year"] = n
+    # ★ UAT 22 (c22-other): "make the Near misses recorded graph look like the
+    # Corrective actions raised and closed graph with 2 columns, 1 created
+    # yellow bar, and 1 closed green bar for each month." Closed in the month,
+    # as the corrective actions chart counts closed: by when it was closed
+    # (the last close, if reopened), only those closed now.
+    ys, ye = _year_bounds(year)
+    for m, n in (await db.execute(text("""
+        select to_char(timezone('America/Toronto', closed_at), 'MM'), count(*)
+          from ehs_incidents
+         where form_kind = 'near_miss' and status = 'closed'
+           and closed_at >= :start and closed_at < :end
+      group by 1
+    """), {"start": ys, "end": ye})).all():
+        out[m]["closed"] = n
     return list(out.values())
 
 
@@ -486,6 +525,81 @@ async def assessments_by_month(db: AsyncSession, *, year: int) -> list[dict]:
     """), {"start": start, "end": end})).all():
         out[m]["capa_resolved"] = n
     return list(out.values())
+
+
+async def hazards_judged_on(db: AsyncSession, *, year: int) -> list[dict]:
+    """★ UAT 22 (c22-other): "a circle graph displaying the hazard assessments
+    created for the year and graphed based on the 'judged on' category."
+
+    The hazards recorded in the year (created_at, plant time — what the
+    hazard assessments chart counts), by what their current risk assessment
+    was judged on (`consequence_type`, HSE's "Judged on" list). One not
+    assessed yet has no "judged on" and is its own slice, `id` "none" — what
+    the register is asked for to open them."""
+    from app.crud.hazard import NOT_ASSESSED
+    start, end = _year_bounds(year)
+    rows = (await db.execute(text("""
+        select r.consequence_type, count(*)
+          from ehs_hazards h
+          left join ehs_risk_assessments r on r.id = h.risk_assessment_id
+         where h.created_at >= :start and h.created_at < :end
+      group by 1
+    """), {"start": start, "end": end})).all()
+    labels = await judged_on_labels(db)
+    out = [{"id": code or NOT_ASSESSED,
+            "label": labels.get(code, code) if code else "Not assessed yet", "count": n}
+           for code, n in rows]
+    out.sort(key=lambda r: (r["id"] == NOT_ASSESSED, -r["count"], r["label"]))
+    return out
+
+
+async def judged_on_labels(db: AsyncSession) -> dict[str, str]:
+    """HSE's wording for each "Judged on" code: the list under Settings →
+    Lists (retired entries too — a hazard judged on one keeps its name), the
+    matrix's five where the list does not name them."""
+    from app.api.v1.risk import _BUILT_IN_LABELS
+    labels = dict(_BUILT_IN_LABELS)
+    labels.update(dict((await db.execute(text(
+        "select code, label from ehs_vocabulary_items where vocabulary_code = 'consequence_type'"
+    ))).all()))
+    return labels
+
+
+async def hazards_by_month(db: AsyncSession, *, year: int) -> list[dict]:
+    """★ UAT 22 (c22-other): "a bar graph displaying the Hazard assessment
+    created and eliminated each month like the 'Corrective actions raised and
+    closed'". Created: recorded in the month (as the hazard assessments chart).
+    Eliminated: hazards eliminated now, in the month they were marked so (see
+    crud.hazard.ELIMINATED_AT_SQL) — like closed on the corrective actions
+    chart, one taken back off eliminated no longer counts."""
+    from app.crud.hazard import ELIMINATED_AT_SQL
+    start, end = _year_bounds(year)
+    out = {m: {**r, "created": 0, "eliminated": 0} for m, r in _months(year).items()}
+    for m, n in (await db.execute(text("""
+        select to_char(timezone('America/Toronto', created_at), 'MM'), count(*)
+          from ehs_hazards
+         where created_at >= :start and created_at < :end
+      group by 1
+    """), {"start": start, "end": end})).all():
+        out[m]["created"] = n
+    at = ELIMINATED_AT_SQL.format(h="h")
+    for m, n in (await db.execute(text(f"""
+        select to_char(timezone('America/Toronto', {at}), 'MM'), count(*)
+          from ehs_hazards h
+         where h.status = 'eliminated' and {at} >= :start and {at} < :end
+      group by 1
+    """), {"start": start, "end": end})).all():
+        out[m]["eliminated"] = n
+    return list(out.values())
+
+
+async def hazards_not_eliminated(db: AsyncSession) -> int:
+    """★ UAT 22: "the number created and not eliminated, any year" — every
+    hazard on the register today whose status is not eliminated: open,
+    controlled, and closed by HSE's review (a controlled hazard is still
+    there). The register opens the same with `not_eliminated=true`."""
+    return (await db.execute(text(
+        "select count(*) from ehs_hazards where status <> 'eliminated'"))).scalar() or 0
 
 
 def month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
@@ -825,8 +939,15 @@ async def food_safety(db: AsyncSession, *, year: int) -> dict:
           from ehs_incidents i where {in_year}
     """), p)).one()
 
+    # ★ UAT 22 (c22-other): "add outstanding near misses that are raised and
+    # not closed, any year" — every food safety near miss sent and not closed
+    # today, whenever it happened, as the corrective actions' outstanding.
+    outstanding = (await db.execute(text(
+        f"select count(*) from ehs_incidents i where {fs} and i.status not in ('draft', 'closed')"
+    ))).scalar() or 0
+
     return {
-        "year": year, "total": total,
+        "year": year, "total": total, "outstanding": outstanding,
         "month": {"month": f"{y}-{m:02d}", "count": now, "previous": f"{py}-{pm:02d}",
                   "previous_count": before, "change_percent": _pct(now, before)},
         "bands": bands, "bands_open": bands_open, "not_assessed": not_assessed,

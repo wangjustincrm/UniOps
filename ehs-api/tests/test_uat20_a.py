@@ -271,11 +271,13 @@ def test_the_new_placeholders_are_offered_and_the_kind_names_the_category():
     from app.services import email_templates as et
     for key in ("incident_reported", "incident_status", "action_owner_told", "statutory_escalation"):
         assert {"incident_kind", "a_incident_kind", "area"} <= set(et.TEMPLATES[key].placeholders)
-    subject, body = et.with_incident("{a_incident_kind} incident in the {area} area",
-                                     "{a_incident_kind} incident.")
-    assert "{category}" not in subject and "Incident category" not in body
-    subject, body = et.with_incident("Incident {incident_no}", "Hello")
-    assert subject.endswith(" — {category}") and body.startswith(et.KIND_LINE)
+    # ★ UAT 22: nothing is added to the wording any more (with_incident is
+    # gone); the default subject names the category itself, and drops it with
+    # its dash when there is none.
+    assert et.drop_empty_category("Action {action_no} — {category}", {"category": ""}) \
+        == "Action {action_no}"
+    assert et.drop_empty_category("Action {action_no} — {category}", {"category": "Near Miss"}) \
+        == "Action {action_no} — {category}"
 
 
 # ── 3. Hazards: a root cause with an action at creation; HSE closes ──────────

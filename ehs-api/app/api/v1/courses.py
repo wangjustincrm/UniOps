@@ -98,6 +98,10 @@ class DeliveryOut(BaseModel):
     # training is ... this course length also needs to be on any reports."
     length_minutes: int | None = None
     end_time_from_quiz: bool = False
+    # ★ UAT 22 (c22-suptraining): who scheduled it. A supervisor who scheduled
+    # a session runs its roster as well (_require_roster_rights); the session
+    # page needs to know it to offer them the controls.
+    created_by: uuid.UUID | None = None
 
 
 class EnrolmentOut(BaseModel):

@@ -30,7 +30,7 @@ export default function EmailWordingPage() {
   return (
     <div className="p-4">
       <PageHeader title="Email wording"
-                  subtitle="What every email Safety sends says. Words in {braces} are filled in for each email; the record numbers become links. A line whose {braces} are all empty is left out." />
+                  subtitle="What every email Safety sends says, exactly as written here — nothing is added to it. Words in {braces} are filled in for each email; the record numbers become links. A line whose {braces} are all empty is left out." />
       {list.isPending && <p className="text-sm text-neutral-500">Loading…</p>}
       <ErrorNote error={list.error} />
       {/* ★ UAT 14: "include all email templates. new incident is missing."
