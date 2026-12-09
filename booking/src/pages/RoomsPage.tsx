@@ -211,7 +211,7 @@ export default function RoomsPage() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* Page header */}
         <div className="mb-6">
-          <h1 className="text-2xl font-semibold text-fg">Meeting Rooms</h1>
+          <h1 className="text-2xl font-semibold text-fg">Rooms</h1>
           <p className="mt-1 text-sm text-fg-muted">
             {hasWindow
               ? 'Showing available rooms for the selected time window.'

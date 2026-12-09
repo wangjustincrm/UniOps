@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 
-import { Button, ClampText, Modal, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
+import { Button, ClampText, Modal, Stat, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 export interface CoaSyncStatus {
   can_sync: boolean
   configured: boolean
@@ -87,10 +87,10 @@ export function CoaSyncModal({ onClose, onSynced }:
         {preview && !result && (
           <>
             <div className="mb-3 grid grid-cols-4 gap-2 text-sm">
-              <Stat label="New" value={preview.accounts.to_insert} />
-              <Stat label="Updated" value={preview.accounts.to_update} />
-              <Stat label="Deactivated" value={preview.accounts.to_deactivate} />
-              <Stat label="Unchanged" value={preview.accounts.unchanged} />
+              <Stat size="sm" label="New" value={preview.accounts.to_insert} />
+              <Stat size="sm" label="Updated" value={preview.accounts.to_update} />
+              <Stat size="sm" label="Deactivated" value={preview.accounts.to_deactivate} />
+              <Stat size="sm" label="Unchanged" value={preview.accounts.unchanged} />
             </div>
             <p className="mb-3 text-sm text-fg-secondary">
               Aux dimensions: +{preview.aux_items.to_insert} / −{preview.aux_items.to_delete}
@@ -165,11 +165,4 @@ export function CoaSyncModal({ onClose, onSynced }:
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-line p-2 text-center">
-      <div className="text-lg font-semibold text-fg">{value}</div>
-      <div className="text-xs text-fg-muted">{label}</div>
-    </div>
-  )
-}
+

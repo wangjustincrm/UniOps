@@ -70,8 +70,14 @@ export function CardFooter({ className, children }: CardProps) {
   )
 }
 
-export function CardTitle({ className, children }: CardProps) {
-  return <h3 className={cn('text-base font-semibold text-fg', className)}>{children}</h3>
+/** Card title; `icon` sits in front of it (size and colour it on the icon). */
+export function CardTitle({ className, children, icon }: CardProps & { icon?: React.ReactNode }) {
+  return (
+    <h3 className={cn('text-base font-semibold text-fg', icon && 'flex items-center gap-2', className)}>
+      {icon && <span aria-hidden className="flex shrink-0 text-fg-muted">{icon}</span>}
+      {children}
+    </h3>
+  )
 }
 
 export function CardDescription({ className, children }: CardProps) {

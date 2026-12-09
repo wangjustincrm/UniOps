@@ -36,7 +36,7 @@ import {
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
+import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner, Stat } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -214,19 +214,6 @@ function Pill({ children, tone }: { children: React.ReactNode; tone?: BadgeTone 
   return <Badge size="sm" variant={tone ?? 'neutral'}>{children}</Badge>
 }
 
-function Stat({ label, value, tone, hint }: {
-  label: string; value: string; tone?: 'pos' | 'neg' | 'warn'; hint?: string
-}) {
-  return (
-    <Card inset className="px-3 py-2">
-      <div className="text-2xs text-fg-muted">{label}</div>
-      <div className={cn('font-mono text-sm font-semibold tabular-nums',
-        tone === 'neg' && 'text-danger-fg', tone === 'pos' && 'text-success-fg',
-        tone === 'warn' && 'text-warning-fg')}>{value}</div>
-      {hint && <div className="mt-0.5 text-2xs text-fg-muted">{hint}</div>}
-    </Card>
-  )
-}
 
 export default function BankReconciliationPage() {
   const { user } = useAuthStore()
@@ -608,23 +595,23 @@ export default function BankReconciliationPage() {
           <>
             {/* ── the numbers ───────────────────────────────────────────── */}
             <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-6">
-              <Stat label="Statement opening" value={money(s?.statement_opening, periodCcy)} />
-              <Stat label="Statement closing" value={money(s?.statement_closing, periodCcy)}
+              <Stat size="sm" label="Statement opening" value={money(s?.statement_opening, periodCcy)} />
+              <Stat size="sm" label="Statement closing" value={money(s?.statement_closing, periodCcy)}
                     hint={s?.statement_verified ? 'verified' : 'not verified'}
-                    tone={s?.statement_verified ? undefined : 'warn'} />
-              <Stat label="Ledger opening" value={money(s?.book_opening, periodCcy)}
+                    tone={s?.statement_verified ? undefined : 'warning'} />
+              <Stat size="sm" label="Ledger opening" value={money(s?.book_opening, periodCcy)}
                     hint={foreignCcy ? `${foreignCcy} · NC original currency` : undefined} />
-              <Stat label="Ledger closing" value={money(s?.book_closing, periodCcy)}
+              <Stat size="sm" label="Ledger closing" value={money(s?.book_closing, periodCcy)}
                     hint={foreignCcy ? `${foreignCcy} · NC original currency` : undefined} />
-              <Stat label="Cleared"
+              <Stat size="sm" label="Cleared"
                     value={`${(s?.cleared_debit_count ?? 0) + (s?.cleared_credit_count ?? 0)} lines`}
                     hint={`${money(s?.cleared_debit_total, periodCcy)} out · ${money(s?.cleared_credit_total, periodCcy)} in`} />
               {/* 0.00 against a statement that does not tie to its own totals is
                   not "reconciled" — ICBC July read the USD opening and the CAD
                   closing and still landed on 0.00 here. Sign off refuses it; the
                   card must not say the opposite. */}
-              <Stat label="Difference" value={money(s?.difference, periodCcy)}
-                    tone={!s?.statement_verified ? 'warn' : Number(s?.difference ?? 0) === 0 ? 'pos' : 'neg'}
+              <Stat size="sm" label="Difference" value={money(s?.difference, periodCcy)}
+                    tone={!s?.statement_verified ? 'warning' : Number(s?.difference ?? 0) === 0 ? 'good' : 'bad'}
                     hint={s?.statement_closing == null ? 'no statement imported yet'
                       : !s?.statement_verified ? 'statement not verified — re-import it'
                       : Number(s?.difference ?? 0) === 0 ? 'reconciled' : 'must be 0.00 to sign off'} />

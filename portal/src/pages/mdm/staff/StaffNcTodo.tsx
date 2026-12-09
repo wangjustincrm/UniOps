@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from 'lucide-react'
-import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, CardHeader, CardTitle, ClampText, TableScroll } from '@uniops/shell'
 import { mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate, cn } from '@/lib/utils'
 import {
@@ -171,23 +171,23 @@ export default function StaffNcTodo() {
               {report.differences.length} different, {report.not_in_nc.length} not in NC, {report.not_in_uniops.length} in NC only.
             </p>
           )}
-          <Section title={`Differences (${report?.differences.length ?? 0})`}
+          <TodoTable title={`Differences (${report?.differences.length ?? 0})`}
             head={['No.', 'Name', 'Status', 'Difference', 'UniOps department', 'NC code', 'NC department']}
             rows={(report?.differences ?? []).map((d) => [
               d.employee_number, <Link key="n" className="text-primary-700 hover:underline" to={`/mdm/staff/${d.employee_id}`}>{d.display_name}</Link>,
               STATUS_LABEL[d.status], NC_STATE_LABEL[d.nc_state], d.department ? `${d.department_code} ${d.department}` : '—',
               d.nc_person_code ?? '—', d.nc_department_code ? `${d.nc_department_code} ${d.nc_department_name ?? ''}` : '—',
             ])} />
-          <Section title={`Not in NC (${report?.not_in_nc.length ?? 0}) — add in NC if needed`}
+          <TodoTable title={`Not in NC (${report?.not_in_nc.length ?? 0}) — add in NC if needed`}
             head={['No.', 'Name', 'Job title', 'UniOps department']}
             rows={(report?.not_in_nc ?? []).map((e) => [
               e.employee_number, <Link key="n" className="text-primary-700 hover:underline" to={`/mdm/staff/${e.employee_id}`}>{e.display_name}</Link>,
               e.job_title ?? '—', e.department ? `${e.department_code} ${e.department}` : '—',
             ])} />
-          <Section title={`In NC, not in UniOps (${report?.not_in_uniops.length ?? 0})`}
+          <TodoTable title={`In NC, not in UniOps (${report?.not_in_uniops.length ?? 0})`}
             head={['NC code', 'Name', 'NC department']}
             rows={(report?.not_in_uniops ?? []).map((p) => [p.code, p.name ?? '(no name)', `${p.department_code ?? ''} ${p.department_name ?? ''}`])} />
-          <Section title={`Active users with no employee (${unlinked?.items.length ?? 0})`}
+          <TodoTable title={`Active users with no employee (${unlinked?.items.length ?? 0})`}
             head={['Name', 'Email', 'ERP code']}
             rows={(unlinked?.items ?? []).map((u) => [u.full_name, u.email, u.erp_person_code ?? '—'])} />
         </div>
@@ -196,11 +196,12 @@ export default function StaffNcTodo() {
   )
 }
 
-function Section({ title, head, rows }: { title: string; head: string[]; rows: React.ReactNode[][] }) {
+/** One to-do list: the Shell card with its title row, then the table. */
+function TodoTable({ title, head, rows }: { title: string; head: string[]; rows: React.ReactNode[][] }) {
   return (
     <Card as="section" className="overflow-hidden">
-      <h2 className="px-4 pt-4 text-sm font-semibold text-fg">{title}</h2>
-      <TableScroll bare maxHeight="max-h-96" className="mt-2">
+      <CardHeader className="py-3"><CardTitle>{title}</CardTitle></CardHeader>
+      <TableScroll bare maxHeight="max-h-96">
         <Table fit>
           <THead><Tr>{head.map((h) => <Th key={h}>{h}</Th>)}</Tr></THead>
           <TBody>

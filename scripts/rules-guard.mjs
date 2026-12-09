@@ -192,8 +192,7 @@ export const ESCAPE_OFF = {
 const KEEP_SIDEBAR = 'the module menu, built on the Shell Sidebar'
 const KEEP_MONEY = 'money helper over the Shell formatMoney (takes strings / compact)'
 // ISS-0350 point 5 leftovers (09/12): the Shell part cannot draw these yet.
-const NEEDS_STAT = 'small stat (inline / compact / value tone / icon tile): Shell Stat is one large KPI card'
-const NEEDS_CARD = 'card with its own title row / table: Shell Card has no title + icon header'
+const INLINE_FIGURE = 'a figure inside a line of text or a list row, not a card: the Shell Stat does not fit (Cassie 09/12)'
 const NO_TEST = 'Budget Breakdown window: not changed until it can be tested (Cassie 09/12)'
 export const SAME_NAME = {
   'booking/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
@@ -210,13 +209,8 @@ export const SAME_NAME = {
   'oa/src/lib/utils.ts:formatAmount': KEEP_MONEY,
   'portal/src/lib/utils.ts:formatAmount': KEEP_MONEY,
   'epms/src/pages/budget/BreakdownMatrixModal.tsx:Section': NO_TEST,
-  'epms/src/pages/gr/ReceivingReportPage.tsx:Stat': NEEDS_STAT,
-  'finance/src/pages/finance/BankReconciliationPage.tsx:Stat': NEEDS_STAT,
-  'finance/src/pages/finance/CoaSyncModal.tsx:Stat': NEEDS_STAT,
-  'mrp/src/pages/bom/SyncSection.tsx:Stat': NEEDS_STAT,
-  'portal/src/pages/mdm/staff/StaffNcTodo.tsx:Section': NEEDS_CARD,
-  'vms/src/pages/DashboardPage.tsx:Card': NEEDS_STAT,
-  'vms/src/pages/VisitDetailPage.tsx:Card': NEEDS_CARD,
+  'epms/src/pages/gr/ReceivingReportPage.tsx:Stat': INLINE_FIGURE,
+  'mrp/src/pages/bom/SyncSection.tsx:Stat': INLINE_FIGURE,
 }
 
 /** Every value name the Shell exports (index.ts, following export * and

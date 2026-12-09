@@ -1,5 +1,6 @@
 /** Figures and identifiers: Amount, DocNumber, Stat, DescriptionList, Tabs. */
 import React from 'react'
+import { ArrowRight } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { formatMoney } from '../lib/money'
 
@@ -46,8 +47,26 @@ export function DocNumber({ children, className, as: As = 'span', ...props }: {
   )
 }
 
-/** Stat card: label, big figure, optional change with what it compares to. */
-export function Stat({ label, value, change, changeTone = 'neutral', hint, className, onClick, active }: {
+const STAT_TONE = {
+  neutral: 'text-fg',
+  good: 'text-success-fg',
+  bad: 'text-danger-fg',
+  warning: 'text-warning-fg',
+} as const
+
+/** Stat card: label, big figure, optional change with what it compares to.
+ *
+ *  icon       small icon in front of the label (colour it on the icon).
+ *  tone       colour of the figure (good / bad / warning).
+ *  attention  warning frame: the figure needs someone (e.g. overdue visits).
+ *  arrow      arrow in the top-right corner: the card opens a list. On by
+ *             default when onClick is given; pass it when the card sits
+ *             inside a link, so every card that can be clicked shows it.
+ *  size="sm"  compact figure for panels and windows. */
+export function Stat({
+  label, value, change, changeTone = 'neutral', hint, className, onClick, active,
+  icon, tone = 'neutral', attention, arrow, size = 'md',
+}: {
   label: React.ReactNode
   value: React.ReactNode
   change?: React.ReactNode
@@ -57,22 +76,36 @@ export function Stat({ label, value, change, changeTone = 'neutral', hint, class
   onClick?: () => void
   /** Selected as a filter. */
   active?: boolean
+  icon?: React.ReactNode
+  tone?: keyof typeof STAT_TONE
+  attention?: boolean
+  arrow?: boolean
+  size?: 'md' | 'sm'
 }) {
   const Comp = onClick ? 'button' : 'div'
+  const showArrow = arrow ?? !!onClick
+  const sm = size === 'sm'
   return (
     <Comp
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       aria-pressed={onClick ? !!active : undefined}
       className={cn(
-        'flex flex-col gap-1 rounded-xl border bg-surface px-5 py-4 text-left',
-        active ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-line-subtle',
-        onClick && 'transition-colors hover:border-line-strong',
+        'relative flex flex-col gap-1 border bg-surface text-left',
+        sm ? 'rounded-lg px-3 py-2' : 'rounded-xl px-5 py-4',
+        attention
+          ? 'border-warning-line shadow-[inset_0_0_0_1px_var(--color-warning-line)]'
+          : active ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-line-subtle',
+        showArrow && 'transition-colors hover:border-line-strong',
         className,
       )}
     >
-      <span className="text-xs font-medium text-fg-muted">{label}</span>
-      <span className="font-mono text-2xl font-medium tabular-nums text-fg">{value}</span>
+      <span className={cn('flex items-center gap-1.5 font-medium text-fg-muted', sm ? 'text-xs' : 'text-sm', showArrow && 'pr-6')}>
+        {icon && <span aria-hidden className="flex shrink-0">{icon}</span>}
+        {label}
+      </span>
+      {showArrow && <ArrowRight aria-hidden className={cn('absolute h-4 w-4 text-fg-faint', sm ? 'right-3 top-2' : 'right-5 top-4')} />}
+      <span className={cn('font-mono tabular-nums', sm ? 'text-sm font-semibold' : 'text-2xl font-medium', STAT_TONE[tone])}>{value}</span>
       {change && (
         <span className={cn('text-xs', changeTone === 'good' ? 'text-success-fg' : changeTone === 'bad' ? 'text-danger-fg' : 'text-fg-muted')}>{change}</span>
       )}

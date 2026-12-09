@@ -1,6 +1,6 @@
 /** VMS home dashboard (PRD §6.5.5 / §2.5.2 VMS-AU-016). */
 import { Link } from 'react-router-dom'
-import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, cardClass, buttonVariants } from '@uniops/shell'
+import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, buttonVariants, Stat } from '@uniops/shell'
 import {
   UserCheck, CalendarCheck, CalendarRange, AlertTriangle, ArrowRight,
   ShieldCheck, FileWarning, MoonStar, Inbox, Plus,
@@ -12,7 +12,6 @@ import {
 import { StatusBadge, AccessAreaBadge } from '@/components/StatusBadge'
 import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
 import type { VisitSortKey } from './VisitListPage'
-import { cn } from '@/lib/utils'
 
 export default function DashboardPage() {
   const overview = useDashboardOverview()
@@ -77,36 +76,32 @@ export default function DashboardPage() {
 
       {/* Cards */}
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card
-          icon={<UserCheck className="h-5 w-5" />}
+        <VisitStat
+          icon={<UserCheck className="h-4 w-4 text-success-fg" />}
           label="On-site now"
           value={overview.data?.on_site_count}
           loading={overview.isLoading}
-          accent="bg-success-soft text-success-fg"
           link="/active"
         />
-        <Card
-          icon={<CalendarCheck className="h-5 w-5" />}
+        <VisitStat
+          icon={<CalendarCheck className="h-4 w-4 text-primary-700" />}
           label="Today’s visits"
           value={overview.data?.today_count}
           loading={overview.isLoading}
-          accent="bg-primary-50 text-primary-700"
           link="/"
         />
-        <Card
-          icon={<CalendarRange className="h-5 w-5" />}
+        <VisitStat
+          icon={<CalendarRange className="h-4 w-4 text-fg-secondary" />}
           label="Past 7 days"
           value={overview.data?.week_count}
           loading={overview.isLoading}
-          accent="bg-surface-sunken text-fg-secondary"
           link="/all"
         />
-        <Card
-          icon={<AlertTriangle className="h-5 w-5" />}
+        <VisitStat
+          icon={<AlertTriangle className="h-4 w-4 text-warning-fg" />}
           label="Overdue"
           value={overview.data?.overdue_count}
           loading={overview.isLoading}
-          accent="bg-warning-soft text-warning-fg"
           highlight={!!overview.data?.overdue_count}
         />
       </div>
@@ -126,15 +121,14 @@ export default function DashboardPage() {
           </Link>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Card
-            icon={<ShieldCheck className="h-5 w-5" />}
+          <VisitStat
+            icon={<ShieldCheck className="h-4 w-4 text-primary-700" />}
             label="GMP/Lab visits"
             value={compliance.data?.gmp_visits_this_month}
             loading={compliance.isLoading}
-            accent="bg-primary-50 text-primary-700"
           />
-          <Card
-            icon={<ShieldCheck className="h-5 w-5" />}
+          <VisitStat
+            icon={<ShieldCheck className="h-4 w-4 text-success-fg" />}
             label="Health pass rate"
             value={
               compliance.data?.gmp_pass_rate == null
@@ -144,22 +138,19 @@ export default function DashboardPage() {
             suffix={compliance.data?.gmp_pass_rate == null ? undefined : '%'}
             fallback="n/a"
             loading={compliance.isLoading}
-            accent="bg-success-soft text-success-fg"
           />
-          <Card
-            icon={<FileWarning className="h-5 w-5" />}
+          <VisitStat
+            icon={<FileWarning className="h-4 w-4 text-warning-fg" />}
             label="Unreturned badges"
             value={compliance.data?.unreturned_badges}
             loading={compliance.isLoading}
-            accent="bg-warning-soft text-warning-fg"
             highlight={!!compliance.data?.unreturned_badges}
           />
-          <Card
-            icon={<MoonStar className="h-5 w-5" />}
+          <VisitStat
+            icon={<MoonStar className="h-4 w-4 text-fg-secondary" />}
             label="After-hours today"
             value={compliance.data?.after_hours_visits_today}
             loading={compliance.isLoading}
-            accent="bg-surface-sunken text-fg-secondary"
           />
         </div>
       </div>
@@ -240,42 +231,29 @@ export default function DashboardPage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-function Card({
-  icon, label, value, loading, accent, link, highlight, suffix, fallback,
+/** One dashboard figure: the Shell Stat, in a link when it opens a list
+ *  (the arrow then shows, like every card that can be clicked). */
+function VisitStat({
+  icon, label, value, loading, link, highlight, suffix, fallback,
 }: {
   icon: React.ReactNode
   label: string
   value: number | undefined
   loading: boolean
-  accent: string
   link?: string
   highlight?: boolean
   suffix?: string
   fallback?: string
 }) {
-  const inner = (
-    <div className={
-      cn(cardClass({ inset: true }), 'p-4 transition-shadow',
-        link && 'cursor-pointer hover:shadow-md',
-        highlight ? 'border-warning-line ring-1 ring-warning-line' : 'border-line')
-    }>
-      <div className="flex items-center justify-between">
-        <span className={'inline-flex h-8 w-8 items-center justify-center rounded-md ' + accent}>
-          {icon}
-        </span>
-        {link && <ArrowRight className="h-4 w-4 text-fg-faint" />}
-      </div>
-      <p className="mt-3 text-xs font-semibold text-fg-muted">
-        {label}
-      </p>
-      <p className="mt-1 text-3xl font-semibold text-fg tabular-nums">
-        {loading
-          ? '–'
-          : value === undefined
-            ? (fallback ?? '0')
-            : `${value}${suffix ?? ''}`}
-      </p>
-    </div>
+  const stat = (
+    <Stat
+      icon={icon}
+      label={label}
+      value={loading ? '–' : value === undefined ? (fallback ?? '0') : `${value}${suffix ?? ''}`}
+      attention={highlight}
+      arrow={!!link}
+      className="h-full"
+    />
   )
-  return link ? <Link to={link}>{inner}</Link> : inner
+  return link ? <Link to={link} className="block rounded-xl focus-visible:outline-none focus-visible:shadow-focus">{stat}</Link> : stat
 }

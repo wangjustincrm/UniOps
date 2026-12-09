@@ -11,7 +11,7 @@ import {
 } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { FileInput, Button, Card } from '@uniops/shell'
+import { FileInput, Button, Card, CardContent, CardHeader, CardTitle } from '@uniops/shell'
 interface Props {
   visitId: string
   readOnly?: boolean
@@ -36,13 +36,8 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
   }
 
   return (
-    <Card inset className="p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-          <Paperclip className="h-4 w-4" />
-          Attachments
-        </div>
-        {!readOnly && (
+    <Card inset>
+      <CardHeader className="py-3" actions={!readOnly && (
           <>
             <FileInput
               ref={inputRef}
@@ -60,10 +55,11 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
             >
               Upload
             </Button>
-          </>
-        )}
-      </div>
-
+        </>
+      )}>
+        <CardTitle icon={<Paperclip className="h-4 w-4" />}>Attachments</CardTitle>
+      </CardHeader>
+      <CardContent className="py-3">
       {error && (
         <p className="mt-2 flex items-center gap-1 text-xs text-danger-fg">
           <AlertCircle className="h-3 w-3" />
@@ -86,6 +82,7 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
           ))}
         </ul>
       )}
+      </CardContent>
     </Card>
   )
 }

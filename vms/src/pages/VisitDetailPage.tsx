@@ -20,8 +20,7 @@ import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Spinner, Textarea, Badge, cardClass, useConfirmDialog, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
-import { cn } from '@/lib/utils'
+import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent } from '@uniops/shell'
 function getRole(): string | null {
   try {
     for (const key of ['vms-auth', 'portal-auth']) {
@@ -242,23 +241,23 @@ export default function VisitDetailPage() {
       </DetailHeader>
 
       <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card title="Schedule" icon={<Calendar className="h-4 w-4" />}>
+        <InfoCard title="Schedule" icon={<Calendar className="h-4 w-4" />}>
           <Row label="Planned arrival"   value={formatDateTime(visit.planned_arrival)} />
           <Row label="Planned departure" value={formatDateTime(visit.planned_departure)} />
           <Row label="Actual arrival"    value={formatDateTime(visit.actual_arrival) ?? '—'} />
           <Row label="Actual departure"  value={formatDateTime(visit.actual_departure) ?? '—'} />
-        </Card>
+        </InfoCard>
 
-        <Card title="Visit" icon={<Clock className="h-4 w-4" />}>
+        <InfoCard title="Visit" icon={<Clock className="h-4 w-4" />}>
           <Row label="Purpose"  value={purposeLabel(visit.visit_purpose)} />
           <Row label="Host"     value={host?.full_name ?? '—'} />
           <Row label="Health declaration" value={visit.health_decl_status ? healthDeclLabel(visit.health_decl_status) : '—'} />
           <Row label="Vehicle plate" value={visit.vehicle_plate ?? '—'} />
-        </Card>
+        </InfoCard>
       </div>
 
       {visit.ppe_requested && visit.ppe_requested.items.length > 0 && (
-        <Card title="PPE requested by Host" icon={<HardHat className="h-4 w-4" />} className="mt-4">
+        <InfoCard title="PPE requested by Host" icon={<HardHat className="h-4 w-4" />} className="mt-4">
           {visit.ppe_requested.items.map((item) => {
             const allVisitors = [visitor, ...visit.additional_visitors].filter(
               (v): v is NonNullable<typeof v> => v != null,
@@ -297,11 +296,11 @@ export default function VisitDetailPage() {
               ? `Janitor notified ${formatDateTime(visit.ppe_notified_at)}.`
               : 'Janitor will be emailed once the visit is approved.'}
           </p>
-        </Card>
+        </InfoCard>
       )}
 
       {visit.additional_visitors.length > 0 && (
-        <Card title="Companions" icon={<Users className="h-4 w-4" />} className="mt-4">
+        <InfoCard title="Companions" icon={<Users className="h-4 w-4" />} className="mt-4">
           <ul className="divide-y divide-line-subtle text-sm">
             {visit.additional_visitors.map((v) => (
               <li key={v.id} className="flex flex-wrap justify-between gap-2 py-2">
@@ -315,13 +314,13 @@ export default function VisitDetailPage() {
               </li>
             ))}
           </ul>
-        </Card>
+        </InfoCard>
       )}
 
       {visit.notes && (
-        <Card title="Notes" className="mt-4">
+        <InfoCard title="Notes" className="mt-4">
           <p className="whitespace-pre-line text-sm text-fg-secondary">{visit.notes}</p>
-        </Card>
+        </InfoCard>
       )}
 
       {/* Attachments (S2-E / PRD §6.5.6) */}
@@ -331,7 +330,7 @@ export default function VisitDetailPage() {
 
       {/* Badge prints */}
       {prints && prints.length > 0 && (
-        <Card title="Badge prints" className="mt-4">
+        <InfoCard title="Badge prints" className="mt-4">
           <ul className="space-y-1 text-sm">
             {prints.map((p, idx) => (
               <li key={p.id} className="flex flex-wrap justify-between gap-2 py-1.5">
@@ -345,7 +344,7 @@ export default function VisitDetailPage() {
               </li>
             ))}
           </ul>
-        </Card>
+        </InfoCard>
       )}
 
       {/* Training + PPE compliance gate (GMP / Lab only) */}
@@ -717,19 +716,15 @@ export default function VisitDetailPage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-function Card({
+/** A titled block of the visit: the Shell card with its title row. */
+function InfoCard({
   title, icon, children, className,
-}: { title?: string; icon?: React.ReactNode; children: React.ReactNode; className?: string }) {
+}: { title: string; icon?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn(cardClass({ inset: true }), 'p-4', className)}>
-      {title && (
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-          {icon}
-          {title}
-        </div>
-      )}
-      <div className="divide-y divide-line-subtle">{children}</div>
-    </div>
+    <ShellCard inset className={className}>
+      <CardHeader><CardTitle icon={icon}>{title}</CardTitle></CardHeader>
+      <CardContent className="divide-y divide-line-subtle py-3">{children}</CardContent>
+    </ShellCard>
   )
 }
 

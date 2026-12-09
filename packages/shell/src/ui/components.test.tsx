@@ -8,7 +8,7 @@ import { ClampText, Table, TableScroll, TBody, Td, Th, THead, Tr } from './table
 import { SortTh } from './sortable'
 import { FileInput, Select, Switch, Textarea } from './controls'
 import { Input } from './input'
-import { Amount } from './data'
+import { Amount, Stat } from './data'
 import { FormField } from './form-field'
 
 describe('Button', () => {
@@ -421,5 +421,26 @@ describe('FormField', () => {
     const { container } = render(<FormField label="Pick"><div data-testid="picker">x</div></FormField>)
     expect(container.querySelector('label')?.getAttribute('for')).toBeNull()
     expect(screen.getByTestId('picker').id).toBe('')
+  })
+})
+
+describe('Stat (ISS-0350)', () => {
+  it('a clickable stat shows the arrow; a plain one does not', () => {
+    const { container, rerender } = render(<Stat label="On site" value={3} onClick={() => {}} />)
+    expect(container.querySelector('button svg.lucide-arrow-right')).not.toBeNull()
+    rerender(<Stat label="On site" value={3} />)
+    expect(container.querySelector('svg.lucide-arrow-right')).toBeNull()
+  })
+  it('a link-wrapped stat can ask for the arrow, and the label is 14px', () => {
+    const { container } = render(<Stat label="Expected" value={5} arrow icon={<i data-testid="ic" />} />)
+    expect(container.querySelector('svg.lucide-arrow-right')).not.toBeNull()
+    expect(screen.getByTestId('ic')).toBeTruthy()
+    expect(screen.getByText('Expected').className).toContain('text-sm')
+  })
+  it('tone colours the value; small size uses small text', () => {
+    render(<Stat label="Diff" value="-1.00" tone="bad" size="sm" />)
+    const v = screen.getByText('-1.00')
+    expect(v.className).toContain('text-danger-fg')
+    expect(v.className).toContain('text-sm')
   })
 })

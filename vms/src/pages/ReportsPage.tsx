@@ -63,7 +63,7 @@ export default function ReportsPage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-2xl font-semibold text-fg">Compliance Reports</h1>
+      <h1 className="text-2xl font-semibold text-fg">Reports</h1>
       <p className="mt-1 text-sm text-fg-muted">
         Export CSV reports for regulator inspections (CFIA) and internal
         compliance review. Every export is recorded in the audit log.
