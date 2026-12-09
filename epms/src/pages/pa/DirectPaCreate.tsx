@@ -14,7 +14,7 @@ import { useDepartments } from '@/hooks/useDepartments'
 import { useCreateDirectPa, useDirectPaCandidates } from '@/hooks/usePas'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import type { LinkedPoDefaults } from '@/services/pa'
-import { TH_CLS, cents, errorMessage, num } from '@/pages/freight/freightUi'
+import { cents, errorMessage, num } from '@/pages/freight/freightUi'
 
 import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 /** Payment Applications → Create Direct PA (/pa/new?source=direct[&invoice=<id>]).
@@ -196,9 +196,9 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
           <Table density="compact">
             <THead>
               <Tr>
-                <Th className={cn(TH_CLS, 'w-10')} />
+                <Th className="w-10" />
                 {['Invoice #', 'Vendor', 'Invoice Date', 'Due Date', 'Amount', 'Tax', 'Total'].map((h) => (
-                  <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax', 'Total'].includes(h) && 'text-right')}>{h}</Th>
+                  <Th key={h} align={['Amount', 'Tax', 'Total'].includes(h) ? 'right' : undefined}>{h}</Th>
                 ))}
               </Tr>
             </THead>

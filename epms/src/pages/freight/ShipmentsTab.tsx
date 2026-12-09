@@ -16,8 +16,8 @@ import {
   freightService, readWaybill, shipmentAttachmentService,
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
-import { CostCenterSelect, Modal, ProjectBadge, ShipmentStatusBadge, TH_CLS, daysSince, errorMessage } from './freightUi'
-import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions } from '@uniops/shell'
+import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince, errorMessage } from './freightUi'
+import { Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
@@ -122,15 +122,15 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
             <Table fit>
               <THead>
                 <Tr>
-                  <SortTh label="Carrier" sortKey="carrier" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Tracking No" sortKey="tracking_no" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Direction" sortKey="direction" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Department / Cost Center" sortKey="department" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Registered By" sortKey="created_by_name" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Registered" sortKey="created_at" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <Th pin="end" className={TH_CLS} />
+                  <SortTh label="Carrier" sortKey="carrier" sort={sort} onSort={onSort} />
+                  <SortTh label="Tracking No" sortKey="tracking_no" sort={sort} onSort={onSort} />
+                  <SortTh label="Direction" sortKey="direction" sort={sort} onSort={onSort} />
+                  <SortTh label="Department / Cost Center" sortKey="department" sort={sort} onSort={onSort} />
+                  <SortTh label="Registered By" sortKey="created_by_name" sort={sort} onSort={onSort} />
+                  <SortTh label="Registered" sortKey="created_at" sort={sort} onSort={onSort} />
+                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                  <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} />
+                  <Th pin="end" />
                 </Tr>
               </THead>
               <TBody>
@@ -442,7 +442,21 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
   const activeCarriers = carriers.filter((c) => c.is_active || c.id === carrierId)
 
   return (
-    <Modal title={isEdit ? 'Edit Shipment' : 'New Shipment'} subtitle={isEdit ? shipment?.tracking_no : 'Register a parcel handed to the courier'} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isEdit ? 'Edit Shipment' : 'New Shipment'}
+      description={isEdit ? shipment?.tracking_no : 'Register a parcel handed to the courier'}
+      closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>{savedCount > 0 ? 'Done' : 'Cancel'}</Button>
+        {!isEdit && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => save(true)} disabled={busy}>
+            Save &amp; add another
+          </Button>
+        )}
+        <Button type="button" size="sm" onClick={() => save(false)} disabled={busy}>
+          {attaching ? 'Attaching files…' : busy ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
       <div className="flex flex-col gap-4">
         {savedCount > 0 && (
           <div className="rounded-lg border border-success-line bg-success-soft px-3 py-2 text-xs text-success-fg">
@@ -559,18 +573,6 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
         </div>
 
         {error && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{error}</p>}
-
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose}>{savedCount > 0 ? 'Done' : 'Cancel'}</Button>
-          {!isEdit && (
-            <Button variant="secondary" size="sm" onClick={() => save(true)} disabled={busy}>
-              Save &amp; add another
-            </Button>
-          )}
-          <Button size="sm" onClick={() => save(false)} disabled={busy}>
-            {attaching ? 'Attaching files…' : busy ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
       </div>
       {confirmDlg.dialog}
       {notice.dialog}

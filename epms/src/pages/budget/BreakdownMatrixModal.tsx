@@ -542,22 +542,39 @@ export function BreakdownMatrixModal({
 
   if (factors.length === 0) {
     return (
-      <ModalShell title={`Breakdown — ${MONTHS[month]}`} subtitle={`${accountCode} · ${accountName}`} onClose={onClose}>
-        <div className="p-6 text-center text-sm text-fg-muted">
+      // Escape: this component handles it itself (keyboard effect above).
+      <Modal open onClose={onClose} title={`Breakdown — ${MONTHS[month]}`} description={`${accountCode} · ${accountName}`}
+        closeOnEscape={false} size="full" className="max-w-md">
+        <div className="py-2 text-center text-sm text-fg-muted">
           No active factors configured for this Account. Configure factors on the Catalog page first.
         </div>
-      </ModalShell>
+      </Modal>
     )
   }
 
   const grandFathered = factorsRaw.filter((f) => f.is_active).length > MAX_FACTORS_IN_MATRIX
 
   return (
-    <ModalShell
-      title={`Budget Breakdown — ${MONTHS[month]}`}
-      subtitle={`${accountCode} · ${accountName}`}
+    // Escape: this component handles it itself (keyboard effect above).
+    <Modal
+      open
       onClose={onClose}
-      wide
+      closeOnEscape={false}
+      size="full"
+      className="max-w-6xl"
+      title={`Budget Breakdown — ${MONTHS[month]}`}
+      description={`${accountCode} · ${accountName}`}
+      // The matrix keeps its own scroll areas.
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
+        {editable && (
+          <Button type="button" size="sm" onClick={handleSave} disabled={replaceMut.isPending}>
+            <Save className="h-3.5 w-3.5" />
+            {replaceMut.isPending ? 'Saving…' : 'Save Matrix'}
+          </Button>
+        )}
+      </>}
     >
       <div className="flex flex-1 overflow-hidden">
         {/* Main panel */}
@@ -716,46 +733,6 @@ export function BreakdownMatrixModal({
           grandTotal={grandTotal}
         />
       </div>
-
-      {/* Footer */}
-      <div className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
-        <Button size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
-        {editable && (
-          <Button size="sm" onClick={handleSave} disabled={replaceMut.isPending}>
-            <Save className="h-3.5 w-3.5" />
-            {replaceMut.isPending ? 'Saving…' : 'Save Matrix'}
-          </Button>
-        )}
-      </div>
-    </ModalShell>
-  )
-}
-
-// ── Modal shell ──────────────────────────────────────────────────────────────
-
-function ModalShell({
-  title, subtitle, onClose, children, wide = false,
-}: {
-  title: string
-  subtitle: string
-  onClose: () => void
-  children: React.ReactNode
-  wide?: boolean
-}) {
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      // A form: no backdrop close, no Escape (ISS-0348).
-      closeOnEscape={false}
-      size="full"
-      className={wide ? 'max-w-6xl' : 'max-w-md'}
-      title={title}
-      description={subtitle}
-      // The matrix and forms keep their own scroll area and footer.
-      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
-    >
-      {children}
     </Modal>
   )
 }

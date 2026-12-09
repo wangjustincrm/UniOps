@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react'
+import { useId, useState, useRef, useMemo } from 'react'
 import { ChevronDown, ChevronRight, Plus, Upload, Download, Edit2, Trash2, Power, Settings as SettingsIcon, Save, AlertTriangle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -379,6 +379,8 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
   const [error, setError] = useState<string | null>(null)
   const createMut = useCreateBudgetL1()
   const updateMut = useUpdateBudgetL1()
+  const formId = useId()
+  const pending = createMut.isPending || updateMut.isPending
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -396,8 +398,17 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
   }
 
   return (
-    <ModalShell title={existing ? `Edit L1 — ${existing.code}` : 'New L1 Category'} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={existing ? `Edit L1 — ${existing.code}` : 'New L1 Category'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={pending}>
+          <Save className="h-4 w-4" />
+          {pending ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
         <Field label="Code (immutable after creation)" required>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT" maxLength={20} required
@@ -425,9 +436,8 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
           )}
         </div>
         {error && <p className="text-sm text-danger-fg">{error}</p>}
-        <ModalActions onCancel={onClose} pending={createMut.isPending || updateMut.isPending} />
       </form>
-    </ModalShell>
+    </Modal>
   )
 }
 
@@ -445,6 +455,8 @@ function AccountFormModal({
   const [error, setError] = useState<string | null>(null)
   const createMut = useCreateBudgetAccount()
   const updateMut = useUpdateBudgetAccount()
+  const formId = useId()
+  const pending = createMut.isPending || updateMut.isPending
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -467,8 +479,17 @@ function AccountFormModal({
   }
 
   return (
-    <ModalShell title={existing ? `Edit Account — ${existing.code}` : 'New Account'} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={existing ? `Edit Account — ${existing.code}` : 'New Account'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={pending}>
+          <Save className="h-4 w-4" />
+          {pending ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
         <Field label="Code (immutable after creation)" required>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT-001" maxLength={50} required
@@ -503,30 +524,12 @@ function AccountFormModal({
           </Field>
         )}
         {error && <p className="text-sm text-danger-fg">{error}</p>}
-        <ModalActions onCancel={onClose} pending={createMut.isPending || updateMut.isPending} />
       </form>
-    </ModalShell>
-  )
-}
-
-// ── Shared modal primitives ─────────────────────────────────────────────────
-
-function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      // A form: no backdrop close, no Escape (ISS-0348).
-      closeOnEscape={false}
-      size="full"
-      className="max-w-md"
-      title={title}
-      bodyClassName="p-0"
-    >
-      {children}
     </Modal>
   )
 }
+
+// ── Form field ──────────────────────────────────────────────────────────────
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
@@ -535,18 +538,6 @@ function Field({ label, required, children }: { label: string; required?: boolea
         {label} {required && <span className="text-danger-fg">*</span>}
       </label>
       {children}
-    </div>
-  )
-}
-
-function ModalActions({ onCancel, pending }: { onCancel: () => void; pending: boolean }) {
-  return (
-    <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-      <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-      <Button type="submit" disabled={pending}>
-        <Save className="h-4 w-4" />
-        {pending ? 'Saving…' : 'Save'}
-      </Button>
     </div>
   )
 }

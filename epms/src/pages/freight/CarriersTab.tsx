@@ -7,8 +7,8 @@ import { useCostCenters } from '@/hooks/useCostCenters'
 import { useVendors } from '@/hooks/useVendors'
 import { useFreightCarriersAll, useFreightSettings, useSaveCarrier, useSaveFreightSettings } from '@/hooks/useFreight'
 import type { FreightCarrier } from '@/services/freight'
-import { CostCenterSelect, Modal, SELECT_CLS, TH_CLS, errorMessage } from './freightUi'
-import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { CostCenterSelect, errorMessage } from './freightUi'
+import { SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
 
 /** Couriers paid through Freight. Doubles as the whitelist: only a vendor set
  *  up here can be paid by a Freight PA (design §1.1). epms.freight.admin only. */
@@ -54,13 +54,13 @@ export function CarriersTab() {
           <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
-                <Th pin="end" className={TH_CLS} />
+                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} />
+                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} />
+                <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -127,7 +127,7 @@ function ProjectFreightSetting({ costCenters, departments }: {
             value={settings?.project_cost_center_id ?? ''} onChange={change}
             costCenters={costCenters} departments={departments}
             disabled={save.isPending} placeholder="None — the matcher picks one"
-            className={`${SELECT_CLS} min-w-72`}
+            className="min-w-72"
           />
         )}
         {save.isPending && <span className="text-xs text-fg-muted">Saving…</span>}
@@ -172,7 +172,13 @@ function CarrierDialog({ carrier, costCenters, departments, onClose }: {
   }
 
   return (
-    <Modal title={isEdit ? `Edit ${carrier!.name}` : 'Add Carrier'} subtitle="A courier paid through Freight" onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isEdit ? `Edit ${carrier!.name}` : 'Add Carrier'} description="A courier paid through Freight"
+      closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+      </>}>
       <div className="flex flex-col gap-4">
         {!isEdit && (
           <div className="flex flex-col gap-1.5">
@@ -215,10 +221,6 @@ function CarrierDialog({ carrier, costCenters, departments, onClose }: {
           </label>
         )}
         {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
-        </div>
       </div>
     </Modal>
   )

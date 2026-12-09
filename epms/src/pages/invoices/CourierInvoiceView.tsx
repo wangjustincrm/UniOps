@@ -19,8 +19,8 @@ import {
   freightAttachmentService, type FreightInvoice, type FreightLine, type FreightLineUpdateBody,
 } from '@/services/freight'
 import {
-  CHARGE_TYPE_LABEL, CostCenterSelect, FreightInvoiceStatusBadge, INPUT_SM_CLS, MatchBadge, ProjectBadge, SELECT_SM_CLS,
-  TH_CLS, cents, errorMessage, num,
+  CHARGE_TYPE_LABEL, CostCenterSelect, FreightInvoiceStatusBadge, MatchBadge, ProjectBadge,
+  cents, errorMessage, num,
 } from '@/pages/freight/freightUi'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { useConfirmDialog } from '@uniops/shell'
@@ -231,7 +231,7 @@ export function CourierInvoiceView({ id }: { id: string }) {
                     {/* The date sits under the type, and the inputs are kept narrow, so the
                         matching view fits its card at desktop width (ISS-0310). */}
                     {['#', 'Type / Date', 'Tracking No', 'Description / Ref', 'Amount', 'Tax', 'Match', 'Cost Center'].map((h) => (
-                      <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax'].includes(h) && 'text-right')}>{h}</Th>
+                      <Th key={h} align={['Amount', 'Tax'].includes(h) ? 'right' : undefined}>{h}</Th>
                     ))}
                   </Tr>
                 </THead>
@@ -477,7 +477,7 @@ function LineRow({
           <Input type="number" step="0.01" value={amount} disabled={busy}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setAmount(e.target.value)}
             onBlur={(e) => commit('amount', e.target.value)}
-            className={cn(INPUT_SM_CLS, 'w-20 text-right font-mono')} />
+            inputSize="sm" className="w-20 text-right font-mono" />
         ) : <span className="font-mono text-xs">{formatAmount(num(l.amount), ccy)}</span>}
       </Td>
       <Td align="right">
@@ -485,7 +485,7 @@ function LineRow({
           <Input type="number" step="0.01" value={tax} disabled={busy}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setTax(e.target.value)}
             onBlur={(e) => commit('tax_amount', e.target.value)}
-            className={cn(INPUT_SM_CLS, 'w-16 text-right font-mono')} />
+            inputSize="sm" className="w-16 text-right font-mono" />
         ) : <span className="font-mono text-xs">{formatAmount(num(l.tax_amount), ccy)}</span>}
       </Td>
       <Td>
@@ -521,7 +521,7 @@ function LineRow({
               value={l.cost_center_id ?? ''} disabled={busy}
               onChange={(cc) => cc && onPatch(l, { cost_center_id: cc })}
               costCenters={costCenters} departments={departments}
-              className={cn(SELECT_SM_CLS, 'w-full')}
+              className="w-full" selectSize="sm"
             />
             {l.charge_type === 'pickup' && followable.length > 0 && (
               <Select value={l.linked_line_id ?? ''} disabled={busy}

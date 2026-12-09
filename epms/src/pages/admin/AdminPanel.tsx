@@ -27,12 +27,12 @@ import {
   type PrepaymentConfig, type CollectionConfig,
   type NotificationSettings, type EmailTemplate, type IncotermDef,
 } from '@/services/config'
-import { ROLE_LABELS } from '@/stores/user.store'
+import { EPMS_ROLES } from '@/stores/user.store'
 import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog } from '@uniops/shell'
+import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -45,11 +45,10 @@ import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio
 // data change there, not an edit here.
 const ADDITIONAL_ONLY_ROLES_FALLBACK = new Set<string>(['erp_pa_officer', 'payment_officer'])
 
-/** ROLE_LABELS filtered down to roles selectable as a PRIMARY role — used by the
- *  user-create/edit Role <select> and the CSV import's validation/template, both
- *  of which write ApiUser.role. ROLE_LABELS itself stays complete (unfiltered)
- *  because it's still needed to display these roles wherever a user holds them
- *  as an additional role (search filter, table cell, etc).
+/** EPMS_ROLES filtered down to roles selectable as a PRIMARY role, with their
+ *  Shell names (roleLabel) — used by the user-create/edit Role <select> and the
+ *  CSV import's validation/template, both of which write ApiUser.role. Elsewhere
+ *  (search filter, table cell) a role is shown with roleLabel directly.
  *
  *  `roles` is GET /config/roles; while it loads we fall back to the constant
  *  above, so the additional-only roles are never briefly selectable. */
@@ -58,7 +57,7 @@ function primaryRoleLabels(roles: CustomRole[] | undefined): Record<string, stri
     ? new Set(roles.filter((r) => r.assignable_as_primary === false).map((r) => r.code))
     : ADDITIONAL_ONLY_ROLES_FALLBACK
   return Object.fromEntries(
-    Object.entries(ROLE_LABELS).filter(([code]) => !blocked.has(code)),
+    EPMS_ROLES.filter((code) => !blocked.has(code)).map((code) => [code, roleLabel(code)]),
   ) as Record<string, string>
 }
 
@@ -1343,7 +1342,7 @@ function UserManagement() {
 
   const filtered = users.filter((u) => {
     const q = search.toLowerCase()
-    return !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (ROLE_LABELS[u.role as UserRole] ?? '').toLowerCase().includes(q)
+    return !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || roleLabel(u.role).toLowerCase().includes(q)
   })
   const editingUser = typeof mode === 'object' ? users.find((u) => u.id === mode.edit) : null
   const existingEmails = new Set(users.map((u) => u.email.toLowerCase()))
@@ -1450,7 +1449,7 @@ function UserManagement() {
                     </div>
                   </Td>
                   <Td className="text-fg-secondary">{user.email}</Td>
-                  <Td className="text-fg-secondary">{ROLE_LABELS[user.role as UserRole]}</Td>
+                  <Td className="text-fg-secondary">{roleLabel(user.role)}</Td>
                   <Td className="text-fg-secondary">{user.department_name || <span className="text-fg-faint">—</span>}</Td>
                   <Td className="text-fg-secondary text-xs">{user.teams_account || <span className="text-fg-faint">—</span>}</Td>
                   <Td><Badge variant={user.is_active ? 'success' : 'neutral'} dot>{user.is_active ? 'Active' : 'Inactive'}</Badge></Td>

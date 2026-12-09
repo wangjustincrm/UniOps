@@ -9,10 +9,10 @@ import {
   freightService, readFreightInvoice,
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
-import { CHARGE_TYPE_LABEL, Modal, TH_CLS, addDaysISO, cents, errorMessage, isDateOnly, num } from '@/pages/freight/freightUi'
+import { CHARGE_TYPE_LABEL, addDaysISO, cents, errorMessage, isDateOnly, num } from '@/pages/freight/freightUi'
 import { useNoticeDialog } from '@uniops/shell'
 
-import { Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
   key: number
   charge_type: ChargeType
@@ -246,7 +246,9 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   }
   if (step === 'reading') {
     return (
-      <Modal title="Courier invoice" subtitle={`${carrier.name}${file ? ` · ${file.name}` : ''}`} onClose={onClose}>
+      // A step in progress: no Escape (ISS-0345).
+      <Modal open onClose={onClose} title="Courier invoice" description={`${carrier.name}${file ? ` · ${file.name}` : ''}`}
+        closeOnEscape={false} size="full" className="max-w-lg">
         <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
           <Loader2 className="h-4 w-4 animate-spin" />
           {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
@@ -406,7 +408,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
               <THead>
                 <Tr>
                   {['#', 'Type', 'Tracking No', 'Other packages', 'Reference', 'Date', 'Description', 'Amount', 'Tax', ''].map((h) => (
-                    <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax'].includes(h) && 'text-right')}>{h}</Th>
+                    <Th key={h} align={['Amount', 'Tax'].includes(h) ? 'right' : undefined}>{h}</Th>
                   ))}
                 </Tr>
               </THead>
@@ -474,8 +476,11 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   )
   if (embedded) return body
   return (
-    <Modal wide title={queueLabel ? `Check the Courier Invoice — ${queueLabel}` : 'Check the Courier Invoice'}
-      subtitle={`${carrier.name}${file ? ` · ${file.name}` : ' · entered by hand'}`} onClose={onClose}>
+    // A step in progress: no Escape (ISS-0345). Its buttons stay in the step,
+    // which is also shown inside the Upload Invoice page (embedded).
+    <Modal open onClose={onClose} title={queueLabel ? `Check the Courier Invoice — ${queueLabel}` : 'Check the Courier Invoice'}
+      description={`${carrier.name}${file ? ` · ${file.name}` : ' · entered by hand'}`}
+      closeOnEscape={false} size="full" className="max-w-6xl">
       {body}
     </Modal>
   )

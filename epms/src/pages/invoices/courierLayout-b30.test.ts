@@ -18,8 +18,8 @@ describe('courier invoice Charges table fits its card (ISS-0310)', () => {
 
   it('keeps the inputs and the cost center narrow', () => {
     expect(page).toContain('className="w-36 font-mono"')
-    expect(page).toContain("'w-20 text-right font-mono'")
-    expect(page).toContain("'w-16 text-right font-mono'")
+    expect(page).toContain('inputSize="sm" className="w-20 text-right font-mono"')
+    expect(page).toContain('inputSize="sm" className="w-16 text-right font-mono"')
     expect(page).toContain('className="min-w-44"')
     expect(page).not.toContain('min-w-56')
     // A long Billed before label wraps instead of widening the Match column.

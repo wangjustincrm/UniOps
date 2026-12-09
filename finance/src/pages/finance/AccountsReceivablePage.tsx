@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check, FileText, HandCoins, Loader2, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -338,7 +338,15 @@ function InvoiceModal({ onClose, onSaved, onError }: {
   const total = (Number(amount) || 0) + taxTotal
 
   return (
-    <Modal title="New AR invoice" onClose={onClose} wide>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title="New AR invoice" closeOnEscape={false}
+      size="full" className="max-w-2xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Create Draft
+        </Button>
+      </>}>
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2 flex flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Customer</span>
@@ -412,12 +420,6 @@ function InvoiceModal({ onClose, onSaved, onError }: {
         <span className="text-fg-muted">Tax: <span className="font-mono">{fmtMoney(String(taxTotal), currency)}</span></span>
         <span className="font-semibold">Total: <span className="font-mono">{fmtMoney(String(total), currency)}</span></span>
       </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Create Draft
-        </Button>
-      </div>
     </Modal>
   )
 }
@@ -455,7 +457,15 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title={`Record receipt — ${invoice.invoice_number}`} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={`Record receipt — ${invoice.invoice_number}`} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Record
+        </Button>
+      </>}>
       <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
         {invoice.customer_name} · outstanding <span className="font-mono">{fmtMoney(outstanding, invoice.currency)}</span>
       </div>
@@ -489,25 +499,6 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
           <Input value={reference} onChange={(e) => setReference(e.target.value)} />
         </label>
       </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Record
-        </Button>
-      </div>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  // Forms: closes by its buttons only, no backdrop, no Escape (ISS-0348).
-  return (
-    <ShellModal open onClose={onClose} title={title} closeOnEscape={false}
-      size="full" className={wide ? 'max-w-2xl' : 'max-w-md'}>
-      {children}
-    </ShellModal>
   )
 }

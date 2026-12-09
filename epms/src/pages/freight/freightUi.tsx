@@ -5,14 +5,7 @@ import type { ApiDepartment } from '@/services/departments'
 import type { MatchStatus } from '@/services/freight'
 import { billedBeforeLabel } from './shipmentInvoices'
 
-import { Select, Modal as ShellModal, type BadgeTone } from '@uniops/shell'
-export const SELECT_CLS =
-  'h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-fg-secondary focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-surface-subtle disabled:text-fg-muted'
-export const SELECT_SM_CLS =
-  'h-8 rounded-md border border-line-strong bg-surface px-2 text-xs text-fg-secondary focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-surface-subtle disabled:text-fg-muted'
-export const INPUT_SM_CLS =
-  'h-8 rounded-md border border-line-strong bg-surface px-2 text-xs text-fg focus:outline-none focus:ring-2 focus:ring-primary-600'
-export const TH_CLS = 'px-3 py-2.5 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+import { Select, type BadgeTone } from '@uniops/shell'
 
 // ─── Badges ───────────────────────────────────────────────────────────────────
 
@@ -98,31 +91,10 @@ export const CHARGE_TYPE_LABEL: Record<string, string> = {
   adjustment: 'Adjustment',
 }
 
-// ─── Modal (portal, same look as the PA approval dialog) ─────────────────────
-
-export function Modal({ title, subtitle, onClose, children, wide = false }: {
-  title: string; subtitle?: string; onClose: () => void; children: React.ReactNode; wide?: boolean
-}) {
-  return (
-    <ShellModal
-      open
-      onClose={onClose}
-      // Closed only by its buttons, as before.
-      closeOnEscape={false}
-      size="full"
-      className={wide ? 'max-w-6xl' : 'max-w-lg'}
-      title={title}
-      description={subtitle}
-    >
-      {children}
-    </ShellModal>
-  )
-}
-
 // ─── Cost-center select (grouped by department) ─────────────────────────────
 
 export function CostCenterSelect({
-  value, onChange, costCenters, departments, departmentId, disabled, className, placeholder = 'Select cost center…',
+  value, onChange, costCenters, departments, departmentId, disabled, className, selectSize, placeholder = 'Select cost center…',
 }: {
   value: string
   onChange: (id: string) => void
@@ -133,12 +105,14 @@ export function CostCenterSelect({
   disabled?: boolean
   className?: string
   placeholder?: string
+  /** The Shell Select size: sm in a table cell. */
+  selectSize?: 'sm' | 'md'
 }) {
   const active = costCenters.filter((c) => c.is_active || c.id === value)
   const label = (c: ApiCostCenter) => `${c.code} — ${c.name}`
   if (departmentId) {
     return (
-      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className} selectSize={selectSize}>
         <option value="">{placeholder}</option>
         {active.filter((c) => c.department_id === departmentId).map((c) => (
           <option key={c.id} value={c.id}>{label(c)}</option>
@@ -154,7 +128,7 @@ export function CostCenterSelect({
   }
   const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className}>
+    <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className} selectSize={selectSize}>
       <option value="">{placeholder}</option>
       {sorted.map(([dept, ccs]) => (
         <optgroup key={dept} label={dept}>

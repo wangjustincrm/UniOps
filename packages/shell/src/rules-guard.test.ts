@@ -169,4 +169,27 @@ describe('rules-guard', () => {
     expect(texts('<Modal open onClose={c} closeOnBackdrop title="x">')).toEqual([])
     expect(texts('<Drawer open onClose={c} closeOnBackdrop={false} closeOnEscape={false}>')).toEqual([])
   })
+
+  it('UI-SHL-001: no module wrapper around the Shell window, no copy of a Shell name (ISS-0347, ISS-0350)', async () => {
+    const guard = await load()
+    const names = guard.shellExportNames() as Set<string>
+    expect(names.has('Modal') && names.has('ROLE_LABELS') && names.has('Pagination')).toBe(true)
+    const hits = (src: string) => (guard.shellCopyHits(src, names) as (Hit & { fn?: string })[]).map((h) => h.fn ?? 'wrapper')
+    // the six local wrappers of ISS-0347 looked like this
+    expect(hits("import { Modal as ShellModal } from '@uniops/shell'\n"
+      + 'function Modal({ title, children, onClose }: P) {\n  return (\n    <ShellModal open onClose={onClose} title={title} closeOnEscape={false}>\n      {children}\n    </ShellModal>\n  )\n}\n'))
+      .toEqual(['Modal', 'wrapper'])
+    expect(hits("import { Modal } from '@uniops/shell'\n"
+      + 'function ModalShell({ title, onClose, children }: P) {\n  return <Modal open onClose={onClose} title={title}>{children}</Modal>\n}\n'))
+      .toEqual(['wrapper'])
+    // a module copy of a Shell table or helper
+    expect(hits("export const ROLE_LABELS: Record<UserRole, string> = { cfo: 'CFO' }\n")).toEqual(['ROLE_LABELS'])
+    expect(hits('function Pagination({ page }: P) {\n  return <div />\n}\n')).toEqual(['Pagination'])
+    // a window used directly, with its own content, is fine
+    expect(hits("import { Modal } from '@uniops/shell'\n"
+      + 'function AccountModal({ onClose }: P) {\n  return <Modal open onClose={onClose} title="x" footer={<b />}><p>body</p></Modal>\n}\n'))
+      .toEqual([])
+    // a wrapper around a Modal that is not the Shell one is not judged here
+    expect(hits("import { Modal } from './local'\nfunction W({ children }: P) {\n  return <Modal>{children}</Modal>\n}\n")).toEqual([])
+  })
 })

@@ -10,7 +10,7 @@ import {
   useCreateFreightPa, useFreightAccess, useFreightCarriers, useFreightInvoice, useFreightInvoiceDetails,
   useFreightInvoices,
 } from '@/hooks/useFreight'
-import { TH_CLS, cents, errorMessage, num } from '@/pages/freight/freightUi'
+import { cents, errorMessage, num } from '@/pages/freight/freightUi'
 
 import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 /** New PA → Freight payment (/pa/new?source=freight[&invoice=<id>]): matched
@@ -139,13 +139,13 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
           <Table density="compact">
             <THead>
               <Tr>
-                <Th className={cn(TH_CLS, 'w-10')}>
+                <Th className="w-10">
                   <Checkbox aria-label="Select all"
                     checked={ready.length > 0 && ready.every((i) => selected.has(i.id))}
                     onChange={(e) => setSelected(e.target.checked ? new Set(ready.map((i) => i.id)) : new Set())} />
                 </Th>
                 {['Invoice #', 'Invoice Date', 'Due Date', 'Amount', 'Tax', 'Total'].map((h) => (
-                  <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax', 'Total'].includes(h) && 'text-right')}>{h}</Th>
+                  <Th key={h} align={['Amount', 'Tax', 'Total'].includes(h) ? 'right' : undefined}>{h}</Th>
                 ))}
               </Tr>
             </THead>

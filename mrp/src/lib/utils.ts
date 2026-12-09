@@ -17,11 +17,3 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export function formatAmount(amount: number | string, currency = 'CAD'): string {
-  const n = typeof amount === 'string' ? parseFloat(amount) : amount
-  if (isNaN(n)) return '—'
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency', currency, minimumFractionDigits: 2,
-  }).format(n)
-}
-

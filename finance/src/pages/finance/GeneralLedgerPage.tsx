@@ -18,7 +18,7 @@ import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, ClampText, TableScroll } from '@uniops/shell'
+import { Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll } from '@uniops/shell'
 
 interface TBRow {
   account_code: string; account_name: string; account_type: string | null
@@ -334,7 +334,9 @@ function AccountLedgerModal({ code, period, onClose }: { code: string; period: s
     queryFn: () => financeApi.get<any>(`/gl/account/${code}?period=${period}`),
   })
   return (
-    <Modal title={`Ledger — ${code} ${data?.account_name ?? ''} · ${period}`} onClose={onClose} wide>
+    // Read-only: closes on Escape (ISS-0347).
+    <Modal open onClose={onClose} title={`Ledger — ${code} ${data?.account_name ?? ''} · ${period}`}
+      icon={<BookOpen className="h-4 w-4" />} size="full" className="max-w-3xl">
       {isLoading ? <Loading /> : data && (
         <>
           <div className="mb-2 flex justify-between text-sm text-fg-secondary">
@@ -425,7 +427,15 @@ function OpeningModal({ onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title="Post opening balance" onClose={onClose} wide>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title="Post opening balance" closeOnEscape={false}
+      icon={<BookOpen className="h-4 w-4" />} size="full" className="max-w-3xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy || !totals.balanced}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Post
+        </Button>
+      </>}>
       <p className="mb-3 text-xs text-fg-muted">
         Enter the migrated (NC65) trial balance as one balanced opening journal at cut-over.
       </p>
@@ -462,12 +472,6 @@ function OpeningModal({ onClose, onSaved, onError }: {
         <span>Credits: <span className="font-mono">{money(String(totals.cr))}</span></span>
         <Balanced ok={totals.balanced} />
       </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy || !totals.balanced}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Post
-        </Button>
-      </div>
     </Modal>
   )
 }
@@ -490,7 +494,15 @@ function CloseYearModal({ onClose, onDone, onError }: {
   }
 
   return (
-    <Modal title="Year-end close" onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title="Year-end close" closeOnEscape={false}
+      icon={<BookOpen className="h-4 w-4" />} size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={run} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} Run Close
+        </Button>
+      </>}>
       <p className="mb-3 text-sm text-fg-secondary">
         Sweep all revenue and expense balances for the fiscal year into Retained Earnings (3100),
         zeroing the P&L for the new year. This posts one balanced closing journal dated Dec 31.
@@ -500,25 +512,6 @@ function CloseYearModal({ onClose, onDone, onError }: {
         <Input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))}
                className="font-mono" />
       </label>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={run} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} Run Close
-        </Button>
-      </div>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  // Forms: closes by its buttons only, no backdrop, no Escape (ISS-0348).
-  return (
-    <ShellModal open onClose={onClose} title={title} closeOnEscape={false}
-      icon={<BookOpen className="h-4 w-4" />} size="full" className={wide ? 'max-w-3xl' : 'max-w-md'}>
-      {children}
-    </ShellModal>
   )
 }

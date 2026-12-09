@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, Landmark, Link2, Loader2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -466,7 +466,15 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
   }
 
   return (
-    <Modal title={`Import statement — ${account.name}`} onClose={onClose} wide>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={`Import statement — ${account.name}`} closeOnEscape={false}
+      size="full" className="max-w-2xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={submit} disabled={busy || headers.length === 0}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Import
+        </Button>
+      </>}>
       <p className="mb-3 text-xs text-fg-muted">
         File: <span className="font-mono">{file.name}</span> · map the columns from this bank's export.
         {saved && ' Pre-filled from this account’s saved mapping.'}
@@ -511,13 +519,6 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
           </div>
         )}
       </div>
-
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={submit} disabled={busy || headers.length === 0}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Import
-        </Button>
-      </div>
     </Modal>
   )
 }
@@ -547,7 +548,15 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title={isNew ? 'New bank account' : 'Edit bank account'} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isNew ? 'New bank account' : 'Edit bank account'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
+        </Button>
+      </>}>
       <div className="grid gap-3">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Name</span>
@@ -579,12 +588,6 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
           Active
         </label>
       </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
-        </Button>
-      </div>
     </Modal>
   )
 }
@@ -609,7 +612,8 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
   }
 
   return (
-    <Modal title="Match statement line to a payment" onClose={onClose} wide>
+    // A pick list, nothing typed: closes on Escape (ISS-0347).
+    <Modal open onClose={onClose} title="Match statement line to a payment" size="full" className="max-w-2xl">
       <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
         <span className="font-mono text-xs text-fg-muted">{formatDate(txn.txn_date)}</span> · {txn.description} ·
         <span className="ml-1 font-mono text-danger-fg">{fmtMoney(txn.amount, txn.currency)}</span>
@@ -650,18 +654,5 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
         Amount mismatches are allowed (bank fees etc.) — the actor is recorded on the match.
       </p>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  // Forms: closes by its buttons only, no backdrop, no Escape (ISS-0348).
-  return (
-    <ShellModal open onClose={onClose} title={title} closeOnEscape={false}
-      size="full" className={wide ? 'max-w-2xl' : 'max-w-md'}>
-      {children}
-    </ShellModal>
   )
 }

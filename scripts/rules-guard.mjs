@@ -30,6 +30,13 @@
  *   UI-DLG-003  A window that keeps Escape off (a form) does not close on a
  *               backdrop click either: no closeOnBackdrop on it, as the Shell
  *               Modal default. (ISS-0348, Cassie 09/12)
+ *   UI-SHL-001  What the Shell defines is not defined again in a module
+ *               (Cassie 08/12): no module component that wraps the Shell
+ *               Modal / Drawer / Overlay and passes its children through (one
+ *               wrapper fixed Escape and the footer for every window it
+ *               showed, ISS-0347), and no module component, constant or helper
+ *               with the name of one the Shell exports, except the reviewed
+ *               ones in SAME_NAME. (ISS-0347, ISS-0350)
  *   UI-TBL-003  A table header takes its look from the Shell (08/12): no
  *               className on a <Tr> inside <THead>, and a <THead> repeats none
  *               of what the Shell THead / Th set (sticky, top-0, z-10,
@@ -81,9 +88,7 @@ export const EXCEPTIONS = {
  *  Shell does by default. Only a window where Escape would throw away what
  *  was typed (a form) or break a step in progress may turn it off. The files
  *  below are those, with how many windows in each; any other closeOnEscape=
- *  {false} fails, and so does a count that went down (lower it here).
- *  The six local Modal wrappers (marked "wrapper") turn it off for every
- *  window they show; they go in ISS-0347 point 2. */
+ *  {false} fails, and so does a count that went down (lower it here). */
 export const ESCAPE_OFF = {
   // booking
   'booking/src/pages/admin/RoomFormModal.tsx': 1,
@@ -95,12 +100,14 @@ export const ESCAPE_OFF = {
   'epms/src/components/layout/Header.tsx': 1,
   'epms/src/pages/admin/AdminPanel.tsx': 1,
   'epms/src/pages/agreements/AgreementDetailPage.tsx': 1,
-  'epms/src/pages/budget/BreakdownMatrixModal.tsx': 1, // wrapper (ISS-0347 point 2)
-  'epms/src/pages/budget/BudgetCatalogPage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'epms/src/pages/budget/BreakdownMatrixModal.tsx': 2, // matrix + no-factors note; the matrix handles Escape itself
+  'epms/src/pages/budget/BudgetCatalogPage.tsx': 2, // New/Edit L1, New/Edit Account
   'epms/src/pages/budget/BudgetPlanEditPage.tsx': 1,
   'epms/src/pages/budget/BudgetPlanListPage.tsx': 1,
-  'epms/src/pages/freight/freightUi.tsx': 1, // wrapper (ISS-0347 point 2)
+  'epms/src/pages/freight/CarriersTab.tsx': 1, // Add/Edit Carrier
+  'epms/src/pages/freight/ShipmentsTab.tsx': 1, // New/Edit Shipment
   'epms/src/pages/invoices/AssignMatchDialog.tsx': 1,
+  'epms/src/pages/invoices/CourierInvoiceReview.tsx': 2, // courier step (reading, check): a step in progress
   'epms/src/pages/invoices/InvoiceListPage.tsx': 2,
   'epms/src/pages/invoices/PdfSplitPanel.tsx': 1, // handles Escape itself (closes the page view)
   'epms/src/pages/invoices/UnmatchDialog.tsx': 1,
@@ -115,13 +122,13 @@ export const ESCAPE_OFF = {
   // finance
   'finance/src/components/remittance/RemittanceDialog.tsx': 1,
   'finance/src/pages/finance/AccountBalancePage.tsx': 1,
-  'finance/src/pages/finance/AccountsReceivablePage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'finance/src/pages/finance/AccountsReceivablePage.tsx': 2, // New AR invoice, Record receipt
   'finance/src/pages/finance/ApDuplicateInvoicesPage.tsx': 1,
   'finance/src/pages/finance/ApLedgerHealthPage.tsx': 2, // + supplier detail: bills ticked for Dismiss (ISS-0348)
   'finance/src/pages/finance/BankSettingsPage.tsx': 1,
-  'finance/src/pages/finance/BankStatementCsvPage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'finance/src/pages/finance/BankStatementCsvPage.tsx': 2, // Import statement, New/Edit bank account (Match: Escape on)
   'finance/src/pages/finance/CoaConfigPage.tsx': 1,
-  'finance/src/pages/finance/GeneralLedgerPage.tsx': 1, // wrapper (ISS-0347 point 2)
+  'finance/src/pages/finance/GeneralLedgerPage.tsx': 2, // Post opening balance, Year-end close (Ledger: Escape on)
   'finance/src/pages/finance/NcSyncModal.tsx': 1,
   'finance/src/pages/finance/PaymentBatchPage.tsx': 2, // batch detail: credits, bank, remittance; Reverse reason (ISS-0348)
   'finance/src/pages/finance/TaxSettingsPage.tsx': 1,
@@ -150,6 +157,111 @@ export const ESCAPE_OFF = {
   'vms/src/components/HealthDeclForm.tsx': 1,
   'vms/src/pages/admin/ZonesPage.tsx': 1,
   'vms/src/pages/VisitDetailPage.tsx': 2,
+}
+
+/** UI-SHL-001: module definitions that share a name with a Shell export and
+ *  were reviewed. Kept on purpose: a module menu built on the Shell Sidebar,
+ *  and money helpers that call the Shell format but also take strings
+ *  (Decimal from the API) or a compact form. The rest are the leftovers of
+ *  ISS-0350 point 5: replace them with the Shell one, then remove the line
+ *  (a line that no longer matches fails). */
+const KEEP_SIDEBAR = 'the module menu, built on the Shell Sidebar'
+const KEEP_MONEY = 'money helper over the Shell formatMoney (takes strings / compact)'
+const LEFTOVER = 'ISS-0350 point 5: to be replaced by the Shell one'
+export const SAME_NAME = {
+  'booking/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
+  'epms/src/components/layout/Sidebar.tsx:Sidebar': KEEP_SIDEBAR,
+  'finance/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
+  'inventory/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
+  'mrp/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
+  'oa/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
+  'vms/src/components/layout/AppLayout.tsx:Sidebar': KEEP_SIDEBAR,
+  'epms/src/lib/utils.ts:formatAmount': KEEP_MONEY,
+  'finance/src/lib/utils.ts:formatAmount': KEEP_MONEY,
+  'inventory/src/lib/utils.ts:formatAmount': KEEP_MONEY,
+  'inventory/src/lib/number.ts:formatMoney': 'Decimal strings formatted without a float, Shell currency prefix',
+  'oa/src/lib/utils.ts:formatAmount': KEEP_MONEY,
+  'portal/src/lib/utils.ts:formatAmount': KEEP_MONEY,
+  'booking/src/pages/BookingCreatePage.tsx:Section': LEFTOVER,
+  'booking/src/pages/BookingEditPage.tsx:Section': LEFTOVER,
+  'booking/src/pages/MyBookingsPage.tsx:EmptyState': LEFTOVER,
+  'booking/src/pages/RoomDetailPage.tsx:Skeleton': LEFTOVER,
+  'epms/src/pages/budget/BreakdownMatrixModal.tsx:Section': LEFTOVER,
+  'epms/src/pages/gr/GrCreatePage.tsx:FormField': LEFTOVER,
+  'epms/src/pages/gr/GrListPage.tsx:Th': LEFTOVER,
+  'epms/src/pages/gr/ReceivingReportPage.tsx:Stat': LEFTOVER,
+  'epms/src/pages/gr/ReceivingReportPage.tsx:Th': LEFTOVER,
+  'epms/src/pages/tasks/TaskInboxPage.tsx:EmptyState': LEFTOVER,
+  'finance/src/pages/finance/BankReconciliationPage.tsx:Stat': LEFTOVER,
+  'finance/src/pages/finance/CoaSyncModal.tsx:Stat': LEFTOVER,
+  'finance/src/pages/finance/GeneralLedgerPage.tsx:Section': LEFTOVER,
+  'finance/src/pages/finance/MaterialTracePage.tsx:Section': LEFTOVER,
+  'inventory/src/pages/recon/ReconciliationPage.tsx:Chip': LEFTOVER,
+  'inventory/src/pages/wms/WmsFreshness.tsx:formatDateTime': LEFTOVER,
+  'mrp/src/pages/bom/SyncSection.tsx:Stat': LEFTOVER,
+  'oa/src/pages/tasks/TaskListPage.tsx:EmptyState': LEFTOVER,
+  'portal/src/pages/admin/AdminPanel.tsx:Textarea': LEFTOVER,
+  'portal/src/pages/mdm/staff/StaffNcTodo.tsx:Section': LEFTOVER,
+  'vms/src/pages/DashboardPage.tsx:Card': LEFTOVER,
+  'vms/src/pages/VisitCreatePage.tsx:Section': LEFTOVER,
+  'vms/src/pages/VisitDetailPage.tsx:Card': LEFTOVER,
+}
+
+/** Every value name the Shell exports (index.ts, following export * and
+ *  export { } from). Type-only exports are left out. */
+export function shellExportNames(root = ROOT) {
+  const names = new Set()
+  const seen = new Set()
+  const visit = (file) => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const src = strip(readFileSync(file, 'utf8'))
+    const res = (spec) => {
+      for (const e of ['.ts', '.tsx', '/index.ts', '/index.tsx']) {
+        const p = join(dirname(file), spec + e)
+        if (existsSync(p)) return p
+      }
+      return null
+    }
+    for (const m of src.matchAll(/export\s*\*\s*from\s*['"]([^'"]+)['"]/g)) { const p = res(m[1]); if (p) visit(p) }
+    for (const m of src.matchAll(/export\s*\{([^}]*)\}/g)) {
+      for (const part of m[1].split(',')) {
+        const p = part.trim()
+        if (!p || /^type\s/.test(p)) continue
+        const [orig, alias] = p.split(/\s+as\s+/)
+        names.add((alias ?? orig).trim())
+      }
+    }
+    for (const m of src.matchAll(/export\s+(?:async\s+)?(?:function|const|let|class)\s+(\w+)/g)) names.add(m[1])
+  }
+  visit(join(root, 'packages/shell/src/index.ts'))
+  return names
+}
+
+// Top-level definitions: function name( / const name = (any case).
+const TOP_DEF = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:function[ \t]+([A-Za-z_$][\w$]*)|const[ \t]+([A-Za-z_$][\w$]*)\b)/gm
+
+/** UI-SHL-001 hits in one module source: { line, text, fn } (fn = name for
+ *  SAME_NAME). `names` = shellExportNames(). */
+export function shellCopyHits(src, names) {
+  const out = []
+  for (const m of src.matchAll(TOP_DEF)) {
+    const n = m[1] || m[2]
+    if (names.has(n)) out.push({ line: lineOf(src, m.index), text: `${n} is defined here, but the Shell has one: use it from @uniops/shell`, fn: n })
+  }
+  const overlays = [...importsOf(src)]
+    .filter(([, v]) => v.spec === '@uniops/shell' && /^(?:Modal|Drawer|Overlay)$/.test(v.name))
+    .map(([local]) => local)
+  if (overlays.length) {
+    const defs = [...src.matchAll(COMPONENT)]
+    defs.forEach((d, k) => {
+      const body = src.slice(d.index, k + 1 < defs.length ? defs[k + 1].index : src.length)
+      if (overlays.some((o) => new RegExp(String.raw`<${o}\b`).test(body)) && /\{\s*(?:props\.)?children\s*\}/.test(body)) {
+        out.push({ line: lineOf(src, d.index), text: `${d[1] || d[2]} wraps the Shell window and passes its children: use the Shell Modal / Drawer directly, set Escape and footer per window` })
+      }
+    })
+  }
+  return out
 }
 
 /** UI-DLG-002 hits in one source, against the number of windows allowed. */
@@ -435,7 +547,9 @@ export function check() {
     }
   }
   const components = componentButtons([...sources].filter(([f]) => f.endsWith('.tsx')))
+  const shellNames = shellExportNames()
   const used = new Set()
+  const usedSame = new Set()
   for (const [f, src] of sources) {
     for (const h of frontendHits(src, f, components)) {
       const key = h.fn ? `${rel(f)}:${h.fn}` : null
@@ -445,6 +559,11 @@ export function check() {
     if (!rel(f).startsWith('packages/shell/')) {
       for (const h of escapeHits(src, ESCAPE_OFF[rel(f)] ?? 0)) hits.push({ file: rel(f), ...h })
       for (const h of backdropHits(src)) hits.push({ file: rel(f), ...h })
+      for (const h of shellCopyHits(src, shellNames)) {
+        const key = h.fn ? `${rel(f)}:${h.fn}` : null
+        if (key && SAME_NAME[key]) { usedSame.add(key); continue }
+        hits.push({ rule: 'UI-SHL-001', file: rel(f), ...h })
+      }
     }
   }
   for (const file of Object.keys(ESCAPE_OFF)) {
@@ -461,6 +580,9 @@ export function check() {
       }
     }
   }
+  for (const key of Object.keys(SAME_NAME)) {
+    if (!usedSame.has(key)) hits.push({ rule: 'UI-SHL-001', file: key.split(':')[0], line: 0, text: `SAME_NAME "${key}" no longer needed: remove it` })
+  }
   // An exception that no longer matches anything must be removed from the list.
   for (const key of Object.keys(EXCEPTIONS)) {
     if (!used.has(key)) hits.push({ rule: 'EXCEPTION', file: key.split(':')[0], line: 0, text: `exception "${key}" no longer needed: remove it from EXCEPTIONS` })
@@ -471,7 +593,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-SHL-001, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')
