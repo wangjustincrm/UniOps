@@ -159,9 +159,10 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
     body = res.status === 204 ? undefined : await res.json()
   } catch (e) {
     stillSameActor()                                  // a body that fails after a switch is the previous account's
-    // An unfenced (bootstrap) answer's tag was never checked: keep it on the error, so the session can tell whose
-    // answer it was. A fenced answer's tag already matched the current actor; its error reaches the caller as it is.
-    if (!fenced && tag) throw new ClientRefusal('client.body_unreadable', tag)
+    // A bootstrap answer's tag was never checked: keep it on the error, so the session can tell whose answer it was.
+    // A fenced answer's tag already matched the current actor, and a public answer has none: their error reaches the
+    // caller as it is.
+    if (bootstrap && tag) throw new ClientRefusal('client.body_unreadable', tag)
     throw e
   }
   stillSameActor()
