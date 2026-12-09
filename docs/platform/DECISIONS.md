@@ -259,3 +259,12 @@ Stage-0 decisions (owner, 2026-12-08, later the same day):
 - **iOS and the CSP (row 58 (a)):** strict `style-src 'self'` plus two SHA-256 hashes for React Aria's fixed style texts (`usePress`, `usePreventScroll`); no nonce, no copy of the package CSS, never `'unsafe-inline'`; `index.html` stays static. The hashes live in the shared SPA serving config (`platform-web/csp.json`); the CSP test runs on the final build with the deployment headers, so a React Aria change that alters either text fails it.
 - **iOS support is claimed only after a real iPhone check:** background scroll lock, keyboard opening, picker, and focus return with VoiceOver.
 - **Save after correcting the last field:** the shared field reserves its error space; in both placements the first click after the correction sends exactly one save request (tested).
+
+## Owner review of d3c26121 (2026-12-09)
+- **F-2 reopened and closed again** (`9bf719b9`): only the latest bootstrap commits the actor tag and the session config, together; the fence is checked again after the body is read. Regression tests fail on the old code.
+- `acceptance.sh` compares the backend's live OpenAPI export with the committed document before anything else.
+- **Standalone `platform-web` package** accepted for stage 1. Before stage 2 is accepted, a second application consumes it through its public entry and exported types.
+- **Plain CSS** accepted; tokens and shared component styles stay in `ui`.
+- **Zod deferred** for stage 1; the generated metadata is the source of the rules. If Zod is needed later, its schemas are generated from the same contract.
+- **F-5:** `record_redirect` only for mergeable root records; ENTRY and LOG rows point to their root through `RecordRef.at` and are never a redirect's source or target.
+- **F-6:** on a versioned record, a recompute that really changes the stored derived value bumps `version` in the same transaction; a run that changes nothing keeps it; the user's recorded local time and time zone are kept.
