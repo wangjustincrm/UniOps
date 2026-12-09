@@ -218,6 +218,31 @@ describe('a failed focus revalidation', () => {
       .toEqual([{ status: 'error', code: 'client.actor_tag_missing' }, null, undefined])
   })
 
+  const unreadable = (tag: string) =>
+    new Response('<html>oops', { status: 200, headers: { 'Content-Type': 'application/json', 'X-Actor': tag } })
+
+  it('a 2xx of ANOTHER actor whose body cannot be read leaves the previous actor', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    store.queryClient.setQueryData(['secret'], 'of admin')
+    const revalidate = store.bootstrap(true)
+    held[1].resolve(unreadable(VIEWER))
+    await revalidate
+    expect([store.get(), actorFence.current(), store.queryClient.getQueryData(['secret'])])
+      .toEqual([{ status: 'error', code: 'client.body_unreadable' }, null, undefined])
+  })
+
+  it('admission: a 2xx of the SAME actor whose body cannot be read keeps the session', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    const revalidate = store.bootstrap(true)
+    held[1].resolve(unreadable(ADMIN))
+    await revalidate
+    expect([ready().actorTag, actorFence.current(), store.lastBackgroundError]).toEqual([ADMIN, ADMIN, 'client.body_unreadable'])
+  })
+
   it('admission: an interactive bootstrap that fails is an error state', async () => {
     const first = store.bootstrap()
     held[0].resolve(new Response('{}', { status: 503 }))

@@ -63,7 +63,8 @@ export class ApiProblem extends Error {
 
 /** A client-side refusal (never reached the caller's data): `client.actor_tag_missing`, `client.actor_changed`. */
 export class ClientRefusal extends Error {
-  constructor(readonly code: string) {
+  /** The answer's `X-Actor` when the refusal is about a tagged answer (a bootstrap body that could not be read). */
+  constructor(readonly code: string, readonly actorTag: string | null = null) {
     super(code)
     this.name = 'ClientRefusal'
   }
@@ -158,6 +159,9 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
     body = res.status === 204 ? undefined : await res.json()
   } catch (e) {
     stillSameActor()                                  // a body that fails after a switch is the previous account's
+    // An unfenced (bootstrap) answer's tag was never checked: keep it on the error, so the session can tell whose
+    // answer it was. A fenced answer's tag already matched the current actor; its error reaches the caller as it is.
+    if (!fenced && tag) throw new ClientRefusal('client.body_unreadable', tag)
     throw e
   }
   stillSameActor()

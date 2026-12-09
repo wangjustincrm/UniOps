@@ -82,12 +82,12 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
       if (ticket !== this.ticket) return
       if (e instanceof ApiProblem && e.status === 401) {
         this.signedOut()
-      } else if (background && this.state.status === 'ready' && !(e instanceof ClientRefusal) &&
-          (!(e instanceof ApiProblem) || e.actorTag === null || e.actorTag === this.state.actorTag)) {
+      } else if (background && this.state.status === 'ready' && !isTagMissing(e) &&
+          (actorTagOf(e) === null || actorTagOf(e) === this.state.actorTag)) {
         // A failed focus revalidation that still belongs to this actor, or to no actor (network not back yet, a 5xx
         // from a proxy), changes nothing: the app stays mounted. A problem tagged with ANOTHER actor (e.g. 403 for an
         // account that signed in elsewhere) and a contract violation (2xx without the tag) fall through below.
-        this.lastBackgroundError = e instanceof ApiProblem ? e.code : 'client.network'
+        this.lastBackgroundError = e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network'
       } else {
         // Leaving 'ready' for 'error': nothing of the previous actor stays in the cache or the fence.
         if (this.state.status === 'ready') {
@@ -119,6 +119,16 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
     void this.queryClient.cancelQueries()
     this.queryClient.clear()
   }
+}
+
+/** Whose answer a failed bootstrap was: the tag a problem or a refusal carries; null for network errors. */
+function actorTagOf(e: unknown): string | null {
+  return e instanceof ApiProblem || e instanceof ClientRefusal ? e.actorTag : null
+}
+
+/** A 2xx without the tag breaks the contract: it never keeps the previous actor. */
+function isTagMissing(e: unknown): boolean {
+  return e instanceof ClientRefusal && e.code === 'client.actor_tag_missing'
 }
 
 const SessionContext = createContext<SessionStore | null>(null)
