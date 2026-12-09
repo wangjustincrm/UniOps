@@ -260,11 +260,13 @@ Stage-0 decisions (owner, 2026-12-08, later the same day):
 - **iOS support is claimed only after a real iPhone check:** background scroll lock, keyboard opening, picker, and focus return with VoiceOver.
 - **Save after correcting the last field:** the shared field reserves its error space; in both placements the first click after the correction sends exactly one save request (tested).
 
-## Owner review of d3c26121 (2026-12-09)
-- **F-2 reopened and closed again** (`9bf719b9`): only the latest bootstrap commits the actor tag and the session config, together; the fence is checked again after the body is read. Regression tests fail on the old code.
+## Reviews of d3c26121 and 9bf719b9 (2026-12-09)
+- **F-2 reopened and still open** until the owner closes it. Fixed in `9bf719b9` (only the latest bootstrap commits the actor tag and the session config, together) and `f92591c4` (the fence epoch is noted when a request is sent and checked when the header arrives and after the body, for every authenticated answer, untagged errors included; `onActor` only for `GET /api/v1/app-config`). Every regression test fails on the code before it.
 - `acceptance.sh` compares the backend's live OpenAPI export with the committed document before anything else.
-- **Standalone `platform-web` package** accepted for stage 1. Before stage 2 is accepted, a second application consumes it through its public entry and exported types.
-- **Plain CSS** accepted; tokens and shared component styles stay in `ui`.
-- **Zod deferred** for stage 1; the generated metadata is the source of the rules. If Zod is needed later, its schemas are generated from the same contract.
-- **F-5:** `record_redirect` only for mergeable root records; ENTRY and LOG rows point to their root through `RecordRef.at` and are never a redirect's source or target.
-- **F-6:** on a versioned record, a recompute that really changes the stored derived value bumps `version` in the same transaction; a run that changes nothing keeps it; the user's recorded local time and time zone are kept.
+
+**Reviewer's recommendations, awaiting the owner's approval (not decisions):**
+- **Standalone `platform-web` package:** accept for stage 1. Before stage 2 is accepted, a second application consumes it through its public entry and exported types.
+- **Plain CSS:** accept; tokens and shared component styles stay in `ui`.
+- **Zod:** defer for stage 1; the generated metadata is the source of the rules. If Zod is needed later, its schemas are generated from the same contract.
+- **F-5:** limit `record_redirect` to mergeable root records; ENTRY and LOG rows are never a redirect's source or target. A reference to an ENTRY or LOG row carries `RecordRef.at`, the target row's `created_at`, which is part of that row's identity.
+- **F-6:** on a versioned record, when a recompute really changes the stored derived value, bump `version` in the same transaction; a run that changes nothing keeps the version; keep the user's recorded local time and time zone.

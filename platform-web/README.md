@@ -8,7 +8,7 @@ src/
   defs/        ResourceDef and the field metadata the generator writes (contract §12.5)
   transport/   send(): the cookieCsrf strategy, X-Actor check, X-Api-Compat skew, Problem → ApiProblem
   session/     PlatformProvider: /app-config bootstrap (only the latest bootstrap commits tag + config together), the
-               actor fence (checked again after the body is read), cache cleared and tree remounted on an actor change
+               actor fence (epoch noted at send, checked after the header and after the body), cache cleared and tree remounted on an actor change
   ui/          the only importer of react-aria-components (FD-7 winner) + styles.css (one static stylesheet)
   form/        defineForm + RecordForm: one form for page and dialog; only placement settings differ
   list/        defineList + ListView: sort, search, paging only where x-platform-source allows them
