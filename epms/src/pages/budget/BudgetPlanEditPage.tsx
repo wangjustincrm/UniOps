@@ -213,11 +213,8 @@ export default function BudgetPlanEditPage() {
       { planId: plan.id, file },
       {
         onSuccess: (result) => {
+          // Stays until closed, success too (UI-MSG-001).
           setImportResult(result)
-          // auto-dismiss success after a while; keep error banners around
-          if (result.errors.length === 0) {
-            setTimeout(() => setImportResult(null), 6000)
-          }
         },
         onError: (err) => {
           setImportResult({

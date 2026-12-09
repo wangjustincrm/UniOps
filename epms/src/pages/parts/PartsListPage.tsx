@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import {
   Search, Plus, Pencil, Trash2, X, Check,
-  Upload, Download, Filter, AlertCircle, Package, ImagePlus,
+  Upload, Download, Filter, Package, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,7 +15,7 @@ import type { ApiPart, CreatePartBody, UpdatePartBody } from '@/services/parts'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
+import { ActionMessage, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
@@ -474,12 +474,10 @@ export default function PartsListPage() {
       onSuccess: (result) => {
         setImportError(null)
         setImportResult(result)
-        setTimeout(() => setImportResult(null), 5000)
       },
       onError: (err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Import failed'
         setImportError(msg)
-        setTimeout(() => setImportError(null), 8000)
       },
     })
     e.target.value = ''
@@ -522,34 +520,15 @@ export default function PartsListPage() {
         </div>
       </div>
 
-      {/* Import error toast */}
+      {/* Import result: stays until closed (UI-MSG-001) */}
       {importError && (
-        <div className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm bg-danger-soft border border-danger-line text-danger-fg">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>Import failed: {importError}</span>
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportError(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+        <ActionMessage tone="error" onDismiss={() => setImportError(null)}>Import failed: {importError}</ActionMessage>
       )}
-
-      {/* Import result toast */}
       {importResult && (
-        <div className={cn(
-          'flex items-center gap-3 rounded-xl px-4 py-3 text-sm',
-          importResult.errors > 0
-            ? 'bg-warning-soft border border-warning-line text-warning-fg'
-            : 'bg-success-soft border border-success-line text-success-fg'
-        )}>
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>
-            Imported <strong>{importResult.imported}</strong> parts successfully.
-            {importResult.errors > 0 && ` ${importResult.errors} rows skipped (missing required fields).`}
-          </span>
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+        <ActionMessage tone={importResult.errors > 0 ? 'warning' : 'success'} onDismiss={() => setImportResult(null)}>
+          Imported <strong>{importResult.imported}</strong> parts successfully.
+          {importResult.errors > 0 && ` ${importResult.errors} rows skipped (missing required fields).`}
+        </ActionMessage>
       )}
 
       {/* CSV format hint */}

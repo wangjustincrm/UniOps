@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { authService } from '@/services/auth'
-import { configService } from '@/services/config'
+import { configService, type UpdateConfigBody } from '@/services/config'
 import { useAuthStore } from '@/stores/auth.store'
 import {
   Users, Workflow, Building2, Clock, Bell, Send, CreditCard,
@@ -32,7 +32,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
+import { ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -93,14 +93,38 @@ const NAV: NavEntry[] = [
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
-function SaveBar({ saved, onSave, label = 'Save Settings' }: { saved: boolean; onSave: () => void; label?: string }) {
+type SaveResult = { ok: boolean; msg: string }
+
+/** Saves company settings and reports the server's answer next to the Save
+ *  button (UI-MSG-001): "saved" only once the server has accepted the change,
+ *  the server's reason when it has not, and the message stays until closed. */
+function useConfigSave() {
+  const updateConfig = useUpdateConfig()
+  const [result, setResult] = useState<SaveResult | null>(null)
+  async function save(patch: UpdateConfigBody, okMsg = 'Changes saved'): Promise<boolean> {
+    setResult(null)
+    try {
+      await updateConfig.mutateAsync(patch)
+      setResult({ ok: true, msg: okMsg })
+      return true
+    } catch (e) {
+      setResult({ ok: false, msg: errorText(e, 'Could not save the settings — please retry.') })
+      return false
+    }
+  }
+  return { result, save, dismiss: () => setResult(null), saving: updateConfig.isPending }
+}
+
+function SaveResultMessage({ result, onDismiss, className }: { result: SaveResult | null; onDismiss: () => void; className?: string }) {
+  if (!result) return null
+  return <ActionMessage tone={result.ok ? 'success' : 'error'} onDismiss={onDismiss} className={className}>{result.msg}</ActionMessage>
+}
+
+function SaveBar({ save, onSave, label = 'Save Settings' }: { save: ReturnType<typeof useConfigSave>; onSave: () => void; label?: string }) {
   return (
-    <div className="flex items-center gap-3 pt-4 border-t border-line">
-      <Button onClick={onSave}>
-        {saved && <Check className="h-4 w-4" />}
-        {saved ? 'Saved!' : label}
-      </Button>
-      {saved && <span className="text-sm text-success-fg font-medium">Changes saved</span>}
+    <div className="flex flex-col gap-3 pt-4 border-t border-line">
+      <div><Button onClick={onSave} loading={save.saving}>{label}</Button></div>
+      <SaveResultMessage result={save.result} onDismiss={save.dismiss} />
     </div>
   )
 }
@@ -148,13 +172,12 @@ function SlaRow({ label, description, value, onChange, min = 1 }: {
 
 function CompanySettings() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [name, setName] = useState('')
   const [tagline, setTagline] = useState('')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewFileName, setPreviewFileName] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const [dragging, setDragging] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -173,8 +196,7 @@ function CompanySettings() {
   const handleDrop = (e: React.DragEvent) => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files?.[0]; if (f) loadFile(f) }
 
   const handleSave = () => {
-    updateConfig.mutate({ name: name.trim() || 'EPMS', tagline: tagline.trim(), delivery_address: deliveryAddress.trim(), logo_data_url: previewUrl, logo_file_name: previewFileName })
-    setSaved(true); setTimeout(() => setSaved(false), 2500)
+    void cs.save({ name: name.trim() || 'EPMS', tagline: tagline.trim(), delivery_address: deliveryAddress.trim(), logo_data_url: previewUrl, logo_file_name: previewFileName })
   }
 
   return (
@@ -245,7 +267,7 @@ function CompanySettings() {
         </div>
       </section>
 
-      <SaveBar saved={saved} onSave={handleSave} label="Save Settings" />
+      <SaveBar save={cs} onSave={handleSave} label="Save Settings" />
     </div>
   )
 }
@@ -328,14 +350,13 @@ const EXPIRY_OPTIONS: { label: string; value: number | null }[] = [
 
 function SecuritySettings() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const { user } = useAuthStore()
   const { data: userData } = useUsers()
-  const [saved, setSaved] = useState(false)
-  const [smtpSaved, setSmtpSaved] = useState(false)
+  const cs = useConfigSave()
+  const smtpSave = useConfigSave()
   const mfaEnabled = config?.mfa_enabled ?? false
   const passwordExpiryDays = config?.password_expiry_days ?? null
-  const save = (patch: Parameters<typeof updateConfig.mutate>[0]) => { updateConfig.mutate(patch); setSaved(true); setTimeout(() => setSaved(false), 2500) }
+  const save = (patch: UpdateConfigBody) => { void cs.save(patch, 'Setting saved') }
 
   // Current logged-in user's per-account MFA status from the users list
   const currentUserRecord = userData?.items.find((u) => u.email === user?.email)
@@ -368,15 +389,14 @@ function SecuritySettings() {
   useEffect(() => { if (currentUser?.email && !testTo) setTestTo(currentUser.email) }, [currentUser?.email])
 
   const handleSmtpSave = () => {
-    updateConfig.mutate({
+    void smtpSave.save({
       smtp_host: smtpHost || null,
       smtp_port: smtpPort ? Number(smtpPort) : null,
       smtp_user: smtpUser || null,
       smtp_password: smtpPassword || null,
       smtp_use_tls: smtpUseTls,
       smtp_from: smtpFrom || null,
-    })
-    setSmtpSaved(true); setTimeout(() => setSmtpSaved(false), 2500)
+    }, 'SMTP settings saved')
   }
 
   const handleTestSmtp = async () => {
@@ -457,9 +477,9 @@ function SecuritySettings() {
               <span className="text-sm text-fg-secondary">Use TLS/SSL</span>
             </label>
             <div className="flex items-center gap-3">
-              {smtpSaved && <span className="flex items-center gap-1 text-xs text-success-fg"><Check className="h-3.5 w-3.5" />Saved</span>}
-              <Button size="sm" onClick={handleSmtpSave}>Save SMTP</Button>
+              <Button size="sm" onClick={handleSmtpSave} loading={smtpSave.saving}>Save SMTP</Button>
             </div>
+            <SaveResultMessage result={smtpSave.result} onDismiss={smtpSave.dismiss} />
           </div>
 
           <div className="border-t border-line pt-4 flex flex-col gap-2">
@@ -505,7 +525,7 @@ function SecuritySettings() {
           </div>
         </div>
       </section>
-      {saved && <p className="flex items-center gap-1.5 text-sm text-success-fg"><Check className="h-4 w-4" />Setting saved</p>}
+      <SaveResultMessage result={cs.result} onDismiss={cs.dismiss} />
     </div>
   )
 }
@@ -593,11 +613,10 @@ function CurrencyEditForm({ form, onChange, onSave, onCancel, error, isNew }: {
 
 function CurrencySettings() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [defaultCurrency, setDefaultCurrency] = useState<Currency>('CAD')
   const [enabled, setEnabled] = useState<Set<Currency>>(new Set(['CAD']))
   const [customCurrencies, setCustomCurrencies] = useState<CurrencyDef[]>([])
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
 
   // Edit state: null = idle, 'new' = adding, string = editing that code
   const [editingKey, setEditingKey] = useState<string | 'new' | null>(null)
@@ -616,12 +635,11 @@ function CurrencySettings() {
   const setDefault = (code: Currency) => { setDefaultCurrency(code); setEnabled((p) => new Set([...p, code])) }
 
   const handleSave = () => {
-    updateConfig.mutate({
+    void cs.save({
       default_currency: defaultCurrency,
       enabled_currencies: allCodes.filter((c) => enabled.has(c)),
       custom_currencies: customCurrencies,
     })
-    setSaved(true); setTimeout(() => setSaved(false), 2500)
   }
 
   const startAdd = () => { setEditingKey('new'); setEditForm(BLANK_CURRENCY); setEditError('') }
@@ -721,7 +739,7 @@ function CurrencySettings() {
         </div>
       </section>
 
-      <SaveBar saved={saved} onSave={handleSave} />
+      <SaveBar save={cs} onSave={handleSave} />
     </div>
   )
 }
@@ -735,11 +753,10 @@ function CurrencySettings() {
 
 function PoSmtpSettings() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [form, setForm] = useState({ host: '', port: '', user: '', password: '', from: '', use_tls: true as boolean })
   const [hydrated, setHydrated] = useState(false)
   const [showPwd, setShowPwd] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const [testTo, setTestTo] = useState('')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
@@ -761,16 +778,14 @@ function PoSmtpSettings() {
   }, [config, hydrated])
 
   const handleSave = () => {
-    updateConfig.mutate({
+    void cs.save({
       po_smtp_host: form.host || null,
       po_smtp_port: form.port ? parseInt(form.port) : null,
       po_smtp_user: form.user || null,
       po_smtp_password: form.password || null,
       po_smtp_from: form.from || null,
       po_smtp_use_tls: form.use_tls,
-    })
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2500)
+    }, 'PO SMTP settings saved')
   }
 
   const handleTest = async () => {
@@ -842,10 +857,7 @@ function PoSmtpSettings() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line-subtle">
-        <Button onClick={handleSave}>
-          {saved && <Check className="h-4 w-4" />}
-          {saved ? 'Saved!' : 'Save PO SMTP'}
-        </Button>
+        <Button onClick={handleSave} loading={cs.saving}>Save PO SMTP</Button>
         <div className="flex flex-1 items-center gap-2 min-w-[260px]">
           <Input
             className="flex-1"
@@ -864,6 +876,7 @@ function PoSmtpSettings() {
           </Button>
         </div>
       </div>
+      <SaveResultMessage result={cs.result} onDismiss={cs.dismiss} />
       {testResult && (
         <p className={cn('text-xs', testResult.ok ? 'text-success-fg' : 'text-danger-fg')}>
           {testResult.msg}
@@ -875,16 +888,15 @@ function PoSmtpSettings() {
 
 function EmailTemplates() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const [showVars, setShowVars] = useState(false)
 
   useEffect(() => { if (config?.po_email_subject !== undefined) setSubject(config.po_email_subject) }, [config?.po_email_subject])
   useEffect(() => { if (config?.po_email_body !== undefined) setBody(config.po_email_body) }, [config?.po_email_body])
 
-  const handleSave = () => { updateConfig.mutate({ po_email_subject: subject, po_email_body: body }); setSaved(true); setTimeout(() => setSaved(false), 2500) }
+  const handleSave = () => { void cs.save({ po_email_subject: subject, po_email_body: body }, 'Template saved') }
   const handleReset = () => {
     setSubject('Purchase Order {{po_number}} — {{company_name}}')
     setBody(`Dear {{vendor_name}},\n\nPlease find below our Purchase Order for your reference.\n\nPO Number:          {{po_number}}\nPO Date:            {{po_date}}\nExpected Delivery:  {{expected_delivery}}\nDelivery Address:   {{delivery_address}}\n\nITEMS ORDERED\n{{line_items}}\n\nSubtotal:   {{subtotal}}\nTax:        {{tax}}\nTotal:      {{total}}\n\nPayment Terms: Net 30 days from invoice date.\n\nPlease confirm receipt of this order and advise of any issues with availability or delivery dates.\n\nThis PO was issued via {{company_name}} procurement system. Please reference the PO number on all correspondence and invoices.\n\nRegards,\n{{sender_name}}\n{{company_name}}\n`)
@@ -927,10 +939,10 @@ function EmailTemplates() {
         )}
       </section>
       <div className="flex items-center gap-3 pt-2 border-t border-line">
-        <Button onClick={handleSave}>{saved && <Check className="h-4 w-4" />}{saved ? 'Saved!' : 'Save Template'}</Button>
+        <Button onClick={handleSave} loading={cs.saving}>Save Template</Button>
         <Button variant="secondary" onClick={handleReset}>Reset to Default</Button>
-        {saved && <span className="text-sm text-success-fg font-medium">Template saved</span>}
       </div>
+      <SaveResultMessage result={cs.result} onDismiss={cs.dismiss} />
     </div>
   )
 }
@@ -955,9 +967,8 @@ const DEFAULT_PDF_TEMPLATES: PdfTemplatesState = {
 
 function PdfTemplates() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [local, setLocal] = useState<PdfTemplatesState>(DEFAULT_PDF_TEMPLATES)
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
 
   useEffect(() => {
     if (config?.pdf_templates) {
@@ -970,7 +981,7 @@ function PdfTemplates() {
     }
   }, [config?.pdf_templates])
 
-  const handleSave = () => { updateConfig.mutate({ pdf_templates: local }); setSaved(true) }
+  const handleSave = () => { void cs.save({ pdf_templates: local }) }
 
   return (
     <div className="flex flex-col gap-5">
@@ -1002,10 +1013,10 @@ function PdfTemplates() {
         )
       })}
       <div className="flex items-center gap-3 pt-1">
-        <Button size="sm" onClick={handleSave}><Check className="h-3.5 w-3.5" />Save Changes</Button>
-        <Button variant="secondary" size="sm" onClick={() => { setLocal(DEFAULT_PDF_TEMPLATES); updateConfig.mutate({ pdf_templates: DEFAULT_PDF_TEMPLATES }); setSaved(false) }}>Reset to Defaults</Button>
-        {saved && <span className="text-xs text-success-fg font-medium flex items-center gap-1"><Check className="h-3 w-3" />Saved</span>}
+        <Button size="sm" onClick={handleSave} loading={cs.saving} icon={<Check className="h-3.5 w-3.5" />}>Save Changes</Button>
+        <Button variant="secondary" size="sm" onClick={() => { setLocal(DEFAULT_PDF_TEMPLATES); void cs.save({ pdf_templates: DEFAULT_PDF_TEMPLATES }, 'Templates reset to defaults') }}>Reset to Defaults</Button>
       </div>
+      <SaveResultMessage result={cs.result} onDismiss={cs.dismiss} />
     </div>
   )
 }
@@ -1334,7 +1345,6 @@ function UserManagement() {
     }
     setImportRows(null)
     setImportDone(valid.length)
-    setTimeout(() => setImportDone(null), 3000)
   }
 
   const filtered = users.filter((u) => {
@@ -1391,10 +1401,9 @@ function UserManagement() {
 
       {/* Import success banner */}
       {importDone !== null && (
-        <div className="flex items-center gap-2 rounded-lg border border-success-line bg-success-soft px-4 py-2.5 text-sm text-success-fg">
-          <Check className="h-4 w-4 shrink-0" />
+        <ActionMessage tone="success" onDismiss={() => setImportDone(null)}>
           {importDone} user{importDone !== 1 ? 's' : ''} imported successfully. All accounts set to temporary password "{INITIAL_PASSWORD}" — users must change on first login.
-        </div>
+        </ActionMessage>
       )}
 
       {/* Import preview */}
@@ -1550,9 +1559,8 @@ const DEFAULT_SERVICE_GR_SLA: ServiceGrSlaConfig = { reminder_days: 1, manager_e
 
 function ServiceGrSla() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [cfg, setCfg] = useState<ServiceGrSlaConfig>(DEFAULT_SERVICE_GR_SLA)
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const set = <K extends keyof ServiceGrSlaConfig>(k: K, v: number) => setCfg((p) => ({ ...p, [k]: v }))
 
   // Normalise on load: rows seeded before the ladder was trimmed still carry
@@ -1586,7 +1594,7 @@ function ServiceGrSla() {
         <SlaRow label="Dept. Manager escalation" description="Escalate to the Requester's Dept. Manager if still not confirmed. Sent once." value={cfg.manager_escalation_days} onChange={(v) => set('manager_escalation_days', v)} min={cfg.reminder_days + 1} />
       </div>
 
-      <SaveBar saved={saved} onSave={() => { updateConfig.mutate({ service_gr_sla: cfg }); setSaved(true); setTimeout(() => setSaved(false), 2500) }} />
+      <SaveBar save={cs} onSave={() => { void cs.save({ service_gr_sla: cfg }) }} />
     </div>
   )
 }
@@ -1595,9 +1603,8 @@ function ServiceGrSla() {
 
 function GrNotificationSla() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [cfg, setCfg] = useState<GrNotificationSlaConfig>({ reminder_days: 1, manager_escalation_days: 3 })
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
 
   useEffect(() => { if (config?.gr_notification_sla) setCfg(config.gr_notification_sla) }, [config?.gr_notification_sla])
 
@@ -1616,7 +1623,7 @@ function GrNotificationSla() {
         <p className="font-medium mb-0.5">Note: thresholds are configurable per department</p>
         <p>These values set the global default. Per-department overrides can be added in the department configuration (future release).</p>
       </div>
-      <SaveBar saved={saved} onSave={() => { updateConfig.mutate({ gr_notification_sla: cfg }); setSaved(true); setTimeout(() => setSaved(false), 2500) }} />
+      <SaveBar save={cs} onSave={() => { void cs.save({ gr_notification_sla: cfg }) }} />
     </div>
   )
 }
@@ -1635,10 +1642,9 @@ const DEFAULT_PREPAYMENT_CONFIG: PrepaymentConfig = {
 
 function VendorSettingsSection() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [categories, setCategories] = useState<string[]>([])
   const [newCat, setNewCat] = useState('')
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
 
   useEffect(() => {
     if (config?.vendor_categories) setCategories(config.vendor_categories)
@@ -1654,9 +1660,7 @@ function VendorSettingsSection() {
   const removeCategory = (cat: string) => setCategories((prev) => prev.filter((c) => c !== cat))
 
   const handleSave = () => {
-    updateConfig.mutate({ vendor_categories: categories })
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2500)
+    void cs.save({ vendor_categories: categories })
   }
 
   return (
@@ -1699,7 +1703,7 @@ function VendorSettingsSection() {
         </div>
       </section>
 
-      <SaveBar saved={saved} onSave={handleSave} />
+      <SaveBar save={cs} onSave={handleSave} />
     </div>
   )
 }
@@ -1713,11 +1717,10 @@ function VendorSettingsSection() {
 
 function IncotermsSettingsSection() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [terms, setTerms] = useState<IncotermDef[]>([])
   const [newCode, setNewCode] = useState('')
   const [newLabel, setNewLabel] = useState('')
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -1740,16 +1743,10 @@ function IncotermsSettingsSection() {
     setNewLabel('')
   }
 
-  const handleSave = async () => {
-    if (updateConfig.isPending) return
+  const handleSave = () => {
+    if (cs.saving) return
     setError(null)
-    try {
-      await updateConfig.mutateAsync({ incoterms_terms: terms })
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save Incoterms')
-    }
+    void cs.save({ incoterms_terms: terms })
   }
 
   const check = 'h-4 w-4 rounded border-line-strong text-primary-600 focus:ring-primary-600'
@@ -1836,16 +1833,15 @@ function IncotermsSettingsSection() {
         {error && <p className="text-sm text-danger-fg">{error}</p>}
       </section>
 
-      <SaveBar saved={saved} onSave={handleSave} />
+      <SaveBar save={cs} onSave={handleSave} />
     </div>
   )
 }
 
 function PrepaymentConfigSection() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [cfg, setCfg] = useState<PrepaymentConfig>(DEFAULT_PREPAYMENT_CONFIG)
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const set = <K extends keyof PrepaymentConfig>(k: K, v: PrepaymentConfig[K]) => setCfg((p) => ({ ...p, [k]: v }))
 
   useEffect(() => { if (config?.prepayment_config) setCfg(config.prepayment_config) }, [config?.prepayment_config])
@@ -1879,7 +1875,7 @@ function PrepaymentConfigSection() {
         <ToggleRow label="Block PO closure when prepayment is unsettled" description="Prevents Procurement Officers from closing a PO that has an outstanding prepayment not yet settled. Finance Manager can override per-instance." checked={cfg.block_po_closure_on_unsettled} onToggle={() => set('block_po_closure_on_unsettled', !cfg.block_po_closure_on_unsettled)} />
       </section>
 
-      <SaveBar saved={saved} onSave={() => { updateConfig.mutate({ prepayment_config: cfg }); setSaved(true); setTimeout(() => setSaved(false), 2500) }} />
+      <SaveBar save={cs} onSave={() => { void cs.save({ prepayment_config: cfg }) }} />
     </div>
   )
 }
@@ -1897,9 +1893,8 @@ const DEFAULT_COLLECTION_CONFIG: CollectionConfig = {
 
 function CollectionConfigSection() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [cfg, setCfg] = useState<CollectionConfig>(DEFAULT_COLLECTION_CONFIG)
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const set = <K extends keyof CollectionConfig>(k: K, v: CollectionConfig[K]) => setCfg((p) => ({ ...p, [k]: v }))
 
   useEffect(() => { if (config?.collection_config) setCfg(config.collection_config) }, [config?.collection_config])
@@ -1937,7 +1932,7 @@ function CollectionConfigSection() {
         </div>
       )}
 
-      <SaveBar saved={saved} onSave={() => { updateConfig.mutate({ collection_config: cfg }); setSaved(true); setTimeout(() => setSaved(false), 2500) }} />
+      <SaveBar save={cs} onSave={() => { void cs.save({ collection_config: cfg }) }} />
     </div>
   )
 }
@@ -1980,10 +1975,9 @@ const DEFAULT_NOTIF_SETTINGS: NotificationSettings = {
 
 function NotificationSettingsSection() {
   const { data: config } = useConfig()
-  const updateConfig = useUpdateConfig()
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_NOTIF_SETTINGS)
   const [templates, setTemplates] = useState<Record<string, EmailTemplate>>({})
-  const [saved, setSaved] = useState(false)
+  const cs = useConfigSave()
   const [expandedTpl, setExpandedTpl] = useState<string | null>(null)
   const [testEmail, setTestEmail] = useState('')
   const [testStatus, setTestStatus] = useState<'idle' | 'sending' | 'ok' | 'error'>('idle')
@@ -1994,8 +1988,7 @@ function NotificationSettingsSection() {
   }, [config?.notification_settings, config?.email_templates])
 
   const handleSave = () => {
-    updateConfig.mutate({ notification_settings: settings, email_templates: templates })
-    setSaved(true); setTimeout(() => setSaved(false), 2500)
+    void cs.save({ notification_settings: settings, email_templates: templates })
   }
 
   const handleTestSmtp = async () => {
@@ -2066,7 +2059,7 @@ function NotificationSettingsSection() {
         {testStatus === 'error' && <p className="text-xs text-danger-fg">Failed to send. Check SMTP settings.</p>}
       </section>
 
-      <SaveBar saved={saved} onSave={handleSave} label="Save Notification Settings" />
+      <SaveBar save={cs} onSave={handleSave} label="Save Notification Settings" />
 
       {/* Email template editor */}
       <section className="flex flex-col gap-3 pt-6 border-t border-line">
@@ -2107,7 +2100,7 @@ function NotificationSettingsSection() {
             )
           })}
         </div>
-        <SaveBar saved={saved} onSave={handleSave} label="Save Templates" />
+        <SaveBar save={cs} onSave={handleSave} label="Save Templates" />
       </section>
     </div>
   )

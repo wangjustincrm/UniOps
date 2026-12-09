@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
-import { Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
+import { ActionMessage, Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CfmField {
@@ -280,7 +280,6 @@ export default function CfmAdminPage() {
       // Re-seed from the refetch so a new form shows its effective workflow.
       setInitialised(false)
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     },
     onError: (e: any) => setError(e.message || 'Save failed'),
   })
@@ -325,8 +324,8 @@ export default function CfmAdminPage() {
          >
           Save Forms
         </Button>
-        {saved && <span className="flex items-center gap-1.5 text-sm text-success-fg"><Check className="h-4 w-4" /> Saved</span>}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Forms saved.</ActionMessage>}
     </div>
   )
 }

@@ -185,6 +185,9 @@ export interface ActionMessageItem {
   tone: 'error' | 'warning' | 'success'
   message: ReactNode
   action?: ActionMessageAction
+  /** What the message is about (e.g. one week): a newer message on the same
+   *  topic replaces the older one, even when the text differs. */
+  topic?: string
 }
 
 /** How many results one area keeps at a time; older ones go first. */
@@ -196,10 +199,11 @@ const MAX_MESSAGES = 3
  *   const msgs = useActionMessages()
  *   msgs.success('Saved.')                    // or msgs.error(text), msgs.warning(text)
  *   msgs.success('Saved.', { label: 'Recalculate now', onClick: recalc })
+ *   msgs.success('W33 unmarked…', action, 'week:2026-08-08')  // replaces the last W33 message
  *   …and render <ActionMessages {...msgs.props} /> next to that area's buttons.
  *
- * Messages stay until closed (UI-MSG-001); the same text again replaces the
- * earlier one, and only the newest few are kept.
+ * Messages stay until closed (UI-MSG-001); the same text again, or a message
+ * on the same topic, replaces the earlier one, and only the newest few are kept.
  */
 export function useActionMessages() {
   const [messages, setMessages] = useState<ActionMessageItem[]>([])
@@ -209,17 +213,18 @@ export function useActionMessages() {
     setMessages((prev) => prev.filter((m) => m.id !== id))
   }, [])
   const clear = useCallback(() => setMessages([]), [])
-  const push = useCallback((tone: ActionMessageItem['tone'], message: ReactNode, action?: ActionMessageAction) => {
+  const push = useCallback((tone: ActionMessageItem['tone'], message: ReactNode, action?: ActionMessageAction, topic?: string) => {
     const id = nextId.current++
     setMessages((prev) => [
-      ...prev.filter((m) => !(typeof message === 'string' && m.message === message)),
-      { id, tone, message, action },
+      ...prev.filter((m) => !(typeof message === 'string' && m.message === message)
+        && !(topic !== undefined && m.topic === topic)),
+      { id, tone, message, action, topic },
     ].slice(-MAX_MESSAGES))
     return id
   }, [])
-  const success = useCallback((message: ReactNode, action?: ActionMessageAction) => push('success', message, action), [push])
-  const warning = useCallback((message: ReactNode, action?: ActionMessageAction) => push('warning', message, action), [push])
-  const error = useCallback((message: ReactNode, action?: ActionMessageAction) => push('error', message, action), [push])
+  const success = useCallback((message: ReactNode, action?: ActionMessageAction, topic?: string) => push('success', message, action, topic), [push])
+  const warning = useCallback((message: ReactNode, action?: ActionMessageAction, topic?: string) => push('warning', message, action, topic), [push])
+  const error = useCallback((message: ReactNode, action?: ActionMessageAction, topic?: string) => push('error', message, action, topic), [push])
 
   return { messages, push, success, warning, error, dismiss, clear, props: { messages, onDismiss: dismiss } }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
+import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
 import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
@@ -1709,7 +1709,6 @@ function ApprovalWorkflows() {
       setOutcome(o && (o.realigned.length > 0 || o.errors.length > 0 || o.summary.startsWith('failed'))
         ? o : null)
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     } finally {
       setSaving(false)
     }
@@ -1882,12 +1881,8 @@ function ApprovalWorkflows() {
         >
           Save Workflow
         </Button>
-        {saved && (
-          <span className="flex items-center gap-1.5 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" /> Saved
-          </span>
-        )}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Workflow saved.</ActionMessage>}
 
       {outcome && (
         <div className={cn('rounded-lg border px-4 py-3 text-xs',

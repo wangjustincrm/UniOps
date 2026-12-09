@@ -189,6 +189,9 @@ describe('useActionMessages', () => {
         <button type="button" onClick={() => msgs.error('Could not save.')}>fail</button>
         <button type="button" onClick={() => msgs.success(`Row ${msgs.messages.length + 1}`)}>row</button>
         <button type="button" onClick={() => msgs.success('Week saved.', { label: 'Recalculate now', onClick: onRecalc ?? (() => {}) })}>week</button>
+        <button type="button" onClick={() => msgs.success('W33 marked.', undefined, 'week:33')}>mark</button>
+        <button type="button" onClick={() => msgs.success('W33 unmarked.', undefined, 'week:33')}>unmark</button>
+        <button type="button" onClick={() => msgs.success('W34 marked.', undefined, 'week:34')}>mark34</button>
         <ActionMessages {...msgs.props} />
       </div>
     )
@@ -217,6 +220,16 @@ describe('useActionMessages', () => {
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByText('row'))
     expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(3)
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
+  })
+
+  it('replaces an older message on the same topic, keeps other topics', () => {
+    render(<Area />)
+    fireEvent.click(screen.getByText('mark'))
+    fireEvent.click(screen.getByText('mark34'))
+    fireEvent.click(screen.getByText('unmark'))
+    expect(screen.queryByText('W33 marked.')).not.toBeInTheDocument()
+    expect(screen.getByText('W33 unmarked.')).toBeInTheDocument()
+    expect(screen.getByText('W34 marked.')).toBeInTheDocument()
   })
 
   it('runs the follow-up step and closes the message', () => {

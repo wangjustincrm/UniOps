@@ -174,7 +174,7 @@ export function WeekDrawer({
    *  then omits the action button entirely instead of offering one that
    *  would error (round-1 fix #5a). */
   onRecalculate?: () => void
-  notifySuccess: (message: string, action?: ActionMessageAction) => void
+  notifySuccess: (message: string, action?: ActionMessageAction, topic?: string) => void
 }) {
   // A non-zero ACTIVE exception at this slot is a legitimate capacity
   // override (e.g. a planner de-rated this week to 20000 via Week
@@ -283,6 +283,9 @@ export function WeekDrawer({
         // one — the page omits it for a released run, where recalculate
         // would just 409.
         onRecalculate ? { label: 'Recalculate now', onClick: onRecalculate } : undefined,
+        // One message per week: unmarking replaces the "marked" message, so
+        // the page never shows both (ISS-0354).
+        `week:${week.week_start}`,
       )
       onSaved()
       onClose()

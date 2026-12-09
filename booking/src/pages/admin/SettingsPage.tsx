@@ -11,11 +11,11 @@
  * Save buttons per card → PUT /admin/config with partial payload.
  */
 import { useState, useEffect } from 'react'
-import { AlertCircle, CheckCircle2, X as XIcon, Eye, EyeOff } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
+import { ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Rules card ────────────────────────────────────────────────────────────────
@@ -57,7 +57,6 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
     try {
       await onSave({ ...form, room_admin_emails: emails })
       setSuccess(true)
-      setTimeout(() => setSuccess(false), 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
     }
@@ -69,18 +68,8 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
         <h2 className="text-sm font-semibold text-fg">Booking Rules</h2>
       </div>
       <div className="px-6 py-5 space-y-4">
-        {success && (
-          <div className="flex items-center gap-2 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" />
-            Rules saved.
-          </div>
-        )}
-        {error && (
-          <div className="flex items-center justify-between rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            <div className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />{error}</div>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setError(null)}><XIcon className="h-4 w-4" /></Button>
-          </div>
-        )}
+        {success && <ActionMessage tone="success" onDismiss={() => setSuccess(false)}>Rules saved.</ActionMessage>}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
 
         <div className="grid grid-cols-2 gap-4">
           <FormField label="Slot Minutes" hint="Meeting start/end granularity">
@@ -204,7 +193,6 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
     try {
       await onSave(form, mode)
       setSuccess(true)
-      setTimeout(() => setSuccess(false), 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
     }
@@ -216,18 +204,8 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
         <h2 className="text-sm font-semibold text-fg">Email (SMTP)</h2>
       </div>
       <div className="px-6 py-5 space-y-4">
-        {success && (
-          <div className="flex items-center gap-2 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" />
-            Settings saved.
-          </div>
-        )}
-        {error && (
-          <div className="flex items-center justify-between rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            <div className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />{error}</div>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setError(null)}><XIcon className="h-4 w-4" /></Button>
-          </div>
-        )}
+        {success && <ActionMessage tone="success" onDismiss={() => setSuccess(false)}>Settings saved.</ActionMessage>}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
 
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2 sm:col-span-1">

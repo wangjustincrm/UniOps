@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Search, Plus, ExternalLink, RefreshCw, Package } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
 import { CurrentStepHint } from '@/components/ui/CurrentStepHint'
 import { Pagination } from '@/components/ui/Pagination'
-import { formatAmount, formatDate, cn } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { usePos } from '@/hooks/usePos'
 import { useDepartments } from '@/hooks/useDepartments'
@@ -97,19 +97,19 @@ export default function PoListPage() {
   const canSyncNc = ncStatus?.can_sync === true
 
   const [ncSyncing, setNcSyncing] = useState(false)
-  const [ncMsg, setNcMsg] = useState<string | null>(null)
+  const [ncMsg, setNcMsg] = useState<{ ok: boolean; msg: string } | null>(null)
 
   async function handleSyncNc() {
     setNcSyncing(true)
     setNcMsg(null)
     try {
       await api.post('/admin/nc-purchase-sync', { mode: 'incremental' })
-      setNcMsg('NC sync started — refreshing shortly…')
+      setNcMsg({ ok: true, msg: 'NC sync started — the list refreshes in a few seconds.' })
       // the worker runs in the background (a few seconds); refresh the list after.
-      setTimeout(() => { refetch(); setNcMsg(null) }, 8000)
+      // The message stays until closed (UI-MSG-001).
+      setTimeout(() => { refetch() }, 8000)
     } catch (e) {
-      setNcMsg(e instanceof Error ? e.message : 'NC sync failed')
-      setTimeout(() => setNcMsg(null), 6000)
+      setNcMsg({ ok: false, msg: e instanceof Error ? e.message : 'NC sync failed' })
     } finally {
       setNcSyncing(false)
     }
@@ -121,11 +121,9 @@ export default function PoListPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-fg">Purchase Orders</h1>
         <div className="flex items-center gap-2">
-          {ncMsg && <span className="text-xs text-fg-muted">{ncMsg}</span>}
           {canSyncNc && (
-            <Button variant="secondary" onClick={handleSyncNc} disabled={ncSyncing}>
-              <RefreshCw className={cn('h-4 w-4', ncSyncing && 'animate-spin')} />
-              {ncSyncing ? 'Syncing…' : 'Sync NC'}
+            <Button variant="secondary" onClick={handleSyncNc} loading={ncSyncing} icon={<RefreshCw className="h-4 w-4" />}>
+              Sync NC
             </Button>
           )}
           {canCreate && (
@@ -138,6 +136,7 @@ export default function PoListPage() {
           )}
         </div>
       </div>
+      {ncMsg && <ActionMessage tone={ncMsg.ok ? 'success' : 'error'} onDismiss={() => setNcMsg(null)}>{ncMsg.msg}</ActionMessage>}
 
       {/* Filters */}
       <div className="rounded-xl bg-surface shadow-sm p-4">

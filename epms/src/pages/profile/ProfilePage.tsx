@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   User, Mail, Shield, KeyRound, ShieldCheck, ShieldOff,
-  Eye, EyeOff, Save, ArrowLeft, CheckCircle2, AlertTriangle,
+  Eye, EyeOff, Save, ArrowLeft, AlertTriangle,
   Building2, AtSign, Bell, PenLine, Upload, Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import { SignaturePad, type SignaturePadHandle } from '@/components/shared/Signa
 
 // Role names from the one shared table (PORTAL.md §4.2), as in the header —
 // the local list here lacked CFO, Auditor, HR and others (ISS-0307).
-import { ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel, LoadingState } from '@uniops/shell'
+import { ActionMessage, ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel, LoadingState } from '@uniops/shell'
 
 // ─── Section card wrapper ───────────────────────────────────────────────────
 
@@ -61,7 +61,6 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
       queryClient.invalidateQueries({ queryKey: ['me'] })
       updateUser({ name: data.full_name })
       setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
     },
   })
 
@@ -150,12 +149,8 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
         </p>
       )}
 
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Profile saved.</ActionMessage>}
       <div className="flex items-center justify-end gap-3">
-        {saved && (
-          <span className="flex items-center gap-1 text-xs text-success-fg">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Saved
-          </span>
-        )}
         <Button
           size="sm"
           disabled={!isDirty || mutation.isPending}
@@ -201,7 +196,6 @@ function SignatureSection({ profile }: { profile: ApiUser }) {
       setUploaded(null)
       setError('')
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     },
     onError: (e: unknown) => setError(e instanceof Error ? e.message : 'Could not save signature'),
   })
@@ -322,12 +316,8 @@ function SignatureSection({ profile }: { profile: ApiUser }) {
           icon={<Save className="h-4 w-4" />} className="gap-2">
           Save Signature
         </Button>
-        {saved && (
-          <span className="flex items-center gap-1.5 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" /> Saved
-          </span>
-        )}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Signature saved.</ActionMessage>}
     </div>
   )
 }
@@ -348,7 +338,6 @@ function ChangePasswordSection() {
     onSuccess: () => {
       setSuccess(true)
       setCurrentPwd(''); setNewPwd(''); setConfirmPwd('')
-      setTimeout(() => setSuccess(false), 3000)
     },
     onError: (e) => {
       setErrors({ currentPwd: e instanceof Error ? e.message : 'Current password is incorrect' })
@@ -376,12 +365,7 @@ function ChangePasswordSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      {success && (
-        <div className="flex items-center gap-2 rounded-lg bg-success-soft border border-success-line px-4 py-3 text-sm text-success-fg">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          Password changed successfully.
-        </div>
-      )}
+      {success && <ActionMessage tone="success" onDismiss={() => setSuccess(false)}>Password changed successfully.</ActionMessage>}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {/* Current */}

@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
-import { Input, Button, LoadingState, FormField } from '@uniops/shell'
+import { ActionMessage, Input, Button, LoadingState, FormField } from '@uniops/shell'
 interface Policy {
   id: string
   hst_rate: number
@@ -65,7 +65,6 @@ export default function ExpenseConfigPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-policy'] })
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     },
     onError: (e: any) => setError(e.message || 'Save failed'),
   })
@@ -153,12 +152,8 @@ export default function ExpenseConfigPage() {
          >
           Save Configuration
         </Button>
-        {saved && (
-          <span className="flex items-center gap-1.5 text-sm text-success-fg">
-            <Check className="h-4 w-4" /> Saved
-          </span>
-        )}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Configuration saved.</ActionMessage>}
     </form>
   )
 }
