@@ -7,6 +7,7 @@ import { ApiProblem, ClientRefusal, buildUrl, keySegment, send } from './send'
 const OP = { operationId: 'catalog__category__update', method: 'PATCH', path: '/api/v1/catalog.category/{id}',
   routeClass: 'authenticated' }
 const GET = { ...OP, method: 'GET', operationId: 'catalog__category__get' }
+const APP_CONFIG = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
 
 function answer(status: number, body: unknown, headers: Record<string, string> = {}) {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
@@ -68,7 +69,7 @@ describe('send (cookieCsrf)', () => {
     actorFence.clear()
     fetchMock.mockResolvedValue(answer(200, { ok: 1 }, { 'X-Actor': 'dddddddddddddddd' }))
     const seen: string[] = []
-    expect(await send(GET, { path: { id: 'x' }, onActor: (t) => seen.push(t) })).toEqual({ ok: 1 })
+    expect(await send(APP_CONFIG, { onActor: (t) => seen.push(t) })).toEqual({ ok: 1 })
     expect(seen).toEqual(['dddddddddddddddd'])
     expect(actorFence.current()).toBeNull()
   })
@@ -100,6 +101,55 @@ describe('send (cookieCsrf)', () => {
     actorFence.adopt('aaaaaaaaaaaaaaaa')
     held.push('{"secret":1}')
     expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  // Owner review of 9bf719b9: the epoch is noted at send time, not when the header arrives.
+  function heldFetch() {
+    let resolve!: (r: Response) => void
+    let reject!: (e: unknown) => void
+    fetchMock.mockReturnValueOnce(new Promise<Response>((res, rej) => { resolve = res; reject = rej }))
+    return { resolve, reject }
+  }
+
+  it('A → B → A before the header arrives: the old request\'s answer is dropped although its tag is current again', async () => {
+    const held = heldFetch()
+    const pending = send(GET, { path: { id: 'x' } }).catch((e: unknown) => e)
+    actorFence.adopt('cccccccccccccccc')
+    actorFence.adopt('aaaaaaaaaaaaaaaa')
+    held.resolve(answer(200, { secret: 1 }, { 'X-Actor': 'aaaaaaaaaaaaaaaa' }))
+    expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  it('a late 401 without X-Actor after a switch is dropped, not reported as a 401', async () => {
+    const held = heldFetch()
+    const pending = send(OP, { path: { id: 'x' }, body: { version: 1 } }).catch((e: unknown) => e)
+    actorFence.adopt('cccccccccccccccc')
+    held.resolve(answer(401, { code: 'auth.session_expired', title: 'Signed out' }))
+    const e = await pending
+    expect(e).toBeInstanceOf(ClientRefusal)
+    expect(e).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  it('admission: a 401 with no switch is reported as a 401', async () => {
+    fetchMock.mockResolvedValueOnce(answer(401, { code: 'auth.session_expired', title: 'Signed out' }))
+    const e = await send(OP, { path: { id: 'x' }, body: { version: 1 } }).catch((x: unknown) => x)
+    expect(e).toMatchObject({ status: 401, code: 'auth.session_expired' })
+  })
+
+  it('a late network error after a switch is dropped as well', async () => {
+    const held = heldFetch()
+    const pending = send(GET, { path: { id: 'x' } }).catch((e: unknown) => e)
+    actorFence.adopt('cccccccccccccccc')
+    held.reject(new TypeError('Failed to fetch'))
+    expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  it('onActor is refused on any operation but GET /api/v1/app-config, before anything is sent', async () => {
+    for (const op of [GET, OP, { ...APP_CONFIG, path: '/api/v1/catalog.category' }, { ...APP_CONFIG, method: 'POST' },
+      { ...GET, path: '/api/v1/app-config' }]) {
+      await expect(send(op, { path: { id: 'x' }, onActor: () => {} })).rejects.toMatchObject({ code: 'client.on_actor_not_bootstrap' })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('admission: the same slow body with no switch is delivered', async () => {

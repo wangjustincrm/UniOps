@@ -4,8 +4,10 @@
 //   equal to the readable `__Host-csrf` cookie; `X-Request-Kind: background` when the caller says so;
 // - every answer of an `authenticated` operation must carry `X-Actor`. A 2xx/304 without it is
 //   `client.actor_tag_missing`; a tag that differs from the current actor's trips the actor fence: the answer is
-//   dropped (never returned, never cached) and the session store learns the new actor (`ActorFence`); the fence is
-//   checked again after the body is read, so a body that arrives after an account switch is dropped too;
+//   dropped (never returned, never cached) and the session store learns the new actor (`ActorFence`);
+// - the fence epoch is noted when the request is sent and checked when the header arrives and again after the body:
+//   any account change in between (A → B → A included) drops the answer, tagged or not, so a late 401 or a late
+//   error of the previous account can never sign the new one out;
 // - `X-Api-Compat` other than the generated client's epoch marks the service skewed (`compatState`);
 // - a Problem body becomes an `ApiProblem` with its code, field errors and correlation id.
 import { actorFence } from '../session/fence'
@@ -25,9 +27,10 @@ export interface SendOptions {
   readonly background?: boolean
   readonly signal?: AbortSignal
   readonly correlationId?: string
-  /** Only the bootstrap read (`/app-config`): the answer's `X-Actor` is reported here after the body is read, and is
-   *  not checked against the fence. The session store adopts it together with the config, and only for its latest
-   *  bootstrap, so a late bootstrap answer of the previous account can never bring that account back. */
+  /** Only the bootstrap read (`GET /api/v1/app-config`; any other operation is refused before sending): the answer's
+   *  `X-Actor` is reported here after the body is read, and is not checked against the fence. The session store
+   *  adopts it together with the config, and only for its latest bootstrap, so a late bootstrap answer of the
+   *  previous account can never bring that account back. */
   readonly onActor?: (tag: string) => void
 }
 
@@ -68,6 +71,10 @@ export class ClientRefusal extends Error {
 }
 
 const UNSAFE = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
+/** The one operation that may use `onActor`: the platform's own bootstrap read. */
+const BOOTSTRAP = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config' } as const
+const isBootstrap = (op: OperationLike) =>
+  op.operationId === BOOTSTRAP.operationId && op.method === BOOTSTRAP.method && op.path === BOOTSTRAP.path
 
 export function readCookie(name: string): string {
   const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[-_]/g, '\\$&') + '=([^;]*)'))
@@ -98,31 +105,38 @@ export function buildUrl(op: OperationLike, args: SendArgs): string {
 }
 
 export async function send<T>(op: OperationLike, args: SendArgs = {}): Promise<T> {
+  const bootstrap = args.onActor !== undefined
+  if (bootstrap && !isBootstrap(op)) throw new ClientRefusal('client.on_actor_not_bootstrap')
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (args.body !== undefined) headers['Content-Type'] = 'application/json'
   if (UNSAFE.has(op.method)) headers['X-CSRF-Token'] = readCookie('__Host-csrf')
   if (args.background) headers['X-Request-Kind'] = 'background'
   if (args.correlationId) headers['X-Correlation-ID'] = args.correlationId
-  const tagAtSend = actorFence.current()
-  const res = await fetch(buildUrl(op, args), {
-    method: op.method, headers, credentials: 'same-origin', cache: 'no-store', signal: args.signal,
-    body: args.body === undefined ? undefined : JSON.stringify(args.body),
-  })
-  compatState.observe(res.headers.get('X-Api-Compat'))
-  const tag = res.headers.get('X-Actor')
-  let epoch: number | null = null
-  if (op.routeClass === 'authenticated') {
-    if (res.ok && !tag) throw new ClientRefusal('client.actor_tag_missing')
-    if (!args.onActor && tag) {
-      // Checked against the actor *now*, not at send time: a late answer of the previous account is dropped
-      // even when the request was sent before the switch.
-      if (!actorFence.accept(tag, tagAtSend)) throw new ClientRefusal('client.actor_changed')
-      epoch = actorFence.epoch
+  // Fenced: every authenticated answer except the bootstrap's (which the session store fences with its tickets).
+  const fenced = op.routeClass === 'authenticated' && !bootstrap
+  const epochAtSend = actorFence.epoch
+  const stillSameActor = () => {
+    if (fenced && actorFence.epoch !== epochAtSend) {
+      actorFence.late()
+      throw new ClientRefusal('client.actor_changed')
     }
   }
-  // The body can arrive long after the header: the account may change in between.
-  const stillSameActor = () => {
-    if (epoch !== null && actorFence.epoch !== epoch) throw new ClientRefusal('client.actor_changed')
+  let res: Response
+  try {
+    res = await fetch(buildUrl(op, args), {
+      method: op.method, headers, credentials: 'same-origin', cache: 'no-store', signal: args.signal,
+      body: args.body === undefined ? undefined : JSON.stringify(args.body),
+    })
+  } catch (e) {
+    stillSameActor()
+    throw e
+  }
+  compatState.observe(res.headers.get('X-Api-Compat'))
+  const tag = res.headers.get('X-Actor')
+  if (op.routeClass === 'authenticated') {
+    stillSameActor()                                  // before anything else, a 401 without a tag included
+    if (res.ok && !tag) throw new ClientRefusal('client.actor_tag_missing')
+    if (fenced && tag && !actorFence.accept(tag)) throw new ClientRefusal('client.actor_changed')
   }
   if (!res.ok) {
     const problem = await problemOf(res)

@@ -272,6 +272,47 @@ try {
     late4c.tag === viewerTag4c && late4c.viewer === 1 && late4c.admin === 0 && late4c.create === 0, JSON.stringify(late4c))
   await context.close()
 
+  // ── 4d. a late 401 of the previous account (owner review of 9bf719b9, case 2) ────────────────────────────
+  // the admin's PATCH is held and answered 401 without X-Actor only after the tab became the viewer: the tab must
+  // stay signed in as the viewer.
+  context = await newContext(browser)
+  const d1 = await context.newPage()
+  await signIn(d1, 'admin@example.test', process.env.ADMIN_PASSWORD)
+  await d1.goto(`${API}/catalog/categories/${created}`)
+  await d1.getByRole('textbox', { name: 'Name' }).waitFor()
+  let patchHeld = false
+  let release401
+  const released401 = new Promise((r) => { release401 = r })
+  await d1.route('**/api/v1/catalog.category/*', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    patchHeld = true
+    await released401
+    await route.fulfill({ status: 401, contentType: 'application/problem+json',
+      body: JSON.stringify({ type: 'about:blank', title: 'Signed out', status: 401, code: 'auth.session_expired' }) })
+  })
+  await d1.getByRole('textbox', { name: 'Name' }).fill('Late401 ' + stamp)
+  await d1.getByRole('button', { name: 'Save' }).click()
+  while (!patchHeld) await d1.waitForTimeout(50)
+  const d2 = await context.newPage()
+  await d2.goto(`${API}/auth/login?return_to=/`)
+  await d2.waitForURL((u) => u.href.startsWith(API + '/') || u.pathname.startsWith('/dex/auth'))
+  if (!d2.url().startsWith(API)) {
+    await d2.fill('#login', 'viewer@example.test')
+    await d2.fill('#password', process.env.VIEWER_PASSWORD)
+    await d2.click('#submit-login')
+  }
+  await d2.getByRole('heading', { name: 'Categories' }).waitFor()
+  const viewerTag4d = await d2.locator('[data-actor-tag]').getAttribute('data-actor-tag')
+  await d1.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await d1.locator(`[data-actor-tag="${viewerTag4d}"]`).waitFor()
+  release401()
+  await d1.waitForTimeout(1000)
+  const late401 = { tag: await d1.locator('[data-actor-tag]').getAttribute('data-actor-tag').catch(() => null),
+    signIn: await d1.locator('#sign-in').count(), viewer: await d1.getByText('Dev Viewer').count() }
+  check('late 401: the previous account\'s 401 does not sign the viewer out of the tab',
+    late401.tag === viewerTag4d && late401.signIn === 0 && late401.viewer === 1, JSON.stringify(late401))
+  await context.close()
+
   // ── 5. CSP on the other engines: Firefox, and WebKit as an iPhone (the usePreventScroll <style> branch) ───
   for (const [label, engine, options, ios] of [
     ['Firefox', firefox, {}, false],

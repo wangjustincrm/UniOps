@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { send, type SendOptions } from '../transport/send'
 import { actorFence } from './fence'
-import { SessionStore, type AppConfigLike } from './session'
+import { createPlatformQueryClient, SessionStore, type AppConfigLike } from './session'
 
 // Owner review of d3c26121, finding 1: a late `/app-config` answer of the previous account must not bring it back.
 const APP_CONFIG = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
@@ -22,7 +22,9 @@ beforeEach(() => {
   held = []
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => held.push({ resolve }))))
   actorFence.clear()
-  store = new SessionStore(new QueryClient(), (o: SendOptions) => send<AppConfigLike>(APP_CONFIG, o))
+  let s: SessionStore | null = null
+  const qc: QueryClient = createPlatformQueryClient(() => s?.signedOut())       // as PlatformProvider wires it
+  store = s = new SessionStore(qc, (o: SendOptions) => send<AppConfigLike>(APP_CONFIG, o))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -80,5 +82,40 @@ describe('SessionStore bootstrap tickets', () => {
     held[2].resolve(answer(VIEWER, config('viewer', [])))
     await other
     expect([ready().generation, store.queryClient.getQueryData(['x'])]).toEqual([2, undefined])
+  })
+})
+
+// Owner review of 9bf719b9, case 2: a write of account A answered 401 (no X-Actor) after B became active.
+const PATCH = { operationId: 'catalog__category__update', method: 'PATCH', path: '/api/v1/catalog.category/{id}', routeClass: 'authenticated' }
+const unauthorized = () => new Response(JSON.stringify({ code: 'auth.session_expired', title: 'Signed out' }),
+  { status: 401, headers: { 'Content-Type': 'application/json' } })
+const write = () => store.queryClient.getMutationCache()
+  .build(store.queryClient, { mutationFn: () => send(PATCH, { path: { id: 'x' }, body: { version: 1 } }) })
+  .execute(undefined).catch((e: unknown) => e)
+
+describe('a late 401 of the previous account', () => {
+  it('does not sign the new account out', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    const pending = write()                                   // A's write, held
+    await vi.waitFor(() => expect(held.length).toBe(2))
+    const switched = store.bootstrap(true)
+    held[2].resolve(answer(VIEWER, config('viewer', [])))
+    await switched
+    held[1].resolve(unauthorized())                           // A's late 401, no X-Actor
+    expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+    expect([store.get().status, ready().actorTag, actorFence.current()]).toEqual(['ready', VIEWER, VIEWER])
+  })
+
+  it('admission: a 401 of the current account signs the tab out', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    const pending = write()
+    await vi.waitFor(() => expect(held.length).toBe(2))
+    held[1].resolve(unauthorized())
+    expect(await pending).toMatchObject({ status: 401 })
+    expect([store.get().status, actorFence.current()]).toEqual(['signed_out', null])
   })
 })
