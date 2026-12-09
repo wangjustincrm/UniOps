@@ -7,7 +7,8 @@ DELIVERY_PLAN PR 4.
 src/
   defs/        ResourceDef and the field metadata the generator writes (contract §12.5)
   transport/   send(): the cookieCsrf strategy, X-Actor check, X-Api-Compat skew, Problem → ApiProblem
-  session/     PlatformProvider: /app-config bootstrap, the actor fence, cache cleared and tree remounted on an actor change
+  session/     PlatformProvider: /app-config bootstrap (only the latest bootstrap commits tag + config together), the
+               actor fence (checked again after the body is read), cache cleared and tree remounted on an actor change
   ui/          the only importer of react-aria-components (FD-7 winner) + styles.css (one static stylesheet)
   form/        defineForm + RecordForm: one form for page and dialog; only placement settings differ
   list/        defineList + ListView: sort, search, paging only where x-platform-source allows them
@@ -31,7 +32,7 @@ npm run check:csp                 # the style hashes in csp.json still match the
 npm run typecheck                 # app + library, then the type tests
 npm test                          # unit tests (vitest, jsdom)
 npm run build                     # dist/, served by the dev stack's API with the csp.json policy
-scripts/acceptance.sh             # all of the above, then a disposable dev stack, the PR 3 browser check and the PR 4 browser test
+scripts/acceptance.sh             # live export = openapi/platform.json, then all of the above, then a disposable dev stack, the PR 3 browser check and the PR 4 browser test
 ```
 
 ## Rules

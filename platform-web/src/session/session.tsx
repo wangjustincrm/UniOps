@@ -1,8 +1,9 @@
 // Session and bootstrap (FE §4.2.1, contract §10): `/app-config` first, then the app.
 //
-// The bootstrap read adopts the tab's actor tag. When the fence trips (an answer for another actor), every query is
-// cancelled and the whole cache cleared before `/app-config` is read again, so nothing of the previous account is
-// shown or reused. Focus revalidation reads `/app-config` as a background request: it never extends the session,
+// Every bootstrap gets a ticket; only the latest ticket's answer is used, and it sets the fence's actor tag and the
+// session config together, in one synchronous step (a late `/app-config` answer of the previous account can never
+// bring that account back). When the fence trips (an answer for another actor), every query is cancelled and the
+// whole cache cleared before `/app-config` is read again, so nothing of the previous account is shown or reused. Focus revalidation reads `/app-config` as a background request: it never extends the session,
 // but it is how a tab learns that another tab signed in as someone else.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createContext, Fragment, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
@@ -31,6 +32,8 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
   private state: SessionState<C> = { status: 'loading' }
   private listeners = new Set<() => void>()
   private generation = 0
+  /** The latest bootstrap's ticket; sign-out also moves it, so no earlier bootstrap can sign the tab back in. */
+  private ticket = 0
 
   constructor(readonly queryClient: QueryClient, private readonly load: Loader<C>) {
     actorFence.subscribe((event) => {
@@ -50,21 +53,24 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
   }
 
   async bootstrap(background = false): Promise<void> {
+    const ticket = ++this.ticket
+    let tag = null as string | null                         // set by the loader's onActor
     try {
-      const config = await this.load({ adoptActor: true, background })
-      const tag = actorFence.current()
+      const config = await this.load({ background, onActor: (t) => { tag = t } })
+      if (ticket !== this.ticket) return                      // superseded: the newer bootstrap decides
       if (!tag) throw new ClientRefusal('client.actor_tag_missing')
+      // From here to set(): synchronous, so the tag and the config are committed together.
       const prev = this.state.status === 'ready' ? this.state.actorTag : null
-      if (prev !== null && prev !== tag) await this.dropEverything()
-      this.generation += prev === tag ? 0 : 1
+      if (prev !== tag) {
+        this.dropEverything()
+        this.generation += 1
+      }
+      actorFence.adopt(tag)
       this.set({ status: 'ready', config, actorTag: tag, generation: this.generation })
     } catch (e) {
+      if (ticket !== this.ticket) return
       if (e instanceof ApiProblem && e.status === 401) {
-        actorFence.clear()
-        await this.dropEverything()
-        this.set({ status: 'signed_out' })
-      } else if (e instanceof ClientRefusal && e.code === 'client.actor_changed') {
-        // another tab switched accounts during this read: the fence already restarted
+        this.signedOut()
       } else {
         this.set({ status: 'error', code: e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network' })
       }
@@ -73,20 +79,22 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
 
   /** The fence tripped: nothing of the previous actor survives, then the new actor is bootstrapped. */
   async restart(): Promise<void> {
-    await this.dropEverything()
+    this.dropEverything()
     this.set({ status: 'loading' })
     await this.bootstrap()
   }
 
   /** A 401 on an interactive request: the session ended (expiry or sign-out elsewhere). */
-  async signedOut(): Promise<void> {
+  signedOut(): void {
+    this.ticket += 1
     actorFence.clear()
-    await this.dropEverything()
+    this.dropEverything()
     this.set({ status: 'signed_out' })
   }
 
-  private async dropEverything(): Promise<void> {
-    await this.queryClient.cancelQueries()
+  /** Synchronous on purpose: callers commit the next state in the same step. */
+  private dropEverything(): void {
+    void this.queryClient.cancelQueries()
     this.queryClient.clear()
   }
 }
@@ -117,7 +125,7 @@ export function PlatformProvider<C extends AppConfigLike>({ loadConfig, compat, 
   const store = useMemo(() => {
     compatState.configure(compat)
     let s: SessionStore<C> | null = null
-    const qc = createPlatformQueryClient(() => void s?.signedOut())
+    const qc = createPlatformQueryClient(() => s?.signedOut())
     s = new SessionStore<C>(qc, loadConfig)
     return s
   }, [loadConfig, compat])

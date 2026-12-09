@@ -64,11 +64,52 @@ describe('send (cookieCsrf)', () => {
     off()
   })
 
-  it('the bootstrap read adopts the tag', async () => {
+  it('the bootstrap read reports its tag after the body and leaves the fence to the session store', async () => {
     actorFence.clear()
-    fetchMock.mockResolvedValue(answer(200, {}, { 'X-Actor': 'dddddddddddddddd' }))
-    await send(GET, { path: { id: 'x' }, adoptActor: true })
-    expect(actorFence.current()).toBe('dddddddddddddddd')
+    fetchMock.mockResolvedValue(answer(200, { ok: 1 }, { 'X-Actor': 'dddddddddddddddd' }))
+    const seen: string[] = []
+    expect(await send(GET, { path: { id: 'x' }, onActor: (t) => seen.push(t) })).toEqual({ ok: 1 })
+    expect(seen).toEqual(['dddddddddddddddd'])
+    expect(actorFence.current()).toBeNull()
+  })
+
+  // Owner review of d3c26121, finding 2: the header is accepted before the switch, the body arrives after it.
+  function heldBody(tag: string) {
+    let push!: (text: string) => void
+    const stream = new ReadableStream<Uint8Array>({ start(c) { push = (text) => { c.enqueue(new TextEncoder().encode(text)); c.close() } } })
+    return { response: new Response(stream, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Actor': tag } }), push }
+  }
+  const headerSeen = () => new Promise((r) => setTimeout(r, 0))
+
+  it('a body that arrives after an account switch is dropped although its header was accepted', async () => {
+    const held = heldBody('aaaaaaaaaaaaaaaa')
+    fetchMock.mockResolvedValueOnce(held.response)
+    const pending = send(GET, { path: { id: 'x' } }).catch((e: unknown) => e)
+    await headerSeen()                                        // the header passed the fence as actor a
+    actorFence.adopt('cccccccccccccccc')                        // the tab switches to c
+    held.push('{"secret":1}')
+    expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  it('a switch away and back (a → c → a) during the body also drops it', async () => {
+    const held = heldBody('aaaaaaaaaaaaaaaa')
+    fetchMock.mockResolvedValueOnce(held.response)
+    const pending = send(GET, { path: { id: 'x' } }).catch((e: unknown) => e)
+    await headerSeen()
+    actorFence.adopt('cccccccccccccccc')
+    actorFence.adopt('aaaaaaaaaaaaaaaa')
+    held.push('{"secret":1}')
+    expect(await pending).toMatchObject({ code: 'client.actor_changed' })
+  })
+
+  it('admission: the same slow body with no switch is delivered', async () => {
+    const held = heldBody('aaaaaaaaaaaaaaaa')
+    fetchMock.mockResolvedValueOnce(held.response)
+    const pending = send(GET, { path: { id: 'x' } })
+    await headerSeen()
+    actorFence.adopt('aaaaaaaaaaaaaaaa')                        // a revalidation of the same actor changes nothing
+    held.push('{"secret":1}')
+    expect(await pending).toEqual({ secret: 1 })
   })
 
   it('a Problem becomes an ApiProblem with its field errors and correlation id', async () => {

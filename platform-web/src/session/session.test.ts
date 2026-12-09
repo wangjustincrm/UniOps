@@ -1,0 +1,84 @@
+import { QueryClient } from '@tanstack/react-query'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { send, type SendOptions } from '../transport/send'
+import { actorFence } from './fence'
+import { SessionStore, type AppConfigLike } from './session'
+
+// Owner review of d3c26121, finding 1: a late `/app-config` answer of the previous account must not bring it back.
+const APP_CONFIG = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
+const ADMIN = 'aaaaaaaaaaaaaaaa'
+const VIEWER = 'vvvvvvvvvvvvvvvv'
+const config = (id: string, permissions: string[]): AppConfigLike => ({
+  actor: { kind: 'user', id, displayName: id }, permissions, businessZone: 'America/Toronto',
+  displayZone: 'America/Toronto', locale: 'en' })
+const answer = (tag: string, body: AppConfigLike) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', 'X-Actor': tag } })
+
+type Held = { resolve: (r: Response) => void }
+let held: Held[]
+let store: SessionStore
+beforeEach(() => {
+  held = []
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => held.push({ resolve }))))
+  actorFence.clear()
+  store = new SessionStore(new QueryClient(), (o: SendOptions) => send<AppConfigLike>(APP_CONFIG, o))
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const ready = () => {
+  const s = store.get()
+  if (s.status !== 'ready') throw new Error(`not ready: ${s.status}`)
+  return s
+}
+
+describe('SessionStore bootstrap tickets', () => {
+  it('admission: one bootstrap sets the tag and the config together', async () => {
+    const b = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', ['catalog.category.create'])))
+    await b
+    expect([ready().actorTag, ready().config.actor.id, actorFence.current()]).toEqual([ADMIN, 'admin', ADMIN])
+  })
+
+  it('the viewer answers first; the late admin answer changes neither the tag nor the config', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', ['catalog.category.create'])))
+    await first
+    const oldRead = store.bootstrap(true)                     // admin's focus revalidation, still in flight ...
+    const newRead = store.bootstrap(true)                     // ... when the account switch is noticed
+    held[2].resolve(answer(VIEWER, config('viewer', [])))
+    await newRead
+    expect([ready().actorTag, actorFence.current()]).toEqual([VIEWER, VIEWER])
+    const generation = ready().generation
+    held[1].resolve(answer(ADMIN, config('admin', ['catalog.category.create'])))   // the late admin answer
+    await oldRead
+    expect([ready().actorTag, ready().config.actor.id, ready().config.permissions, actorFence.current(), ready().generation])
+      .toEqual([VIEWER, 'viewer', [], VIEWER, generation])
+  })
+
+  it('a bootstrap answer that arrives after sign-out does not sign the tab back in', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    const late = store.bootstrap(true)
+    store.signedOut()
+    held[1].resolve(answer(ADMIN, config('admin', [])))
+    await late
+    expect([store.get().status, actorFence.current()]).toEqual(['signed_out', null])
+  })
+
+  it('a new actor gets a new generation and an empty cache; the same actor keeps both', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    store.queryClient.setQueryData(['x'], 1)
+    const same = store.bootstrap(true)
+    held[1].resolve(answer(ADMIN, config('admin', [])))
+    await same
+    expect([ready().generation, store.queryClient.getQueryData(['x'])]).toEqual([1, 1])
+    const other = store.bootstrap(true)
+    held[2].resolve(answer(VIEWER, config('viewer', [])))
+    await other
+    expect([ready().generation, store.queryClient.getQueryData(['x'])]).toEqual([2, undefined])
+  })
+})

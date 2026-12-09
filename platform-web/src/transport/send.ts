@@ -4,7 +4,8 @@
 //   equal to the readable `__Host-csrf` cookie; `X-Request-Kind: background` when the caller says so;
 // - every answer of an `authenticated` operation must carry `X-Actor`. A 2xx/304 without it is
 //   `client.actor_tag_missing`; a tag that differs from the current actor's trips the actor fence: the answer is
-//   dropped (never returned, never cached) and the session store learns the new actor (`ActorFence`);
+//   dropped (never returned, never cached) and the session store learns the new actor (`ActorFence`); the fence is
+//   checked again after the body is read, so a body that arrives after an account switch is dropped too;
 // - `X-Api-Compat` other than the generated client's epoch marks the service skewed (`compatState`);
 // - a Problem body becomes an `ApiProblem` with its code, field errors and correlation id.
 import { actorFence } from '../session/fence'
@@ -24,8 +25,10 @@ export interface SendOptions {
   readonly background?: boolean
   readonly signal?: AbortSignal
   readonly correlationId?: string
-  /** Only the bootstrap read (`/app-config`): its `X-Actor` becomes the tab's actor tag. */
-  readonly adoptActor?: boolean
+  /** Only the bootstrap read (`/app-config`): the answer's `X-Actor` is reported here after the body is read, and is
+   *  not checked against the fence. The session store adopts it together with the config, and only for its latest
+   *  bootstrap, so a late bootstrap answer of the previous account can never bring that account back. */
+  readonly onActor?: (tag: string) => void
 }
 
 export interface OperationLike {
@@ -107,19 +110,29 @@ export async function send<T>(op: OperationLike, args: SendArgs = {}): Promise<T
   })
   compatState.observe(res.headers.get('X-Api-Compat'))
   const tag = res.headers.get('X-Actor')
+  let epoch: number | null = null
   if (op.routeClass === 'authenticated') {
     if (res.ok && !tag) throw new ClientRefusal('client.actor_tag_missing')
-    if (args.adoptActor && tag && (res.ok || res.status === 304)) {
-      actorFence.adopt(tag)
-    } else if (tag && !actorFence.accept(tag, tagAtSend)) {
+    if (!args.onActor && tag) {
       // Checked against the actor *now*, not at send time: a late answer of the previous account is dropped
       // even when the request was sent before the switch.
-      throw new ClientRefusal('client.actor_changed')
+      if (!actorFence.accept(tag, tagAtSend)) throw new ClientRefusal('client.actor_changed')
+      epoch = actorFence.epoch
     }
   }
-  if (!res.ok) throw await problemOf(res)
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  // The body can arrive long after the header: the account may change in between.
+  const stillSameActor = () => {
+    if (epoch !== null && actorFence.epoch !== epoch) throw new ClientRefusal('client.actor_changed')
+  }
+  if (!res.ok) {
+    const problem = await problemOf(res)
+    stillSameActor()
+    throw problem
+  }
+  const body = res.status === 204 ? undefined : await res.json()
+  stillSameActor()
+  if (args.onActor && tag) args.onActor(tag)
+  return body as T
 }
 
 async function problemOf(res: Response): Promise<ApiProblem> {

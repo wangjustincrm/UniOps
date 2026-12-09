@@ -217,6 +217,61 @@ try {
     fenced.before === 1 && fenced.viewer === 1 && fenced.admin === 0 && fenced.create === 0, JSON.stringify(fenced))
   await context.close()
 
+  // ── 4c. a late /app-config answer of the previous account (owner review of d3c26121, finding 1) ──────────
+  // tab 1's admin revalidation is answered by the server but held; the viewer's revalidation answers first; then the
+  // held admin answer is released: the tab must stay the viewer (tag, header and permissions).
+  context = await newContext(browser)
+  const c1 = await context.newPage()
+  await signIn(c1, 'admin@example.test', process.env.ADMIN_PASSWORD)
+  const adminTag4c = await c1.locator('[data-actor-tag]').getAttribute('data-actor-tag')
+  let heldConfig = null
+  let releaseConfig
+  const configReleased = new Promise((r) => { releaseConfig = r })
+  let armed = true
+  await c1.route('**/api/v1/app-config', async (route) => {
+    if (!armed) return route.continue()
+    armed = false
+    const response = await route.fetch()           // answered now, as the admin ...
+    heldConfig = { tag: response.headers()['x-actor'] }
+    await configReleased                           // ... delivered only after the viewer's answer
+    await route.fulfill({ response })
+  })
+  await c1.evaluate(() => window.dispatchEvent(new Event('focus')))
+  while (!heldConfig) await c1.waitForTimeout(50)
+  const c2 = await context.newPage()
+  await c2.goto(`${API}/auth/login?return_to=/`)
+  await c2.waitForURL((u) => u.href.startsWith(API + '/') || u.pathname.startsWith('/dex/auth'))
+  if (!c2.url().startsWith(API)) {
+    await c2.fill('#login', 'viewer@example.test')
+    await c2.fill('#password', process.env.VIEWER_PASSWORD)
+    await c2.click('#submit-login')
+  }
+  await c2.getByRole('heading', { name: 'Categories' }).waitFor()
+  const viewerTag4c = await c2.locator('[data-actor-tag]').getAttribute('data-actor-tag')
+  await c1.evaluate(() => window.dispatchEvent(new Event('focus')))      // the newer bootstrap: the viewer
+  await c1.locator(`[data-actor-tag="${viewerTag4c}"]`).waitFor()
+  // Every actor tag the tab shows from now on is recorded: an old client switches back to the admin for a moment
+  // and then heals itself on the next request, so the end state alone would not show the bug.
+  await c1.evaluate(() => {
+    window.__tags = []
+    const note = () => { for (const el of document.querySelectorAll('[data-actor-tag]')) window.__tags.push(el.getAttribute('data-actor-tag')) }
+    new MutationObserver(note).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-actor-tag'] })
+  })
+  releaseConfig()
+  await c1.waitForTimeout(1500)
+  const late4c = { held: heldConfig.tag, adminTag: adminTag4c, viewerTag: viewerTag4c,
+    tag: await c1.locator('[data-actor-tag]').getAttribute('data-actor-tag'),
+    viewer: await c1.getByText('Dev Viewer').count(), admin: await c1.getByText('Dev Admin').count(),
+    create: await c1.getByRole('button', { name: 'New category' }).count(),
+    shown: [...new Set(await c1.evaluate(() => window.__tags))] }
+  check('late /app-config: the held answer is the admin\'s', late4c.held === adminTag4c && adminTag4c !== viewerTag4c,
+    JSON.stringify(late4c))
+  check('late /app-config: the tab never shows the admin again, not even for a moment, after the admin answer lands',
+    !late4c.shown.includes(adminTag4c), JSON.stringify(late4c.shown))
+  check('late /app-config: the tab stays the viewer (tag, header, no create button) after the admin answer lands',
+    late4c.tag === viewerTag4c && late4c.viewer === 1 && late4c.admin === 0 && late4c.create === 0, JSON.stringify(late4c))
+  await context.close()
+
   // ── 5. CSP on the other engines: Firefox, and WebKit as an iPhone (the usePreventScroll <style> branch) ───
   for (const [label, engine, options, ios] of [
     ['Firefox', firefox, {}, false],
