@@ -178,7 +178,7 @@ export default function BankStatementCsvPage() {
     <PortalChromeLayout
       activeKey="portal:/finance/bank"
       title="Statement Import (CSV)"
-      subtitle="Map a bank\u2019s CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
+      subtitle="Map a bank's CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
     >
       <div className="mx-auto max-w-7xl">
         {banner && (
