@@ -119,6 +119,7 @@ export const ESCAPE_OFF = {
   'finance/src/pages/finance/CoaConfigPage.tsx': 1,
   'finance/src/pages/finance/GeneralLedgerPage.tsx': 1, // wrapper (ISS-0347 point 2)
   'finance/src/pages/finance/NcSyncModal.tsx': 1,
+  'finance/src/pages/finance/PaymentBatchPage.tsx': 1, // batch detail: credits, bank, remittance (09/12)
   'finance/src/pages/finance/TaxSettingsPage.tsx': 1,
   // mrp
   'mrp/src/pages/capacity/RuleDrawer.tsx': 1,

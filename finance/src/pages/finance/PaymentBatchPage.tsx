@@ -764,8 +764,10 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
 
   return (
     <>
+    {/* Escape stays off: the window holds input (credit checkboxes, bank
+        account, remittance date and recipients), Cassie 09/12. */}
     <ShellModal open onClose={onClose} title={<>{batch ? `Batch ${batch.batch_number}` : 'Batch'}
-            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnBackdrop size="full" className="max-w-2xl">
+            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-2xl">
       {isLoading ? (
         <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (
