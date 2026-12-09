@@ -180,6 +180,44 @@ describe('a failed focus revalidation', () => {
     })
   }
 
+  const problem = (status: number, code: string, tag: string | null) => new Response(JSON.stringify({ code, title: code }),
+    { status, headers: { 'Content-Type': 'application/problem+json', ...(tag ? { 'X-Actor': tag } : {}) } })
+
+  it('a failure tagged with ANOTHER actor (403 for an account that signed in elsewhere) leaves the previous actor', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    store.queryClient.setQueryData(['secret'], 'of admin')
+    const revalidate = store.bootstrap(true)
+    held[1].resolve(problem(403, 'auth.forbidden', VIEWER))
+    await revalidate
+    expect([store.get(), actorFence.current(), store.queryClient.getQueryData(['secret'])])
+      .toEqual([{ status: 'error', code: 'auth.forbidden' }, null, undefined])
+  })
+
+  it('admission: a failure tagged with the SAME actor keeps the session', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    store.queryClient.setQueryData(['kept'], 1)
+    const revalidate = store.bootstrap(true)
+    held[1].resolve(problem(503, 'http.503', ADMIN))
+    await revalidate
+    expect([ready().actorTag, actorFence.current(), store.queryClient.getQueryData(['kept'])]).toEqual([ADMIN, ADMIN, 1])
+  })
+
+  it('a background 2xx without X-Actor (a contract violation) is not kept as ready', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    store.queryClient.setQueryData(['secret'], 'of admin')
+    const revalidate = store.bootstrap(true)
+    held[1].resolve(new Response(JSON.stringify(config('x', [])), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await revalidate
+    expect([store.get(), actorFence.current(), store.queryClient.getQueryData(['secret'])])
+      .toEqual([{ status: 'error', code: 'client.actor_tag_missing' }, null, undefined])
+  })
+
   it('admission: an interactive bootstrap that fails is an error state', async () => {
     const first = store.bootstrap()
     held[0].resolve(new Response('{}', { status: 503 }))

@@ -82,11 +82,18 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
       if (ticket !== this.ticket) return
       if (e instanceof ApiProblem && e.status === 401) {
         this.signedOut()
-      } else if (background && this.state.status === 'ready') {
-        // A failed focus revalidation (network not back yet, 5xx) changes nothing: the session and the actor are
-        // the same, so the app stays mounted. Only a 401 or an answer with another tag changes the state.
-        this.lastBackgroundError = e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network'
+      } else if (background && this.state.status === 'ready' && !(e instanceof ClientRefusal) &&
+          (!(e instanceof ApiProblem) || e.actorTag === null || e.actorTag === this.state.actorTag)) {
+        // A failed focus revalidation that still belongs to this actor, or to no actor (network not back yet, a 5xx
+        // from a proxy), changes nothing: the app stays mounted. A problem tagged with ANOTHER actor (e.g. 403 for an
+        // account that signed in elsewhere) and a contract violation (2xx without the tag) fall through below.
+        this.lastBackgroundError = e instanceof ApiProblem ? e.code : 'client.network'
       } else {
+        // Leaving 'ready' for 'error': nothing of the previous actor stays in the cache or the fence.
+        if (this.state.status === 'ready') {
+          this.dropEverything()
+          actorFence.clear()
+        }
         this.set({ status: 'error', code: e instanceof ApiProblem || e instanceof ClientRefusal ? e.code : 'client.network' })
       }
     }

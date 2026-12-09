@@ -47,6 +47,8 @@ export interface SendArgs extends SendOptions {
 export interface FieldErrorOut { readonly loc: readonly (string | number)[]; readonly code: string; readonly params: Readonly<Record<string, unknown>> }
 
 export class ApiProblem extends Error {
+  /** The answer's `X-Actor`, when it had one: whose answer this problem is (the session reads it on a bootstrap). */
+  actorTag: string | null = null
   constructor(
     readonly status: number,
     readonly code: string,
@@ -148,6 +150,7 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
   if (!res.ok) {
     const problem = await problemOf(res)
     stillSameActor()
+    problem.actorTag = tag
     throw problem
   }
   let body: unknown

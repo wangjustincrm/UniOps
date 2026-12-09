@@ -170,6 +170,14 @@ describe('send (cookieCsrf)', () => {
     expect(e).toMatchObject({ code: 'client.actor_changed' })
   })
 
+  it('a problem carries the answer\'s X-Actor (null when it has none)', async () => {
+    fetchMock.mockResolvedValueOnce(answer(403, { code: 'auth.forbidden', title: 'No' }, { 'X-Actor': 'aaaaaaaaaaaaaaaa' }))
+    fetchMock.mockResolvedValueOnce(answer(503, { code: 'http.503', title: 'Down' }))
+    const tagged = await send(GET, { path: { id: 'x' } }).catch((x: unknown) => x)
+    const untagged = await send(GET, { path: { id: 'x' } }).catch((x: unknown) => x)
+    expect([(tagged as ApiProblem).actorTag, (untagged as ApiProblem).actorTag]).toEqual(['aaaaaaaaaaaaaaaa', null])
+  })
+
   it('admission: a 401 with no switch is reported as a 401', async () => {
     fetchMock.mockResolvedValueOnce(answer(401, { code: 'auth.session_expired', title: 'Signed out' }))
     const e = await send(OP, { path: { id: 'x' }, body: { version: 1 } }).catch((x: unknown) => x)

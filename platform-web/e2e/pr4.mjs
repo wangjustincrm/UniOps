@@ -185,19 +185,25 @@ try {
   // end-state check, so each mutation records whether either was on the page at that moment.
   await tab1.evaluate(() => {
     window.__flash = { saved: 0, form: 0, mutations: 0 }
-    const note = () => {
-      window.__flash.mutations += 1
+    const note = (observed) => {
+      if (observed) window.__flash.mutations += 1                // counts only what the observer saw
       if (document.body.innerText.includes('Saved.')) window.__flash.saved += 1
       if (document.querySelector('input:not([type]), input[type="text"], textarea, [role="textbox"]')) window.__flash.form += 1
     }
-    note()
-    new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+    note(false)                                                 // the state at release time
+    new MutationObserver(() => note(true)).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   })
   release()
   await tab1.waitForTimeout(1500)
-  const flash = await tab1.evaluate(() => window.__flash)
+  // Proof that the observer is live: a marker added now must be counted (else zero flashes proves nothing).
+  const flash = await tab1.evaluate(async () => {
+    const before = window.__flash.mutations
+    document.body.appendChild(Object.assign(document.createElement('i'), { hidden: true }))
+    await new Promise((r) => setTimeout(r, 50))
+    return { ...window.__flash, observerLive: window.__flash.mutations > before }
+  })
   check('switch: neither the admin form nor "Saved." appears, not even for a moment, after the late answer lands',
-    flash.saved === 0 && flash.form === 0 && flash.mutations >= 1, JSON.stringify(flash))
+    flash.saved === 0 && flash.form === 0 && flash.observerLive, JSON.stringify(flash))
   check('switch: the held answer belongs to the previous account', held.tag === adminTag && adminTag !== viewerTag,
     JSON.stringify({ held: held.tag, adminTag, viewerTag }))
   const after = { viewer: await tab1.getByText('Dev Viewer').count(), textboxes: await tab1.getByRole('textbox').count(),

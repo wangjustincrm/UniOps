@@ -7,7 +7,8 @@
 //
 // What this guarantees, and what it does not: `defineBootstrap` is not on the public entry (`@platform/web`); the
 // generated client imports it from `@platform/web/generated`, a subpath for generated code only. So an app cannot
-// get a bootstrap reader by accident, and it accepts only an authenticated GET of `<prefix>/app-config`. A
+// get a bootstrap reader by accident. The library accepts only an authenticated GET without path parameters whose path
+// ends in `/app-config`; the generator pins the exact `<prefix>/app-config` from the backend's document. A
 // hand-written import of the subpath with a hand-written operation is still possible in JavaScript: that is a
 // deliberate act, caught by review, not something the library can prevent.
 import { ClientRefusal, sendBootstrap, type OperationLike, type SendOptions } from '../transport/send'
