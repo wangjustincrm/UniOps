@@ -65,10 +65,23 @@ def _set_step(meta: dict, doc: Any, value: int) -> None:
 
 # ── Per-action-key metadata ───────────────────────────────────────────────────
 
+# Names of the OA claim types as OA.md §1 lists them (ISS-0353). Task titles and
+# email subjects used the internal code ("Approve TRA: … — TRA Claim"). Custom
+# forms (cfm_<code>) take the form's own name, looked up in _doc_label.
+_EXPENSE_NAMES = {
+    "EXP": "General Expense",
+    "MIL": "Mileage Claim",
+    "TRA": "Travel Application",
+    "TRV": "Travel Expense",
+}
+
+
 def _expense_meta(claim_type: str) -> dict:
     """Build _DOC_META entry for OA expense claim types (EXP / MIL / TRV / CFM*)."""
     code = claim_type.lower()
+    name = _EXPENSE_NAMES.get(claim_type.upper())
     return {
+        **({"labels": {"doc": name, "revise": name}} if name else {}),
         "model":        ExpenseClaim,
         "number_attr":  "claim_number",
         "amount_attr":  "total_amount",
@@ -226,6 +239,8 @@ _DOC_META: dict[str, dict] = {
         "vendor_attr":  "cc_label",      # synthetic property (CC reference)
         "task_approve": "approve_budget_plan",
         "task_revise":  "revise_budget_plan",
+        # BUDGET.md's name; was "Approve BUDGET_PLAN: …" (ISS-0353).
+        "labels": {"doc": "Budget Plan", "revise": "Budget Plan"},
         "valid_submit":  ("draft", "returned"),
         "valid_approve": ("submitted", "in_review"),
         "valid_return":  ("submitted", "in_review"),
@@ -924,6 +939,37 @@ async def _cc_label_for_plan(db: AsyncSession, doc: Any, fallback: str | None) -
     return f"{code} — {name}" if name else (code or fallback)
 
 
+async def _custom_form_name(db: AsyncSession, doc: Any) -> str | None:
+    """The admin-given name of a custom form claim's form (CFM_<CODE> → name),
+    read from expense-api's custom_form_definitions in the shared DB — the same
+    lookup OA's own task cards make (expense-api tasks._cfm_form_names)."""
+    ct = (getattr(doc, "claim_type", "") or "").upper()
+    if not ct.startswith("CFM"):
+        return None
+    code = ct.split("_", 1)[1] if "_" in ct else ct[3:]
+    if not code:
+        return None
+    # to_regclass first: a failed SELECT would abort the whole transaction.
+    if (await db.execute(text("SELECT to_regclass('custom_form_definitions')"))).scalar() is None:
+        return None
+    name = (await db.execute(
+        text("SELECT name FROM custom_form_definitions WHERE upper(code) = :c"),
+        {"c": code},
+    )).scalar_one_or_none()
+    return (name or "").strip() or None
+
+
+async def _doc_labels(db: AsyncSession, doc_type: str, doc: Any, meta: dict) -> dict:
+    """meta's labels; a custom form claim is named after its form (ISS-0353),
+    else "Custom Form" rather than the code."""
+    labels = dict(meta.get("labels", {}))
+    if doc_type == "cfm" or doc_type.startswith("cfm_"):
+        name = await _custom_form_name(db, doc) or "Custom Form"
+        labels.setdefault("doc", name)
+        labels.setdefault("revise", name)
+    return labels
+
+
 MSG_BUDGET_HARD_BLOCK = (
     "This PR exceeds the available budget for its account. "
     "Submission is blocked by Budget Config (hard_block mode). "
@@ -1170,7 +1216,7 @@ async def _create_approve_task(
     if doc_type == "budget_plan":
         vendor = await _cc_label_for_plan(db, doc, vendor)
 
-    labels = meta.get("labels", {})
+    labels = await _doc_labels(db, doc_type, doc, meta)
     doc_label = labels.get("doc", doc_type.upper())
     description = (f"Step {step + 1}/{len(workflow)}: {wf['label']} "
                    f"{labels.get('approve_noun', 'review')} required.")
@@ -1220,7 +1266,7 @@ async def _create_revise_task(db: AsyncSession, doc_type: str, doc: Any, meta: d
     # created_by rather than leaving assigned_user_id NULL — a NULL here
     # broadcasts the task to every holder of assigned_role.
     assignee = getattr(doc, meta.get("revise_assignee_attr", "created_by"), None) or doc.created_by
-    labels = meta.get("labels", {})
+    labels = await _doc_labels(db, doc_type, doc, meta)
     revise_label = labels.get("revise", labels.get("doc", doc_type.upper()))
     db.add(Task(
         type=meta["task_revise"],
