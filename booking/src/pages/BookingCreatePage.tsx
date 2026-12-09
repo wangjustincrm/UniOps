@@ -513,8 +513,8 @@ export default function BookingCreatePage() {
               type="submit"
               size="md"
               disabled={!canSubmit}
+              loading={create.isPending}
             >
-              {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {series ? 'Book Series' : 'Book Room'}
             </Button>
           </div>

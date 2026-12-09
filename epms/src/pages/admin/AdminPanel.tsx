@@ -1503,6 +1503,16 @@ function UserManagement() {
         title="Reset Password"
         description={`${resetTargetUser.full_name} · ${resetTargetUser.email}`}
         bodyClassName="flex flex-col gap-4"
+        footer={resetDone ? undefined : <>
+          <Button type="button" variant="secondary" size="sm" onClick={() => { setResetTarget(null); setTempPwd(''); setShowTempPwd(false) }}>Cancel</Button>
+          <Button variant="warning" size="sm"
+            type="button"
+            disabled={tempPwd.length < 8}
+            onClick={handleReset}
+          >
+            <KeyRound className="h-3.5 w-3.5" />Reset Password
+          </Button>
+        </>}
       >
             {resetDone ? (
               <p className="flex items-center gap-2 text-sm text-success-fg font-medium">
@@ -1528,17 +1538,6 @@ function UserManagement() {
                     </Button>
                   </div>
                   <p className="text-xs text-fg-muted">User will be required to change password on next login.</p>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <Button type="button" variant="secondary" size="sm" onClick={() => { setResetTarget(null); setTempPwd(''); setShowTempPwd(false) }}>Cancel</Button>
-                  <Button variant="warning" size="sm"
-                    type="button"
-                    disabled={tempPwd.length < 8}
-                    onClick={handleReset}
-                   
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />Reset Password
-                  </Button>
                 </div>
               </>
             )}

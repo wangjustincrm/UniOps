@@ -243,12 +243,10 @@ export default function JournalVouchersPage() {
           )}
           {canAct && (
             <div className="ml-auto flex items-center gap-2">
-              <Button variant="secondary" size="md" onClick={() => runBatch('review')} disabled={!!busy || selected.size === 0}>
-                {busy === 'review' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              <Button variant="secondary" size="md" onClick={() => runBatch('review')} disabled={!!busy || selected.size === 0} loading={busy === 'review'} icon={<Check className="h-4 w-4" />}>
                 Review Selected
               </Button>
-              <Button size="md" onClick={() => runBatch('post')} disabled={!!busy || selected.size === 0}>
-                {busy === 'post' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              <Button size="md" onClick={() => runBatch('post')} disabled={!!busy || selected.size === 0} loading={busy === 'post'} icon={<Send className="h-4 w-4" />}>
                 Post Selected
               </Button>
             </div>

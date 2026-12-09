@@ -310,8 +310,7 @@ export default function AccountsPayablePage() {
               </label>
               <Button size="md" onClick={runPush} disabled={pushing || pickedCount === 0}
                       title="Create saved payable bills in NC for the selected invoices"
-                      className="ml-auto">
-                {pushing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                      className="ml-auto" loading={pushing} icon={<Upload className="h-4 w-4" />}>
                 Push to NC{pickedCount > 0 ? ` (${pickedCount})` : ''}
               </Button>
             </div>

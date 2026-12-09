@@ -213,9 +213,7 @@ function QboTabs() {
             } finally {
               setExporting(false)
             }
-          }}
-        >
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          }} loading={exporting} icon={<Download className="h-4 w-4" />}>
           Export CSV
         </Button>
         {tab === 'vendors' && canSync && <VendorEmailBackfill />}
@@ -372,10 +370,7 @@ function DetailModal({ entity, id, onClose }: { entity: string; id: string; onCl
                     <Button variant="link"
                       type="button"
                       disabled={downloadingId === a.attachment_qbo_id}
-                      onClick={() => downloadAttachment(a.attachment_qbo_id)}
-                     
-                    >
-                      {downloadingId === a.attachment_qbo_id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      onClick={() => downloadAttachment(a.attachment_qbo_id)} loading={downloadingId === a.attachment_qbo_id}>
                       {a.attachment_qbo_id}
                     </Button>
                   </li>
@@ -422,8 +417,8 @@ function VendorEmailBackfill() {
           icon={<Mail className="h-4 w-4" />} size="full" className="max-w-md"
           footer={<>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button size="sm" disabled={busy} onClick={run}>
-              {busy && <Loader2 className="h-4 w-4 animate-spin" />} Fill emails
+            <Button size="sm" disabled={busy} onClick={run} loading={busy}>
+              Fill emails
             </Button>
           </>}>
           <div className="space-y-3">

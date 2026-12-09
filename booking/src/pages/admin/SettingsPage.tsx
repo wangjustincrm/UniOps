@@ -182,8 +182,8 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
           onClick={handleSave}
           disabled={saving}
          
+          loading={saving}
         >
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save Rules
         </Button>
       </div>
@@ -339,8 +339,8 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
           onClick={handleSave}
           disabled={saving}
          
+          loading={saving}
         >
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save Email Settings
         </Button>
       </div>

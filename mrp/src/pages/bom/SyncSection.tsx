@@ -7,7 +7,7 @@
 // treats as a nice-to-have freshness indicator, not the page's core value.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, Loader2, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
+import { RefreshCw, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
 import { Button, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, formatDateTime } from '@/lib/utils'
@@ -90,8 +90,9 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
             onClick={handleSync}
             disabled={syncing || ncLikelyNotConfigured}
             title={ncLikelyNotConfigured ? 'NC connection not configured — the last sync attempt failed for this reason.' : undefined}
+            loading={syncing}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
           >
-            {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             {syncing ? 'Syncing from NC…' : 'Sync from NC'}
           </Button>
         )}

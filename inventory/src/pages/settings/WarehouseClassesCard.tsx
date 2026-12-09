@@ -4,7 +4,7 @@
 // unclassified warehouse never takes part in the WMS comparison.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/time'
@@ -86,8 +86,8 @@ function Row({ row, canAdmin, toasts }: {
             size="sm" variant="secondary"
             disabled={!dirty || cls === 'unclassified' || save.isPending}
             onClick={() => { if (!save.isPending) save.mutate() }}
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
         </Td>

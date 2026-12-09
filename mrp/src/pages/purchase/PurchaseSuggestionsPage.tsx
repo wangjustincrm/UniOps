@@ -11,7 +11,7 @@
 // starts trusting the quantities.
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CalendarClock, Download, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
 import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
@@ -154,10 +154,7 @@ export default function PurchaseSuggestionsPage() {
           {canExecute && (
             <Button type="button" size="sm" className="min-h-[44px]"
               disabled={generate.isPending}
-              onClick={() => generate.mutate()}>
-              {generate.isPending
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => generate.mutate()} loading={generate.isPending} icon={<RefreshCw className="h-3.5 w-3.5" />}>
               Calculate
             </Button>
           )}

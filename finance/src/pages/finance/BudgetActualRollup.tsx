@@ -273,9 +273,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                 } finally { setExporting(false) }
               }}
               disabled={exporting || !data}
-              className={multiMonth ? 'ml-3' : 'ml-auto'}>
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                         : <Download className="h-3.5 w-3.5" />}
+              className={multiMonth ? 'ml-3' : 'ml-auto'} loading={exporting} icon={<Download className="h-3.5 w-3.5" />}>
               Export to Excel
             </Button>
           </div>

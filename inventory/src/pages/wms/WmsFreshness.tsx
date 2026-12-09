@@ -11,7 +11,7 @@
 // and it is precisely then that the header must not look reassuring.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { Button } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -132,10 +132,9 @@ export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> 
           variant="secondary" size="sm" onClick={handleSync}
           disabled={syncing || status.running}
           title="Fetch the current warehouse snapshot now"
+          loading={syncing || status.running}
+          icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
         >
-          {syncing || status.running
-            ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-            : <RefreshCw aria-hidden className="h-3.5 w-3.5" />}
           Refresh
         </Button>
       )}

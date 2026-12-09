@@ -463,8 +463,7 @@ export function RemittancePanel({ scope, onSent }: {
       )}
 
       <div className="flex justify-end">
-        <Button size="md" type="button" disabled={rendering || selectedCount === 0} onClick={() => void handlePreview()}>
-          {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
+        <Button size="md" type="button" disabled={rendering || selectedCount === 0} onClick={() => void handlePreview()} loading={rendering} icon={<Eye className="h-4 w-4" />}>
           {rendering ? 'Preparing preview…' : `Preview & Send (${selectedCount})`}
         </Button>
       </div>

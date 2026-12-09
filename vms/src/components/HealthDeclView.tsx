@@ -42,6 +42,11 @@ export function HealthDeclView({
       size="full"
       className="max-w-2xl"
       bodyClassName="flex min-h-0 flex-col p-0"
+      footer={
+        <Button size="sm" type="button" onClick={onClose}>
+          Close
+        </Button>
+      }
     >
         {/* Result banner */}
         <div
@@ -82,16 +87,6 @@ export function HealthDeclView({
               <p className="mt-1 text-xs text-fg-muted">No signature captured.</p>
             )}
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-end border-t border-line-subtle px-5 py-3">
-          <Button size="sm"
-            onClick={onClose}
-           
-          >
-            Close
-          </Button>
         </div>
     </Modal>
   )

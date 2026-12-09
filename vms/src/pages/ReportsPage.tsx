@@ -8,7 +8,7 @@
  * we'll swap to the formal CFIA layout when they hand us one.
  */
 import { useState } from 'react'
-import { FileDown, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { FileDown, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { downloadReport, type ReportKind } from '@/services/api'
 import { localToday } from '@/lib/utils'
 
@@ -128,10 +128,8 @@ export default function ReportsPage() {
               onClick={() => onDownload(r.kind)}
               disabled={!validRange || busy === r.kind}
               className="shrink-0"
+              loading={busy === r.kind} icon={<FileDown className="h-4 w-4" />}
             >
-              {busy === r.kind
-                ? <Loader2 className="h-4 w-4 animate-spin" />
-                : <FileDown className="h-4 w-4" />}
               Download CSV
             </Button>
           </Card>

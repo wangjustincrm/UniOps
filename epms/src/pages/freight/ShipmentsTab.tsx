@@ -478,8 +478,8 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
             <Input ref={trackingInput} value={tracking} onChange={(e: ChangeEvent<HTMLInputElement>) => setTracking(e.target.value)}
               placeholder="e.g. 1Z999AA10123456784" className="font-mono flex-1" autoFocus />
             <FileInput ref={scanInput} accept="image/*,application/pdf" className="sr-only" onChange={handleScan} />
-            <Button type="button" variant="secondary" onClick={() => scanInput.current?.click()} disabled={scanning} className="gap-1.5 shrink-0">
-              {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
+            <Button type="button" variant="secondary" onClick={() => scanInput.current?.click()} disabled={scanning}
+              loading={scanning} icon={<ScanLine className="h-4 w-4" />} className="gap-1.5 shrink-0">
               {scanning ? 'Reading…' : 'Scan waybill'}
             </Button>
           </div>

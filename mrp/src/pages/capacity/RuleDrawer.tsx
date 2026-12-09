@@ -21,8 +21,8 @@
 // already has loaded (no dedicated backend endpoint for this — the
 // resolve_effective_rules() overlap the brief describes is a planning-time
 // concern for the MPS engine, not a create-time hard constraint here).
-import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
+import { AlertTriangle } from 'lucide-react'
 import { Button, Input, FormField, Checkbox, Select, Drawer } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
@@ -162,6 +162,7 @@ export function RuleDrawer({
   notifyError: (message: string) => void
 }) {
   const isEdit = !!rule
+  const formId = useId()
   const [form, setForm] = useState<FormState>(() => initialState(rule))
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
@@ -279,8 +280,14 @@ export function RuleDrawer({
       closeOnEscape={false}
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting}>
+          {isEdit ? 'Save Changes' : 'Create Rule'}
+        </Button>
+      </>}
     >
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             <FormField label="Scope" required htmlFor="rule-scope-type">
               <Select
@@ -439,14 +446,6 @@ export function RuleDrawer({
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
               </p>
             )}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-            <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={submitting}>
-              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {isEdit ? 'Save Changes' : 'Create Rule'}
-            </Button>
           </div>
         </form>
     </Drawer>

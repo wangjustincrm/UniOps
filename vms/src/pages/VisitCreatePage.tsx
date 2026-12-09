@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useReplaceTab, Input, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { VisitorSearch } from '@/components/VisitorSearch'
 import { HostSearch } from '@/components/HostSearch'
 import { PpeRequestForm } from '@/components/PpeRequestForm'
@@ -132,8 +132,8 @@ function InlineNewVisitorForm({
           onClick={submit}
           disabled={!ok || isPending}
          
+          loading={isPending}
         >
-          {isPending && <Loader2 className="h-3 w-3 animate-spin" />}
           Save visitor
         </Button>
       </div>
@@ -305,8 +305,8 @@ export default function VisitCreatePage() {
             type="submit"
             disabled={!isReady || isPending}
            
+            loading={isPending}
           >
-            {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Create visit
           </Button>
         </div>

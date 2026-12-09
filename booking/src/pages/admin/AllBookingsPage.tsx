@@ -91,6 +91,32 @@ function ForceCancelDialog({ booking, onConfirm, onClose, isPending }: ForceCanc
       // Closes by Keep, the close button or Escape (= Keep).
       size="full"
       className="max-w-sm"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+        >
+          Keep
+        </Button>
+        {isSeries && (
+          <Button variant="danger-outline" size="sm"
+            type="button"
+            onClick={() => onConfirm(false)}
+            disabled={isPending}
+          >
+            This occurrence
+          </Button>
+        )}
+        <Button variant="danger" size="sm"
+          type="button"
+          onClick={() => onConfirm(isSeries)}
+          disabled={isPending}
+          loading={isPending}
+        >
+          {isSeries ? 'Cancel series' : 'Force cancel'}
+        </Button>
+      </>}
     >
       <div className="space-y-4">
         <p className="text-sm text-fg-secondary">
@@ -98,35 +124,6 @@ function ForceCancelDialog({ booking, onConfirm, onClose, isPending }: ForceCanc
             ? `"${booking.title}" booked by ${booking.organizer_name} is part of a recurring series. Cancel only this occurrence, or the whole series? Cancelling the series keeps past and in-progress occurrences.`
             : `Cancel "${booking.title}" booked by ${booking.organizer_name}? This cannot be undone.`}
         </p>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" size="sm"
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-           
-          >
-            Keep
-          </Button>
-          {isSeries && (
-            <Button variant="danger-outline" size="sm"
-              type="button"
-              onClick={() => onConfirm(false)}
-              disabled={isPending}
-             
-            >
-              This occurrence
-            </Button>
-          )}
-          <Button variant="danger" size="sm"
-            type="button"
-            onClick={() => onConfirm(isSeries)}
-            disabled={isPending}
-           
-          >
-            {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isSeries ? 'Cancel series' : 'Force cancel'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )
@@ -240,8 +237,8 @@ export default function AllBookingsPage() {
             onClick={handleExport}
             disabled={exporting}
            
+            loading={exporting} icon={<Download className="h-4 w-4" />}
           >
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             Export CSV
           </Button>
         </div>

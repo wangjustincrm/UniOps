@@ -159,14 +159,15 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
         <Button
           size="sm"
           disabled={!isDirty || mutation.isPending}
-          onClick={() => mutation.mutate({
+          loading={mutation.isPending}
+          icon={<Save className="h-3.5 w-3.5" />}
+onClick={() => mutation.mutate({
             full_name: fullName,
             teams_account: teamsAccount || undefined,
             notification_channel: notifChannel,
           })}
         >
-          {mutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          Save Changes
+Save Changes
         </Button>
       </div>
     </div>
@@ -317,8 +318,8 @@ function SignatureSection({ profile }: { profile: ApiUser }) {
       )}
 
       <div className="flex items-center gap-3">
-        <Button onClick={handleSave} disabled={!canSave || mutation.isPending} className="gap-2">
-          {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+        <Button onClick={handleSave} disabled={!canSave || mutation.isPending} loading={mutation.isPending}
+          icon={<Save className="h-4 w-4" />} className="gap-2">
           Save Signature
         </Button>
         {saved && (
@@ -421,9 +422,9 @@ function ChangePasswordSection() {
       </div>
 
       <div className="flex justify-end">
-        <Button size="sm" disabled={mutation.isPending}
+        <Button size="sm" disabled={mutation.isPending} loading={mutation.isPending}
+          icon={<KeyRound className="h-3.5 w-3.5" />}
           onClick={() => { if (validate()) mutation.mutate({ current_password: currentPwd, new_password: newPwd }) }}>
-          {mutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
           Change Password
         </Button>
       </div>

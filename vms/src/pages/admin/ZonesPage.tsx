@@ -10,7 +10,7 @@
  * retired, not deleted.
  */
 import { useState } from 'react'
-import { Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import {
   useCreateZone, useDeleteZone, useUpdateZone, useUserDirectory, useZones,
@@ -185,6 +185,12 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
       closeOnEscape={false}
       size="full"
       className="max-w-lg"
+      footer={<>
+        <Button variant="secondary" size="md" type="button" onClick={onClose} disabled={save.isPending}>Cancel</Button>
+        <Button size="md" type="button" onClick={onSave} disabled={save.isPending || !name.trim()} loading={save.isPending}>
+          {zone ? 'Save changes' : 'Add zone'}
+        </Button>
+      </>}
     >
       <div>
         {zone && (
@@ -247,14 +253,6 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
         )}
 
         {save.error && <p className="mt-3 text-xs text-danger-fg">{save.error.message}</p>}
-
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" size="md" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button size="md" onClick={onSave} disabled={save.isPending || !name.trim()}>
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {zone ? 'Save changes' : 'Add zone'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )

@@ -16,7 +16,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertCircle, BookOpenCheck, Check, Download, Loader2, Pencil, Plus,
+  AlertCircle, BookOpenCheck, Check, Download, Pencil, Plus,
   RefreshCw, Search, Trash2, Upload, X,
 } from 'lucide-react'
 import { SortTh, useSortableRows, Checkbox, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
@@ -98,7 +98,14 @@ function AccountModal({ initial, isNew, auxTypes, onClose }: {
   // column and its API stay put — retiring them is a separate cleanup (§12).
 
   return (
-    <ShellModal open onClose={onClose} title={<>{isNew ? 'New Account' : `Edit Account ${initial.code}`}</>} closeOnEscape={false} size="full" className="max-w-lg">
+    <ShellModal open onClose={onClose} title={<>{isNew ? 'New Account' : `Edit Account ${initial.code}`}</>} closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={() => save.mutate()}
+                disabled={save.isPending || !form.code || !form.name} loading={save.isPending}>
+          Save
+        </Button>
+      </>}>
       <div className="grid grid-cols-2 gap-3">
         <label className="text-sm">
           <span className="mb-1 block text-fg-secondary">Code</span>
@@ -221,16 +228,6 @@ function AccountModal({ initial, isNew, auxTypes, onClose }: {
           <AlertCircle className="h-4 w-4" /> {error}
         </div>
       )}
-
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={() => save.mutate()}
-                disabled={save.isPending || !form.code || !form.name}
-                >
-          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-          Save
-        </Button>
-      </div>
     </ShellModal>
   )
 }
@@ -458,9 +455,7 @@ export default function CoaConfigPage() {
                   <>
                     <FileInput ref={fileInput} accept=".csv,text/csv" className="hidden"
                            onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])} />
-                    <Button variant="secondary" size="md" onClick={() => fileInput.current?.click()} disabled={importBusy}
-                            >
-                      {importBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                    <Button variant="secondary" size="md" onClick={() => fileInput.current?.click()} disabled={importBusy} loading={importBusy} icon={<Upload className="h-4 w-4" />}>
                       Import CSV
                     </Button>
                     <Button size="md" onClick={() => setEditing({ form: EMPTY_FORM, isNew: true })}

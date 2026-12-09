@@ -19,6 +19,13 @@ describe('Button', () => {
     fireEvent.click(btn)
     expect(onClick).not.toHaveBeenCalled()
   })
+  it('while loading the spinner takes the place of its icon (ISS-0350)', () => {
+    const { rerender } = render(<Button icon={<svg data-testid="icon" />}>Save</Button>)
+    expect(screen.getByTestId('icon')).toBeInTheDocument()
+    rerender(<Button loading icon={<svg data-testid="icon" />}>Save</Button>)
+    expect(screen.queryByTestId('icon')).toBeNull()
+    expect(screen.getByRole('button', { name: /save/i }).querySelector('.animate-spin')).not.toBeNull()
+  })
   it('keeps the HTML default type so existing forms still submit', () => {
     render(<Button>Go</Button>)
     expect(screen.getByRole('button')).not.toHaveAttribute('type')

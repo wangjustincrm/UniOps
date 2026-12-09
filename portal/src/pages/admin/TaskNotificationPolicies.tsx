@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, CheckCircle2, Loader2 } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2 } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -147,8 +147,8 @@ export function TaskNotificationPolicies() {
             onClick={() => save.mutate()}
             disabled={!dirty || save.isPending}
            
+            loading={save.isPending} icon={<Check className="h-4 w-4" />}
           >
-            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {save.isPending ? 'Saving…' : 'Save Task Notifications'}
           </Button>
           {dirty && !save.isPending && (

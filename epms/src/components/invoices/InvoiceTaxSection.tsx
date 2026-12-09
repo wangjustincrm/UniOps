@@ -209,9 +209,8 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                     onClick={() => { setRows(existing?.lines ?? []); setDirty(false); setError(null) }}>
               Reset
             </Button>
-            <Button size="sm" disabled={!canSave || save.isPending}
+            <Button size="sm" disabled={!canSave || save.isPending} loading={save.isPending}
                     onClick={() => save.mutate()}>
-              {save.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
               Save Tax Lines
             </Button>
           </div>

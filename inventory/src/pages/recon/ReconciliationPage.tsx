@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { Download, Loader2, Search, X } from 'lucide-react'
+import { Download, Search, X } from 'lucide-react'
 import { Button, Checkbox, Chip as ShellChip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty } from '@/lib/number'
@@ -208,9 +208,8 @@ export default function ReconciliationPage() {
             WMS vs NC stock (IC) vs NC cost (IA) vs NC general ledger (GL), with each difference attributed to a cause
           </p>
         </div>
-        <Button variant="secondary" size="md" type="button" onClick={onExport} disabled={exporting || !data}
+        <Button variant="secondary" size="md" type="button" onClick={onExport} disabled={exporting || !data} loading={exporting} icon={<Download aria-hidden className="h-4 w-4" />}
          >
-          {exporting ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Download aria-hidden className="h-4 w-4" />}
           {exporting ? 'Exporting…' : 'Export'}
         </Button>
       </header>

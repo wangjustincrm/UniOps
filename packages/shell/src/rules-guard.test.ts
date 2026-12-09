@@ -170,6 +170,30 @@ describe('rules-guard', () => {
     expect(texts('<Drawer open onClose={c} closeOnBackdrop={false} closeOnEscape={false}>')).toEqual([])
   })
 
+  it('UI-BTN-003: a button does not draw its own spinner (ISS-0350)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.spinnerHits(src) as Hit[]).length
+    expect(n('<Button onClick={save} disabled={busy}>\n  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check />} Post\n</Button>')).toBe(1)
+    expect(n('<Button size="sm">{saving && <Loader2 className="animate-spin" />}Save</Button>')).toBe(1)
+    expect(n('<Button loading={busy} icon={<Check className="h-4 w-4" />}>Post</Button>')).toBe(0)
+    // a spinner next to a button, not in it, is not this rule
+    expect(n('<div>{busy && <Loader2 />}<Button onClick={go}>Go</Button></div>')).toBe(0)
+  })
+
+  it('UI-DLG-004: the closing row of buttons is the window footer (ISS-0350)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.footerHits(src) as Hit[]).length
+    const imp = "import { Modal, Drawer } from '@uniops/shell'\n"
+    expect(n(imp + '<Modal open onClose={c} title="x">\n  <p>body</p>\n  <div className="mt-4 flex justify-end gap-2">\n    <Button type="button" onClick={c}>Cancel</Button>\n    <Button type="button" onClick={s}>Save</Button>\n  </div>\n  {confirmDlg.dialog}\n</Modal>')).toBe(1)
+    expect(n(imp + '<Drawer open onClose={c} title="x">\n  <form onSubmit={s}>\n    <Input />\n    <div className="flex justify-end gap-2 pt-4">\n      <Button type="submit">Save</Button>\n    </div>\n  </form>\n</Drawer>')).toBe(1)
+    // buttons in the footer, and a tool row in the middle of the body, are fine
+    expect(n(imp + '<Modal open onClose={c} title="x" footer={<><Button type="button" onClick={c}>Cancel</Button></>}>\n  <div className="flex justify-end"><Button type="button" onClick={add}>Add row</Button></div>\n  <table />\n</Modal>')).toBe(0)
+    // a warning box with its own action at the end of the body is not the button row
+    expect(n(imp + '<Modal open onClose={c} title="x" footer={<b />}>\n  <div role="alert" className="flex justify-between"><span>Looks like a duplicate.</span><Button type="button" onClick={s}>Save anyway</Button></div>\n</Modal>')).toBe(0)
+    // a window that is not the Shell one is not judged here
+    expect(n("import { Modal } from './local'\n<Modal><div className=\"flex justify-end\"><Button>OK</Button></div></Modal>")).toBe(0)
+  })
+
   it('UI-SHL-001: no module wrapper around the Shell window, no copy of a Shell name (ISS-0347, ISS-0350)', async () => {
     const guard = await load()
     const names = guard.shellExportNames() as Set<string>

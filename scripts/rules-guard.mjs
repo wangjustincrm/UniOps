@@ -30,6 +30,12 @@
  *   UI-DLG-003  A window that keeps Escape off (a form) does not close on a
  *               backdrop click either: no closeOnBackdrop on it, as the Shell
  *               Modal default. (ISS-0348, Cassie 09/12)
+ *   UI-BTN-003  A button never draws its own spinner: <Button loading={busy}
+ *               icon={<Icon />}> shows the spinner in place of the icon and
+ *               blocks a second click (UI-BTN-001). (ISS-0350)
+ *   UI-DLG-004  A window's closing row of buttons (Cancel / Save …) sits in
+ *               the Shell Modal / Drawer footer, not at the end of the body,
+ *               so every window has the same fixed button bar. (ISS-0350)
  *   UI-SHL-001  What the Shell defines is not defined again in a module
  *               (Cassie 08/12): no module component that wraps the Shell
  *               Modal / Drawer / Overlay and passes its children through (one
@@ -100,7 +106,6 @@ export const ESCAPE_OFF = {
   'epms/src/components/layout/Header.tsx': 1,
   'epms/src/pages/admin/AdminPanel.tsx': 1,
   'epms/src/pages/agreements/AgreementDetailPage.tsx': 1,
-  'epms/src/pages/budget/BreakdownMatrixModal.tsx': 2, // matrix + no-factors note; the matrix handles Escape itself
   'epms/src/pages/budget/BudgetCatalogPage.tsx': 2, // New/Edit L1, New/Edit Account
   'epms/src/pages/budget/BudgetPlanEditPage.tsx': 1,
   'epms/src/pages/budget/BudgetPlanListPage.tsx': 1,
@@ -260,6 +265,60 @@ export function shellCopyHits(src, names) {
         out.push({ line: lineOf(src, d.index), text: `${d[1] || d[2]} wraps the Shell window and passes its children: use the Shell Modal / Drawer directly, set Escape and footer per window` })
       }
     })
+  }
+  return out
+}
+
+/** UI-BTN-003 hits in one source: a <Button> whose content draws Loader2. */
+export function spinnerHits(src) {
+  const out = []
+  for (const m of src.matchAll(new RegExp(String.raw`<Button\b${TAG}>`, 'g'))) {
+    if (m[0].endsWith('/>')) continue
+    const start = m.index + m[0].length
+    const end = src.indexOf('</Button>', start)
+    if (end < 0) continue
+    const inner = src.slice(start, end)
+    if (/<Loader2\b/.test(inner) && !/<Button\b/.test(inner)) {
+      out.push({ line: lineOf(src, m.index), text: 'the button draws its own spinner: use loading={…} with icon={…}' })
+    }
+  }
+  return out
+}
+
+/** UI-DLG-004 hits in one source: a Shell Modal / Drawer whose body ends with
+ *  a row of buttons (a <div> laid out to the end holding <Button>s) instead of
+ *  passing them as `footer`. Only the last thing in the body counts, so tool
+ *  buttons in the middle (Add row, Upload) are fine. */
+export function footerHits(src) {
+  const out = []
+  const names = [...importsOf(src)]
+    .filter(([, v]) => v.spec === '@uniops/shell' && /^(?:Modal|Drawer)$/.test(v.name))
+    .map(([local]) => local)
+  for (const n of names) {
+    for (const m of src.matchAll(new RegExp(String.raw`<${n}\b${TAG}>`, 'g'))) {
+      if (m[0].endsWith('/>')) continue
+      const open = new RegExp(String.raw`<${n}\b${TAG}>|</${n}>`, 'g')
+      open.lastIndex = m.index + m[0].length
+      let depth = 1, end = -1, x
+      while ((x = open.exec(src))) {
+        if (x[0].startsWith('</')) { if (--depth === 0) { end = x.index; break } }
+        else if (!x[0].endsWith('/>')) depth++
+      }
+      if (end < 0) continue
+      const body = src.slice(m.index + m[0].length, end)
+      for (const r of body.matchAll(/<div\b[^>]*className=["{`][^>]*\bjustify-(?:end|between)\b[^>]*>((?:(?!<div\b)[\s\S])*?)<\/div>/g)) {
+        if (!/<Button\b/.test(r[1])) continue
+        // a warning box that offers its own action (Save anyway) is body content
+        if (/\brole="alert"/.test(r[0].slice(0, r[0].indexOf('>') + 1))) continue
+        // what follows the row: only closing tags, the page's dialogs and the
+        // ends of conditionals → the row is the last thing in the window
+        const tail = body.slice(r.index + r[0].length)
+          .replace(/<\/(?:div|form|>)?>|<\/>/g, '')
+          .replace(/\{\s*[\w.]+\.dialog\s*\}/g, '')
+          .replace(/[\s)}]/g, '')
+        if (!tail) out.push({ line: lineOf(src, m.index + m[0].length + r.index), text: `the window's last row of buttons is in the body: pass it as footer={…} of <${n}>` })
+      }
+    }
   }
   return out
 }
@@ -559,6 +618,10 @@ export function check() {
     if (!rel(f).startsWith('packages/shell/')) {
       for (const h of escapeHits(src, ESCAPE_OFF[rel(f)] ?? 0)) hits.push({ file: rel(f), ...h })
       for (const h of backdropHits(src)) hits.push({ file: rel(f), ...h })
+      if (f.endsWith('.tsx')) {
+        for (const h of spinnerHits(src)) hits.push({ rule: 'UI-BTN-003', file: rel(f), ...h })
+        for (const h of footerHits(src)) hits.push({ rule: 'UI-DLG-004', file: rel(f), ...h })
+      }
       for (const h of shellCopyHits(src, shellNames)) {
         const key = h.fn ? `${rel(f)}:${h.fn}` : null
         if (key && SAME_NAME[key]) { usedSame.add(key); continue }
@@ -593,7 +656,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-SHL-001, UI-BTN-002, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-TBL-003, UI-HDR-001, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

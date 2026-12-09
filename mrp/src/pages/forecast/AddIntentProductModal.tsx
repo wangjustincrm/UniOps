@@ -5,8 +5,8 @@
 // notify split (self-contained POST, `notifySuccess`/`notifyError` owned by
 // the caller) matches AdjustDrawer.tsx (mps/AdjustDrawer.tsx) — this repo's
 // convention for a small create/update form that doesn't need its own page.
-import { useState, type FormEvent } from 'react'
-import { AlertTriangle, Lightbulb, Loader2 } from 'lucide-react'
+import { useId, useState, type FormEvent } from 'react'
+import { AlertTriangle, Lightbulb } from 'lucide-react'
 import { Button, Input, FormField, Textarea, Modal } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { intentApi, type IntentProduct } from './intentApi'
@@ -26,6 +26,7 @@ export function AddIntentProductModal({
   notifySuccess: (message: string) => void
   notifyError: (message: string) => void
 }) {
+  const formId = useId()
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
   const [nameError, setNameError] = useState<string | undefined>(undefined)
@@ -72,8 +73,14 @@ export function AddIntentProductModal({
       size="full"
       className="max-w-md"
       bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting}>
+          Create
+        </Button>
+      </>}
     >
-        <form onSubmit={handleSubmit}>
+        <form id={formId} onSubmit={handleSubmit}>
           <div className="px-5 py-4 space-y-4">
             <p className="text-sm text-fg-secondary">
               A planned SKU with no ERP material code yet. It gets a placeholder code and can be
@@ -109,14 +116,6 @@ export function AddIntentProductModal({
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
               </p>
             )}
-          </div>
-
-          <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
-            <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={submitting}>
-              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Create
-            </Button>
           </div>
         </form>
     </Modal>

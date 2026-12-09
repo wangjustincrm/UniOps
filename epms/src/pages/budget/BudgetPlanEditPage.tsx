@@ -667,6 +667,13 @@ function ReviseModal({
       className="max-w-md"
       title="Revise Approved Plan"
       bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="button" onClick={() => onSubmit(notes.trim())} disabled={pending}>
+          <GitBranch className="h-4 w-4" />
+          {pending ? 'Creating…' : `Create v${version + 1} Draft`}
+        </Button>
+      </>}
     >
         <div className="flex flex-col gap-4 p-5">
           <p className="text-sm text-fg-secondary">
@@ -688,13 +695,6 @@ function ReviseModal({
             </p>
           </div>
           {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button onClick={() => onSubmit(notes.trim())} disabled={pending}>
-              <GitBranch className="h-4 w-4" />
-              {pending ? 'Creating…' : `Create v${version + 1} Draft`}
-            </Button>
-          </div>
         </div>
     </Modal>
   )

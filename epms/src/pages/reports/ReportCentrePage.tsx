@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   FileText, ShoppingCart, PackageCheck, Receipt, CreditCard,
-  PiggyBank, Store, Download, Loader2, AlertCircle,
+  PiggyBank, Store, Download, AlertCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, todayISO } from '@/lib/utils'
@@ -153,10 +153,9 @@ function ReportCard({
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />{error}
           </span>
         ) : <span />}
-        <Button size="sm" onClick={onDownload} disabled={loading} className="ml-auto">
-          {loading
-            ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Exporting…</>
-            : <><Download className="h-3.5 w-3.5" />Export CSV</>}
+        <Button size="sm" onClick={onDownload} disabled={loading} loading={loading}
+          icon={<Download className="h-3.5 w-3.5" />} className="ml-auto">
+          {loading ? 'Exporting…' : 'Export CSV'}
         </Button>
       </div>
     </Card>

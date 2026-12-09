@@ -88,7 +88,13 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
   const canStart = !running && !starting && (mode === 'incremental' || confirm === FULL_CONFIRM)
 
   return (
-    <ShellModal open onClose={onClose} title="NC Voucher Sync" icon={<DatabaseZap className="h-4 w-4" />} closeOnEscape={false} size="full" className="max-w-lg">
+    <ShellModal open onClose={onClose} title="NC Voucher Sync" icon={<DatabaseZap className="h-4 w-4" />} closeOnEscape={false} size="full" className="max-w-lg"
+      footer={running ? undefined : (<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Close</Button>
+        <Button type="button" size="md" onClick={start} disabled={!canStart} loading={starting} icon={<DatabaseZap className="h-4 w-4" />}>
+          Start Sync
+        </Button>
+      </>)}>
       <div className="space-y-3">
         {status?.last_run && !running && <RunSummary run={status.last_run} label="Last sync" />}
 
@@ -143,14 +149,6 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
             )}
 
             {err && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
-
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" onClick={onClose}>Close</Button>
-              <Button size="md" onClick={start} disabled={!canStart}>
-                {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
-                Start Sync
-              </Button>
-            </div>
           </>
         )}
       </div>

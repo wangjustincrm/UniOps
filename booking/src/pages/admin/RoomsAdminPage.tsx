@@ -96,6 +96,28 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
       closeOnEscape={false}
       size="full"
       className="max-w-sm"
+      footer={affectedWarning !== null ? (
+        <>
+          <Button variant="secondary" size="sm" type="button" onClick={onClose}>
+            Close
+          </Button>
+          <Button size="sm" type="button" onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}>
+            View Bookings
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button variant="secondary" size="sm" type="button" onClick={onClose} disabled={mut.isPending}>
+            Cancel
+          </Button>
+          <Button size="sm" type="button" onClick={handleApply}
+            disabled={mut.isPending || (status === 'maintenance' && !notes.trim())}
+            loading={mut.isPending}
+          >
+            Apply
+          </Button>
+        </>
+      )}
     >
       <div className="space-y-4">
         <p className="text-sm text-fg-secondary">
@@ -117,22 +139,6 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
                   All Bookings
                 </Button>.
               </span>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                type="button"
-                onClick={onClose}
-               
-              >
-                Close
-              </Button>
-              <Button size="sm"
-                type="button"
-                onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}
-               
-              >
-                View Bookings
-              </Button>
             </div>
           </div>
         ) : (
@@ -169,26 +175,6 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
                 {mut.error.message}
               </p>
             )}
-
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                type="button"
-                onClick={onClose}
-                disabled={mut.isPending}
-               
-              >
-                Cancel
-              </Button>
-              <Button size="sm"
-                type="button"
-                onClick={handleApply}
-                disabled={mut.isPending || (status === 'maintenance' && !notes.trim())}
-               
-              >
-                {mut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Apply
-              </Button>
-            </div>
           </>
         )}
       </div>

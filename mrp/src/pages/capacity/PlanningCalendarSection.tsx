@@ -14,7 +14,7 @@
 // a planner assume flipping this dropdown reshapes an existing plan.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { Button, Radio, Select, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import {
@@ -155,8 +155,8 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
             type="button" size="sm" className="min-h-[44px]"
             onClick={handleSave}
             disabled={selected === null || selected === currentMode || mutation.isPending}
+            loading={mutation.isPending}
           >
-            {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
           {savedNote && <p role="status" className="text-xs text-success-fg">{savedNote}</p>}
@@ -199,8 +199,8 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
               type="button" size="sm" className="min-h-[44px]"
               onClick={handleSaveDow}
               disabled={selectedDow === null || selectedDow === currentDow || dowMutation.isPending}
+              loading={dowMutation.isPending}
             >
-              {dowMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save
             </Button>
           )}

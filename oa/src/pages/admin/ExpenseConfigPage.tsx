@@ -161,9 +161,8 @@ export default function ExpenseConfigPage() {
       {error && <ErrorBanner message={error} />}
 
       <div className="flex items-center gap-3">
-        <Button size="md" type="submit" disabled={mutation.isPending}
+        <Button size="md" type="submit" disabled={mutation.isPending} loading={mutation.isPending} icon={<Check className="h-4 w-4" />}
          >
-          {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
           Save Configuration
         </Button>
         {saved && (

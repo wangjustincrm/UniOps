@@ -432,8 +432,8 @@ function OpeningModal({ onClose, onSaved, onError }: {
       icon={<BookOpen className="h-4 w-4" />} size="full" className="max-w-3xl"
       footer={<>
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button type="button" size="md" onClick={save} disabled={busy || !totals.balanced}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Post
+        <Button type="button" size="md" onClick={save} disabled={busy || !totals.balanced} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Post
         </Button>
       </>}>
       <p className="mb-3 text-xs text-fg-muted">
@@ -499,8 +499,8 @@ function CloseYearModal({ onClose, onDone, onError }: {
       icon={<BookOpen className="h-4 w-4" />} size="full" className="max-w-md"
       footer={<>
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button type="button" size="md" onClick={run} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />} Run Close
+        <Button type="button" size="md" onClick={run} disabled={busy} loading={busy} icon={<CalendarClock className="h-4 w-4" />}>
+          Run Close
         </Button>
       </>}>
       <p className="mb-3 text-sm text-fg-secondary">

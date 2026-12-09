@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { BackLink } from '@/components/BackLink'
 import {
-  Keyboard, Camera, Loader2, AlertCircle, ArrowLeft, Search,
+  Keyboard, Camera, AlertCircle, ArrowLeft, Search,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useCheckOutVisit, useVisitor, useUserBrief, type Visit } from '@/services/api'
@@ -148,8 +148,8 @@ export default function CheckOutPage() {
                 type="submit"
                 disabled={lookingUp || !input.trim()}
                
+                loading={lookingUp} icon={<Search className="h-4 w-4" />}
               >
-                {lookingUp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                 Look up
               </Button>
             </div>

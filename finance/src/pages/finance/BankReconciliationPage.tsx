@@ -529,9 +529,7 @@ export default function BankReconciliationPage() {
             </div>
           </div>
           <Button size="md" onClick={() => openPeriod.mutate()}
-                  disabled={!accountId || !periodStart || !periodEnd || openPeriod.isPending}
-                  >
-            {openPeriod.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  disabled={!accountId || !periodStart || !periodEnd || openPeriod.isPending} loading={openPeriod.isPending}>
             Open period
           </Button>
           <Link to="/finance/bank/csv-import"
@@ -693,10 +691,7 @@ export default function BankReconciliationPage() {
                            if (f) importStatement.mutate(f)
                            e.target.value = ''
                          }} />
-                  <Button variant="secondary" size="md" onClick={() => stmtInput.current?.click()} disabled={busy}
-                          >
-                    {importStatement.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Upload className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={() => stmtInput.current?.click()} disabled={busy} loading={importStatement.isPending} icon={<Upload className="h-4 w-4" />}>
                     Import statement (PDF)
                   </Button>
 
@@ -706,10 +701,7 @@ export default function BankReconciliationPage() {
                            if (fs.length) importAdvices.mutate(fs)
                            e.target.value = ''
                          }} />
-                  <Button variant="secondary" size="md" onClick={() => adviceInput.current?.click()} disabled={busy}
-                          >
-                    {importAdvices.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <FileText className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={() => adviceInput.current?.click()} disabled={busy} loading={importAdvices.isPending} icon={<FileText className="h-4 w-4" />}>
                     Import payment files
                   </Button>
 
@@ -718,9 +710,7 @@ export default function BankReconciliationPage() {
                       Match they ticked two lines and never ran the ladder — BOC July
                       sat at 1 manual group while 29 same-amount pairs waited. */}
                   <Button size="md" onClick={() => autoMatch.mutate()} disabled={busy} 
-                          title="Match everything the rules can prove: payment files, confirmation numbers, and one statement line to one ledger line of the same amount within 5 days">
-                    {autoMatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Sparkles className="h-4 w-4" />}
+                          title="Match everything the rules can prove: payment files, confirmation numbers, and one statement line to one ledger line of the same amount within 5 days" loading={autoMatch.isPending} icon={<Sparkles className="h-4 w-4" />}>
                     Auto-match
                   </Button>
                 </>
@@ -740,15 +730,11 @@ export default function BankReconciliationPage() {
                   <Download className="h-4 w-4" /> Excel
                 </Button>
                 {canManage && (frozen ? (
-                  <Button variant="secondary" size="md" onClick={() => reopen.mutate()} disabled={busy}>
-                    {reopen.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <LockOpen className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={() => reopen.mutate()} disabled={busy} loading={reopen.isPending} icon={<LockOpen className="h-4 w-4" />}>
                     Reopen
                   </Button>
                 ) : (
-                  <Button size="md" onClick={() => finalize.mutate()} disabled={busy}>
-                    {finalize.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Lock className="h-4 w-4" />}
+                  <Button size="md" onClick={() => finalize.mutate()} disabled={busy} loading={finalize.isPending} icon={<Lock className="h-4 w-4" />}>
                     Sign off
                   </Button>
                 ))}
@@ -814,10 +800,7 @@ export default function BankReconciliationPage() {
                 <div className="ml-auto flex gap-2">
                   <Button variant="secondary" size="md" onClick={clearPicks}>Clear</Button>
                   <Button size="md" onClick={() => matchByHand.mutate()}
-                          disabled={!picksBalance || matchByHand.isPending || busy}
-                          >
-                    {matchByHand.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Link2 className="h-4 w-4" />}
+                          disabled={!picksBalance || matchByHand.isPending || busy} loading={matchByHand.isPending} icon={<Link2 className="h-4 w-4" />}>
                     Match these
                   </Button>
                 </div>
@@ -1171,10 +1154,7 @@ export default function BankReconciliationPage() {
                       </Button>
                     )}
                     {canManage && !frozen && (
-                      <Button variant="secondary" size="md" onClick={() => unmatch.mutate(focused.id)} disabled={unmatch.isPending || busy}
-                              >
-                        {unmatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                          : <Undo2 className="h-4 w-4" />}
+                      <Button variant="secondary" size="md" onClick={() => unmatch.mutate(focused.id)} disabled={unmatch.isPending || busy} loading={unmatch.isPending} icon={<Undo2 className="h-4 w-4" />}>
                         Undo this match
                       </Button>
                     )}

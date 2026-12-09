@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, Loader2, CheckCircle2, AlertCircle,
+  Check, CheckCircle2, AlertCircle,
   Gauge, ShieldAlert, Layers, ExternalLink,
   Calendar, Plus, X, Search, Pencil, Trash2, Building2,
   Wallet, Upload, Download,
@@ -103,10 +103,7 @@ function SaveButton({ loading, label = 'Save Changes' }: { loading: boolean; lab
   return (
     <Button size="md"
       type="submit"
-      disabled={loading}
-     
-    >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+      disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
       {loading ? 'Saving…' : label}
     </Button>
   )
@@ -580,10 +577,7 @@ function OpeningBalanceSection() {
           <Button size="xs"
             type="button"
             disabled={!ccId || busy}
-            onClick={() => fileRef.current?.click()}
-           
-          >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            onClick={() => fileRef.current?.click()} loading={busy} icon={<Upload className="h-3.5 w-3.5" />}>
             {busy ? 'Importing…' : 'Import CSV'}
           </Button>
           <FileInput

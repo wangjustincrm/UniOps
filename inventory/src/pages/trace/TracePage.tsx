@@ -226,8 +226,7 @@ function TraceView({ material }: { material: string }) {
         </div>
         <div className="flex items-center gap-2">
           <Link to="/trace" className="text-xs font-medium text-primary-700 hover:underline">Trace another material</Link>
-          <Button type="button" variant="secondary" size="md" onClick={onExport} disabled={exporting || !t}>
-            {exporting ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Download aria-hidden className="h-4 w-4" />}
+          <Button type="button" variant="secondary" size="md" onClick={onExport} disabled={exporting || !t} loading={exporting} icon={<Download aria-hidden className="h-4 w-4" />}>
             {exporting ? 'Exporting…' : 'Export'}
           </Button>
         </div>

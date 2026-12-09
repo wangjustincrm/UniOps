@@ -5,8 +5,8 @@
  * uploads it and appends the returned id to image_file_ids. Existing ids are
  * preserved on edit so removing and re-saving does not wipe existing images.
  */
-import { useState, useEffect, useRef } from 'react'
-import { Loader2, AlertCircle, ImagePlus, Trash2 } from 'lucide-react'
+import { useState, useEffect, useId, useRef } from 'react'
+import { AlertCircle, ImagePlus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   useAdminCreateRoom,
@@ -74,6 +74,7 @@ function nullify(v: string | undefined): string | null {
 
 export function RoomFormModal({ room, onClose, onSaved }: Props) {
   const isEdit = !!room
+  const formId = useId()
   const [form, setForm] = useState<RoomCreate>(room ? roomToForm(room) : EMPTY_FORM)
   const [error, setError] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -193,9 +194,27 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
       size="full"
       className="max-w-2xl"
       bodyClassName="flex min-h-0 flex-col p-0"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+        >
+          Cancel
+        </Button>
+        <Button size="sm"
+          type="submit"
+          form={formId}
+          disabled={isPending}
+          onClick={handleSubmit}
+          loading={isPending}
+        >
+          {isEdit ? 'Save Changes' : 'Create Room'}
+        </Button>
+      </>}
     >
         {/* Scrollable body */}
-        <form id="room-form" onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
+        <form id={formId} onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
           {error && (
             <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -417,11 +436,8 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
               size="xs"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || !FILE_API_BASE}
+              loading={uploading} icon={<ImagePlus className="h-3.5 w-3.5" />}
             >
-              {uploading
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <ImagePlus className="h-3.5 w-3.5" />
-              }
               {uploading ? 'Uploading…' : 'Add Images'}
             </Button>
 
@@ -438,28 +454,6 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
             )}
           </div>
         </form>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-2 px-6 py-4 border-t border-line shrink-0">
-          <Button variant="secondary" size="sm"
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-           
-          >
-            Cancel
-          </Button>
-          <Button size="sm"
-            type="submit"
-            form="room-form"
-            disabled={isPending}
-            onClick={handleSubmit}
-           
-          >
-            {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isEdit ? 'Save Changes' : 'Create Room'}
-          </Button>
-        </div>
     </Modal>
   )
 

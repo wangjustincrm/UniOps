@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Drawer, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort } from '@uniops/shell'
 import { mdmApi, api } from '@/lib/api'
@@ -99,6 +98,16 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
       className="max-w-3xl"
       title="Import vendors from ERP"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={result ? (
+        <Button type="button" size="md" onClick={onClose}>Done</Button>
+      ) : <>
+        <span className="mr-auto text-xs text-fg-muted">{selected.size} selected · contact_email will be placeholder</span>
+        {error && <span className="text-xs text-danger-fg">{error}</span>}
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={submit} disabled={!selected.size || submitting} loading={submitting}>
+          Import {selected.size} vendor{selected.size === 1 ? '' : 's'}
+        </Button>
+      </>}
     >
 
         {result ? (
@@ -112,7 +121,6 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
               </ul>
             )}
             <p className="text-xs text-fg-muted">Vendor contact emails are placeholders (<code>code@erp.local</code>). Update them in the vendor list.</p>
-            <Button size="md" onClick={onClose}>Done</Button>
           </div>
         ) : (
           <>
@@ -191,19 +199,6 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
                   onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                   disabled={page >= totalPages || isLoading}
                  >Next</Button>
-              </div>
-            </div>
-
-            <div className="border-t border-line px-4 py-3 flex items-center justify-between">
-              <span className="text-xs text-fg-muted">{selected.size} selected · contact_email will be placeholder</span>
-              <div className="flex items-center gap-2">
-                {error && <span className="text-xs text-danger-fg">{error}</span>}
-                <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-                <Button size="md" onClick={submit} disabled={!selected.size || submitting}
-                 >
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  Import {selected.size} vendor{selected.size === 1 ? '' : 's'}
-                </Button>
               </div>
             </div>
           </>

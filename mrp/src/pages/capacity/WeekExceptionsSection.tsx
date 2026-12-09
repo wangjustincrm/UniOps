@@ -34,7 +34,7 @@
 // silently matches no real week (`resolve_limits_for_week` matches
 // `week_start` by exact equality) — the validation below exists to catch
 // that before save, not to replace the backend's own week math.
-import { useMemo, useState, type FormEvent } from 'react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Loader2, Plus } from 'lucide-react'
 import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card } from '@uniops/shell'
@@ -142,6 +142,7 @@ export function WeekExceptionsSection({
     : 'iso_thursday'
 
   const [formOpen, setFormOpen] = useState(false)
+  const formId = useId()
   const [form, setForm] = useState<FormState>(initialForm)
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
@@ -319,9 +320,9 @@ export function WeekExceptionsSection({
                           type="button"
                           onClick={() => handleDeactivate(row)}
                           disabled={deactivatingId === row.id}
+                          loading={deactivatingId === row.id}
                          
                         >
-                          {deactivatingId === row.id && <Loader2 className="h-3 w-3 animate-spin" />}
                           Deactivate
                         </Button>
                       )}
@@ -343,8 +344,14 @@ export function WeekExceptionsSection({
           closeOnEscape={false}
           className="max-w-md"
           bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+          footer={<>
+            <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
+            <Button type="submit" form={formId} size="sm" className="min-h-[44px]" loading={submitting} disabled={submitting}>
+              Save
+            </Button>
+          </>}
         >
-            <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+            <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
               <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
                 <FormField
                   label="Week"
@@ -422,14 +429,6 @@ export function WeekExceptionsSection({
                     <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
                   </p>
                 )}
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-                <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
-                <Button type="submit" size="sm" className="min-h-[44px]" disabled={submitting}>
-                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Save
-                </Button>
               </div>
             </form>
         </Drawer>

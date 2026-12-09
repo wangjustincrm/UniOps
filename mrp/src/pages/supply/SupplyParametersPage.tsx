@@ -368,8 +368,7 @@ export default function SupplyParametersPage() {
             <Button type="button" variant="secondary" size="sm" onClick={() => { setPasteOpen(false); setResult(null) }} disabled={bulkMutation.isPending}>
               Cancel
             </Button>
-            <Button type="button" size="sm" onClick={() => bulkMutation.mutate(pasteText)} disabled={bulkMutation.isPending} className={bulkMutation.isPending ? 'cursor-wait' : undefined}>
-              {bulkMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <Button type="button" size="sm" onClick={() => bulkMutation.mutate(pasteText)} disabled={bulkMutation.isPending} className={bulkMutation.isPending ? 'cursor-wait' : undefined} loading={bulkMutation.isPending}>
               Import
             </Button>
           </>}

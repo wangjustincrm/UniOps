@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, UserCheck, Users } from 'lucide-react'
+import { UserCheck, Users } from 'lucide-react'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
@@ -64,10 +64,8 @@ export default function ActiveVisitsPage() {
             onClick={onBatchClose}
             disabled={confirming || batch.isPending}
            
+            loading={(confirming || batch.isPending)} icon={<Users className="h-4 w-4" />}
           >
-            {(confirming || batch.isPending)
-              ? <Loader2 className="h-4 w-4 animate-spin" />
-              : <Users className="h-4 w-4" />}
             Batch check-out
           </Button>
         )}

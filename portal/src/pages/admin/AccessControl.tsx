@@ -358,8 +358,8 @@ function PermissionMatrixTab() {
             onClick={handleSave}
             disabled={save.isPending}
            
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
         </div>
@@ -555,8 +555,8 @@ function UserRolesTab() {
                           onClick={() => handleSave(u)}
                           disabled={!row.touched || isSaving}
                          
+                          loading={isSaving}
                         >
-                          {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           Save
                         </Button>
                         {msg && (

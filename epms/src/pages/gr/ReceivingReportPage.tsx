@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, Loader2, PackageSearch, Search } from 'lucide-react'
+import { Download, PackageSearch, Search } from 'lucide-react'
 import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, type Sort, useSort, Card } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/Pagination'
@@ -143,8 +143,8 @@ export default function ReceivingReportPage() {
             Service confirmations and ERP-imported orders are excluded.
           </p>
         </div>
-        <Button onClick={handleExport} disabled={exporting || total === 0} className="gap-2">
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+        <Button onClick={handleExport} disabled={exporting || total === 0} loading={exporting}
+          icon={<Download className="h-4 w-4" />} className="gap-2">
           {exporting ? 'Exporting…' : 'Export Excel'}
         </Button>
       </div>

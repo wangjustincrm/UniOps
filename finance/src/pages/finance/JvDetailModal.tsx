@@ -107,13 +107,49 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
 
   const v = data?.voucher
   const multiCurrency = data?.lines.some((l) => l.currency !== 'CAD') ?? false
+  // Same conditions as the buttons below: no empty footer bar when none applies.
+  const hasActions = canAct && !!v && (
+    (v.status === 'draft' && !v.nc_source_pk) || v.status === 'reviewed'
+    || (v.status === 'posted' && !v.nc_source_pk))
 
   // `stacked`: this modal is opened FROM list overlays (AccountVouchersModal,
   // UnallocatedLinesModal) and has to sit above the one that launched it. Both
   // portal to document.body, so mount order alone would decide the winner; the
   // explicit higher layer says what is meant: the voucher is the child overlay.
   return (
-    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop stacked size="full" className="max-w-6xl">
+    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop stacked size="full" className="max-w-6xl"
+      footer={hasActions && v ? (<>
+        {v.status === 'draft' && !v.nc_source_pk && (
+          <Button type="button" size="md" onClick={() => act('review')} disabled={!!busy} loading={busy === 'review'} icon={<Check className="h-4 w-4" />}>
+            Review
+          </Button>
+        )}
+        {v.status === 'reviewed' && (
+          <>
+            <Button type="button" variant="secondary" size="md" onClick={() => act('unreview')} disabled={!!busy} loading={busy === 'unreview'} icon={<Undo2 className="h-4 w-4" />}>
+              Unreview
+            </Button>
+            <Button type="button" size="md" onClick={() => act('post')} disabled={!!busy} loading={busy === 'post'} icon={<Send className="h-4 w-4" />}>
+              Post
+            </Button>
+          </>
+        )}
+        {v.status === 'posted' && !v.nc_source_pk && (
+          <>
+            <Button type="button" variant="secondary" size="md" onClick={() => act('unpost')} disabled={!!busy} loading={busy === 'unpost'} icon={<Undo2 className="h-4 w-4" />}>
+              Unpost
+            </Button>
+            <Button type="button" variant="danger-outline" size="md"
+              onClick={() => act('reverse', {
+                title: 'Reverse voucher', confirmLabel: 'Reverse',
+                message: 'Create a posted red-flush voucher that offsets this one, and mark it reversed?',
+              })}
+              disabled={!!busy} loading={busy === 'reverse'} icon={<RotateCcw className="h-4 w-4" />}>
+              Reverse
+            </Button>
+          </>
+        )}
+      </>) : undefined}>
       {isLoading && <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>}
 
       {v && (
@@ -223,41 +259,6 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
               </TFoot>
             </Table>
           </TableScroll>
-
-          {canAct && (
-            <div className="mt-4 flex justify-end gap-2 border-t border-line-subtle pt-3">
-              {v.status === 'draft' && !v.nc_source_pk && (
-                <Button size="md" onClick={() => act('review')} disabled={!!busy}>
-                  {busy === 'review' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Review
-                </Button>
-              )}
-              {v.status === 'reviewed' && (
-                <>
-                  <Button variant="secondary" size="md" onClick={() => act('unreview')} disabled={!!busy}>
-                    {busy === 'unreview' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unreview
-                  </Button>
-                  <Button size="md" onClick={() => act('post')} disabled={!!busy}>
-                    {busy === 'post' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Post
-                  </Button>
-                </>
-              )}
-              {v.status === 'posted' && !v.nc_source_pk && (
-                <>
-                  <Button variant="secondary" size="md" onClick={() => act('unpost')} disabled={!!busy}>
-                    {busy === 'unpost' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unpost
-                  </Button>
-                  <Button variant="danger-outline" size="md"
-                    onClick={() => act('reverse', {
-                      title: 'Reverse voucher', confirmLabel: 'Reverse',
-                      message: 'Create a posted red-flush voucher that offsets this one, and mark it reversed?',
-                    })}
-                    disabled={!!busy} >
-                    {busy === 'reverse' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reverse
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
         </>
       )}
       {dlg.dialog}

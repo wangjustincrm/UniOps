@@ -199,11 +199,12 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
               <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
               <Button size="sm"
                 onClick={handleSendEmail}
-                disabled={placeOrder.isPending}
+                loading={placeOrder.isPending}
+                icon={<Send className="h-3.5 w-3.5" />}
+disabled={placeOrder.isPending}
                
               >
-                {placeOrder.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Send &amp; Issue PO
+Send &amp; Issue PO
               </Button>
             </>
           )}
@@ -212,11 +213,12 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
               <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
               <Button variant="success" size="sm"
                 onClick={handleOnlineConfirm}
-                disabled={placeOrder.isPending}
+                loading={placeOrder.isPending}
+                icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+disabled={placeOrder.isPending}
                
               >
-                {placeOrder.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                Confirm Order Placed
+Confirm Order Placed
               </Button>
             </>
           )}

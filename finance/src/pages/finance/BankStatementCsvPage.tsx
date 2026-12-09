@@ -253,9 +253,7 @@ export default function BankStatementCsvPage() {
               <div className="ml-auto flex gap-2">
                 {canManage && (
                   <>
-                    <Button variant="secondary" size="md" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending}
-                            >
-                      {autoMatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    <Button variant="secondary" size="md" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending} loading={autoMatch.isPending} icon={<RefreshCw className="h-4 w-4" />}>
                       Auto-match
                     </Button>
                     <FileInput ref={fileInput} accept=".csv,text/csv" className="hidden"
@@ -471,8 +469,8 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
       size="full" className="max-w-2xl"
       footer={<>
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button type="button" size="md" onClick={submit} disabled={busy || headers.length === 0}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Import
+        <Button type="button" size="md" onClick={submit} disabled={busy || headers.length === 0} loading={busy} icon={<Upload className="h-4 w-4" />}>
+          Import
         </Button>
       </>}>
       <p className="mb-3 text-xs text-fg-muted">
@@ -553,8 +551,8 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
       size="full" className="max-w-md"
       footer={<>
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button type="button" size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Save
         </Button>
       </>}>
       <div className="grid gap-3">
@@ -638,8 +636,7 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
                     </Td>
                     <Td align="right" pin="end">
                       <Button variant="secondary" size="md" onClick={() => match(c.payment_record_id)} disabled={!!busy}
-                              className={cn('ml-auto')}>
-                        {busy === c.payment_record_id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                              className={cn('ml-auto')} loading={busy === c.payment_record_id} icon={<Link2 className="h-4 w-4" />}>
                         Match
                       </Button>
                     </Td>

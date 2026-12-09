@@ -10,8 +10,7 @@
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, HardHat, Loader2,
-} from 'lucide-react'
+  ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, HardHat, } from 'lucide-react'
 import {
   isComplianceFresh, useConfirmPpe, useConfirmTraining, useVisitor,
 } from '@/services/api'
@@ -131,10 +130,8 @@ function ComplianceCard({
           disabled={isPending || fresh}
           title={fresh ? 'Already fresh — no action needed' : undefined}
           className="shrink-0"
+          loading={isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <CheckCircle2 className="h-4 w-4" />}
           {fresh ? 'Confirmed' : 'Confirm now'}
         </Button>
       </div>

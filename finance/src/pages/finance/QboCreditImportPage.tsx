@@ -283,10 +283,7 @@ export default function QboCreditImportPage() {
             type="button"
             
             disabled={run.isPending || mappedCount === 0}
-            onClick={() => { if (!run.isPending) run.mutate(true) }}
-          >
-            {run.isPending && run.variables === true
-              ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            onClick={() => { if (!run.isPending) run.mutate(true) }} loading={run.isPending && run.variables === true}>
             Preview {mappedCount > 0 ? `(${mappedCount} vendors)` : ''}
           </Button>
           <Button size="md"
@@ -294,10 +291,7 @@ export default function QboCreditImportPage() {
             
             // Import unlocks only after a preview of the CURRENT mapping.
             disabled={run.isPending || !preview || preview.imported === 0}
-            onClick={() => { if (!run.isPending) run.mutate(false) }}
-          >
-            {run.isPending && run.variables === false
-              ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            onClick={() => { if (!run.isPending) run.mutate(false) }} loading={run.isPending && run.variables === false} icon={<Check className="h-4 w-4" />}>
             Import
           </Button>
           {mappedCount === 0 && (

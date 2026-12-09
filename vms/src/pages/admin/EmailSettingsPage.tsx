@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { Checkbox, Input, Button, Card } from '@uniops/shell'
 import {
-  AlertCircle, CheckCircle2, Loader2, Send, Mail,
+  AlertCircle, CheckCircle2, Send, Mail,
 } from 'lucide-react'
 import {
   useSendSmtpTest, useSetSmtpSettings, useSmtpSettings, type SmtpSettings,
@@ -66,10 +66,8 @@ export default function EmailSettingsPage() {
           onClick={onSave}
           disabled={!dirty || save.isPending}
          
+          loading={save.isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {save.isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <CheckCircle2 className="h-4 w-4" />}
           Save
         </Button>
       </div>
@@ -157,8 +155,8 @@ export default function EmailSettingsPage() {
             onClick={onTest}
             disabled={!testTo.trim() || test.isPending}
            
+            loading={test.isPending} icon={<Send className="h-4 w-4" />}
           >
-            {test.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             Send test
           </Button>
         </div>

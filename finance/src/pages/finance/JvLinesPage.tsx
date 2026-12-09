@@ -133,8 +133,7 @@ export default function JvLinesPage() {
       subtitle="Every NC voucher line, one column per auxiliary — filter and export to CSV"
       headerActions={(
         <Button variant="secondary" size="md" onClick={exportCsv} disabled={exporting || total === 0} 
-                title="All lines matching the filters, auxiliaries one column each">
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                title="All lines matching the filters, auxiliaries one column each" loading={exporting} icon={<Download className="h-4 w-4" />}>
           Export CSV
         </Button>
       )}

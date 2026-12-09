@@ -599,8 +599,8 @@ export default function BookingEditPage() {
               type="submit"
               size="md"
               disabled={!canSubmit}
+              loading={isPending}
             >
-              {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSeries ? 'Update Series' : 'Save Changes'}
             </Button>
           </div>

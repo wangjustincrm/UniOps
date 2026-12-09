@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Search, UserPlus, X } from 'lucide-react'
@@ -309,6 +309,7 @@ export default function StaffList() {
 function AddEmployee({ departments, onClose, onSaved }: {
   departments: Department[]; onClose: () => void; onSaved: (id: string) => void
 }) {
+  const formId = useId()
   const [form, setForm] = useState({ employee_number: '', display_name: '', work_email: '', job_title: '', department_id: '', hire_date: '', pay_type: '' })
   const [manager, setManager] = useState(false)
   const [error, setError] = useState('')
@@ -335,8 +336,12 @@ function AddEmployee({ departments, onClose, onSaved }: {
     // Closes only by Cancel / the close button (no Escape, no backdrop), as before.
     <Modal open onClose={onClose} closeOnEscape={false} size="full" className="max-w-md"
       title="Add Non-ADP Employee"
-      description="For people paid outside ADP, such as head-office staff. Everyone else comes from the ADP import.">
-      <form onSubmit={save} className="space-y-3">
+      description="For people paid outside ADP, such as head-office staff. Everyone else comes from the ADP import."
+      footer={<>
+        <Button variant="secondary" size="md" type="button" onClick={onClose}>Cancel</Button>
+        <Button size="md" type="submit" form={formId} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+      </>}>
+      <form id={formId} onSubmit={save} className="space-y-3">
         <Input className="w-full" placeholder="Employee number (six digits)" pattern="\d{6}" required
           value={form.employee_number} onChange={set('employee_number')} />
         <Input className="w-full" placeholder="Name" required value={form.display_name} onChange={set('display_name')} />
@@ -363,10 +368,6 @@ function AddEmployee({ departments, onClose, onSaved }: {
           Manager (gets the manager review form)
         </label>
         {error && <p className="text-sm text-danger-fg">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="md" type="button" onClick={onClose}>Cancel</Button>
-          <Button size="md" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
-        </div>
       </form>
     </Modal>
   )

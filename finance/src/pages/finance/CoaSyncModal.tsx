@@ -5,7 +5,7 @@
  */
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 
 import { Button, ClampText, Modal, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
@@ -64,17 +64,24 @@ export function CoaSyncModal({ onClose, onSynced }:
     <Modal open onClose={result ? onSynced : onClose} busy={busy !== null}
       title="Sync Chart of Accounts from NC"
       description="NC is the source of truth. Accounts NC no longer returns are deactivated, never deleted."
-      size="full" className="max-w-3xl">
+      size="full" className="max-w-3xl"
+      footer={result ? (
+        <Button type="button" size="md" onClick={onSynced}>Close</Button>
+      ) : preview ? (<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" disabled={busy === 'apply'}
+                onClick={runApply} loading={busy === 'apply'}>
+          Apply
+        </Button>
+      </>) : (
+        <Button type="button" size="md" disabled={busy === 'preview'}
+                onClick={runPreview} loading={busy === 'preview'}>
+          Preview changes
+        </Button>
+      )}>
 
         {err && (
           <div className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>
-        )}
-
-        {!preview && !result && (
-          <Button size="md" disabled={busy === 'preview'}
-                  onClick={runPreview}>
-            {busy === 'preview' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Preview changes'}
-          </Button>
         )}
 
         {preview && !result && (
@@ -144,28 +151,15 @@ export function CoaSyncModal({ onClose, onSynced }:
                 </TableScroll>
               </div>
             )}
-
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-              <Button size="md" disabled={busy === 'apply'}
-                      onClick={runApply}>
-                {busy === 'apply' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Apply'}
-              </Button>
-            </div>
           </>
         )}
 
         {result && (
-          <>
-            <div className="mb-4 rounded-lg bg-success-soft px-3 py-2 text-sm text-success-fg">
-              Synced. Accounts: +{result.accounts_inserted} / ~{result.accounts_updated} /
-              −{result.accounts_deactivated}. Aux: +{result.aux_items_inserted} /
-              −{result.aux_items_deleted}.
-            </div>
-            <div className="flex justify-end">
-              <Button size="md" onClick={onSynced}>Close</Button>
-            </div>
-          </>
+          <div className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success-fg">
+            Synced. Accounts: +{result.accounts_inserted} / ~{result.accounts_updated} /
+            −{result.accounts_deactivated}. Aux: +{result.aux_items_inserted} /
+            −{result.aux_items_deleted}.
+          </div>
         )}
     </Modal>
   )

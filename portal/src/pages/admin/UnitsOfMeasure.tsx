@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
@@ -44,6 +44,7 @@ export function UnitsOfMeasure() {
   const [error, setError] = useState('')
   const [listError, setListError] = useState('')
   const dlg = useConfirmDialog()
+  const formId = useId()
 
   const openCreate = () => { setForm({ code: '', name: '', dimension: 'count', is_active: true }); setError(''); setModal({ mode: 'create' }) }
   const openEdit = (u: ApiUom) => { setForm({ code: u.code, name: u.name, dimension: u.dimension, is_active: u.is_active }); setError(''); setModal({ mode: 'edit', uom: u }) }
@@ -125,8 +126,14 @@ export function UnitsOfMeasure() {
       </Card>
 
       {modal && (
-        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Unit' : 'Edit Unit'} closeOnEscape={false} size="full" className="max-w-sm">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
+        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Unit' : 'Edit Unit'} closeOnEscape={false} size="full" className="max-w-sm"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
+            <Button size="md" type="submit" form={formId} disabled={saving}>
+              {saving ? 'Saving…' : 'Save Changes'}
+            </Button>
+          </>}>
+          <form id={formId} onSubmit={handleSave} className="flex flex-col gap-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-fg-secondary">Code</label>
               <Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
@@ -152,13 +159,6 @@ export function UnitsOfMeasure() {
                 onCheckedChange={(is_active) => setForm((p) => ({ ...p, is_active }))} />
             </div>
             {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
-              <Button size="md" type="submit" disabled={saving}
-               >
-                {saving ? 'Saving…' : 'Save Changes'}
-              </Button>
-            </div>
           </form>
         </ShellModal>
       )}

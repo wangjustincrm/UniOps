@@ -268,8 +268,7 @@ export function NcPurchaseSyncSection() {
                 {err && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
 
                 <div className="flex justify-end border-t border-line-subtle pt-3">
-                  <Button size="md" onClick={start} disabled={!canStart}>
-                    {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
+                  <Button size="md" onClick={start} disabled={!canStart} loading={starting} icon={<DatabaseZap className="h-4 w-4" />}>
                     Start Sync
                   </Button>
                 </div>

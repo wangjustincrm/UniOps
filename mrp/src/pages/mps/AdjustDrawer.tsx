@@ -49,8 +49,8 @@
 // recalculate). This mirrors mps.py's `recalculate_run` comment at the
 // `locked_manual_adjusted` OR-not-overwrite line almost verbatim: "two
 // locked rows can share a slot only if a planner moved one onto another".
-import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
+import { AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { Button, Input, FormField, Checkbox, Select, Drawer } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { todayISO } from '@/lib/utils'
@@ -104,6 +104,7 @@ export function AdjustDrawer({
   notifySuccess: (message: string) => void
   notifyError: (message: string) => void
 }) {
+  const formId = useId()
   const [qty, setQty] = useState(line.qty)
   const [weekStart, setWeekStart] = useState(line.plan_week_start)
   const [locked, setLocked] = useState(line.locked_by_planner)
@@ -266,6 +267,14 @@ export function AdjustDrawer({
       closeOnEscape={false}
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={saveResult ? (
+        <Button type="button" size="sm" className="min-h-[44px]" onClick={onClose}>Done</Button>
+      ) : <>
+        <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" className="min-h-[44px]" loading={submitting} disabled={submitting || mergingDirection !== null}>
+          Save Changes
+        </Button>
+      </>}
     >
         {saveResult ? (
           // Post-save shelf-life result panel (design §5.2: "保存后显示保质期
@@ -288,12 +297,9 @@ export function AdjustDrawer({
                 </p>
               )}
             </div>
-            <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-              <Button type="button" size="sm" className="min-h-[44px]" onClick={onClose}>Done</Button>
-            </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+          <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <FormField label="Quantity" required htmlFor="adjust-qty" error={errors.qty}>
                 <Input
@@ -343,16 +349,16 @@ export function AdjustDrawer({
                     type="button" variant="secondary" size="sm" className="min-h-[44px] flex-1"
                     onClick={() => handleMerge('prev')}
                     disabled={!canMerge || !prevWeek || qtyDirty || submitting || mergingDirection !== null}
+                    loading={mergingDirection === 'prev'}
                   >
-                    {mergingDirection === 'prev' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     &larr; Previous{prevWeek ? ` (${weekOptionLabel(prevWeek)})` : ''}
                   </Button>
                   <Button
                     type="button" variant="secondary" size="sm" className="min-h-[44px] flex-1"
                     onClick={() => handleMerge('next')}
                     disabled={!canMerge || !nextWeek || qtyDirty || submitting || mergingDirection !== null}
+                    loading={mergingDirection === 'next'}
                   >
-                    {mergingDirection === 'next' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Next{nextWeek ? ` (${weekOptionLabel(nextWeek)})` : ''} &rarr;
                   </Button>
                 </div>
@@ -383,14 +389,6 @@ export function AdjustDrawer({
                   <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
                 </p>
               )}
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-              <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>Cancel</Button>
-              <Button type="submit" size="sm" className="min-h-[44px]" disabled={submitting || mergingDirection !== null}>
-                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Save Changes
-              </Button>
             </div>
           </form>
         )}

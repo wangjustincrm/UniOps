@@ -6,7 +6,7 @@
 // and that is exactly when this card must not look reassuring.
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, XCircle } from 'lucide-react'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, displayTimeZone } from '@/lib/utils'
@@ -248,10 +248,9 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
             onClick={() => refresh.mutate()}
             disabled={busy || (s != null && !s.configured)}
             title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
+            loading={busy}
+            icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
           >
-            {busy
-              ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-              : <RefreshCw aria-hidden className="h-3.5 w-3.5" />}
             {busy ? 'Syncing…' : 'Refresh'}
           </Button>
         )}

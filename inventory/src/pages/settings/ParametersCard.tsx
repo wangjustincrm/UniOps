@@ -3,7 +3,6 @@
 // readable detail, which is shown as-is.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import type { useToasts } from '@/hooks/useToasts'
@@ -157,8 +156,7 @@ export function ParametersCard({ canAdmin, toasts }: {
                 >
                   Discard
                 </Button>
-                <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
-                  {save.isPending && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
+                <Button type="submit" size="sm" disabled={!dirty || save.isPending} loading={save.isPending}>
                   Save
                 </Button>
               </div>

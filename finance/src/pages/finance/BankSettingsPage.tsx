@@ -214,7 +214,13 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
   }
 
   return (
-    <ShellModal open onClose={onClose} title={isNew ? 'New account' : 'Edit account'} closeOnEscape={false} size="full" className="max-w-md">
+    <ShellModal open onClose={onClose} title={isNew ? 'New account' : 'Edit account'} closeOnEscape={false} size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Save
+        </Button>
+      </>}>
       <div className="grid gap-3">
         <label className="flex min-w-0 flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Type</span>
@@ -277,12 +283,6 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
           <Checkbox checked={f.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} />
           Active
         </label>
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
-        </Button>
       </div>
     </ShellModal>
   )

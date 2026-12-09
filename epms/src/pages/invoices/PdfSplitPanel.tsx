@@ -366,8 +366,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
                 {' — '}{groups.map(describeGroup).join(' · ')}
               </>}
         </p>
-        <Button onClick={() => onConfirm(groups)} disabled={busy} className="gap-2">
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+        <Button onClick={() => onConfirm(groups)} disabled={busy} loading={busy} className="gap-2">
           {groups.length === 1 ? 'Continue as one invoice' : `Continue with ${groups.length} invoices`}
         </Button>
       </div>

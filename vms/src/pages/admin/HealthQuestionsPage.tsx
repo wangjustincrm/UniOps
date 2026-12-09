@@ -11,7 +11,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Input, Select, Button, cardClass } from '@uniops/shell'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Loader2, Plus, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Plus, RotateCcw, X } from 'lucide-react'
 import {
   useHealthQuestionsAdmin, useSetHealthQuestions,
   type HealthQuestionEntry, type HealthQuestionsTemplateFull,
@@ -98,10 +98,8 @@ export default function HealthQuestionsPage() {
           onClick={onSave}
           disabled={!canSave || save.isPending}
          
+          loading={save.isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {save.isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <CheckCircle2 className="h-4 w-4" />}
           Save
         </Button>
       </div>

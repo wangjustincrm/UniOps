@@ -216,7 +216,14 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
   const chosenSupported = chosen.filter((c) => options.some((o) => o.dim_code === c && o.supported))
 
   return (
-    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnEscape={false} size="full" className="max-w-sm">
+    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnEscape={false} size="full" className="max-w-sm"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={() => onApply(chosenSupported)}
+                disabled={chosenSupported.length === 0}>
+          Expand
+        </Button>
+      </>}>
       {isLoading ? (
         <div className="py-6 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (
@@ -234,13 +241,6 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
           ))}
         </div>
       )}
-      <div className="mt-4 flex justify-end gap-2 border-t border-line-subtle pt-3">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={() => onApply(chosenSupported)}
-                disabled={chosenSupported.length === 0} >
-          Expand
-        </Button>
-      </div>
     </ShellModal>
   )
 }

@@ -4,7 +4,7 @@
  * (server enforces 403 on POST).
  */
 import { useRef, useState } from 'react'
-import { Paperclip, Upload, Loader2, FileText, AlertCircle } from 'lucide-react'
+import { Paperclip, Upload, FileText, AlertCircle } from 'lucide-react'
 import {
   useUploadVisitAttachment, useVisitAttachments, type VisitAttachment,
   openAttachment,
@@ -56,10 +56,8 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
               onClick={onPick}
               disabled={upload.isPending}
              
+              loading={upload.isPending} icon={<Upload className="h-3 w-3" />}
             >
-              {upload.isPending
-                ? <Loader2 className="h-3 w-3 animate-spin" />
-                : <Upload className="h-3 w-3" />}
               Upload
             </Button>
           </>

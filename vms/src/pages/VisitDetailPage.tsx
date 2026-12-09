@@ -476,8 +476,8 @@ export default function VisitDetailPage() {
               onClick={() => submit.mutate()}
               disabled={submit.isPending}
               className="mt-3"
+              loading={submit.isPending} icon={<Send className="h-4 w-4" />}
             >
-              {submit.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               Submit for approval
             </Button>
           )}
@@ -509,8 +509,8 @@ export default function VisitDetailPage() {
                 onClick={() => submit.mutate()}
                 disabled={submit.isPending}
                
+                loading={submit.isPending} icon={<Send className="h-4 w-4" />}
               >
-                {submit.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 Submit for approval
               </Button>
             </div>
@@ -624,6 +624,19 @@ export default function VisitDetailPage() {
           closeOnEscape={false}
           size="full"
           className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="sm" type="button"
+              onClick={() => { setShowReprintModal(false); setReprintReason('') }}
+            >
+              Cancel
+            </Button>
+            <Button size="sm" type="button"
+              onClick={onReprintSubmit}
+              disabled={!reprintReason.trim()}
+            >
+              Reprint
+            </Button>
+          </>}
         >
           <div>
             <p className="mt-1 text-xs text-fg-muted">
@@ -637,21 +650,6 @@ export default function VisitDetailPage() {
               className="mt-3 w-full"
               autoFocus
             />
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                onClick={() => { setShowReprintModal(false); setReprintReason('') }}
-               
-              >
-                Cancel
-              </Button>
-              <Button size="sm"
-                onClick={onReprintSubmit}
-                disabled={!reprintReason.trim()}
-               
-              >
-                Reprint
-              </Button>
-            </div>
           </div>
         </Modal>
       )}
@@ -667,6 +665,30 @@ export default function VisitDetailPage() {
           closeOnEscape={false}
           size="full"
           className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="sm" type="button"
+              onClick={() => { setApprovalKind(null); setApprovalComment(''); action.reset() }}
+              disabled={action.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={approvalKind === 'approve' ? 'success' : approvalKind === 'reject' ? 'danger' : 'warning'}
+              onClick={() => action.mutate(
+                { action: approvalKind, comment: approvalComment.trim() || undefined },
+                { onSuccess: () => { setApprovalKind(null); setApprovalComment('') } },
+              )}
+              disabled={
+                action.isPending
+                || (approvalKind !== 'approve' && !approvalComment.trim())
+              }
+              loading={action.isPending}
+            >
+              Confirm
+            </Button>
+          </>}
         >
           <div>
             <p className="mt-1 text-xs text-fg-muted">
@@ -686,30 +708,6 @@ export default function VisitDetailPage() {
               className="mt-3 w-full"
               autoFocus
             />
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                onClick={() => { setApprovalKind(null); setApprovalComment(''); action.reset() }}
-                disabled={action.isPending}
-               
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                variant={approvalKind === 'approve' ? 'success' : approvalKind === 'reject' ? 'danger' : 'warning'}
-                onClick={() => action.mutate(
-                  { action: approvalKind, comment: approvalComment.trim() || undefined },
-                  { onSuccess: () => { setApprovalKind(null); setApprovalComment('') } },
-                )}
-                disabled={
-                  action.isPending
-                  || (approvalKind !== 'approve' && !approvalComment.trim())
-                }
-              >
-                {action.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-                Confirm
-              </Button>
-            </div>
           </div>
         </Modal>
       )}

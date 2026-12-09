@@ -5,7 +5,7 @@
  * what you see is what prints. No HTML/CSS — pure form controls.
  */
 import { useMemo, useState } from 'react'
-import { CheckCircle2, Loader2, ArrowUp, ArrowDown } from 'lucide-react'
+import { CheckCircle2, ArrowUp, ArrowDown } from 'lucide-react'
 import {
   useAreaRules, useBadgeConfig, useUpdateBadgeConfig, BADGE_CONFIG_DEFAULTS,
   type BadgeAreaStyle, type BadgeConfig,
@@ -78,8 +78,8 @@ export default function BadgeTemplatesPage() {
           onClick={onSave}
           disabled={!dirty || save.isPending}
          
+          loading={save.isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
           Save
         </Button>
       </div>

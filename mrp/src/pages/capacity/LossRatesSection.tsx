@@ -12,7 +12,7 @@
 // of that buys packaging nobody needs.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { Button, Input, Card } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { capacityApi } from './capacityApi'
@@ -107,8 +107,8 @@ export function LossRatesSection({ canWrite }: { canWrite: boolean }) {
               type="button" size="sm" className="min-h-[44px]"
               disabled={!dirty || mutation.isPending}
               onClick={() => save(key)}
+              loading={mutation.isPending}
             >
-              {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save
             </Button>
           )}

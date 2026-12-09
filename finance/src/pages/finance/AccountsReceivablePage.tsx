@@ -343,8 +343,8 @@ function InvoiceModal({ onClose, onSaved, onError }: {
       size="full" className="max-w-2xl"
       footer={<>
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button type="button" size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Create Draft
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<FileText className="h-4 w-4" />}>
+          Create Draft
         </Button>
       </>}>
       <div className="grid grid-cols-2 gap-3">
@@ -462,8 +462,8 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
       size="full" className="max-w-md"
       footer={<>
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button type="button" size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Record
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Record
         </Button>
       </>}>
       <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">

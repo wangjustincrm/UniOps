@@ -513,14 +513,13 @@ export function BreakdownMatrixModal({
     setSpreadOpen(false)
   }
 
-  // ── Keyboard: Cmd+Enter saves, Esc closes ──────────────────────────────────
+  // ── Keyboard: Cmd+Enter saves, Cmd+Z / Cmd+Y undo and redo ──────────────────
+  // Escape is the Shell window's: it closes the matrix only when it is
+  // read-only, never while it is being edited (ISS-0348, ISS-0350).
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault()
         if (editable) handleSave()
       } else if (editable && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -542,9 +541,9 @@ export function BreakdownMatrixModal({
 
   if (factors.length === 0) {
     return (
-      // Escape: this component handles it itself (keyboard effect above).
+      // Only a note: closes on Escape.
       <Modal open onClose={onClose} title={`Breakdown — ${MONTHS[month]}`} description={`${accountCode} · ${accountName}`}
-        closeOnEscape={false} size="full" className="max-w-md">
+        size="full" className="max-w-md">
         <div className="py-2 text-center text-sm text-fg-muted">
           No active factors configured for this Account. Configure factors on the Catalog page first.
         </div>
@@ -555,11 +554,11 @@ export function BreakdownMatrixModal({
   const grandFathered = factorsRaw.filter((f) => f.is_active).length > MAX_FACTORS_IN_MATRIX
 
   return (
-    // Escape: this component handles it itself (keyboard effect above).
+    // Being edited: a form, no Escape (ISS-0348). Read-only: Escape closes.
     <Modal
       open
       onClose={onClose}
-      closeOnEscape={false}
+      closeOnEscape={!editable}
       size="full"
       className="max-w-6xl"
       title={`Budget Breakdown — ${MONTHS[month]}`}
@@ -711,7 +710,7 @@ export function BreakdownMatrixModal({
             </span>
             <div className="flex-1" />
             <span className="text-fg-muted">
-              Tab moves · Esc closes · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter saves · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z undo · Paste from Excel
+              Tab moves · {!editable && 'Esc closes · '}{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter saves · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z undo · Paste from Excel
             </span>
           </div>
 

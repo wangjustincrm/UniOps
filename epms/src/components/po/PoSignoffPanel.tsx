@@ -116,13 +116,13 @@ function Composer({ title, placeholder, required, confirmLabel, isPending, onCan
         <Button
           size="sm"
           disabled={blocked}
-          // Guarded twice: disabled stops the obvious double-click, and the
+          loading={isPending}
+// Guarded twice: disabled stops the obvious double-click, and the
           // re-check inside stops the one that lands before React re-renders.
           onClick={() => { if (blocked) return; onConfirm(text.trim()) }}
           className="gap-1.5"
         >
-          {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          {confirmLabel}
+{confirmLabel}
         </Button>
         <Button variant="subtle" size="xs"
           type="button"

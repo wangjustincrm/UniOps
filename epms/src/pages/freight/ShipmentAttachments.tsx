@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react'
-import { Paperclip, Upload, X, Eye, Download, Loader2, ScanLine } from 'lucide-react'
+import { Paperclip, Upload, X, Eye, Download, ScanLine } from 'lucide-react'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { formatBytes, formatDate } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -37,8 +37,8 @@ function AddFilesButton({ onFiles, disabled, busy, label = 'Add files' }: {
         }}
       />
       <Button type="button" variant="secondary" size="sm" className="gap-1.5"
-        disabled={disabled || busy} onClick={() => input.current?.click()}>
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+        disabled={disabled || busy} loading={busy} icon={<Upload className="h-4 w-4" />}
+        onClick={() => input.current?.click()}>
         {busy ? 'Uploading…' : label}
       </Button>
     </>

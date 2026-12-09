@@ -17,7 +17,7 @@
 // packaging (CP), semi-finished powder (CW/CS) — none of which are finished
 // goods, so the default would have offered an empty list.
 import { useState } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { Button, Checkbox, Drawer, FormField, Input } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
@@ -159,8 +159,7 @@ export function SupplyRowDrawer({
           Cancel
         </Button>
         <Button type="button" size="sm" className="min-h-[44px]"
-          onClick={() => { void handleSubmit() }} disabled={saving}>
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          onClick={() => { void handleSubmit() }} disabled={saving} loading={saving}>
           {isEdit ? 'Save' : 'Add'}
         </Button>
       </>}

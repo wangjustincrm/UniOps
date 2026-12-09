@@ -518,8 +518,7 @@ function DelegationForm({ mode, form, setForm, users, error, isSubmitting, onSub
       </FormField>
 
       <div className="flex items-center gap-2">
-        <Button onClick={onSubmit} disabled={isSubmitting}>
-          {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        <Button onClick={onSubmit} disabled={isSubmitting} loading={isSubmitting}>
           {isEdit ? 'Save changes' : 'Create delegation'}
         </Button>
         <Button variant="secondary" onClick={onCancel} disabled={isSubmitting}>Cancel</Button>

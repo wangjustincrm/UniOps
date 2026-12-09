@@ -389,8 +389,8 @@ function ApprovalRoutingBody() {
             onClick={handleSave}
             disabled={save.isPending}
            
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
         </div>

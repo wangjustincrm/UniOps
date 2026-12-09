@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, Download, Upload, ChevronLeft, ChevronRight, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
@@ -155,11 +155,9 @@ function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLText
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return <Switch size="sm" checked={checked} onCheckedChange={onChange} />
 }
-function SaveButton({ loading }: { loading: boolean }) {
+function SaveButton({ loading, form }: { loading: boolean; form?: string }) {
   return (
-    <Button size="md" type="submit" disabled={loading}
-     >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+    <Button size="md" type="submit" form={form} disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
       {loading ? 'Saving…' : 'Save Changes'}
     </Button>
   )
@@ -444,6 +442,7 @@ function SecuritySettings() {
 
 export function DepartmentManagement() {
   const dlg = useConfirmDialog()
+  const deptFormId = useId()
   const [listError, setListError] = useState('')
   // Source of truth lives in mdm-api (master-data service). The shared Postgres
   // DB means epms-api / budget-api still read the same physical rows.
@@ -540,8 +539,12 @@ export function DepartmentManagement() {
       </Card>
 
       {modal && (
-        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Department' : 'Edit Department'} closeOnEscape={false} size="full" className="max-w-sm">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
+        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Department' : 'Edit Department'} closeOnEscape={false} size="full" className="max-w-sm"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
+            <SaveButton loading={saving} form={deptFormId} />
+          </>}>
+          <form id={deptFormId} onSubmit={handleSave} className="flex flex-col gap-4">
             <Field label="Code"><Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} placeholder="DEPT-001" required /></Field>
             <Field label="Name"><Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Department name" required /></Field>
             <div className="flex items-center justify-between">
@@ -549,10 +552,6 @@ export function DepartmentManagement() {
               <Toggle checked={form.is_active} onChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
             {error && <Toast ok={false} msg={error} />}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
-              <SaveButton loading={saving} />
-            </div>
           </form>
         </ShellModal>
       )}
@@ -568,6 +567,7 @@ interface ImportResult { created: number; updated: number; errors: string[] }
 
 export function UserManagement() {
   const dlg = useConfirmDialog()
+  const userFormId = useId()
   const [listError, setListError] = useState('')
   const qc = useQueryClient()
 
@@ -743,8 +743,8 @@ export function UserManagement() {
 
           {/* Export */}
           <Button variant="secondary" size="md" onClick={handleExport} disabled={exporting}
+            loading={exporting} icon={<Download className="h-4 w-4" />}
            >
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             Export
           </Button>
 
@@ -883,8 +883,12 @@ export function UserManagement() {
 
       {/* Edit / Create modal */}
       {modal && (
-        <ShellModal open onClose={closeModal} title={modal.mode === 'create' ? 'Add User' : 'Edit User'} closeOnEscape={false} size="full" className="max-w-md">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
+        <ShellModal open onClose={closeModal} title={modal.mode === 'create' ? 'Add User' : 'Edit User'} closeOnEscape={false} size="full" className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={closeModal}>Cancel</Button>
+            <SaveButton loading={saving} form={userFormId} />
+          </>}>
+          <form id={userFormId} onSubmit={handleSave} className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
               <Field label="Full Name"><Input value={form.full_name} onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))} required /></Field>
               <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} required /></Field>
@@ -938,10 +942,6 @@ export function UserManagement() {
               <Toggle checked={form.is_active} onChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
             {error && <Toast ok={false} msg={error} />}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={closeModal}>Cancel</Button>
-              <SaveButton loading={saving} />
-            </div>
           </form>
         </ShellModal>
       )}
@@ -1301,8 +1301,8 @@ function NotificationSettings() {
       <div className="flex items-center gap-2">
         <Input className="flex-1" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="Send test notification to…" type="email" />
         <Button variant="secondary" size="md" type="button" onClick={handleTest} disabled={testing || !testEmail}
+          loading={testing}
          >
-          {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Test
         </Button>
       </div>
@@ -1939,8 +1939,8 @@ function ApprovalWorkflows() {
           onClick={handleSave}
           disabled={saving || duplicateSlots.length > 0}
          
+          loading={saving} icon={<Check className="h-4 w-4" />}
         >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
           Save Workflow
         </Button>
         {saved && (
@@ -1972,7 +1972,15 @@ function ApprovalWorkflows() {
       </div>
 
       {preview && (
-        <ShellModal open onClose={() => setPreview(null)} title="Documents already in approval" size="full" className="max-w-2xl">
+        <ShellModal open onClose={() => setPreview(null)} title="Documents already in approval" size="full" className="max-w-2xl"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setPreview(null)}>
+              Cancel
+            </Button>
+            <Button size="md" type="button" onClick={save} disabled={saving} loading={saving} icon={<Check className="h-4 w-4" />}>
+              Save and move documents
+            </Button>
+          </>}>
           <div className="flex flex-col gap-3 text-sm">
             {preview.unavailable ? (
               <p className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">
@@ -2025,17 +2033,6 @@ function ApprovalWorkflows() {
                 </ul>
               </div>
             )}
-          </div>
-          <div className="flex justify-end gap-2 border-t border-line-subtle px-5 py-3">
-            <Button variant="secondary" size="md" onClick={() => setPreview(null)}
-             >
-              Cancel
-            </Button>
-            <Button size="md" onClick={save} disabled={saving}
-             >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              Save and move documents
-            </Button>
           </div>
         </ShellModal>
       )}
@@ -2127,13 +2124,13 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="md" onClick={() => trigger(false)} disabled={!!syncing}
+          loading={syncing === 'inc'} icon={<Download className="h-4 w-4" />}
          >
-          {syncing === 'inc' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           Sync Incremental
         </Button>
         <Button variant="secondary" size="md" onClick={() => trigger(true)} disabled={!!syncing}
+          loading={syncing === 'full'} icon={<Download className="h-4 w-4" />}
          >
-          {syncing === 'full' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           Full Resync
         </Button>
         <SearchInput placeholder="Search…" aria-label="Search" className="ml-auto min-w-[180px] max-w-xs flex-1"
@@ -2490,7 +2487,21 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
 
   return (
     <ShellModal open onClose={onClose} title="Import users from ERP" closeOnEscape={false} size="full" className="max-w-3xl"
-      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0">
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={result ? (
+        <Button size="md" type="button" onClick={onClose}>Done</Button>
+      ) : (
+        <>
+          <span className="mr-auto text-xs text-fg-muted">
+            {selectedCount} selected{selectedCount > 0 && !allEmailsFilled && ' · email required for each row'}
+          </span>
+          {error && <span className="text-xs text-danger-fg">{error}</span>}
+          <Button variant="secondary" size="md" type="button" onClick={onClose}>Cancel</Button>
+          <Button size="md" type="button" onClick={submit} disabled={!selectedCount || !allEmailsFilled || submitting} loading={submitting}>
+            Import {selectedCount} user{selectedCount === 1 ? '' : 's'}
+          </Button>
+        </>
+      )}>
       {result ? (
         <div className="flex-1 overflow-auto p-4 space-y-3">
           <div className="rounded-lg border border-success-line bg-success-soft px-4 py-3 text-sm">
@@ -2520,7 +2531,6 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
               {result.errors.map((e, i) => <li key={i}>{e.erp_person_code}: {e.reason}</li>)}
             </ul>
           )}
-          <Button size="md" onClick={onClose}>Done</Button>
         </div>
       ) : (
         <>
@@ -2592,21 +2602,6 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           )}
-
-          <div className="border-t border-line px-4 py-3 flex items-center justify-between">
-            <span className="text-xs text-fg-muted">
-              {selectedCount} selected{selectedCount > 0 && !allEmailsFilled && ' · email required for each row'}
-            </span>
-            <div className="flex items-center gap-2">
-              {error && <span className="text-xs text-danger-fg">{error}</span>}
-              <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-              <Button size="md" onClick={submit} disabled={!selectedCount || !allEmailsFilled || submitting}
-               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Import {selectedCount} user{selectedCount === 1 ? '' : 's'}
-              </Button>
-            </div>
-          </div>
         </>
       )}
     </ShellModal>

@@ -8,7 +8,7 @@
 // previous day at UTC-4).
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
 import type { useToasts } from '@/hooks/useToasts'
@@ -88,8 +88,7 @@ function EntryForm({ initial, existing, onDone, toasts }: {
         <Button type="button" variant="secondary" size="sm" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={save.isPending}>
-          {save.isPending && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
+        <Button type="submit" size="sm" disabled={save.isPending} loading={save.isPending}>
           {f.editing ? 'Save' : 'Add'}
         </Button>
       </div>

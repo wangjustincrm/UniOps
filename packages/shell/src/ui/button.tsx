@@ -15,7 +15,9 @@ import React from 'react'
  *   success-outline  positive secondary (approve-like, rare)
  *
  * `loading` disables the button and shows a spinner, so a double click can
- * never fire the action twice (UI-BTN-001).
+ * never fire the action twice (UI-BTN-001). Give the leading icon as `icon`:
+ * while loading the spinner takes its place, so a page never draws its own
+ * spinner in a button (ISS-0350).
  */
 export const buttonVariants = cva(
   'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium ' +
@@ -68,11 +70,13 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
   loading?: boolean
+  /** Leading icon (lucide element). While `loading`, the spinner replaces it. */
+  icon?: React.ReactNode
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   // `type` is NOT defaulted: existing forms rely on the HTML default (submit).
-  ({ className, variant, size, children, loading, disabled, asChild: _asChild, ...props }, ref) => (
+  ({ className, variant, size, children, loading, icon, disabled, asChild: _asChild, ...props }, ref) => (
     <button
       className={cn(buttonVariants({ variant, size }), className)}
       ref={ref}
@@ -80,7 +84,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       aria-busy={loading || undefined}
       {...props}
     >
-      {loading && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
+      {loading ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : icon}
       {children}
     </button>
   )
@@ -96,9 +100,7 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children'> {
 /** Square icon-only button. Quiet by default. */
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
   ({ label, icon, variant = 'subtle', size = 'icon-sm', title, ...props }, ref) => (
-    <Button ref={ref} variant={variant} size={size} aria-label={label} title={title ?? label} {...props}>
-      {icon}
-    </Button>
+    <Button ref={ref} variant={variant} size={size} aria-label={label} title={title ?? label} icon={icon} {...props} />
   )
 )
 IconButton.displayName = 'IconButton'

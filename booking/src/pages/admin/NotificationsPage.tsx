@@ -90,8 +90,8 @@ function NotifRow({ log, resendingId, onResend }: RowProps) {
           disabled={isResending}
           onClick={() => onResend(log.id)}
          
+          loading={isResending} icon={<RefreshCw className="h-3 w-3" />}
         >
-          {isResending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
           Resend
         </Button>
       </Td>

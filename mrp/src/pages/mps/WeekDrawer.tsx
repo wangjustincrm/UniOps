@@ -86,7 +86,7 @@
 // governs the week, at its own single source. The checkbox still shows the
 // TRUE state of the max_output_qty row so nothing is misrepresented while
 // it is disabled.
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { AlertTriangle, Info, Loader2, Wrench } from 'lucide-react'
 import { Button, FormField, Checkbox, Textarea, Drawer } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
@@ -202,6 +202,7 @@ export function WeekDrawer({
   const [reason, setReason] = useState(existingException?.reason ?? '')
   const [reasonError, setReasonError] = useState<string | undefined>()
   const [submitting, setSubmitting] = useState(false)
+  const formId = useId()
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const dataUnready = existingExceptionLoading || !!existingExceptionError
@@ -311,8 +312,18 @@ export function WeekDrawer({
       closeOnEscape={false}
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>
+          {canWrite && !readOnlySlot ? 'Cancel' : 'Close'}
+        </Button>
+        {canWrite && !readOnlySlot && (
+          <Button type="submit" form={formId} size="sm" className="min-h-[44px]" loading={submitting} disabled={formDisabled}>
+            Save Changes
+          </Button>
+        )}
+      </>}
     >
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {existingExceptionLoading && (
               <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
@@ -403,18 +414,6 @@ export function WeekDrawer({
               <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
               </p>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-            <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>
-              {canWrite && !readOnlySlot ? 'Cancel' : 'Close'}
-            </Button>
-            {canWrite && !readOnlySlot && (
-              <Button type="submit" size="sm" className="min-h-[44px]" disabled={formDisabled}>
-                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Save Changes
-              </Button>
             )}
           </div>
         </form>

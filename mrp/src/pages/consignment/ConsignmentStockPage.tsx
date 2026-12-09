@@ -314,8 +314,7 @@ export default function ConsignmentStockPage() {
         )}
 
         <div className="flex justify-end">
-          <Button type="submit" size="sm" disabled={submitting}>
-            {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+          <Button type="submit" size="sm" disabled={submitting} loading={submitting} icon={<Save className="h-3.5 w-3.5" />}>
             Save Entry
           </Button>
         </div>

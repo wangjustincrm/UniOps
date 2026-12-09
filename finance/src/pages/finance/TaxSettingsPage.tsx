@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Ban } from 'lucide-react'
 import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
@@ -74,6 +74,7 @@ export default function TaxSettingsPage() {
   const [form, setForm] = useState<FormState>(emptyForm())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const taxFormId = useId()
 
   const openCreate = () => { setForm(emptyForm()); setError(''); setModal({ mode: 'create' }) }
   const openEdit = (r: ApiTaxCode) => {
@@ -206,8 +207,14 @@ export default function TaxSettingsPage() {
       </Card>
 
       {modal && (
-        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Tax Code' : 'Edit Tax Code'} closeOnEscape={false} size="full" className="max-w-md">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
+        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Tax Code' : 'Edit Tax Code'} closeOnEscape={false} size="full" className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
+            <Button size="md" type="submit" form={taxFormId} disabled={saving}>
+              {saving ? 'Saving…' : 'Save Changes'}
+            </Button>
+          </>}>
+          <form id={taxFormId} onSubmit={handleSave} className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-fg-secondary">Code</label>
@@ -274,13 +281,6 @@ export default function TaxSettingsPage() {
                 onCheckedChange={(active) => setForm((p) => ({ ...p, active }))} />
             </div>
             {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
-              <Button size="md" type="submit" disabled={saving}
-               >
-                {saving ? 'Saving…' : 'Save Changes'}
-              </Button>
-            </div>
           </form>
         </ShellModal>
       )}

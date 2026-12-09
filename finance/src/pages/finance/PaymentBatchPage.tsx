@@ -378,9 +378,7 @@ export default function PaymentBatchPage() {
                   // The result shows in the page banner, as before.
                   onConfirm: () => createBatch.mutate(),
                 })
-              }} disabled={selected.size === 0 || createBatch.isPending}
-                      >
-                {createBatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
+              }} disabled={selected.size === 0 || createBatch.isPending} loading={createBatch.isPending} icon={<Wallet className="h-4 w-4" />}>
                 Create Batch
               </Button>
             )}
@@ -768,7 +766,54 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
         remittance date and recipients), so no Escape and no backdrop close
         (Cassie 09/12, ISS-0348). */}
     <ShellModal open onClose={onClose} title={<>{batch ? `Batch ${batch.batch_number}` : 'Batch'}
-            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnEscape={false} size="full" className="max-w-2xl">
+            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnEscape={false} size="full" className="max-w-2xl"
+      footer={isLoading ? undefined : batch?.status === 'executed' ? (
+        <>
+          {canPay && lines.some((ln) => ln.status === 'paid') && (
+            <Button type="button" variant="danger-outline" size="md" onClick={() => {
+              if (reverse.isPending) return
+              setReverseReason(''); setReverseOpen(true)
+            }} disabled={reverse.isPending} loading={reverse.isPending} icon={<Undo2 className="h-4 w-4" />}>
+              Reverse Batch
+            </Button>
+          )}
+          <span className="flex items-center gap-1.5 text-sm text-success-fg">
+            <CheckCircle2 className="h-4 w-4" /> Executed
+          </span>
+        </>
+      ) : batch?.status === 'reversed' ? (
+        <span className="flex items-center gap-1.5 text-sm text-warning-fg">
+          <Undo2 className="h-4 w-4" /> Reversed — payments cancelled
+        </span>
+      ) : canPay && batch?.status === 'draft' ? (
+        <>
+          <Button type="button" variant="secondary" size="md" onClick={() => dlg.ask({
+            title: 'Cancel draft', subtitle: batch.batch_number, tone: 'danger',
+            message: `Cancel draft ${batch.batch_number}? Nothing is paid; its payments go back to unbatched.`,
+            confirmLabel: 'Cancel Draft', cancelLabel: 'Keep draft',
+            // A failure shows in the page banner, as before.
+            onConfirm: () => cancel.mutate(),
+          })} disabled={cancel.isPending || execute.isPending} loading={cancel.isPending}>
+            Cancel Draft
+          </Button>
+          <label className="flex items-center gap-2 text-sm text-fg-secondary">
+            <span className="whitespace-nowrap">Pay from bank</span>
+            <Select selectSize="sm" value={bankId} onChange={(e) => setBankId(e.target.value)}
+                   >
+              <option value="">Select a {batch?.currency} account…</option>
+              {banksForCcy.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.bank_name} — {a.name}{a.account_masked ? ` · …${a.account_masked}` : ''}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <Button type="button" size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId}
+                  title={!bankId ? 'Select a funding bank first' : undefined} loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
+            Execute Batch
+          </Button>
+        </>
+      ) : undefined}>
       {isLoading ? (
         <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
       ) : (
@@ -882,60 +927,6 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             </div>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-            {batch?.status === 'executed' ? (
-              <>
-                {canPay && lines.some((ln) => ln.status === 'paid') && (
-                  <Button variant="danger-outline" size="md" onClick={() => {
-                    if (reverse.isPending) return
-                    setReverseReason(''); setReverseOpen(true)
-                  }} disabled={reverse.isPending}
-                         >
-                    {reverse.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />}
-                    Reverse Batch
-                  </Button>
-                )}
-                <span className="flex items-center gap-1.5 text-sm text-success-fg">
-                  <CheckCircle2 className="h-4 w-4" /> Executed
-                </span>
-              </>
-            ) : batch?.status === 'reversed' ? (
-              <span className="flex items-center gap-1.5 text-sm text-warning-fg">
-                <Undo2 className="h-4 w-4" /> Reversed — payments cancelled
-              </span>
-            ) : canPay && batch?.status === 'draft' ? (
-              <>
-                <Button variant="secondary" size="md" onClick={() => dlg.ask({
-                  title: 'Cancel draft', subtitle: batch.batch_number, tone: 'danger',
-                  message: `Cancel draft ${batch.batch_number}? Nothing is paid; its payments go back to unbatched.`,
-                  confirmLabel: 'Cancel Draft', cancelLabel: 'Keep draft',
-                  // A failure shows in the page banner, as before.
-                  onConfirm: () => cancel.mutate(),
-                })} disabled={cancel.isPending || execute.isPending}
-                       >
-                  {cancel.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Cancel Draft
-                </Button>
-                <label className="flex items-center gap-2 text-sm text-fg-secondary">
-                  <span>Pay from bank</span>
-                  <Select selectSize="sm" value={bankId} onChange={(e) => setBankId(e.target.value)}
-                         >
-                    <option value="">Select a {batch?.currency} account…</option>
-                    {banksForCcy.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.bank_name} — {a.name}{a.account_masked ? ` · …${a.account_masked}` : ''}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <Button size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId}
-                        title={!bankId ? 'Select a funding bank first' : undefined} >
-                  {execute.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                  Execute Batch
-                </Button>
-              </>
-            ) : null}
-          </div>
         </>
       )}
     </ShellModal>

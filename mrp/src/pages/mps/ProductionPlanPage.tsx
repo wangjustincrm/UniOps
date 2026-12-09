@@ -652,16 +652,18 @@ export default function ProductionPlanPage() {
                 type="button" size="sm" className="min-h-[44px]"
                 onClick={handleGenerate}
                 disabled={!selectedVersionId || generating}
+                loading={generating}
+                icon={<Sparkles className="h-3.5 w-3.5" />}
               >
-                {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 Generate
               </Button>
               <Button
                 type="button" variant="secondary" size="sm" className="min-h-[44px]"
                 onClick={handleRecalculate}
                 disabled={!run || isReleased || recalculating}
+                loading={recalculating}
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
               >
-                {recalculating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                 Recalculate
               </Button>
             </>
@@ -671,8 +673,9 @@ export default function ProductionPlanPage() {
               type="button" variant="secondary" size="sm" className="min-h-[44px]"
               onClick={handleExport}
               disabled={exporting}
+              loading={exporting}
+              icon={<Download className="h-3.5 w-3.5" />}
             >
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               Export
             </Button>
           )}

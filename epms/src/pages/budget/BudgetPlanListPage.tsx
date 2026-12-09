@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useId } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -250,6 +250,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
   const createMut = useCreatePlan()
   const { data: ccData } = useCostCenters({ active_only: true })
   const costCenters = ccData ?? []
+  const formId = useId()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -273,8 +274,15 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
       className="max-w-md"
       title="New Budget Plan"
       bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={createMut.isPending}>
+          <Save className="h-4 w-4" />
+          {createMut.isPending ? 'Creating…' : 'Create & Open'}
+        </Button>
+      </>}
     >
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Cost Center <span className="text-danger-fg">*</span></label>
             <Select value={ccId} onChange={(e) => setCcId(e.target.value)} required
@@ -305,13 +313,6 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
             Creating a plan will seed every active Account × 12 months with amount = 0.
             You can then enter monthly amounts in the grid editor.
           </p>
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={createMut.isPending}>
-              <Save className="h-4 w-4" />
-              {createMut.isPending ? 'Creating…' : 'Create & Open'}
-            </Button>
-          </div>
         </form>
     </Modal>
   )

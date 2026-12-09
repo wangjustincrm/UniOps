@@ -187,9 +187,7 @@ export default function ExchangeRatesPage() {
             <span className="text-sm text-fg-secondary">Fetch from</span>
             <Input type="date" value={fetchFrom} onChange={(e) => setFetchFrom(e.target.value)} className="w-40" />
             <Button variant="secondary" size="md" onClick={runFetch} disabled={fetching || !fetchFrom}
-                    title="Bring in Bank of Canada rates from this date to today"
-                   >
-              {fetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    title="Bring in Bank of Canada rates from this date to today" loading={fetching} icon={<RefreshCw className="h-4 w-4" />}>
               Fetch from Bank of Canada
             </Button>
             {canManage && (
@@ -226,9 +224,8 @@ export default function ExchangeRatesPage() {
                 <Input value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })}
                        placeholder="Why this rate" className="mt-1 block" /></label>
               <Button size="md" onClick={saveOverride}
-                      disabled={saving || !edit.rate || !(Number(edit.rate) > 0) || !edit.note.trim() || !edit.effective_date}
-                     >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
+                      disabled={saving || !edit.rate || !(Number(edit.rate) > 0) || !edit.note.trim() || !edit.effective_date} loading={saving}>
+                Save
               </Button>
             </div>
           </Card>
