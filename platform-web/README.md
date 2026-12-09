@@ -6,15 +6,18 @@ DELIVERY_PLAN PR 4.
 ```
 src/
   defs/        ResourceDef and the field metadata the generator writes (contract §12.5)
-  transport/   send(): the cookieCsrf strategy, X-Actor check, X-Api-Compat skew, Problem → ApiProblem
-  session/     PlatformProvider: /app-config bootstrap (only the latest bootstrap commits tag + config together), the
-               actor fence (epoch noted at send, checked after the header and after the body), cache cleared and tree remounted on an actor change
+  transport/   send(): the cookieCsrf strategy, X-Actor check, X-Api-Compat skew, Problem → ApiProblem; always fenced
+  session/     PlatformProvider: bootstrap through the generated reader only (defineBootstrap; the generator picks the
+               one x-platform-op app_config operation, at the backend's prefix); only the latest bootstrap commits
+               tag + config together; the actor fence (epoch noted at send, checked after the header and after the
+               body; not on the public entry); cache cleared and tree remounted on an actor change
   ui/          the only importer of react-aria-components (FD-7 winner) + styles.css (one static stylesheet)
   form/        defineForm + RecordForm: one form for page and dialog; only placement settings differ
   list/        defineList + ListView: sort, search, paging only where x-platform-source allows them
   i18n/        messages (the app's English catalog until export-messages exists)
 app/           reference app: generated client in app/gen (do not edit), catalog definitions, pages
-openapi/       platform.json: the backend's exported document, the generator's only input
+openapi/       platform.json: the backend's exported document, the generator's only input;
+               platform.prefix-custom.json: the same export with api_prefix /svc/platform/v7 (tests only)
 scripts/       export-openapi.sh, generate-proxy.mjs, csp-hashes.mjs, e2e.sh, acceptance.sh
 typetests/     compile-time tests of the generated client (a PATCH body without version must not compile)
 e2e/           pr4.mjs: the browser test (Chromium, Firefox, WebKit as an iPhone)
@@ -27,12 +30,13 @@ spikes/d0-7/   the UI-base spike that chose React Aria (kept as evidence)
 ```
 npm install                       # standalone package (not in the root workspaces)
 scripts/export-openapi.sh         # backend document → openapi/platform.json (disposable python container, no DB)
+API_PREFIX=/svc/platform/v7 scripts/export-openapi.sh openapi/platform.prefix-custom.json
 npm run generate                  # openapi/platform.json → app/gen (deterministic; commit the result)
 npm run check:csp                 # the style hashes in csp.json still match the installed React Aria
-npm run typecheck                 # app + library, then the type tests
+npm run typecheck                 # app + library, unit tests (node types), then the type tests
 npm test                          # unit tests (vitest, jsdom)
 npm run build                     # dist/, served by the dev stack's API with the csp.json policy
-scripts/acceptance.sh             # live export = openapi/platform.json, then all of the above, then a disposable dev stack, the PR 3 browser check and the PR 4 browser test
+scripts/acceptance.sh             # live exports (both prefixes) = the committed documents, then all of the above, then a disposable dev stack, the PR 3 browser check and the PR 4 browser test
 ```
 
 ## Rules

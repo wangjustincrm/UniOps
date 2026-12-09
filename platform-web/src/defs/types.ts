@@ -39,6 +39,7 @@ export interface BodySpec {
 
 export interface OperationRef {
   readonly operationId: string
+  readonly kind: string
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   readonly path: string
   readonly permission: string | null

@@ -17,5 +17,5 @@
     "paths": { "@platform/web": ["src/index.ts"] }
   },
   "include": ["src", "app"],
-  "exclude": ["node_modules", "dist", "spikes", "typetests"]
+  "exclude": ["node_modules", "dist", "spikes", "typetests", "src/**/*.test.ts", "src/**/*.test.tsx"]
 }

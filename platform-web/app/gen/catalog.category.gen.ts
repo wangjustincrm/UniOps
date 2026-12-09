@@ -6,6 +6,7 @@ import type { CategoryDto, CreateCategoryIn, LifecycleIn, PagedResultDto_Categor
 const OPERATIONS = {
   "list": {
     "operationId": "catalog__category__list",
+    "kind": "list",
     "method": "GET",
     "path": "/api/v1/catalog.category",
     "permission": "catalog.category.read",
@@ -16,6 +17,7 @@ const OPERATIONS = {
   },
   "create": {
     "operationId": "catalog__category__create",
+    "kind": "create",
     "method": "POST",
     "path": "/api/v1/catalog.category",
     "permission": "catalog.category.manage",
@@ -30,6 +32,7 @@ const OPERATIONS = {
   },
   "get": {
     "operationId": "catalog__category__get",
+    "kind": "get",
     "method": "GET",
     "path": "/api/v1/catalog.category/{id}",
     "permission": "catalog.category.read",
@@ -40,6 +43,7 @@ const OPERATIONS = {
   },
   "update": {
     "operationId": "catalog__category__update",
+    "kind": "update",
     "method": "PATCH",
     "path": "/api/v1/catalog.category/{id}",
     "permission": "catalog.category.manage",
@@ -54,6 +58,7 @@ const OPERATIONS = {
   },
   "deactivate": {
     "operationId": "catalog__category__deactivate",
+    "kind": "deactivate",
     "method": "POST",
     "path": "/api/v1/catalog.category/{id}/deactivate",
     "permission": "catalog.category.manage",
@@ -68,6 +73,7 @@ const OPERATIONS = {
   },
   "reactivate": {
     "operationId": "catalog__category__reactivate",
+    "kind": "reactivate",
     "method": "POST",
     "path": "/api/v1/catalog.category/{id}/reactivate",
     "permission": "catalog.category.manage",
@@ -423,6 +429,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
   "operations": {
     "list": {
       "operationId": "catalog__category__list",
+      "kind": "list",
       "method": "GET",
       "path": "/api/v1/catalog.category",
       "permission": "catalog.category.read",
@@ -433,6 +440,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
     },
     "create": {
       "operationId": "catalog__category__create",
+      "kind": "create",
       "method": "POST",
       "path": "/api/v1/catalog.category",
       "permission": "catalog.category.manage",
@@ -447,6 +455,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
     },
     "get": {
       "operationId": "catalog__category__get",
+      "kind": "get",
       "method": "GET",
       "path": "/api/v1/catalog.category/{id}",
       "permission": "catalog.category.read",
@@ -457,6 +466,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
     },
     "update": {
       "operationId": "catalog__category__update",
+      "kind": "update",
       "method": "PATCH",
       "path": "/api/v1/catalog.category/{id}",
       "permission": "catalog.category.manage",
@@ -471,6 +481,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
     },
     "deactivate": {
       "operationId": "catalog__category__deactivate",
+      "kind": "deactivate",
       "method": "POST",
       "path": "/api/v1/catalog.category/{id}/deactivate",
       "permission": "catalog.category.manage",
@@ -485,6 +496,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
     },
     "reactivate": {
       "operationId": "catalog__category__reactivate",
+      "kind": "reactivate",
       "method": "POST",
       "path": "/api/v1/catalog.category/{id}/reactivate",
       "permission": "catalog.category.manage",

@@ -8,7 +8,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createContext, Fragment, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 
-import { ApiProblem, ClientRefusal, type SendOptions } from '../transport/send'
+import { ApiProblem, ClientRefusal } from '../transport/send'
+import { isBootstrapReader, type BootstrapReader } from './bootstrap'
 import { compatState } from '../transport/compat'
 import { actorFence } from './fence'
 
@@ -26,7 +27,6 @@ export type SessionState<C extends AppConfigLike = AppConfigLike> =
   | { readonly status: 'error'; readonly code: string }
   | { readonly status: 'ready'; readonly config: C; readonly actorTag: string; readonly generation: number }
 
-type Loader<C> = (options: SendOptions) => Promise<C>
 
 export class SessionStore<C extends AppConfigLike = AppConfigLike> {
   private state: SessionState<C> = { status: 'loading' }
@@ -35,7 +35,9 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
   /** The latest bootstrap's ticket; sign-out also moves it, so no earlier bootstrap can sign the tab back in. */
   private ticket = 0
 
-  constructor(readonly queryClient: QueryClient, private readonly load: Loader<C>) {
+  constructor(readonly queryClient: QueryClient, private readonly load: BootstrapReader<C>) {
+    // Only the generated bootstrap reader may hand an actor tag to the session (owner review of f92591c4).
+    if (!isBootstrapReader(load)) throw new ClientRefusal('client.bootstrap_reader_required')
     actorFence.subscribe((event) => {
       if (event === 'tripped') void this.restart()
     })
@@ -54,11 +56,9 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
 
   async bootstrap(background = false): Promise<void> {
     const ticket = ++this.ticket
-    let tag = null as string | null                         // set by the loader's onActor
     try {
-      const config = await this.load({ background, onActor: (t) => { tag = t } })
+      const { config, actorTag: tag } = await this.load({ background })
       if (ticket !== this.ticket) return                      // superseded: the newer bootstrap decides
-      if (!tag) throw new ClientRefusal('client.actor_tag_missing')
       // From here to set(): synchronous, so the tag and the config are committed together.
       const prev = this.state.status === 'ready' ? this.state.actorTag : null
       if (prev !== tag) {
@@ -116,7 +116,8 @@ export function createPlatformQueryClient(onUnauthorized: () => void): QueryClie
 }
 
 export interface PlatformProviderProps<C extends AppConfigLike> {
-  readonly loadConfig: Loader<C>
+  /** The generated bootstrap reader (`platformAppConfigGet` from platform.gen.ts). */
+  readonly loadConfig: BootstrapReader<C>
   readonly compat: number
   readonly children: ReactNode
 }

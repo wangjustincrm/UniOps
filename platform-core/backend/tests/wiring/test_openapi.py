@@ -142,6 +142,20 @@ def test_app_config_is_an_operation_of_the_document():
                                     "currencies", "preferences", "preferencesVersion", "settings"}
 
 
+def test_the_api_prefix_comes_from_the_settings():
+    # owner review of f92591c4: the generated client takes every path, the bootstrap read's included, from the
+    # backend's api_prefix; a custom prefix moves all of them and nothing stays under /api/v1
+    proc = run_manage("export-openapi", "--api-prefix", "/svc/platform/v7", url=BAD_URL)
+    assert proc.returncode == 0, proc.stderr
+    doc = json.loads(proc.stdout)
+    assert doc["x-platform-service"]["prefix"] == "/svc/platform/v7"
+    assert doc["paths"] and all(p.startswith("/svc/platform/v7/") for p in doc["paths"])
+    boot = [(p, o) for p, item in doc["paths"].items() for o in item.values() if o["x-platform-op"]["op"] == "app_config"]
+    assert [p for p, _ in boot] == ["/svc/platform/v7/app-config"]
+    bad = run_manage("export-openapi", "--api-prefix", "api/v1/", url=BAD_URL)
+    assert bad.returncode != 0 and "--api-prefix" in bad.stderr
+
+
 def test_a_column_without_a_known_kind_is_a_definition_error():
     import pytest
     from sqlalchemy import Column, LargeBinary, MetaData, Table

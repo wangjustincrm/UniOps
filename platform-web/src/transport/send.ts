@@ -27,15 +27,12 @@ export interface SendOptions {
   readonly background?: boolean
   readonly signal?: AbortSignal
   readonly correlationId?: string
-  /** Only the bootstrap read (`GET /api/v1/app-config`; any other operation is refused before sending): the answer's
-   *  `X-Actor` is reported here after the body is read, and is not checked against the fence. The session store
-   *  adopts it together with the config, and only for its latest bootstrap, so a late bootstrap answer of the
-   *  previous account can never bring that account back. */
-  readonly onActor?: (tag: string) => void
 }
 
 export interface OperationLike {
   readonly operationId: string
+  /** `x-platform-op.op` (list, get, …, app_config). */
+  readonly kind?: string
   readonly method: string
   readonly path: string
   readonly routeClass: string
@@ -71,10 +68,6 @@ export class ClientRefusal extends Error {
 }
 
 const UNSAFE = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
-/** The one operation that may use `onActor`: the platform's own bootstrap read. */
-const BOOTSTRAP = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config' } as const
-const isBootstrap = (op: OperationLike) =>
-  op.operationId === BOOTSTRAP.operationId && op.method === BOOTSTRAP.method && op.path === BOOTSTRAP.path
 
 export function readCookie(name: string): string {
   const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[-_]/g, '\\$&') + '=([^;]*)'))
@@ -104,9 +97,20 @@ export function buildUrl(op: OperationLike, args: SendArgs): string {
   return s ? `${path}?${s}` : path
 }
 
+/** Every generated proxy function: the fenced exchange. There is no option that turns the fence off. */
 export async function send<T>(op: OperationLike, args: SendArgs = {}): Promise<T> {
-  const bootstrap = args.onActor !== undefined
-  if (bootstrap && !isBootstrap(op)) throw new ClientRefusal('client.on_actor_not_bootstrap')
+  return (await exchange<T>(op, args, false)).body
+}
+
+/** Internal (not exported from the package entry): only `defineBootstrap`'s reader calls it. The answer is not
+ *  checked against the fence; its tag is returned with the body for the session store to commit together. */
+export async function sendBootstrap<T>(op: OperationLike, args: SendArgs = {}): Promise<{ body: T; tag: string }> {
+  const { body, tag } = await exchange<T>(op, args, true)
+  if (!tag) throw new ClientRefusal('client.actor_tag_missing')
+  return { body, tag }
+}
+
+async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean): Promise<{ body: T; tag: string | null }> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (args.body !== undefined) headers['Content-Type'] = 'application/json'
   if (UNSAFE.has(op.method)) headers['X-CSRF-Token'] = readCookie('__Host-csrf')
@@ -145,8 +149,7 @@ export async function send<T>(op: OperationLike, args: SendArgs = {}): Promise<T
   }
   const body = res.status === 204 ? undefined : await res.json()
   stillSameActor()
-  if (args.onActor && tag) args.onActor(tag)
-  return body as T
+  return { body: body as T, tag }
 }
 
 async function problemOf(res: Response): Promise<ApiProblem> {

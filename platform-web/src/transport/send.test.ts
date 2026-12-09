@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { actorFence } from '../session/fence'
 import { compatState } from './compat'
-import { ApiProblem, ClientRefusal, buildUrl, keySegment, send } from './send'
+import { ApiProblem, ClientRefusal, buildUrl, keySegment, send, type SendOptions } from './send'
 
 const OP = { operationId: 'catalog__category__update', method: 'PATCH', path: '/api/v1/catalog.category/{id}',
   routeClass: 'authenticated' }
 const GET = { ...OP, method: 'GET', operationId: 'catalog__category__get' }
-const APP_CONFIG = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
+const APP_CONFIG = { operationId: 'platform__app_config__get', kind: 'app_config', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
 
 function answer(status: number, body: unknown, headers: Record<string, string> = {}) {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
@@ -65,13 +65,13 @@ describe('send (cookieCsrf)', () => {
     off()
   })
 
-  it('the bootstrap read reports its tag after the body and leaves the fence to the session store', async () => {
-    actorFence.clear()
+  it('send has no bootstrap path: an onActor smuggled into the options is ignored and the answer stays fenced', async () => {
+    actorFence.clear()                                        // no actor yet: a fenced answer cannot be used
     fetchMock.mockResolvedValue(answer(200, { ok: 1 }, { 'X-Actor': 'dddddddddddddddd' }))
     const seen: string[] = []
-    expect(await send(APP_CONFIG, { onActor: (t) => seen.push(t) })).toEqual({ ok: 1 })
-    expect(seen).toEqual(['dddddddddddddddd'])
-    expect(actorFence.current()).toBeNull()
+    const smuggled = { onActor: (t: string) => seen.push(t) } as unknown as SendOptions
+    await expect(send(APP_CONFIG, smuggled)).rejects.toMatchObject({ code: 'client.actor_changed' })
+    expect([seen, actorFence.current()]).toEqual([[], null])
   })
 
   // Owner review of d3c26121, finding 2: the header is accepted before the switch, the body arrives after it.
@@ -142,14 +142,6 @@ describe('send (cookieCsrf)', () => {
     actorFence.adopt('cccccccccccccccc')
     held.reject(new TypeError('Failed to fetch'))
     expect(await pending).toMatchObject({ code: 'client.actor_changed' })
-  })
-
-  it('onActor is refused on any operation but GET /api/v1/app-config, before anything is sent', async () => {
-    for (const op of [GET, OP, { ...APP_CONFIG, path: '/api/v1/catalog.category' }, { ...APP_CONFIG, method: 'POST' },
-      { ...GET, path: '/api/v1/app-config' }]) {
-      await expect(send(op, { path: { id: 'x' }, onActor: () => {} })).rejects.toMatchObject({ code: 'client.on_actor_not_bootstrap' })
-    }
-    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('admission: the same slow body with no switch is delivered', async () => {

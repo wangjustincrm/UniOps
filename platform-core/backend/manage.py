@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -252,15 +253,18 @@ def create_admin(url: str, *, issuer: str, subject: str, display_name: str, emai
     return asyncio.run(_with_uow(url, work))
 
 
-def export_openapi() -> str:
+def export_openapi(api_prefix: str = "/api/v1") -> str:
     """The OpenAPI document of the deployment's routes (contract §12): no database is touched (the engines are
-    created but never connect), and the text is deterministic."""
+    created but never connect), and the text is deterministic. ``api_prefix`` is the deployment's setting
+    (``AppSettings.api_prefix``); the generated client takes every path, the bootstrap read's included, from it."""
+    if not re.fullmatch(r"(/[a-z0-9][a-z0-9._-]*)+", api_prefix):
+        raise SystemExit(f"export-openapi: --api-prefix must look like /segment[/segment…], got {api_prefix!r}")
     from platform_core.http import openapi_json
     from platform_core.wiring import AppSettings, create_app
 
     from apps import modules
     settings = AppSettings(database_url="postgresql+asyncpg://export@127.0.0.1:1/none", base_url="https://export.invalid",
-                           service_name="platform")
+                           service_name="platform", api_prefix=api_prefix)
     app = create_app(settings, modules())
     return openapi_json(app.openapi())
 
@@ -274,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("seed")
     e = sub.add_parser("export-openapi", help="write the OpenAPI document (no database)")
     e.add_argument("--out", metavar="FILE", help="default: stdout")
+    e.add_argument("--api-prefix", default="/api/v1", metavar="PATH", help="the deployment's API prefix")
     a = sub.add_parser("create-admin", help="bind (issuer, subject) to a user holding the given roles")
     a.add_argument("--issuer", required=True)
     a.add_argument("--subject", required=True)
@@ -283,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="repeatable; default platform.admin")
     args = parser.parse_args(argv)
     if args.cmd == "export-openapi":
-        doc = export_openapi()
+        doc = export_openapi(args.api_prefix)
         if args.out:
             Path(args.out).write_text(doc, encoding="utf-8")
         else:

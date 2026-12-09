@@ -9,7 +9,7 @@
     "generate": "node scripts/generate-proxy.mjs openapi/platform.json app/gen",
     "check:generated": "node scripts/generate-proxy.mjs openapi/platform.json app/gen && git diff --exit-code -- app/gen",
     "check:csp": "node scripts/csp-hashes.mjs --check",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.typetests.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit && tsc -p tsconfig.typetests.json --noEmit",
     "test": "vitest run",
     "build": "vite build"
   },
@@ -22,6 +22,7 @@
     "react-router": "7.18.7"
   },
   "devDependencies": {
+    "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",

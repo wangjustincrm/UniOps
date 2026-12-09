@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "include": ["typetests", "app/gen", "src"],
-  "exclude": ["node_modules", "dist", "spikes"]
+  "exclude": ["node_modules", "dist", "spikes", "src/**/*.test.ts", "src/**/*.test.tsx"]
 }

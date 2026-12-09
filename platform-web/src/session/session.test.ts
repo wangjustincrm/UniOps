@@ -1,12 +1,13 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { send, type SendOptions } from '../transport/send'
+import { send } from '../transport/send'
+import { defineBootstrap } from './bootstrap'
 import { actorFence } from './fence'
 import { createPlatformQueryClient, SessionStore, type AppConfigLike } from './session'
 
 // Owner review of d3c26121, finding 1: a late `/app-config` answer of the previous account must not bring it back.
-const APP_CONFIG = { operationId: 'platform__app_config__get', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
+const APP_CONFIG = { operationId: 'platform__app_config__get', kind: 'app_config', method: 'GET', path: '/api/v1/app-config', routeClass: 'authenticated' }
 const ADMIN = 'aaaaaaaaaaaaaaaa'
 const VIEWER = 'vvvvvvvvvvvvvvvv'
 const config = (id: string, permissions: string[]): AppConfigLike => ({
@@ -24,7 +25,7 @@ beforeEach(() => {
   actorFence.clear()
   let s: SessionStore | null = null
   const qc: QueryClient = createPlatformQueryClient(() => s?.signedOut())       // as PlatformProvider wires it
-  store = s = new SessionStore(qc, (o: SendOptions) => send<AppConfigLike>(APP_CONFIG, o))
+  store = s = new SessionStore(qc, defineBootstrap<AppConfigLike>(APP_CONFIG))
 })
 afterEach(() => vi.unstubAllGlobals())
 
