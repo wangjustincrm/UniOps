@@ -50,6 +50,14 @@ describe('the generated bootstrap reader', () => {
     })
   }
 
+  it('a bootstrap 304 without X-Actor is client.actor_tag_missing (contract §8.2)', async () => {
+    const { reader } = await generatedReader('openapi/platform.json', 'default')
+    fetchMock.mockResolvedValue(new Response(null, { status: 304 }))
+    const store = new SessionStore(new QueryClient(), reader)
+    await store.bootstrap()
+    expect([store.get(), actorFence.current()]).toEqual([{ status: 'error', code: 'client.actor_tag_missing' }, null])
+  })
+
   it('a bootstrap answer without X-Actor is refused', async () => {
     const { reader } = await generatedReader('openapi/platform.json', 'default')
     fetchMock.mockResolvedValue(ok(null))

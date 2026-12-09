@@ -139,7 +139,8 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
   const tag = res.headers.get('X-Actor')
   if (op.routeClass === 'authenticated') {
     stillSameActor()                                  // before anything else, a 401 without a tag included
-    if (res.ok && !tag) throw new ClientRefusal('client.actor_tag_missing')
+    // contract §8.2: a 2xx *or 304* without the tag is client.actor_tag_missing (dropped, nothing cached)
+    if ((res.ok || res.status === 304) && !tag) throw new ClientRefusal('client.actor_tag_missing')
     if (fenced && tag && !actorFence.accept(tag)) throw new ClientRefusal('client.actor_changed')
   }
   if (!res.ok) {

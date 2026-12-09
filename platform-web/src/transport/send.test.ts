@@ -41,6 +41,11 @@ describe('send (cookieCsrf)', () => {
     await expect(send(GET, { path: { id: 'x' } })).rejects.toMatchObject({ code: 'client.actor_tag_missing' })
   })
 
+  it('a 304 without X-Actor is client.actor_tag_missing too (contract §8.2)', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 304 }))
+    await expect(send(GET, { path: { id: 'x' } })).rejects.toMatchObject({ code: 'client.actor_tag_missing' })
+  })
+
   it('an answer for another actor trips the fence and is dropped', async () => {
     const events: string[] = []
     const off = actorFence.subscribe((e) => events.push(e))

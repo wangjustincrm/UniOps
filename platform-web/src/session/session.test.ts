@@ -19,6 +19,8 @@ const answer = (tag: string, body: AppConfigLike) =>
 type Held = { resolve: (r: Response) => void }
 let held: Held[]
 let store: SessionStore
+let detach: () => void = () => {}
+afterEach(() => detach())
 beforeEach(() => {
   held = []
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => held.push({ resolve }))))
@@ -26,6 +28,7 @@ beforeEach(() => {
   let s: SessionStore | null = null
   const qc: QueryClient = createPlatformQueryClient(() => s?.signedOut())       // as PlatformProvider wires it
   store = s = new SessionStore(qc, defineBootstrap<AppConfigLike>(APP_CONFIG))
+  detach = store.attach()                                       // as PlatformProvider's effect does
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -93,6 +96,40 @@ const unauthorized = () => new Response(JSON.stringify({ code: 'auth.session_exp
 const write = () => store.queryClient.getMutationCache()
   .build(store.queryClient, { mutationFn: () => send(PATCH, { path: { id: 'x' }, body: { version: 1 } }) })
   .execute(undefined).catch((e: unknown) => e)
+
+describe('fence listeners', () => {
+  it('a detached store neither restarts on a trip nor commits a bootstrap still in flight', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    const inFlight = store.bootstrap(true)
+    detach()
+    held[1].resolve(answer(VIEWER, config('viewer', [])))
+    await inFlight
+    expect([ready().actorTag, actorFence.current()]).toEqual([ADMIN, ADMIN])
+    actorFence.accept(VIEWER)                                   // trips the fence
+    await new Promise((r) => setTimeout(r, 0))
+    expect(held.length).toBe(2)                                 // no restart: nothing listens any more
+  })
+})
+
+describe('a different tag on an answer of the current generation', () => {
+  it('drops the answer, clears the previous data and bootstraps again', async () => {
+    const first = store.bootstrap()
+    held[0].resolve(answer(ADMIN, config('admin', [])))
+    await first
+    store.queryClient.setQueryData(['admin-data'], 1)
+    const read = send(PATCH, { path: { id: 'x' }, body: { version: 1 } }).catch((e: unknown) => e)
+    await vi.waitFor(() => expect(held.length).toBe(2))
+    held[1].resolve(answer(VIEWER, config('viewer', [])))     // sent as the admin, answered for the viewer
+    expect(await read).toMatchObject({ code: 'client.actor_changed' })
+    expect(store.queryClient.getQueryData(['admin-data'])).toBeUndefined()
+    await vi.waitFor(() => expect(held.length).toBe(3))       // the fence tripped: /app-config is read again
+    held[2].resolve(answer(VIEWER, config('viewer', [])))
+    await vi.waitFor(() => expect(store.get().status).toBe('ready'))
+    expect([ready().actorTag, actorFence.current()]).toEqual([VIEWER, VIEWER])
+  })
+})
 
 describe('a late 401 of the previous account', () => {
   it('does not sign the new account out', async () => {

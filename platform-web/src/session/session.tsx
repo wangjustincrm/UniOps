@@ -38,9 +38,18 @@ export class SessionStore<C extends AppConfigLike = AppConfigLike> {
   constructor(readonly queryClient: QueryClient, private readonly load: BootstrapReader<C>) {
     // Only the generated bootstrap reader may hand an actor tag to the session (owner review of f92591c4).
     if (!isBootstrapReader(load)) throw new ClientRefusal('client.bootstrap_reader_required')
-    actorFence.subscribe((event) => {
+  }
+
+  /** Listen to the fence while mounted (PlatformProvider's effect). The returned detach also supersedes any
+   *  bootstrap still in flight, so a store that was replaced or unmounted never restarts or commits again. */
+  attach(): () => void {
+    const off = actorFence.subscribe((event) => {
       if (event === 'tripped') void this.restart()
     })
+    return () => {
+      off()
+      this.ticket += 1
+    }
   }
 
   get = (): SessionState<C> => this.state
@@ -131,10 +140,14 @@ export function PlatformProvider<C extends AppConfigLike>({ loadConfig, compat, 
     return s
   }, [loadConfig, compat])
   useEffect(() => {
+    const detach = store.attach()
     void store.bootstrap()
     const revalidate = () => { if (store.get().status === 'ready') void store.bootstrap(true) }
     window.addEventListener('focus', revalidate)
-    return () => window.removeEventListener('focus', revalidate)
+    return () => {
+      window.removeEventListener('focus', revalidate)
+      detach()
+    }
   }, [store])
   return (
     <SessionContext.Provider value={store as unknown as SessionStore}>
