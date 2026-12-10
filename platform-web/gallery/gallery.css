@@ -12,7 +12,7 @@
 .g-about { margin: 0.35rem 0 1.5rem; color: var(--c-muted); max-inline-size: 68ch; }
 .g-demos { display: grid; gap: 2rem; grid-template-columns: minmax(0, 1fr); }
 .g-demo { min-inline-size: 0; }
-.g-demo h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+.g-demo h3, .g-demo h2 { font-size: 1rem; margin: 0 0 0.35rem; }
 .g-note { margin: 0 0 0.6rem; color: var(--c-muted); font-size: 0.95rem; }
 .g-stage { padding: 1.25rem; border: 1px solid var(--c-border); border-radius: var(--radius); overflow-x: auto; }
 .g-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -25,6 +25,7 @@
 .g-swatch.c-text { background: var(--c-text); } .g-swatch.c-muted { background: var(--c-muted); }
 .g-swatch.c-border { background: var(--c-border); } .g-swatch.c-bg { background: var(--c-bg); }
 .g-swatch.c-surface { background: var(--c-surface); } .g-swatch.c-accent { background: var(--c-accent); }
+.g-swatch.c-selected { background: var(--c-selected); }
 .g-swatch.c-danger { background: var(--c-danger); } .g-swatch.c-success { background: var(--c-success); }
 .g-frame { inline-size: min(100%, 362px); block-size: 46rem; border: 1px solid var(--c-text); border-radius: 18px; background: var(--c-bg); display: block; }
 .g-phone { padding: 1rem; display: grid; gap: 1.5rem; } .g-phone h1 { margin: 0; } .g-phone .g-stage { border: 0; padding: 0; }

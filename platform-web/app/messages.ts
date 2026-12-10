@@ -22,6 +22,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'platform.form.create': 'Create',
   'platform.form.save': 'Save',
   'platform.form.cancel': 'Cancel',
+  'platform.form.required': 'Required',
   'platform.form.saved': 'Saved.',
   'platform.form.nothing_changed': 'Nothing was changed.',
   'platform.list.search': 'Search',

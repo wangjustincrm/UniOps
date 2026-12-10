@@ -139,6 +139,26 @@ try {
   await tapList.getByRole('rowheader', { name: `P${stamp}-03` }).tap()
   await p.getByRole('group', { name: 'First category' }).getByText(`Place ${stamp} 3`, { exact: true }).waitFor()
   check('phone: a viewer chooses with a tap', (await p.getByRole('dialog').count()) === 0)
+
+  // the category page at the same width: rows are cards, every column is there with its name, targets fit a finger
+  await p.goto(`${API}/catalog/categories`)
+  const cards = place(p, 'page')
+  await cards.getByRole('rowheader').first().waitFor()
+  const card = await cards.evaluate((el) => {
+    const row = el.querySelector('tbody [role="row"]')
+    const cells = [...row.children].map((c) => ({ name: c.dataset.label, seen: c.offsetHeight > 0,
+      drawn: getComputedStyle(c, '::before').content.includes(c.dataset.label), top: c.offsetTop }))
+    const small = [...el.querySelectorAll('button, input, a, th[data-allows-sorting]')].filter((e) => e.offsetHeight < 44).map((e) => e.textContent)
+    return { cells, small, doc: document.documentElement.scrollWidth }
+  })
+  check('phone: a row is a card that shows every column by name',
+    card.cells.length > 2 && card.cells.every((c, i) => c.seen && (i === 0 || (c.drawn && c.top > card.cells[i - 1].top))), JSON.stringify(card.cells))
+  check('phone: every button, field, link and sort header of the list is at least 44 px high', card.small.length === 0, card.small.join(','))
+  check('phone: the list page does not scroll sideways', card.doc <= 360, card.doc)
+  await cards.getByRole('columnheader', { name: 'Name' }).tap()
+  await cards.getByRole('columnheader').filter({ hasText: /Name.*▲/ }).waitFor()
+  check('phone: a tap on a header sorts the cards', true)
+  await axe(p, 'category page at 360 px')
   await small.close()
 } finally {
   await browser.close()

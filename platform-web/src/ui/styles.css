@@ -2,6 +2,7 @@
 :root {
   --c-text: #1b1f24; --c-muted: #57606a; --c-border: #c4ccd5; --c-bg: #ffffff; --c-surface: #f6f8fa;
   --c-accent: #0b5cad; --c-accent-text: #ffffff; --c-danger: #b3261e; --c-success: #1a7f37; --c-focus: #0b5cad;
+  --c-selected: #dcebfa;
   --radius: 6px; --space: 0.5rem;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--c-text); background: var(--c-bg);
   line-height: 1.4;
@@ -15,7 +16,7 @@ body { margin: 0; }
 .page { padding: calc(var(--space) * 2); max-inline-size: 72rem; margin-inline: auto; }
 h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .link { color: var(--c-accent); text-decoration: underline; cursor: pointer; }
-.link[data-focus-visible], .button[data-focus-visible], input[data-focus-visible], [data-focus-visible] {
+.link[data-focus-visible], .button[data-focus-visible], input:focus-visible, [data-focus-visible] {
   outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .mono { font-family: ui-monospace, monospace; }
 .button { font: inherit; border-radius: var(--radius); padding-block: 0.4rem; padding-inline: 0.9rem; cursor: pointer;
@@ -26,6 +27,9 @@ h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .field { display: flex; flex-direction: column; gap: 0.25rem; margin-block-end: 0.25rem; max-inline-size: 32rem; }
 .field label, .field-label { font-weight: 600; }
 .field input { font: inherit; padding: 0.45rem; border: 1px solid var(--c-border); border-radius: var(--radius); inline-size: 100%; }
+.field input[data-disabled] { background: var(--c-surface); color: var(--c-muted); cursor: not-allowed; }
+.required-mark { color: var(--c-danger); }
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .field input[aria-invalid="true"] { border-color: var(--c-danger); }
 /* the error line's space is always reserved: an error appearing or clearing never moves the buttons */
 .field-error-slot { min-block-size: 1.4em; color: var(--c-danger); font-size: 0.9rem; }
@@ -38,9 +42,11 @@ h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .notice.info { border-color: var(--c-border); background: var(--c-surface); }
 .list-toolbar { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; margin-block-end: var(--space); }
 .search input { font: inherit; padding: 0.4rem; border: 1px solid var(--c-border); border-radius: var(--radius); }
+.table-box { container-type: inline-size; }
 .table { inline-size: 100%; border-collapse: collapse; }
 .table th, .table td { text-align: start; padding: 0.45rem; border-block-end: 1px solid var(--c-border); }
 .table th { background: var(--c-surface); }
+.table .align-end { text-align: end; font-variant-numeric: tabular-nums; }
 .table [role="row"][data-focus-visible], .table [role="gridcell"][data-focus-visible] { outline: 2px solid var(--c-focus); outline-offset: -2px; }
 .pager { display: flex; gap: var(--space); align-items: center; margin-block-start: var(--space); }
 .panel { margin-block-start: calc(var(--space) * 4); }
@@ -54,11 +60,44 @@ h2 { font-size: 1.2rem; margin-block: 0 var(--space); }
 .ref-picker-row { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; }
 .ref-picker-value { min-inline-size: 12rem; }
 .table.selectable [role="row"][aria-selected] { cursor: pointer; }
-.table.selectable [role="row"][aria-selected="true"] { background: var(--c-surface); font-weight: 600; }
+.table.selectable [role="row"][aria-selected][data-hovered] { background: var(--c-surface); }
+.table.selectable [role="row"][aria-selected="true"] { background: var(--c-selected); font-weight: 600; }
+/* the bar beside the chosen row: the choice never depends on colour alone */
+.table.selectable :is(th, td):first-child { border-inline-start: 4px solid transparent; }
+.table.selectable [role="row"][aria-selected="true"] > td:first-child { border-inline-start-color: var(--c-accent); }
 .modal { background: var(--c-bg); border-radius: var(--radius); max-inline-size: 36rem; inline-size: 100%;
   max-block-size: 90vh; overflow: auto; }
 .dialog { padding: calc(var(--space) * 2); outline: none; }
 .dialog-title { font-size: 1.25rem; margin-block: 0 var(--space); }
-@media (max-width: 480px) {
-  .table th:nth-child(n+3), .table td:nth-child(n+3) { display: none; }
+/* fingers: 44 px targets; also in a narrow window, where a finger is likely */
+@media (pointer: coarse), (max-width: 480px) {
+  .button, .field input, .search input { min-block-size: 2.75rem; }
+  .table :is(th, td) { block-size: 2.75rem; }
+  .table .link { display: inline-block; padding-block: 0.75rem; margin-block: -0.75rem; }
+}
+/* the chosen value on its own line, its buttons together under it */
+@media (max-width: 480px) { .ref-picker-value { flex: 1 1 100%; } }
+/* a narrow table box: each row is a card, every column is shown with its name; the sortable headers become a row of
+   their own above the cards */
+@container (max-width: 30rem) {
+  .table, .table thead, .table tbody { display: block; }
+  .table tr { display: block; }
+  .table thead tr { display: flex; flex-wrap: wrap; gap: var(--space); padding-block-end: var(--space);
+    border-block-end: 1px solid var(--c-border); }
+  .table thead th { display: flex; align-items: center; border: 1px solid var(--c-border); border-radius: var(--radius);
+    padding-inline: 0.75rem; }
+  /* not [aria-sort]: React Aria leaves it out on Android */
+  .table thead th:not([data-allows-sorting]) { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); }
+  .table tbody tr { padding-block: 0.4rem; border-block-end: 1px solid var(--c-border); }
+  .table tbody td { display: grid; grid-template-columns: 7rem minmax(0, 1fr); block-size: auto; border: 0;
+    padding-block: 0.15rem; overflow-wrap: anywhere; }
+  .table tbody td:first-child { display: block; font-weight: 600; }
+  .table tbody td[data-label]:not(:first-child)::before { content: attr(data-label); color: var(--c-muted); font-weight: 400; }
+  .table tbody td[data-label]:empty::after { content: "\2013"; color: var(--c-muted); }
+  .table .align-end { text-align: start; }
+  .table.selectable :is(th, td):first-child { border-inline-start: 0; }
+  .table.selectable thead th:first-child { border-inline-start: 1px solid var(--c-border); }
+  .table.selectable tbody tr { border-inline-start: 4px solid transparent; }
+  .table.selectable tbody tr[aria-selected="true"] { border-inline-start-color: var(--c-accent); }
 }

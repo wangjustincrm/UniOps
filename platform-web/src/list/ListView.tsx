@@ -4,11 +4,15 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
+import type { FieldKind } from '../defs/types'
 import type { ListQuery } from '../transport/send'
 import { useT } from '../i18n/messages'
 import { Button, DataTable, Link, Notice, Search, type DataTableColumn, type SortDescriptor } from '../ui'
 import { recordKeys } from './keys'
 import { fixedFilter, type FixedProps, type ListPlacement } from './placement'
+
+/** Numbers line up by their digits; the field's kind decides, so no list says it again. */
+const NUMBERS: readonly FieldKind[] = ['INT', 'DECIMAL', 'MONEY', 'QTY', 'PERCENT']
 
 type Row = Record<string, unknown> & { id: string | number }
 
@@ -62,6 +66,7 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
   })
   const columns: DataTableColumn<TRecord>[] = placement.columns.map((name, i) => ({
     id: name, label: t(res.fields[name].labelKey), sortable: res.source.sort.includes(name), isRowHeader: i === 0,
+    align: NUMBERS.includes(res.fields[name].kind) ? 'end' : 'start',
     render: (row) => {
       const text = display(res.fields[name].kind, (row as unknown as Row)[name], t)
       return i === 0 && !selects && list.rowHref ? <Link href={list.rowHref(row)}>{text}</Link> : text

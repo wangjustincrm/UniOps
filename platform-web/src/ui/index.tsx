@@ -20,6 +20,17 @@ export function Link({ href, children }: { href: string; children: ReactNode }) 
   return <AriaLink href={href} className="link">{children}</AriaLink>
 }
 
+/** The star beside a required field's label. An input already says "required" itself (`aria-required`), so the star is
+ *  for the eye only; a control without that attribute passes `text` for screen readers. */
+export function RequiredMark({ text }: { text?: string }) {
+  return (
+    <>
+      <span aria-hidden="true" className="required-mark"> *</span>
+      {text ? <span className="visually-hidden"> {text}</span> : null}
+    </>
+  )
+}
+
 export interface TextFieldProps {
   readonly name: string
   readonly label: string
@@ -28,6 +39,7 @@ export interface TextFieldProps {
   readonly onBlur?: () => void
   readonly error?: string
   readonly isRequired?: boolean
+  readonly isDisabled?: boolean
   readonly maxLength?: number
   readonly description?: string
   readonly inputRef?: Ref<HTMLInputElement>
@@ -39,9 +51,10 @@ export interface TextFieldProps {
 export function TextField(p: TextFieldProps) {
   return (
     <AriaTextField name={p.name} value={p.value} onChange={p.onChange} onBlur={p.onBlur} isRequired={p.isRequired}
+      isDisabled={p.isDisabled}
       isInvalid={Boolean(p.error)} validationBehavior="aria" maxLength={p.maxLength} autoFocus={p.autoFocus}
       className="field">
-      <Label>{p.label}</Label>
+      <Label>{p.label}{p.isRequired ? <RequiredMark /> : null}</Label>
       <Input ref={p.inputRef} />
       {p.description ? <Text slot="description" className="field-help">{p.description}</Text> : null}
       <div className="field-error-slot"><FieldError>{p.error}</FieldError></div>
@@ -87,6 +100,8 @@ export interface DataTableColumn<T> {
   readonly label: string
   readonly sortable: boolean
   readonly isRowHeader?: boolean
+  /** `end` for numbers, so their digits line up. */
+  readonly align?: 'start' | 'end'
   readonly render: (row: T) => ReactNode
 }
 
@@ -103,41 +118,46 @@ export interface DataTableProps<T> {
   readonly empty: ReactNode
 }
 
-/** The FD-7 winner's keyboard table (arrows, Home/End, cell navigation); sort through the header. */
+/** The FD-7 winner's keyboard table (arrows, Home/End, cell navigation); sort through the header. When the
+ *  table's own box is narrow, each row is drawn as a card with every column named (FE §4.5 "Mobile cards"): the same
+ *  elements, roles and keys, so nothing is hidden on a phone. */
 export function DataTable<T>(p: DataTableProps<T>) {
   const select = p.onSelectRow
+  const cell = (c: DataTableColumn<T>) => (c.align === 'end' ? 'align-end' : '')
   return (
-    <Table aria-label={p.label} sortDescriptor={p.sort} onSortChange={p.onSortChange}
-      className={select ? 'table selectable' : 'table'}
-      {...(select ? {
-        selectionMode: 'single' as const, selectedKeys: p.selectedKey ? [p.selectedKey] : [],
-        onSelectionChange: (keys: 'all' | Set<string | number>) => {
-          // choosing the selected row again arrives as an empty set: that is still this row
-          const key = keys === 'all' ? undefined : [...keys][0] ?? p.selectedKey
-          const row = p.rows.find((r) => p.rowKey(r) === key)
-          if (row) select(row)
-        },
-      } : {})}>
-      <TableHeader>
-        {p.columns.map((c) => (
-          <Column key={c.id} id={c.id} isRowHeader={c.isRowHeader} allowsSorting={c.sortable}>
-            {({ sortDirection }) => (
-              <span className="column-head">
-                {c.label}
-                {sortDirection ? <span aria-hidden="true">{sortDirection === 'ascending' ? ' ▲' : ' ▼'}</span> : null}
-              </span>
-            )}
-          </Column>
-        ))}
-      </TableHeader>
-      <TableBody items={p.rows.map((r) => ({ id: p.rowKey(r), row: r }))} renderEmptyState={() => p.empty}>
-        {(item) => (
-          <Row id={item.id}>
-            {p.columns.map((c) => <Cell key={c.id}>{c.render(item.row)}</Cell>)}
-          </Row>
-        )}
-      </TableBody>
-    </Table>
+    <div className="table-box">
+      <Table aria-label={p.label} sortDescriptor={p.sort} onSortChange={p.onSortChange}
+        className={select ? 'table selectable' : 'table'}
+        {...(select ? {
+          selectionMode: 'single' as const, selectedKeys: p.selectedKey ? [p.selectedKey] : [],
+          onSelectionChange: (keys: 'all' | Set<string | number>) => {
+            // choosing the selected row again arrives as an empty set: that is still this row
+            const key = keys === 'all' ? undefined : [...keys][0] ?? p.selectedKey
+            const row = p.rows.find((r) => p.rowKey(r) === key)
+            if (row) select(row)
+          },
+        } : {})}>
+        <TableHeader>
+          {p.columns.map((c) => (
+            <Column key={c.id} id={c.id} isRowHeader={c.isRowHeader} allowsSorting={c.sortable} className={cell(c)}>
+              {({ sortDirection }) => (
+                <span className="column-head">
+                  {c.label}
+                  {sortDirection ? <span aria-hidden="true">{sortDirection === 'ascending' ? ' ▲' : ' ▼'}</span> : null}
+                </span>
+              )}
+            </Column>
+          ))}
+        </TableHeader>
+        <TableBody items={p.rows.map((r) => ({ id: p.rowKey(r), row: r }))} renderEmptyState={() => p.empty}>
+          {(item) => (
+            <Row id={item.id}>
+              {p.columns.map((c) => <Cell key={c.id} className={cell(c)} data-label={c.label}>{c.render(item.row)}</Cell>)}
+            </Row>
+          )}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
 

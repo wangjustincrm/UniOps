@@ -4,7 +4,7 @@
 import { useId, useState, type Attributes } from 'react'
 
 import { useT } from '../i18n/messages'
-import { Button, Dialog } from '../ui'
+import { Button, Dialog, RequiredMark } from '../ui'
 import { ListView, rowKey, type ListViewProps } from './ListView'
 import type { FixedProps, ListPlacement } from './placement'
 
@@ -47,6 +47,7 @@ interface RefPickerBase<TRecord, P extends string> {
   readonly value: RefValue | null
   readonly onChange: (value: RefValue | null) => void
   readonly isRequired?: boolean
+  readonly isDisabled?: boolean
 }
 export type RefPickerProps<TRecord, P extends string = never> = RefPickerBase<TRecord, P> & FixedProps<P>
 
@@ -54,7 +55,7 @@ export function RefPicker<TRecord, P extends string = never>(p: RefPickerProps<T
   const t = useT()
   const id = useId()
   const [open, setOpen] = useState(false)
-  const { placement, fixed, label, value, onChange, isRequired } = p
+  const { placement, fixed, label, value, onChange, isRequired, isDisabled } = p
   const titleField = placement.list.resource.titleField
   const dialog = { placement, fixed, title: label, isOpen: open, onOpenChange: setOpen, selectedKey: value?.id ?? null,
     onPick: (row: TRecord) => {
@@ -63,13 +64,13 @@ export function RefPicker<TRecord, P extends string = never>(p: RefPickerProps<T
     } } as unknown as Attributes & PickerDialogProps<TRecord, P>
   return (
     <div role="group" aria-labelledby={`${id}-label`} className="field ref-picker">
-      <span id={`${id}-label`} className="field-label">{label}</span>
+      <span id={`${id}-label`} className="field-label">{label}{isRequired ? <RequiredMark text={t('platform.form.required')} /> : null}</span>
       <div className="ref-picker-row">
         <span id={`${id}-value`} className="ref-picker-value">{value ? value.label ?? value.id : t('platform.picker.none')}</span>
         {/* two pickers on one page: each button is named with its own field */}
         <Button id={`${id}-choose`} variant="secondary" aria-labelledby={`${id}-choose ${id}-label`}
-          aria-describedby={`${id}-value`} onPress={() => setOpen(true)}>{t('platform.picker.choose')}</Button>
-        {value && !isRequired ? (
+          aria-describedby={`${id}-value`} isDisabled={isDisabled} onPress={() => setOpen(true)}>{t('platform.picker.choose')}</Button>
+        {value && !isRequired && !isDisabled ? (
           <Button id={`${id}-clear`} variant="secondary" aria-labelledby={`${id}-clear ${id}-label`}
             onPress={() => onChange(null)}>{t('platform.picker.clear')}</Button>
         ) : null}

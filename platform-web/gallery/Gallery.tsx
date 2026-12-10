@@ -13,11 +13,11 @@ import {
 } from './sample'
 
 /** One state of a component. Its own query cache: two samples of one resource must not answer for each other. */
-function Demo({ name, note, children }: { name: string; note?: string; children: ReactNode }) {
+function Demo({ name, note, level: H = 'h3', children }: { name: string; note?: string; level?: 'h2' | 'h3'; children: ReactNode }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }))
   return (
     <div className="g-demo">
-      <h3>{name}</h3>
+      <H>{name}</H>
       {note ? <p className="g-note">{note}</p> : null}
       <div className="g-stage"><QueryClientProvider client={qc}>{children}</QueryClientProvider></div>
     </div>
@@ -25,7 +25,7 @@ function Demo({ name, note, children }: { name: string; note?: string; children:
 }
 
 const TOKENS = [['--c-text', 'Text'], ['--c-muted', 'Muted text'], ['--c-border', 'Border'], ['--c-bg', 'Background'],
-  ['--c-surface', 'Surface'], ['--c-accent', 'Accent'], ['--c-danger', 'Error'], ['--c-success', 'Success']] as const
+  ['--c-surface', 'Surface'], ['--c-accent', 'Accent'], ['--c-selected', 'Chosen row'], ['--c-danger', 'Error'], ['--c-success', 'Success']] as const
 
 function Tokens() {
   return (
@@ -37,9 +37,9 @@ function Tokens() {
   )
 }
 
-function Field(p: { label: string; start?: string; error?: string; required?: boolean; help?: string }) {
+function Field(p: { label: string; start?: string; error?: string; required?: boolean; help?: string; disabled?: boolean }) {
   const [v, setV] = useState(p.start ?? '')
-  return <TextField name={p.label} label={p.label} value={v} onChange={setV} error={p.error} isRequired={p.required} description={p.help} />
+  return <TextField name={p.label} label={p.label} value={v} onChange={setV} error={p.error} isRequired={p.required} isDisabled={p.disabled} description={p.help} />
 }
 
 function SearchDemo() {
@@ -59,7 +59,7 @@ function TableDemo({ select, rows = PARTS }: { select?: boolean; rows?: readonly
     <DataTable label="Parts" rows={sorted} rowKey={(r) => r.id} sort={sort} onSortChange={setSort} empty="No records."
       {...(select ? { selectedKey: key, onSelectRow: (r: Part) => setKey(r.id) } : {})}
       columns={[{ id: 'name', label: 'Part', sortable: true, isRowHeader: true, render: (r) => r.name },
-        { id: 'stock', label: 'In stock', sortable: true, render: (r) => r.stock }]} />
+        { id: 'stock', label: 'In stock', sortable: true, align: 'end', render: (r) => r.stock }]} />
   )
 }
 
@@ -109,7 +109,8 @@ function PickerDemo() {
   return (
     <>
       <RefPicker placement={pickerPlacement} fixed={{ active: true }} label="Category" value={first} onChange={setFirst} />
-      <RefPicker placement={pickerPlacement} fixed={{ active: true }} label="Second category" value={second} onChange={setSecond} />
+      <RefPicker placement={pickerPlacement} fixed={{ active: true }} label="Second category" value={second} onChange={setSecond} isRequired />
+      <RefPicker placement={pickerPlacement} fixed={{ active: true }} label="Locked category" value={{ id: 'sample-1', label: 'Beverages' }} onChange={() => {}} isDisabled />
     </>
   )
 }
@@ -138,11 +139,12 @@ export const SECTIONS: readonly Section[] = [
       <Demo name="Disabled" note="While a request is running, or when the action is not possible."><div className="g-row"><Button isDisabled>Save</Button><Button variant="secondary" isDisabled>Previous</Button></div></Demo>
       <Demo name="Link"><Link href="/sample/link">Open the record</Link></Demo>
     </> },
-  { id: 'fields', title: 'Fields', about: 'The space for an error is always reserved, so nothing moves when one appears.', shows: ['TextField', 'Search'],
+  { id: 'fields', title: 'Fields', about: 'The space for an error is always reserved, so nothing moves when one appears.', shows: ['TextField', 'RequiredMark', 'Search'],
     body: () => <>
       <Demo name="Normal"><Field label="Name" start="Hand tools" /></Demo>
       <Demo name="With help"><Field label="Code" help="Letters, digits and . _ : - only." /></Demo>
-      <Demo name="Error"><Field label="Required name" required error="Enter a value." /></Demo>
+      <Demo name="Disabled"><Field label="Locked name" start="Beverages" disabled /></Demo>
+      <Demo name="Required, with an error"><Field label="Required name" required error="Enter a value." /></Demo>
       <Demo name="Search"><SearchDemo /></Demo>
     </> },
   { id: 'notices', title: 'Notices', about: 'Read out by screen readers; an error interrupts, the others wait.', shows: ['Notice'],
@@ -169,7 +171,7 @@ export const SECTIONS: readonly Section[] = [
     </> },
   { id: 'pickers', title: 'Choosing a record', about: 'The same list again, inside a dialog. A row is chosen instead of opened.', shows: ['RefPicker', 'PickerDialog'],
     body: () => <>
-      <Demo name="As a field" note="Two independent fields with one definition."><PickerDemo /></Demo>
+      <Demo name="As a field" note="Independent fields with one definition: free, required and disabled."><PickerDemo /></Demo>
       <Demo name="The dialog on its own"><PickerDialogDemo /></Demo>
     </> },
   { id: 'forms', title: 'Forms', about: 'One form definition for the page and the dialog. Try the code CAT-002: the sample server refuses it.', shows: ['RecordForm'],
@@ -184,9 +186,9 @@ function Phone() {
   return (
     <main className="g-phone">
       <h1>Categories</h1>
-      <Demo name="Picker"><PickerDemo /></Demo>
-      <Demo name="Form"><EditFormDemo /></Demo>
-      <Demo name="List"><ListView placement={panelPlacement} fixed={{ active: true }} label="Active categories" /></Demo>
+      <Demo level="h2" name="Picker"><PickerDemo /></Demo>
+      <Demo level="h2" name="Form"><EditFormDemo /></Demo>
+      <Demo level="h2" name="List"><ListView placement={pagePlacement} label="Categories" /></Demo>
     </main>
   )
 }
@@ -213,7 +215,7 @@ export function Gallery({ view, phoneSrc }: { view: 'full' | 'phone'; phoneSrc?:
               ))}
               <section id="phone" className="g-section">
                 <h2>Phone width</h2>
-                <p className="g-about">The picker, the form and the list at 360 pixels. Scroll inside the frame. Lists keep their first two columns.</p>
+                <p className="g-about">The picker, the form and the list at 360 pixels. Scroll inside the frame. A narrow list draws each row as a card with every column.</p>
                 {phoneSrc ? <iframe className="g-frame" title="Components at phone width" src={phoneSrc} /> : null}
               </section>
             </main>

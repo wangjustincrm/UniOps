@@ -10,6 +10,7 @@ import { MessagesProvider } from '../i18n/messages'
 import type { ListQuery } from '../transport/send'
 import { ListView } from './ListView'
 import { defineList, definePlacement, fixedFilter } from './placement'
+import { TextField } from '../ui'
 import { PickerDialog, RefPicker, type RefValue } from './RefPicker'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -41,6 +42,8 @@ const server = vi.fn(async (query: ListQuery = {}) => {
 })
 
 const list = defineList(ITEM, server, { columns: ['code', 'name', 'active'], rowHref: (r) => `/items/${r.id}` })
+const numbered = defineList({ ...ITEM, fields: { ...ITEM.fields, name: field('name', { kind: 'INT' }) } } as ResourceDef<Item>, server, { columns: ['code', 'name'] })
+const numberPlace = definePlacement(numbered, { id: 't.numbers' })
 const pagePlace = definePlacement(list, { id: 't.page' })
 const panelPlace = definePlacement(list, { id: 't.panel', columns: ['code'], pageSize: 2, fixedParams: { active: { op: '=' } } })
 const pickPlace = definePlacement(list, { id: 't.pick', row: 'select', columns: ['code', 'name'], pageSize: 2, fixedParams: { active: { op: '=' } } })
@@ -147,6 +150,43 @@ describe('one definition in three places', () => {
     await click(button(bad, 'Refresh'))
     expect(rowsOf(bad)).toContain('A1')
     expect(bad.textContent).not.toContain('Failed')
+  })
+
+  it('a number column lines up at the end from its kind alone, and every cell carries its column name for the phone card', async () => {
+    await show(<ListView placement={numberPlace} label="Numbers" />)
+    const ends = [...document.querySelectorAll('.align-end')].map((e) => e.getAttribute('role'))
+    expect(ends.filter((r) => r === 'columnheader')).toHaveLength(1)
+    expect(ends.filter((r) => r === 'gridcell')).toHaveLength(4)
+    const row = document.querySelector('tbody [role="row"]')!
+    const heads = [...document.querySelectorAll('[role="columnheader"]')].map((h) => h.textContent!.replace(/ [▲▼]$/, ''))
+    expect([...row.children].map((c) => c.getAttribute('data-label'))).toEqual(heads)
+  })
+
+  it('a required picker says so and cannot be cleared; a disabled one cannot be opened or cleared', async () => {
+    const value = { id: 'a1', label: 'Alpha 1' }
+    await show(<>
+      <RefPicker placement={pickPlace} fixed={{ active: true }} label="Free" value={value} onChange={() => {}} />
+      <RefPicker placement={pickPlace} fixed={{ active: true }} label="Must" value={value} onChange={() => {}} isRequired />
+      <RefPicker placement={pickPlace} fixed={{ active: true }} label="Locked" value={value} onChange={() => {}} isDisabled />
+    </>)
+    const [free, must, locked] = [...document.querySelectorAll('.ref-picker')].map((g) => ({
+      text: g.querySelector('.field-label')!.textContent, buttons: [...g.querySelectorAll('button')].map((b) => b.disabled) }))
+    expect(free).toEqual({ text: 'Free', buttons: [false, false] })
+    expect(must).toEqual({ text: 'Must * Required', buttons: [false] })
+    expect(locked).toEqual({ text: 'Locked', buttons: [true] })
+  })
+
+  it('a required field is marked for the eye and for screen readers; a disabled one takes no input', async () => {
+    await show(<>
+      <TextField name="a" label="Free" value="" onChange={() => {}} />
+      <TextField name="b" label="Must" value="" onChange={() => {}} isRequired />
+      <TextField name="c" label="Locked" value="x" onChange={() => {}} isDisabled />
+    </>)
+    const seen = [...document.querySelectorAll('.field')].map((f) => {
+      const input = f.querySelector('input')!
+      return [f.querySelector('label')!.textContent, input.getAttribute('aria-required'), input.disabled]
+    })
+    expect(seen).toEqual([['Free', null, false], ['Must *', 'true', false], ['Locked', null, true]])
   })
 
   it('the page buttons of two lists on one screen have different names', async () => {
