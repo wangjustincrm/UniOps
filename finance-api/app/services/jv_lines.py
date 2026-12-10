@@ -127,6 +127,10 @@ class LineFilters:
     aux_code: str | None = None
     aux_value: str | None = None
     q: str | None = None
+    # Vouchers NC removed after the import stay mirrored until the next full
+    # sync, often beside the voucher that replaced them under the same number.
+    # They are not ledger entries, so a line list or a sum must ask for them.
+    include_deleted: bool = False
     # Click-to-sort (the shared sort + dir contract); None = the default order.
     sort: str | None = None
     dir: str = "asc"
@@ -168,6 +172,9 @@ def line_query(f: LineFilters):
     stmt = (select(JournalVoucherLine, JournalVoucher)
             .join(JournalVoucher, JournalVoucher.id == JournalVoucherLine.jv_id)
             .where(JournalVoucher.nc_source_pk.is_not(None)))
+    if not f.include_deleted:
+        # nc_voucher_state is NULL on rows older than the column: keep those.
+        stmt = stmt.where(JournalVoucher.nc_voucher_state.is_distinct_from("deleted"))
     if f.period_from:
         stmt = stmt.where(JournalVoucher.fiscal_period >= f.period_from)
     if f.period_to:
@@ -215,13 +222,21 @@ def _s(v) -> str | None:
     return None if v is None else str(v)
 
 
+# What NC says about a voucher, in the words the voucher list uses. `normal`
+# (and NULL, not read yet) is blank: only an exception is worth a word.
+NC_STATE_LABELS = {"discarded": "Discarded", "tempsave": "Temp-saved",
+                   "error": "Error", "deleted": "Deleted in NC"}
+
+
 def line_row(ln: JournalVoucherLine, jv: JournalVoucher, acct: dict[str, str],
              dims: list[tuple[str, str | None]], names: AuxNames) -> dict:
     return {
         "jv_id": str(jv.id), "jv_number": jv.jv_number, "voucher_word": jv.voucher_word,
         "voucher_date": jv.voucher_date.isoformat(), "fiscal_period": jv.fiscal_period,
         "nc_num": jv.nc_num, "nc_voucher_type_name": jv.nc_voucher_type_name,
-        "status": jv.status, "source_subsystem": jv.source_subsystem,
+        "status": jv.status,
+        "nc_state_label": NC_STATE_LABELS.get(jv.nc_voucher_state or ""),
+        "source_subsystem": jv.source_subsystem,
         "nc_prepared_name": jv.nc_prepared_name,
         "line_no": ln.line_no, "account_code": ln.account_code,
         "account_name": acct.get(ln.account_code) if ln.account_code else None,
@@ -249,6 +264,7 @@ CSV_COLUMNS = (
     ("Voucher Date", "voucher_date"), ("Period", "fiscal_period"),
     ("Voucher No.", "jv_number"), ("NC No.", "nc_num"),
     ("Voucher Type", "nc_voucher_type_name"), ("Status", "status"),
+    ("NC State", "nc_state_label"),
     ("System", "source_subsystem"), ("Prepared By", "nc_prepared_name"),
     ("Line", "line_no"), ("Account Code", "account_code"), ("Account Name", "account_name"),
     ("Summary", "summary"), ("Currency", "currency"), ("FX Rate", "fx_rate"),

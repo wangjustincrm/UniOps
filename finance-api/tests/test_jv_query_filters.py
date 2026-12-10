@@ -204,7 +204,7 @@ async def test_filter_options_are_read_from_the_data(client, seeded):
     assert set(body["prepared_by"]) == {"SUNQI", "ZHANGMENGQI"}
     assert set(body["manager"]) == {"LIUYUHONG", "Monga Raghav"}
     assert set(body["aux_codes"]) == {"item", "department", "bank_account"}
-    assert body["voucher_states"] == ["normal", "error", "discarded", "tempsave"]
+    assert body["voucher_states"] == ["normal", "error", "discarded", "tempsave", "deleted"]
 
 
 async def test_aux_values_typeahead_scopes_to_one_dimension(client, seeded):

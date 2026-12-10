@@ -183,3 +183,37 @@ async def test_lines_unknown_sort_is_refused(client, book):
     for bad in ("nope", "aux:Bad;drop", "aux:"):
         r = await client.get(f"{BASE}/lines", params={"sort": bad}, headers=_h())
         assert r.status_code == 422, (bad, r.text)
+
+
+async def test_vouchers_deleted_in_nc_are_hidden_unless_asked_for_and_then_marked(
+        client, book, db_session):
+    """NC removed a voucher and booked its replacement under the same number:
+    both were exported and nothing said which was which (finance, 2026-12-10)."""
+    gone = await _jv(db_session, 1, "2026-10", date(2026, 10, 4))
+    gone.nc_source_pk, gone.nc_voucher_state, gone.status = "NCPK1-OLD", "deleted", "draft"
+    await _line(db_session, gone, 1, "510101", summary="the deleted one", debit="7")
+    book.nc_voucher_state = "normal"
+    thrown = await _jv(db_session, 9, "2026-10", date(2026, 10, 1))
+    thrown.nc_voucher_state = "discarded"
+    await _line(db_session, thrown, 1, "510101", summary="the discarded one", debit="3")
+    await db_session.flush()
+
+    async def export(**params):
+        r = await client.get(f"{BASE}/lines/export",
+                             params={"period_from": "2026-10", **params}, headers=_h())
+        assert r.status_code == 200, r.text
+        head, *data = csv.reader(io.StringIO(r.content.decode("utf-8-sig")))
+        return {rec["Summary"]: rec["NC State"] for rec in (dict(zip(head, d)) for d in data)}
+
+    live = {"Adjustment for grant depreciation": "", "'=SUM(A1)": "",
+            "the discarded one": "Discarded"}
+    assert await export() == live
+    assert await export(include_deleted="true") == {**live, "the deleted one": "Deleted in NC"}
+
+    r = await client.get(f"{BASE}/lines", params={"period_from": "2026-10"}, headers=_h())
+    assert r.json()["total"] == 3
+    r = await client.get(f"{BASE}/lines", params={"period_from": "2026-10",
+                                                  "include_deleted": "true"}, headers=_h())
+    assert r.json()["total"] == 4
+    assert [i["nc_state_label"] for i in r.json()["items"]
+            if i["summary"] == "the deleted one"] == ["Deleted in NC"]

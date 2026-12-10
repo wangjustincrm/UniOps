@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Loader2, Search, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Badge, Checkbox, Input, Select, TBody, THead, Table, Td, Tr, Button } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload } from '@/lib/api'
 import { cn, currentMonthISO, formatDate } from '@/lib/utils'
@@ -30,6 +30,8 @@ const SUBSYSTEMS = [
 interface JvLineRow {
   jv_id: string; jv_number: string; voucher_word: string
   voucher_date: string; fiscal_period: string; nc_num: number | null
+  /** Set only when NC does not hold the voucher as a normal one. */
+  nc_state_label: string | null
   line_no: number; account_code: string | null; account_name: string | null
   summary: string | null; currency: string
   orig_debit: string; orig_credit: string; local_debit: string; local_credit: string
@@ -59,6 +61,7 @@ export default function JvLinesPage() {
   const [auxValue, setAuxValue] = useState('')
   const [qInput, setQInput] = useState('')
   const [q, setQ] = useState('')
+  const [includeDeleted, setIncludeDeleted] = useState(false)
   const [page, setPage] = useState(0)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
@@ -95,11 +98,12 @@ export default function JvLinesPage() {
       if (auxValue) p.set('aux_value', auxValue)
     }
     if (q) p.set('q', q)
+    if (includeDeleted) p.set('include_deleted', 'true')
     // The export follows the screen's order too.
     const { sort: sortKey, dir } = sortParams(sort)
     if (sortKey && dir) { p.set('sort', sortKey); p.set('dir', dir) }
     return p
-  }, [periodFrom, periodTo, subsystem, account, currency, auxCode, auxValue, q, sort])
+  }, [periodFrom, periodTo, subsystem, account, currency, auxCode, auxValue, q, includeDeleted, sort])
 
   const list = useQuery({
     queryKey: ['jv-lines', filters.toString(), page],
@@ -177,9 +181,15 @@ export default function JvLinesPage() {
                    placeholder="Voucher no. / line summary…" className="w-60" />
             <Button variant="secondary" size="md" type="submit"><Search className="h-4 w-4" /></Button>
           </form>
-          {(subsystem || account || currency || auxCode || q) && (
+          <label className="flex items-center gap-1.5 text-sm text-fg-secondary"
+                 title="Vouchers removed in NC after they were synced. They are marked on screen and in the export.">
+            <Checkbox checked={includeDeleted}
+                      onChange={(e) => { setIncludeDeleted(e.target.checked); reset() }} />
+            Show deleted in NC
+          </label>
+          {(subsystem || account || currency || auxCode || q || includeDeleted) && (
             <Button variant="subtle" size="xs" type="button"
-                    onClick={() => { setSubsystem(''); setAccount(''); setCurrency(''); setAuxCode(''); setAuxValue(''); setQ(''); setQInput(''); reset() }}
+                    onClick={() => { setSubsystem(''); setAccount(''); setCurrency(''); setAuxCode(''); setAuxValue(''); setQ(''); setQInput(''); setIncludeDeleted(false); reset() }}
                     className="text-sm">
               <X className="h-3.5 w-3.5" /> Clear
             </Button>
@@ -219,7 +229,10 @@ export default function JvLinesPage() {
                         title="Open the voucher"
                         className={cn('cursor-pointer border-t border-line-subtle align-top hover:bg-primary-50/40', i % 2 && 'bg-surface-subtle/40')}>
                       <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{formatDate(l.voucher_date)}</Td>
-                      <Td className="font-mono text-xs whitespace-nowrap">{l.jv_number}</Td>
+                      <Td className="font-mono text-xs whitespace-nowrap">
+                        {l.jv_number}
+                        {l.nc_state_label && <Badge size="sm" variant="danger" className="ml-1.5">{l.nc_state_label}</Badge>}
+                      </Td>
                       <Td className="font-mono text-xs text-fg-muted">{l.line_no}</Td>
                       <Td className="whitespace-nowrap">
                         <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
