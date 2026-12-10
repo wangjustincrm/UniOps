@@ -17,11 +17,11 @@ import { PickerDialog, RefPicker, type RefValue } from './RefPicker'
 
 interface Item { readonly id: string; readonly code: string; readonly name: string; readonly active: boolean }
 const field = (name: string, over: Partial<FieldMeta> = {}): FieldMeta => ({ name, kind: 'TEXT', role: null, labelKey: `t.${name}`,
-  required: false, nullable: false, maxLength: null, ref: null, list: null, ops: [], form: null,
+  required: false, nullable: false, maxLength: null, ref: null, enum: null, list: null, ops: [], form: null,
   writable: { create: false, update: false }, system: false, ...over })
 const ITEM: ResourceDef<Item> = {
   key: 'sample.item', kind: 'MASTER', keySpec: { type: 'uuid', wire: 'string' }, label: 'l', labelPlural: 'ls', titleField: 'name',
-  permissions: { read: 'r', write: null, delete: null }, inputs: {}, operations: {},
+  permissions: { read: 'r', write: null, delete: null }, inputs: {}, operations: {}, actions: [],
   fields: { code: field('code'), name: field('name'), active: field('active', { kind: 'BOOL', ops: ['='] }) },
   source: { sort: ['code', 'name'], filter: ['active'], search: true, defaultSort: [{ field: 'code', desc: false }],
     limits: { pageSizes: [2, 4], defaultPageSize: 4, maxPageSize: 4, maxOffset: 100 } },

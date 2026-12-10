@@ -11,7 +11,7 @@ from .layer_guard import dynamic_imports, imports_of, module_name
 from .test_layers import BACKEND, _plant
 
 # module → the modules whose contracts it may use. A new module or a new edge is a reviewed line here.
-MODULES: dict[str, set[str]] = {"catalog": set(), "notes": {"catalog"}}
+MODULES: dict[str, set[str]] = {"catalog": set(), "notes": {"catalog"}, "requests": {"catalog"}}
 
 
 def module_problems(root: Path, modules: Mapping[str, set[str]]) -> list[str]:

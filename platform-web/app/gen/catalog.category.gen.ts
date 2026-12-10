@@ -114,6 +114,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": true,
@@ -139,6 +140,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": false,
       "maxLength": 64,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": true,
         "filter": true,
@@ -172,6 +174,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": true,
         "filter": false,
@@ -195,6 +198,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": true,
       "maxLength": 64,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -218,6 +222,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -241,6 +246,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -264,6 +270,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": false,
       "maxLength": 200,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": true,
         "filter": false,
@@ -292,6 +299,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": "catalog.category",
+      "enum": null,
       "list": {
         "sort": false,
         "filter": true,
@@ -318,6 +326,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": true,
         "filter": false,
@@ -341,6 +350,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": true,
       "maxLength": 64,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -364,6 +374,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -387,6 +398,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -510,6 +522,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "background": false
     }
   },
+  "actions": [],
   "source": {
     "sort": [
       "code",

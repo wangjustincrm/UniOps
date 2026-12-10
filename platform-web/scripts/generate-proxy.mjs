@@ -94,7 +94,7 @@ for (const [path, item] of Object.entries(doc.paths ?? {}).sort(([a], [b]) => a.
 }
 }
 
-const camel = (key) => key.replace(/[._]([a-z0-9])/g, (_, c) => c.toUpperCase())
+const camel = (key) => key.replace(/__/g, '_').replace(/[._]([a-z0-9])/g, (_, c) => c.toUpperCase())
 
 function operationRef(o) {
   const m = o.meta
@@ -103,6 +103,9 @@ function operationRef(o) {
     routeClass: m.routeClass, allowedKey: m.allowedKey, body: m.body, background: m.background,
   }
 }
+
+/** The key of an operation inside its resource: actions share one `op`, so theirs is the function's name. */
+const operationKey = (o, fname) => (o.meta.op === 'action' ? fname : o.meta.op)
 
 function proxyFunction(o, fname, keyTs) {
   const pathParams = [...o.path.matchAll(/\{([^}]+)\}/g)].map((x) => x[1])
@@ -116,7 +119,7 @@ function proxyFunction(o, fname, keyTs) {
   if (o.body) { args.push(`body: ${o.body}`); sendArgs.push('body') }
   args.push('options?: SendOptions')
   return `  ${fname}: (${args.join(', ')}): Promise<${o.answer}> =>\n` +
-    `    send<${o.answer}>(OPERATIONS.${o.meta.op}, { ${[...sendArgs, '...options'].join(', ')} }),`
+    `    send<${o.answer}>(OPERATIONS.${operationKey(o, fname)}, { ${[...sendArgs, '...options'].join(', ')} }),`
 }
 
 function inputLimits(bodySchema) {
@@ -147,12 +150,13 @@ function writeResource(schemaName, record) {
     const f = fieldsSrc[name]
     if (!schemas.FieldKind.enum.includes(f.kind)) fail('codegen.enum_invalid', `${schemaName}.${name}.kind ${f.kind}`)
     fields[name] = { name: f.name, kind: f.kind, role: f.role, labelKey: f.labelKey, required: f.required,
-      nullable: f.nullable, maxLength: f.maxLength, ref: f.ref,
+      nullable: f.nullable, maxLength: f.maxLength, ref: f.ref, enum: f.enum,
       list: f.list && { sort: f.list.sort, filter: f.list.filter, search: f.list.search, visible: f.list.visible },
       ops: f.ops, form: f.form && { on: f.form.on }, writable: f.writable, system: f.system }
   }
   const names = new Set()
   const operationsOut = {}
+  const actions = []
   const fns = []
   const keyTs = record.key.wire === 'number' ? 'number' : 'string'
   for (const o of ops) {
@@ -161,7 +165,12 @@ function writeResource(schemaName, record) {
     const base = `${doc['x-platform-service'].prefix}/${rt}`
     if (o.path !== base && !o.path.startsWith(`${base}/`)) fail('codegen.path_outside', o.path)
     names.add(fname)
-    operationsOut[o.meta.op] = operationRef(o)
+    operationsOut[operationKey(o, fname)] = operationRef(o)
+    if (o.meta.op === 'action') {
+      const a = o.op['x-platform-action']
+      if (!a) fail('codegen.member_unsourced', `${o.op.operationId} has no x-platform-action`)
+      if (a.target === 'record') actions.push({ id: a.id, call: fname, label: a.labelKey, permission: a.permission, reason: a.requiresReason ? 'required' : 'optional' })
+    }
     fns.push(proxyFunction(o, fname, keyTs))
   }
   const list = ops.find((o) => o.meta.op === 'list')
@@ -173,7 +182,7 @@ function writeResource(schemaName, record) {
     key: rt, kind: record.kind, keySpec: record.key, label: record.labelKey, labelPlural: record.labelPluralKey,
     titleField: record.titleField, permissions: record.permissions, fields,
     inputs: { ...(create ? { create: inputLimits(create.bodySchema) } : {}), ...(update ? { update: inputLimits(update.bodySchema) } : {}) },
-    operations: operationsOut,
+    operations: Object.fromEntries(Object.entries(operationsOut).filter(([, ref]) => ref.kind !== 'action')), actions,
     source: { sort: src.sort, filter: src.filter, search: src.search, defaultSort: src.defaultSort,
       limits: { pageSizes: src.limits.pageSizes, defaultPageSize: src.limits.defaultPageSize,
         maxPageSize: src.limits.maxPageSize, maxOffset: src.limits.maxOffset } },

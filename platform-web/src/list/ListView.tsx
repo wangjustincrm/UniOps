@@ -13,6 +13,7 @@ import { Button, DataTable, Dialog, Link, Notice, Search, type DataTableColumn, 
 import { recordKeys } from './keys'
 import type { AddedColumn, RowAction } from './extension'
 import { relatedQuery } from './relation'
+import { fieldText } from '../record/value'
 import { fixedFilter, type FixedProps, type ListPlacement } from './placement'
 
 /** Numbers line up by their digits; the field's kind decides, so no list says it again. */
@@ -21,13 +22,6 @@ const NUMBERS: readonly FieldKind[] = ['INT', 'DECIMAL', 'MONEY', 'QTY', 'PERCEN
 type Row = Record<string, unknown> & { id: string | number }
 
 export const rowKey = (row: unknown): string => String((row as Row).id)
-
-function display(kind: string, value: unknown, t: ReturnType<typeof useT>): ReactNode {
-  if (value === null || value === undefined) return ''
-  if (kind === 'BOOL') return value ? t('platform.yes') : t('platform.no')
-  if (kind === 'INSTANT') return new Date(String(value)).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })
-  return String(value)
-}
 
 interface InstanceProps<TRecord, P extends string> {
   readonly placement: ListPlacement<TRecord, P>
@@ -75,12 +69,12 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
   const ids = rows.map(rowKey)
   const related = useQueries({ queries: added.map((c) => ({ ...relatedQuery(c.related, ids), enabled: ids.length > 0 })) })
   const addedColumn = (c: AddedColumn): DataTableColumn<TRecord> => {
-    const { kind } = c.related.resource.fields[c.show]
+    const meta = c.related.resource.fields[c.show]
     const { data, isError } = related[added.indexOf(c)]
-    return { id: c.name, label: t(c.label), sortable: false, align: NUMBERS.includes(kind) ? 'end' : 'start',
+    return { id: c.name, label: t(c.label), sortable: false, align: NUMBERS.includes(meta.kind) ? 'end' : 'start',
       // the list itself is fine: only this column says that its data is missing
       render: (row) => {
-        if (data) return display(kind, (data.get(rowKey(row)) as Row | undefined)?.[c.show], t)
+        if (data) return fieldText(meta, data.get(rowKey(row)) ?? {}, t)
         return <span className="cell-state">{isError ? t('platform.list.unavailable') : '…'}</span>
       } }
   }
@@ -88,7 +82,7 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
     id: name, label: t(res.fields[name].labelKey), sortable: res.source.sort.includes(name), isRowHeader: i === 0,
     align: NUMBERS.includes(res.fields[name].kind) ? 'end' : 'start',
     render: (row) => {
-      const text = display(res.fields[name].kind, (row as unknown as Row)[name], t)
+      const text = fieldText(res.fields[name], row, t)
       return i === 0 && !selects && list.rowHref ? <Link href={list.rowHref(row)}>{text}</Link> : text
     },
   })

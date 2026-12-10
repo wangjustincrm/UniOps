@@ -5,8 +5,9 @@ route or the job runner) and never commits. Every write is authorized BEFORE any
 written: a refusal leaves no row and exactly one ``denied`` AuditLog row (AuditSink, out of band). Every
 successful write appends one ``AuditEntry`` that ``AuditWriter`` stores in the same transaction as the change.
 
-Stage 1: list, get, create, update, deactivate, reactivate. Not yet: delete, actions, export, reveal, history,
-idempotency, acks and findings, masking, ``_refs`` labels, the S3 class checks beyond the DTO ones below.
+Built: list, get, create, update, deactivate, reactivate, record actions (``@record_action``), ``_refs`` labels from
+``ref_labels``. Not yet: delete, bulk and list actions, action inputs, export, reveal, history, idempotency, acks and
+findings, masking, the S3 class checks beyond the DTO ones below.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Generic, TypeVar, final
+from typing import Any, ClassVar, Generic, Literal, TypeVar, final
 
 from sqlalchemy import Select, and_, inspect, or_
 from sqlalchemy.exc import IntegrityError
@@ -26,7 +27,7 @@ from platform_core.kernel import Actor, Clock, InvalidInput, PlatformError, boun
 from platform_core.query import COUNT_CAP, ListFields, QuerySpec, QuerySpecIn, validate_spec
 from platform_core.records import AuditEntry, RecordRef, WireIn, key_text, wire_name
 
-from .dtos import ENVELOPE, PagedResultDto
+from .dtos import ENVELOPE, REFUSAL_CODES, ActionResultDto, OutcomeOut, PagedResultDto, RefOut
 
 TEntity = TypeVar("TEntity")
 TGetOutputDto = TypeVar("TGetOutputDto")
@@ -48,6 +49,29 @@ class ServiceDeps:
     user_names: Callable[[Iterable[str | None]], Awaitable[Mapping[str, str]]]
     constraint_codes: ConstraintCodes
     integrations: Mapping[type, Any] = field(default_factory=dict)  # protocol → services.integration.Connection
+
+
+@dataclass(frozen=True)
+class RecordActionDef:
+    """One thing a user does to one record besides editing it (contract §7.4, ``target: record``)."""
+
+    id: str
+    permission: str
+    reason: Literal["optional", "required"]
+    method: str = ""
+
+
+def record_action(id: str, *, permission: str, reason: Literal["optional", "required"] = "optional") -> Any:
+    """Marks ``async def on_…(self, entity, reason)`` of a ``CrudAppService`` as the action ``id``. The template
+    ``run_action`` authorizes, locks the row, compares the version, calls it, saves and audits; ``crud_routes``
+    publishes it. The record's own rules belong in the entity; ``refusal_of`` tells the client about them."""
+    if not re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)*(\.[a-z][a-z0-9]*(_[a-z0-9]+)*)*", id):
+        raise TypeError(f"action.id_invalid: {id!r}")
+
+    def mark(fn: Any) -> Any:
+        fn.__platform_action__ = RecordActionDef(id, permission, reason, fn.__name__)
+        return fn
+    return mark
 
 
 class ApplicationService:
@@ -183,8 +207,14 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
     async def apply_sorting(self, query: Select, spec: QuerySpec) -> Select:
         return query.order_by(*sort_columns(self.entity, spec.sort))
 
-    async def allowed_for(self, entity: TEntity, held: frozenset[str]) -> dict[str, bool]:
-        """``_allowed`` of one record (contract §3.4); read-only services offer no record operation."""
+    def refusals_for(self, entity: TEntity, held: frozenset[str]) -> dict[str, str | None]:
+        """Per record operation the code that refuses it now, or None (``_allowed``, ``_refusals``; contract §3.4).
+        Read-only services offer no record operation."""
+        return {}
+
+    async def ref_labels(self, rows: Sequence[TEntity]) -> Mapping[str, Mapping[Any, str]]:
+        """``{reference attribute: {key: label}}`` for one page of rows, read in one go; a key without a label is
+        sent as null. Override where a reference should be shown by name."""
         return {}
 
     async def map_to_get_output_dto(self, entity: TEntity, values: dict[str, Any]) -> TGetOutputDto:
@@ -213,6 +243,7 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
         name_fields = [n for n in dto.model_fields if n.endswith("_by_name")]
         ids = [getattr(r, n[: -len("_name")], None) for r in rows for n in name_fields]
         names = await self.deps.user_names(ids) if ids else {}
+        labels = await self.ref_labels(rows) if rows else {}
         out = []
         for row in rows:
             values: dict[str, Any] = {"id": key_text_or_value(row)}
@@ -223,7 +254,11 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
                     values[name] = names.get(getattr(row, name[: -len("_name")], None) or "")
                 else:
                     values[name] = getattr(row, name)
-            values["_allowed"] = await self.allowed_for(row, held)
+            refusals = self.refusals_for(row, held)
+            values["_allowed"] = {op: code is None for op, code in refusals.items()}
+            values["_refusals"] = {op: code for op, code in refusals.items() if code in REFUSAL_CODES}
+            values["_refs"] = {wire_name(name): RefOut(id=str(key), label=found[key]) if key in found else None
+                               for name, found in labels.items() if (key := getattr(row, name)) is not None}
             out.append(await self.map_to_get_output_dto(row, values))
         return out
 
@@ -249,7 +284,7 @@ def _coerce(col: Any, value: Any, attr: str) -> Any:
     elif typ is int:
         ok = isinstance(value, int) and not isinstance(value, bool)
     elif typ is str:
-        ok = isinstance(value, str)
+        ok = isinstance(value, str) and value in (inspect(col.class_).columns[attr].info.get("enum") or (value,))
     else:
         try:
             value = value if isinstance(value, typ) else typ(value)
@@ -269,9 +304,19 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     update_policy_name: ClassVar[str | None] = None  # also deactivate and reactivate (the record's write key)
     create_input: ClassVar[type]
     update_input: ClassVar[type]
+    actions: ClassVar[Mapping[str, RecordActionDef]] = {}
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
+        actions = dict(cls.actions)
+        for fn in cls.__dict__.values():
+            action = getattr(fn, "__platform_action__", None)
+            if action is None:
+                continue
+            if action.id in actions or action.id in _TEMPLATES:
+                raise TypeError(f"{cls.__name__}: action.id_taken ({action.id})")
+            actions[action.id] = action
+        cls.actions = actions
         args = bound_args(cls, CrudAppService)
         if any(isinstance(a, TypeVar) for a in args):
             return
@@ -311,6 +356,21 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     @final
     async def reactivate(self, id: TKey, *, version: int | None, reason: str) -> TGetOutputDto:
         return await self._lifecycle("reactivate", id, version=version, reason=reason)
+
+    @final
+    async def run_action(self, action: str, id: TKey, *, version: int | None, reason: str | None) -> ActionResultDto:
+        """One record action. Sending it twice has one effect: the second carries a version that is gone → 409."""
+        spec = self.actions[action]
+        await self.authorize(spec.permission, ref_type=self.resource, ref_id=str(id))
+        if reason is not None or spec.reason == "required":
+            reason = check_reason(reason)
+        entity = await self.repository.get_for(id, action, version=version)
+        await getattr(self, spec.method)(entity, reason)
+        await self._save(self.repository.update(entity))
+        self._audit(action, entity, {"version": getattr(entity, "version", None), "reason": reason})
+        record = (await self._envelopes([entity], self.get_output_dto))[0]
+        return ActionResultDto[self.get_output_dto](  # type: ignore[name-defined]
+            outcomes=[OutcomeOut(id=key_text(entity), ok=True)], record=record)
 
     # ── hooks ─────────────────────────────────────────────────────────────────────────────────────
     async def check_create_policy(self) -> None:
@@ -355,15 +415,21 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
             raise InvalidInput(errors)
         return changed
 
-    async def allowed_for(self, entity: TEntity, held: frozenset[str]) -> dict[str, bool]:
-        allowed: dict[str, bool] = {}
-        write = self.update_policy_name is not None and self.update_policy_name in held
+    def refusals_for(self, entity: TEntity, held: frozenset[str]) -> dict[str, str | None]:
+        keys = {action.id: action.permission for action in self.actions.values()}
         if self.update_policy_name is not None:
-            allowed["update"] = write
-            if isinstance(entity, Deactivatable):
-                allowed["deactivate"] = write and entity.active
-                allowed["reactivate"] = write and not entity.active
-        return allowed
+            ops = ("update", "deactivate", "reactivate") if isinstance(entity, Deactivatable) else ("update",)
+            keys = dict.fromkeys(ops, self.update_policy_name) | keys
+        return {op: self.refusal_of(entity, op) if key in held else "permission.denied" for op, key in keys.items()}
+
+    def refusal_of(self, entity: TEntity, op: str) -> str | None:
+        """Why the record itself refuses ``op`` to this actor now, or None. It informs the client; the entity
+        enforces, so an override asks the entity instead of repeating its rules."""
+        if op == "deactivate" and not entity.active:  # type: ignore[attr-defined]
+            return "record.not_active"
+        if op == "reactivate" and entity.active:  # type: ignore[attr-defined]
+            return "record.already_active"
+        return None
 
     async def on_creating(self, entity: TEntity, input: TCreateInput) -> None: ...
     async def on_created(self, entity: TEntity) -> None: ...
@@ -411,4 +477,4 @@ def check_reason(reason: str | None) -> str:
     return text
 
 
-_TEMPLATES = frozenset({"get", "get_list", "create", "update", "deactivate", "reactivate"})
+_TEMPLATES = frozenset({"get", "get_list", "create", "update", "deactivate", "reactivate", "run_action"})

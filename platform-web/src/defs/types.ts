@@ -17,6 +17,8 @@ export interface FieldMeta {
   readonly nullable: boolean
   readonly maxLength: number | null
   readonly ref: string | null
+  /** The values of an ENUM field with their message keys. */
+  readonly enum: readonly { readonly value: string; readonly labelKey: string }[] | null
   readonly list: { readonly sort: boolean; readonly filter: boolean; readonly search: boolean; readonly visible: boolean } | null
   readonly ops: readonly FilterOp[]
   readonly form: { readonly on: readonly ('create' | 'update')[] } | null
@@ -49,6 +51,19 @@ export interface OperationRef {
   readonly background: boolean
 }
 
+/** One thing a user does to one record besides editing it (`x-platform-action`, target `record`). */
+export interface ActionDef {
+  readonly id: string
+  /** The generated proxy function's name. */
+  readonly call: string
+  readonly label: string
+  readonly permission: string
+  readonly reason: 'optional' | 'required'
+}
+
+/** The label of a reference, as the record carries it (contract §3.3). */
+export interface RefLabel { readonly id: string; readonly label: string | null; readonly masked?: boolean }
+
 export interface ListLimits {
   readonly pageSizes: readonly number[]
   readonly defaultPageSize: number
@@ -67,6 +82,7 @@ export interface ResourceDef<TRecord = unknown> {
   readonly fields: Readonly<Record<string, FieldMeta>>
   readonly inputs: { readonly create?: Readonly<Record<string, InputLimits>>; readonly update?: Readonly<Record<string, InputLimits>> }
   readonly operations: Readonly<Partial<Record<string, OperationRef>>>
+  readonly actions: readonly ActionDef[]
   readonly source: {
     readonly sort: readonly string[]
     readonly filter: readonly string[]
@@ -83,6 +99,7 @@ export interface RecordEnvelope {
   readonly id: string | number
   readonly version?: number
   readonly _allowed?: Readonly<Record<string, boolean>>
+  readonly _refusals?: Readonly<Record<string, string>>
 }
 
 export interface Paged<T> {

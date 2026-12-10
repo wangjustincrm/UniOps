@@ -1,6 +1,80 @@
 {
   "components": {
     "schemas": {
+      "ActionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "ActionKind": {
+        "enum": [
+          "edge",
+          "decide",
+          "custom",
+          "lifecycle"
+        ],
+        "type": "string"
+      },
+      "ActionResultDto_RequestDto_": {
+        "properties": {
+          "job": {
+            "default": null,
+            "title": "Job",
+            "type": "null"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/OutcomeOut"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "outcomes"
+        ],
+        "title": "ActionResultDto[RequestDto]",
+        "type": "object"
+      },
+      "ActionTarget": {
+        "enum": [
+          "record",
+          "bulk",
+          "list"
+        ],
+        "type": "string"
+      },
       "ActorKind": {
         "enum": [
           "user",
@@ -144,7 +218,16 @@
             "type": "array"
           },
           "_refs": {
-            "additionalProperties": true,
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RefOut"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "title": "Refs",
             "type": "object"
           },
@@ -835,7 +918,16 @@
             "type": "array"
           },
           "_refs": {
-            "additionalProperties": true,
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RefOut"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "title": "Refs",
             "type": "object"
           },
@@ -1481,6 +1573,51 @@
         "title": "CreateCategoryNoteIn",
         "type": "object"
       },
+      "CreateRequestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "categoryId": {
+            "format": "uuid",
+            "title": "Categoryid",
+            "type": "string"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Details"
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "categoryId"
+        ],
+        "title": "CreateRequestIn",
+        "type": "object"
+      },
       "CurrencyOut": {
         "properties": {
           "minor": {
@@ -1705,6 +1842,44 @@
         ],
         "type": "string"
       },
+      "OutcomeOut": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Code"
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "ok"
+        ],
+        "title": "OutcomeOut",
+        "type": "object"
+      },
       "PagedResultDto_CategoryDto_": {
         "properties": {
           "groups": {
@@ -1831,6 +2006,69 @@
         "title": "PagedResultDto[CategoryNoteDto]",
         "type": "object"
       },
+      "PagedResultDto_RequestDto_": {
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Groups"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RequestDto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nextafter"
+          },
+          "totalCapped": {
+            "default": false,
+            "title": "Totalcapped",
+            "type": "boolean"
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcount"
+          },
+          "totals": {
+            "additionalProperties": true,
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "PagedResultDto[RequestDto]",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "code": {
@@ -1899,6 +2137,37 @@
         ],
         "type": "string"
       },
+      "RefOut": {
+        "description": "The label of a REF target (contract §3.3).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "masked": {
+            "default": false,
+            "title": "Masked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "RefOut",
+        "type": "object"
+      },
       "RefusalCode": {
         "enum": [
           "permission.denied",
@@ -1910,6 +2179,1003 @@
           "action.not_applicable",
           "feature.disabled"
         ],
+        "type": "string"
+      },
+      "RequestDto": {
+        "properties": {
+          "_allowed": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Allowed",
+            "type": "object"
+          },
+          "_masked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked",
+            "type": "array"
+          },
+          "_refs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RefOut"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "object"
+          },
+          "_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "object"
+          },
+          "categoryId": {
+            "format": "uuid",
+            "title": "Categoryid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdby"
+          },
+          "createdByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdbyname"
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Decidedat"
+          },
+          "decidedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Decidedby"
+          },
+          "decidedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Decidedbyname"
+          },
+          "decisionNote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Decisionnote"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Details"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Submittedat"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
+          "updatedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedby"
+          },
+          "updatedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedbyname"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "createdAt",
+          "title",
+          "categoryId",
+          "status"
+        ],
+        "title": "RequestDto",
+        "type": "object",
+        "x-platform-fields": {
+          "categoryId": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "REF",
+            "labelKey": "requests.request.category_id",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "categoryId",
+            "nullable": false,
+            "ops": [
+              "=",
+              "in"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": "catalog.category",
+            "required": true,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "createdAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "requests.request.created_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdAt",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "requests.request.created_by",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "createdBy",
+            "nullable": true,
+            "ops": [
+              "="
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "requests.request.created_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "decidedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INSTANT",
+            "labelKey": "requests.request.decided_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "decidedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "decidedBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.decided_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "decidedBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "decidedByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.decided_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "decidedByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "decisionNote": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.decision_note",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 2000,
+            "name": "decisionNote",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "details": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.details",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 1000,
+            "name": "details",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "id": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "requests.request.id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "id",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "status": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": [
+              {
+                "labelKey": "requests.request.status.draft",
+                "value": "draft"
+              },
+              {
+                "labelKey": "requests.request.status.submitted",
+                "value": "submitted"
+              },
+              {
+                "labelKey": "requests.request.status.approved",
+                "value": "approved"
+              },
+              {
+                "labelKey": "requests.request.status.rejected",
+                "value": "rejected"
+              }
+            ],
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "ENUM",
+            "labelKey": "requests.request.status",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 32,
+            "name": "status",
+            "nullable": false,
+            "ops": [
+              "=",
+              "in"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "submittedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INSTANT",
+            "labelKey": "requests.request.submitted_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "submittedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "title": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.title",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": true,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 200,
+            "name": "title",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": true,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "updatedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "requests.request.updated_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "requests.request.updated_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "updatedBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "requests.request.updated_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "version": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INT",
+            "labelKey": "requests.request.version",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "version",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "version",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "number",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          }
+        },
+        "x-platform-record": {
+          "attachable": null,
+          "capabilities": [],
+          "feature": null,
+          "gates": [],
+          "key": {
+            "type": "uuid",
+            "wire": "string"
+          },
+          "kind": "DOCUMENT",
+          "labelKey": "requests.request.label",
+          "labelPluralKey": "requests.request.label_plural",
+          "machines": [],
+          "numberField": null,
+          "parent": null,
+          "parts": [],
+          "permissions": {
+            "delete": null,
+            "read": "requests.request.read",
+            "write": "requests.request.write"
+          },
+          "resource": "requests.request",
+          "statusFields": [],
+          "titleField": "title"
+        }
+      },
+      "RequestStatus": {
+        "enum": [
+          "draft",
+          "submitted",
+          "approved",
+          "rejected"
+        ],
+        "title": "RequestStatus",
         "type": "string"
       },
       "RouteClass": {
@@ -2014,6 +3280,56 @@
           "version"
         ],
         "title": "UpdateCategoryNoteIn",
+        "type": "object"
+      },
+      "UpdateRequestIn": {
+        "additionalProperties": false,
+        "description": "The status is not a member: it changes through submit, approve and reject only.",
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "categoryId": {
+            "format": "uuid",
+            "title": "Categoryid",
+            "type": "string"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Details"
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "UpdateRequestIn",
         "type": "object"
       }
     }
@@ -3257,6 +4573,906 @@
         },
         "x-platform-resource": "notes.category_note"
       }
+    },
+    "/api/v1/requests.request": {
+      "get": {
+        "operationId": "requests__request__list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultDto_RequestDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "list",
+          "op": "list",
+          "permission": "requests.request.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "requests.request",
+        "x-platform-source": {
+          "defaultSort": [
+            {
+              "desc": true,
+              "field": "createdAt"
+            }
+          ],
+          "fields": {
+            "$ref": "#/components/schemas/RequestDto"
+          },
+          "filter": [
+            "categoryId",
+            "createdBy",
+            "status"
+          ],
+          "group": [],
+          "keyset": false,
+          "limits": {
+            "countCap": 10000,
+            "defaultPageSize": 50,
+            "maxFilters": 20,
+            "maxIn": 500,
+            "maxOffset": 10000,
+            "maxPageSize": 200,
+            "maxQ": 200,
+            "maxSort": 3,
+            "pageSizes": [
+              25,
+              50,
+              100,
+              200
+            ]
+          },
+          "offset": true,
+          "presets": [],
+          "search": true,
+          "sort": [
+            "createdAt",
+            "status",
+            "submittedAt",
+            "title"
+          ],
+          "total": []
+        }
+      },
+      "post": {
+        "operationId": "requests__request__create",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "none"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "create",
+          "op": "create",
+          "permission": "requests.request.write",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "requests.request"
+      }
+    },
+    "/api/v1/requests.request/{id}": {
+      "get": {
+        "operationId": "requests__request__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "get",
+          "op": "get",
+          "permission": "requests.request.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "requests.request"
+      },
+      "patch": {
+        "operationId": "requests__request__update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "update",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "update",
+          "op": "update",
+          "permission": "requests.request.write",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "requests.request"
+      }
+    },
+    "/api/v1/requests.request/{id}/actions/approve": {
+      "post": {
+        "operationId": "requests__request__action__approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResultDto_RequestDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-action": {
+          "bulk": null,
+          "confirmCode": null,
+          "edge": null,
+          "id": "approve",
+          "inlineMax": 1,
+          "input": null,
+          "kind": "custom",
+          "labelKey": "requests.request.action.approve",
+          "longRunning": false,
+          "permission": "requests.request.approve",
+          "requiresReason": false,
+          "scopeAction": "approve",
+          "target": "record"
+        },
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "approve",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "action__approve",
+          "op": "action",
+          "permission": "requests.request.approve",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "requests.request"
+      }
+    },
+    "/api/v1/requests.request/{id}/actions/reject": {
+      "post": {
+        "operationId": "requests__request__action__reject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResultDto_RequestDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-action": {
+          "bulk": null,
+          "confirmCode": null,
+          "edge": null,
+          "id": "reject",
+          "inlineMax": 1,
+          "input": null,
+          "kind": "custom",
+          "labelKey": "requests.request.action.reject",
+          "longRunning": false,
+          "permission": "requests.request.approve",
+          "requiresReason": true,
+          "scopeAction": "reject",
+          "target": "record"
+        },
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "reject",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "required",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "action__reject",
+          "op": "action",
+          "permission": "requests.request.approve",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "requests.request"
+      }
+    },
+    "/api/v1/requests.request/{id}/actions/submit": {
+      "post": {
+        "operationId": "requests__request__action__submit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResultDto_RequestDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-action": {
+          "bulk": null,
+          "confirmCode": null,
+          "edge": null,
+          "id": "submit",
+          "inlineMax": 1,
+          "input": null,
+          "kind": "custom",
+          "labelKey": "requests.request.action.submit",
+          "longRunning": false,
+          "permission": "requests.request.write",
+          "requiresReason": false,
+          "scopeAction": "submit",
+          "target": "record"
+        },
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "submit",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "action__submit",
+          "op": "action",
+          "permission": "requests.request.write",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "requests.request"
+      }
     }
   },
   "x-platform-errors": {
@@ -3344,6 +5560,10 @@
       "status": 409,
       "title": "The record is already active"
     },
+    "record.locked": {
+      "status": 409,
+      "title": "The record can no longer be changed"
+    },
     "record.not_active": {
       "status": 409,
       "title": "The record is not active"
@@ -3383,6 +5603,14 @@
     "route.not_found": {
       "status": 404,
       "title": "Not found"
+    },
+    "sod.same_actor": {
+      "status": 422,
+      "title": "Someone else must do this step"
+    },
+    "workflow.edge_not_allowed": {
+      "status": 409,
+      "title": "This step is not possible in the record's current state"
     }
   },
   "x-platform-permissions": [
@@ -3444,6 +5672,24 @@
       "feature": null,
       "key": "platform.user.read",
       "labelKey": "platform.user.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "requests.request.approve",
+      "labelKey": "requests.request.approve.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "requests.request.read",
+      "labelKey": "requests.request.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "requests.request.write",
+      "labelKey": "requests.request.write.label",
       "parent": null
     }
   ],

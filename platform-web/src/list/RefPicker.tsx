@@ -1,7 +1,7 @@
 // F5 `PickerDialog` and `RefPicker` (FE §4.1.6, A-6): choosing a record uses a placement of the resource's own list, so
 // its columns, search, sort and paging are never written a second time. The dialog's list is a fresh instance on every
 // open; the chosen value belongs to the caller.
-import { useId, useState, type Attributes } from 'react'
+import { useId, useState, type Attributes, type Ref } from 'react'
 
 import { useT } from '../i18n/messages'
 import { Button, Dialog, RequiredMark } from '../ui'
@@ -48,6 +48,10 @@ interface RefPickerBase<TRecord, P extends string> {
   readonly onChange: (value: RefValue | null) => void
   readonly isRequired?: boolean
   readonly isDisabled?: boolean
+  /** In a form: what is wrong, and where focus goes to correct it. Without `error` no line is reserved for one. */
+  readonly error?: string | null
+  readonly inputRef?: Ref<HTMLButtonElement>
+  readonly onBlur?: () => void
 }
 export type RefPickerProps<TRecord, P extends string = never> = RefPickerBase<TRecord, P> & FixedProps<P>
 
@@ -55,7 +59,7 @@ export function RefPicker<TRecord, P extends string = never>(p: RefPickerProps<T
   const t = useT()
   const id = useId()
   const [open, setOpen] = useState(false)
-  const { placement, fixed, label, value, onChange, isRequired, isDisabled } = p
+  const { placement, fixed, label, value, onChange, isRequired, isDisabled, error, inputRef, onBlur } = p
   const titleField = placement.list.resource.titleField
   const dialog = { placement, fixed, title: label, isOpen: open, onOpenChange: setOpen, selectedKey: value?.id ?? null,
     onPick: (row: TRecord) => {
@@ -69,12 +73,13 @@ export function RefPicker<TRecord, P extends string = never>(p: RefPickerProps<T
         <span id={`${id}-value`} className="ref-picker-value">{value ? value.label ?? value.id : t('platform.picker.none')}</span>
         {/* two pickers on one page: each button is named with its own field */}
         <Button id={`${id}-choose`} variant="secondary" aria-labelledby={`${id}-choose ${id}-label`}
-          aria-describedby={`${id}-value`} isDisabled={isDisabled} onPress={() => setOpen(true)}>{t('platform.picker.choose')}</Button>
+          aria-describedby={error ? `${id}-value ${id}-error` : `${id}-value`} ref={inputRef} onBlur={onBlur} isDisabled={isDisabled} onPress={() => setOpen(true)}>{t('platform.picker.choose')}</Button>
         {value && !isRequired && !isDisabled ? (
           <Button id={`${id}-clear`} variant="secondary" aria-labelledby={`${id}-clear ${id}-label`}
             onPress={() => onChange(null)}>{t('platform.picker.clear')}</Button>
         ) : null}
       </div>
+      {error !== undefined ? <div className="field-error-slot">{error ? <span id={`${id}-error`} className="field-error">{error}</span> : null}</div> : null}
       <PickerDialog<TRecord, P> {...dialog} />
     </div>
   )

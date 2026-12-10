@@ -63,7 +63,7 @@ async def test_the_table_comes_from_the_migration_chain(engine):
         indexdef = (await conn.execute(text(
             "SELECT indexdef FROM pg_indexes WHERE schemaname = 'catalog' AND indexname = 'uq_catalog_category_code'"
         ))).scalar_one()
-    assert version == "c0001_catalog_category" and registered == ["catalog", "notes"]
+    assert version == "c0001_catalog_category" and registered == ["catalog", "notes", "requests"]
     assert "UNIQUE" in indexdef and indexdef.endswith("WHERE active")
 
 

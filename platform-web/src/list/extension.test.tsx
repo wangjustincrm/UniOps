@@ -19,11 +19,11 @@ const held = new Set<string>()
 vi.mock('../session/session', () => ({ useHolds: () => (p: string | null) => p === null || held.has(p) }))
 
 const field = (name: string, over: Partial<FieldMeta> = {}): FieldMeta => ({ name, kind: 'TEXT', role: null, labelKey: `t.${name}`,
-  required: false, nullable: false, maxLength: null, ref: null, list: null, ops: [], form: null,
+  required: false, nullable: false, maxLength: null, ref: null, enum: null, list: null, ops: [], form: null,
   writable: { create: false, update: false }, system: false, ...over })
 const resource = <T,>(key: string, fields: Record<string, FieldMeta>, filter: string[], pageSizes: number[]): ResourceDef<T> => ({
   key, kind: 'MASTER', keySpec: { type: 'uuid', wire: 'string' }, label: 'l', labelPlural: 'ls', titleField: null,
-  permissions: { read: `${key}.read`, write: `${key}.manage`, delete: null }, operations: {}, fields,
+  permissions: { read: `${key}.read`, write: `${key}.manage`, delete: null }, operations: {}, actions: [], fields,
   inputs: { create: { itemId: { required: true }, text: { required: false } }, update: { text: { required: false } } },
   source: { sort: [], filter, search: false, defaultSort: [], limits: { pageSizes, defaultPageSize: pageSizes[0], maxPageSize: pageSizes.at(-1)!, maxOffset: 9999 } } })
 

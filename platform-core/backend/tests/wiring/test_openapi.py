@@ -35,7 +35,9 @@ def test_catalog_category_carries_the_platform_extensions():
     ops = {op["operationId"]: (path, method, op) for path, item in doc["paths"].items() for method, op in item.items()}
     assert set(ops) == {f"catalog__category__{n}" for n in
                         ("list", "get", "create", "update", "deactivate", "reactivate")} \
-        | {f"notes__category_note__{n}" for n in ("list", "get", "create", "update")} | {"platform__app_config__get"}
+        | {f"notes__category_note__{n}" for n in ("list", "get", "create", "update")} \
+        | {f"requests__request__{n}" for n in ("list", "get", "create", "update", "action__submit", "action__approve",
+                                               "action__reject")} | {"platform__app_config__get"}
     path, method, update = ops["catalog__category__update"]
     assert (path, method) == ("/api/v1/catalog.category/{id}", "patch")
     assert update["x-platform-resource"] == "catalog.category"
@@ -165,3 +167,25 @@ def test_a_column_without_a_known_kind_is_a_definition_error():
     col = Table("t", MetaData(), Column("blob", LargeBinary)).c.blob
     with pytest.raises(TypeError, match="openapi.field_kind_unknown"):
         field_kind(col)
+
+
+def test_a_record_action_publishes_its_route_body_and_answer():
+    doc = json.loads(export())
+    op = doc["paths"]["/api/v1/requests.request/{id}/actions/reject"]["post"]
+    assert op["operationId"] == "requests__request__action__reject"
+    assert (op["x-platform-op"]["op"], op["x-platform-op"]["name"], op["x-platform-op"]["allowedKey"]) == \
+        ("action", "action__reject", "reject")
+    action = op["x-platform-action"]
+    assert (action["id"], action["permission"], action["target"], action["requiresReason"], action["labelKey"]) == \
+        ("reject", "requests.request.approve", "record", True, "requests.request.action.reject")
+    schemas = doc["components"]["schemas"]
+
+    def body(name: str) -> dict:
+        ref = doc["paths"][f"/api/v1/requests.request/{{id}}/actions/{name}"]["post"]["requestBody"]
+        return schemas[ref["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[1]]
+    assert body("reject")["required"] == ["version", "_reason"] and body("approve")["required"] == ["version"]
+    answer = schemas[op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[1]]
+    assert set(answer["properties"]) == {"outcomes", "record", "job"}
+    status = schemas["RequestDto"]["x-platform-fields"]["status"]
+    assert status["kind"] == "ENUM" and status["writable"] == {"create": False, "update": False}
+    assert status["enum"][0] == {"value": "draft", "labelKey": "requests.request.status.draft"}

@@ -12,7 +12,7 @@ import {
 export { RouterProvider } from 'react-aria-components'
 export type { SortDescriptor }
 
-export function Button({ variant = 'primary', ...props }: ButtonProps & { variant?: 'primary' | 'secondary' }) {
+export function Button({ variant = 'primary', ...props }: ButtonProps & { variant?: 'primary' | 'secondary'; ref?: Ref<HTMLButtonElement> }) {
   return <AriaButton {...props} className={`button ${variant}`} />
 }
 

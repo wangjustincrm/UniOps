@@ -1,5 +1,4 @@
-import { RefPicker, recordKeys, useT, type RefValue } from '@platform/web'
-import { useQuery } from '@tanstack/react-query'
+import { RecordDetails, RefPicker, useRecord, useT, type RefValue } from '@platform/web'
 import { useState } from 'react'
 
 import { categoryPickerPlacement } from '../catalog'
@@ -18,24 +17,12 @@ export function CategoryComparePage() {
 }
 
 function Side({ label }: { label: string }) {
-  const t = useT()
   const [value, setValue] = useState<RefValue | null>(null)
-  const id = value?.id ?? ''
-  const record = useQuery({
-    queryKey: recordKeys.get(catalogCategory.key, id),
-    queryFn: ({ signal }) => catalogCategoryApi.get(id, { signal }),
-    enabled: value !== null,
-  })
+  const record = useRecord(catalogCategory, catalogCategoryApi, value?.id ?? null)
   return (
     <section aria-label={label}>
       <RefPicker placement={categoryPickerPlacement} fixed={{ active: true }} label={label} value={value} onChange={setValue} />
-      {record.data ? (
-        <dl className="details">
-          <dt>{t('catalog.category.code')}</dt><dd>{record.data.code}</dd>
-          <dt>{t('catalog.category.name')}</dt><dd>{record.data.name}</dd>
-          <dt>{t('catalog.category.version')}</dt><dd>{record.data.version}</dd>
-        </dl>
-      ) : null}
+      {record.data ? <RecordDetails resource={catalogCategory} record={record.data} fields={['code', 'name', 'version']} /> : null}
     </section>
   )
 }

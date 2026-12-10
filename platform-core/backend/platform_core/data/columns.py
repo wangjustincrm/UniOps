@@ -1,4 +1,4 @@
-"""Column helpers and generated CHECKs (M1 §2.5; DSC §1.8–§1.13). Stage-1 subset: TEXT, CODE, REF, live unique.
+"""Column helpers and generated CHECKs (M1 §2.5; DSC §1.8–§1.13). Built: TEXT, CODE, ENUM, REF, live unique.
 
 A helper returns ``mapped_column(...)`` with ``info={"kind": ..., "checks": ((name, sql), ...)}``. The data Base
 turns each check into ``CheckConstraint`` after mapping; ``{c}`` in name and SQL is the column name, and the
@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import String, TypeDecorator
+from sqlalchemy import String, TypeDecorator, text
 from sqlalchemy.orm import mapped_column
 
 from platform_core.records import FieldKind
@@ -50,6 +51,20 @@ def code_column(n: int = MAX_CODE_LENGTH, *, pattern: str | None = None, nullabl
               ("{c}_nfc", "{c} IS NFC NORMALIZED"))
     return mapped_column(NfcString(n, collation="C"), nullable=nullable,
                          info={"kind": FieldKind.CODE, "pattern": pattern, "checks": checks})
+
+
+def enum_column(enum: type[StrEnum], *, default: StrEnum | None = None, nullable: bool = False) -> Any:
+    """ENUM: varchar(32) COLLATE "C" with a ``<c>_value`` CHECK of the members. A new member is a new CHECK, so it
+    needs a migration; a released value is never renamed."""
+    values = tuple(m.value for m in enum)
+    if not values or any(len(v) > 32 for v in values):
+        raise TypeError("field.enum_invalid: enum_column takes a StrEnum whose values have at most 32 characters")
+    if default is not None and not isinstance(default, enum):
+        raise TypeError(f"field.enum_invalid: {default!r} is not a {enum.__name__}")
+    members = ", ".join(_sql_string(v) for v in values)
+    given = {} if default is None else {"default": default.value, "server_default": text(_sql_string(default.value))}
+    return mapped_column(String(32, collation="C"), nullable=nullable, **given,
+                         info={"kind": FieldKind.ENUM, "enum": values, "checks": (("{c}_value", f"{{c}} IN ({members})"),)})
 
 
 def column_constraints(column: Any) -> dict[str, Any]:

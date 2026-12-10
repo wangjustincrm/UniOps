@@ -190,7 +190,8 @@ async def owned_uow(module: ModuleRuntime, ctx: ExecutionContext, service: type,
 # ── crud_routes ──────────────────────────────────────────────────────────────────────────────────
 def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, ops: tuple[str, ...]) -> list[RouteMeta]:
     """One line maps a service to the operations it lists (contract §11.2). Paths: ``/{rt}``, ``/{rt}/{id}``,
-    ``/{rt}/{id}/deactivate``, ``/{rt}/{id}/reactivate``; the API prefix is added by ``include_api``."""
+    ``/{rt}/{id}/deactivate``, ``/{rt}/{id}/reactivate``, and ``/{rt}/{id}/actions/{action}`` for every
+    ``@record_action`` of the service; the API prefix is added by ``include_api``."""
     unknown = set(ops) - set(OPS)
     if unknown:
         raise TypeError(f"crud_routes: unknown op(s) {sorted(unknown)}")
@@ -207,10 +208,11 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
         return runtime, await runtime.principal.dependency()(request)
 
     def add(op: str, method: str, path: str, endpoint: Any, *, status: int, permission: str | None,
-            allowed_key: str | None, body: Mapping[str, str] | None) -> None:
-        meta = RouteMeta(resource=rt, op=op, name=op, permission=permission, allowed_key=allowed_key,
+            allowed_key: str | None, body: Mapping[str, str] | None, name: str | None = None) -> None:
+        name = name or op
+        meta = RouteMeta(resource=rt, op=op, name=name, permission=permission, allowed_key=allowed_key,
                          uow="read" if method == "GET" else "write", body=body, service=service)
-        router.add_api_route(path, endpoint, methods=[method], status_code=status, operation_id=f"{area_name}__{op}",
+        router.add_api_route(path, endpoint, methods=[method], status_code=status, operation_id=f"{area_name}__{name}",
                              include_in_schema=True, response_model=None)
         router.metas.append(meta)
         added.append(meta)
@@ -282,6 +284,23 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
         add(op, "POST", f"/{rt}/{{id}}/{op}", lifecycle(), status=200,
             permission=service.update_policy_name, allowed_key=op,  # type: ignore[attr-defined]
             body={"version": "required", "acks": "list", "reason": "required"})
+
+    for action in getattr(service, "actions", {}).values():
+        def run(action: Any = action) -> Any:
+            async def endpoint(request: Request) -> Response:
+                runtime, ctx = await context(request)
+                key = parse_key(service, request.path_params["id"])
+                data = await read_json_object(request, runtime.max_json_bytes)
+                version, reason = take_reserved(data, version=True, reason=True)
+                if data:
+                    raise InvalidInput([((k,), "field.unknown", {}) for k in data])
+                return await owned_uow(runtime.modules[module], ctx, service,
+                                       lambda s: s.run_action(action.id, key, version=version, reason=reason),
+                                       commit=True)
+            return endpoint
+        add("action", "POST", f"/{rt}/{{id}}/actions/{action.id}", run(), status=200, permission=action.permission,
+            allowed_key=action.id, body={"version": "required", "acks": "list", "reason": action.reason},
+            name="action__" + action.id.replace(".", "__"))
     return added
 
 

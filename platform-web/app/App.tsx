@@ -1,18 +1,21 @@
 import {
   ApiProblem, Button, Link, MessagesProvider, Notice, PlatformProvider, RouterProvider, send, useCompatSkewed,
-  useSession, useSessionStore, useT,
+  ListPage, useCan, useSession, useSessionStore, useT,
 } from '@platform/web'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useHref, useLocation, useNavigate, useSearchParams } from 'react-router'
 
-import { categoryPage } from './composition'
+import { categoryForm, categoryPath } from './catalog'
+import { categoryPage, requestForm } from './composition'
 import { COMPAT } from './gen/compat.gen'
 import { platformAppConfigGet } from './gen/platform.gen'
+import { requestsRequest } from './gen/requests.request.gen'
 import type { AppConfigOut } from './gen/types.gen'
 import { MESSAGES } from './messages'
 import { CategoryComparePage } from './pages/CategoryComparePage'
-import { CategoryListPage } from './pages/CategoryListPage'
 import { CategoryPage } from './pages/CategoryPage'
+import { RequestPage } from './pages/RequestPage'
+import { requestPagePlacement, requestPath } from './requests'
 
 const LOGOUT = { operationId: 'auth__logout', method: 'POST', path: '/auth/logout', routeClass: 'public' }
 
@@ -52,6 +55,7 @@ function Shell({ children }: { children: ReactNode }) {
   const store = useSessionStore()
   const session = useSession<AppConfigOut>()
   const skewed = useCompatSkewed()
+  const readsRequests = useCan(requestsRequest.permissions.read)
   const signOut = async () => {
     try { await send(LOGOUT, {}) } catch (e) { if (!(e instanceof ApiProblem)) throw e }
     await store.signedOut()
@@ -61,7 +65,8 @@ function Shell({ children }: { children: ReactNode }) {
       <header className="app-header">
         <Link href="/catalog/categories">{t('app.title')}</Link>
         <nav aria-label="Main"><Link href="/catalog/categories">{t('catalog.category.label_plural')}</Link>{' '}
-          <Link href="/catalog/compare">{t('catalog.category.compare')}</Link></nav>
+          <Link href="/catalog/compare">{t('catalog.category.compare')}</Link>
+          {readsRequests ? <>{' '}<Link href="/requests">{t(requestsRequest.labelPlural)}</Link></> : null}</nav>
         {session.status === 'ready' ? (
           <span className="who">
             <span data-actor-tag={session.actorTag}>{session.config.actor.displayName}</span>
@@ -90,9 +95,15 @@ export function App() {
                 <Shell>
                   <Routes>
                     <Route path="/" element={<Navigate to="/catalog/categories" replace />} />
-                    <Route path="/catalog/categories" element={<CategoryListPage placement={categoryPage} />} />
+                    <Route path="/catalog/categories" element={
+                      <ListPage placement={categoryPage} form={categoryForm} newLabel="catalog.category.new"
+                        onCreated={(r) => void navigate(categoryPath(r.id), { state: { saved: true } })} />} />
                     <Route path="/catalog/compare" element={<CategoryComparePage />} />
                     <Route path="/catalog/categories/:id" element={<CategoryPage />} />
+                    <Route path="/requests" element={
+                      <ListPage placement={requestPagePlacement} form={requestForm} newLabel="requests.request.new"
+                        onCreated={(r) => void navigate(requestPath(r.id))} />} />
+                    <Route path="/requests/:id" element={<RequestPage form={requestForm} />} />
                     <Route path="*" element={<p>{MESSAGES['app.not_found']}</p>} />
                   </Routes>
                 </Shell>

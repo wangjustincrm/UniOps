@@ -8,14 +8,17 @@
 // - Update sends `version` (the one the form read) and only the fields the user changed (contract §7.2).
 // - One request per submit: the button is disabled while the request runs.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState, type Attributes } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 
-import type { FieldKind, ResourceDef } from '../defs/types'
+import type { FieldKind, RefLabel, ResourceDef } from '../defs/types'
 import { useT } from '../i18n/messages'
-import { ApiProblem, ClientRefusal, type SendOptions } from '../transport/send'
+import { problemText } from '../i18n/problem'
+import { ApiProblem, type SendOptions } from '../transport/send'
 import { Button, Notice, TextField } from '../ui'
 import { recordKeys } from '../list/keys'
+import type { ListPlacement } from '../list/placement'
+import { RefPicker, type RefPickerProps } from '../list/RefPicker'
 
 const TEXT_KINDS: readonly FieldKind[] = ['TEXT', 'CODE']
 
@@ -24,26 +27,39 @@ export interface FormApi<TRecord> {
   readonly update?: (id: never, body: never, options?: SendOptions) => Promise<TRecord>
 }
 
+/** Where the records of a reference field are chosen: a `row: "select"` placement of the target's own list. */
+export interface FormPicker {
+  readonly placement: ListPlacement<any, any>
+  readonly fixed?: Readonly<Record<string, string | number | boolean>>
+}
+
 export interface FormDef<TRecord> {
   readonly resource: ResourceDef<TRecord>
   readonly api: FormApi<TRecord>
   readonly fields: readonly string[]
+  readonly pickers: Readonly<Record<string, FormPicker>>
 }
 
-/** The form's differences from the resource's defaults: which fields, in which order. */
+/** The form's differences from the resource's defaults: which fields, in which order, and a picker per reference. */
 export function defineForm<TRecord>(resource: ResourceDef<TRecord>, api: FormApi<TRecord>,
-  options: { fields?: readonly string[] } = {}): FormDef<TRecord> {
+  options: { fields?: readonly string[]; pickers?: Readonly<Record<string, FormPicker>> } = {}): FormDef<TRecord> {
   const fields = options.fields ?? Object.values(resource.fields).filter((f) => f.form).map((f) => f.name)
   for (const name of fields) {
     const f = resource.fields[name]
     if (!f) throw new Error(`form.field_unknown: ${resource.key}.${name}`)
-    if (!TEXT_KINDS.includes(f.kind)) throw new Error(`form.kind_unsupported: ${resource.key}.${name} (${f.kind})`)
+    if (f.kind === 'REF') {
+      const at = options.pickers?.[name]?.placement
+      if (!at) throw new Error(`form.picker_missing: ${resource.key}.${name}`)
+      if (at.list.resource.key !== f.ref || at.row !== 'select') {
+        throw new Error(`form.picker_resource: ${resource.key}.${name} refers to ${f.ref}; ${at.id} is "${at.row}" of ${at.list.resource.key}`)
+      }
+    } else if (!TEXT_KINDS.includes(f.kind)) throw new Error(`form.kind_unsupported: ${resource.key}.${name} (${f.kind})`)
   }
-  return { resource, api, fields }
+  return { resource, api, fields, pickers: options.pickers ?? {} }
 }
 
 type Values = Record<string, string>
-interface Rec { readonly id: string | number; readonly version?: number; readonly [k: string]: unknown }
+interface Rec { readonly id: string | number; readonly version?: number; readonly _refs?: Readonly<Record<string, RefLabel | null>>; readonly [k: string]: unknown }
 
 export interface RecordFormProps<TRecord> {
   readonly form: FormDef<TRecord>
@@ -54,9 +70,11 @@ export interface RecordFormProps<TRecord> {
   readonly onSaved: (record: TRecord) => void
   readonly onCancel?: () => void
   readonly autoFocus?: boolean
+  /** Told when the form holds changes that are not saved, and `false` when it goes away. */
+  readonly onDirtyChange?: (dirty: boolean) => void
 }
 
-export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCancel, autoFocus }: RecordFormProps<TRecord>) {
+export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCancel, autoFocus, onDirtyChange }: RecordFormProps<TRecord>) {
   const t = useT()
   const qc = useQueryClient()
   const res = form.resource
@@ -67,18 +85,26 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
   }
   const current = record as unknown as Rec | undefined
   const initial: Values = Object.fromEntries(fields.map((n) => [n, String(current?.[n] ?? '')]))
-  const { control, handleSubmit, setError, setFocus } = useForm<Values>({
+  const { control, handleSubmit, setError, setFocus, formState: { isDirty } } = useForm<Values>({
     defaultValues: initial, mode: 'onSubmit', reValidateMode: 'onChange', shouldFocusError: true,
   })
+  useEffect(() => {
+    onDirtyChange?.(isDirty)
+    return () => onDirtyChange?.(false)
+  }, [isDirty, onDirtyChange])
   const [formError, setFormError] = useState<string | null>(null)
+  // the value of a reference field is the key; its label is only for the eye
+  const [labels, setLabels] = useState<Readonly<Record<string, string | null>>>(
+    () => Object.fromEntries(fields.map((n) => [n, current?._refs?.[n]?.label ?? null])))
+  const wire = (n: string, v: string) => (res.fields[n].kind === 'REF' && v === '' ? null : v)
 
   const save = useMutation({
     mutationFn: async (values: Values): Promise<TRecord | null> => {
       if (mode === 'create') {
-        const body = { ...Object.fromEntries(fields.map((n) => [n, values[n]])), ...fixed }
+        const body = { ...Object.fromEntries(fields.map((n) => [n, wire(n, values[n])])), ...fixed }
         return form.api.create!(body as never)
       }
-      const changed = Object.fromEntries(fields.filter((n) => values[n] !== initial[n]).map((n) => [n, values[n]]))
+      const changed = Object.fromEntries(fields.filter((n) => values[n] !== initial[n]).map((n) => [n, wire(n, values[n])]))
       if (Object.keys(changed).length === 0) return null
       return form.api.update!(String(current!.id) as never, { version: current!.version, ...changed } as never)
     },
@@ -99,12 +125,8 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
           setError(String(er.loc[0]), { type: 'server', message: t(`error.${er.code}`, stringParams(er.params)) })
         }
         if (fieldErrors.length) setFocus(String(fieldErrors[0].loc[0]))
-        else setFormError(`${t(`error.${e.code}`)}${e.correlationId ? ` (${t('platform.reference')}: ${e.correlationId})` : ''}`)
-      } else if (e instanceof ClientRefusal) {
-        setFormError(t(`error.${e.code}`))
-      } else {
-        setFormError(t('error.client.network'))
-      }
+        else setFormError(problemText(t, e))
+      } else setFormError(problemText(t, e))
     },
   })
 
@@ -129,7 +151,13 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
     }}>
       {formError ? <Notice tone="error">{formError}</Notice> : null}
       {fields.map((name, i) => (
-        <Controller key={name} name={name} control={control} rules={rules(name)} render={({ field, fieldState }) => (
+        <Controller key={name} name={name} control={control} rules={rules(name)} render={({ field, fieldState }) => form.pickers[name] ? (
+          <RefPicker {...{ ...form.pickers[name], label: t(res.fields[name].labelKey), error: fieldState.error?.message ?? null,
+            value: field.value ? { id: field.value, label: labels[name] } : null, inputRef: field.ref, onBlur: field.onBlur,
+            isRequired: Boolean(limits[name]?.required) || !res.fields[name].nullable,
+            onChange: (v) => { setLabels({ ...labels, [name]: v?.label ?? null }); field.onChange(v?.id ?? '') },
+          } as Attributes & RefPickerProps<any, any>} />
+        ) : (
           <TextField name={name} label={t(res.fields[name].labelKey)} value={field.value} onChange={field.onChange}
             onBlur={field.onBlur} inputRef={field.ref} error={fieldState.error?.message}
             isRequired={Boolean(limits[name]?.required) || !res.fields[name].nullable}

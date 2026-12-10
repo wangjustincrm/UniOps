@@ -5,8 +5,8 @@
 Written now: document ``x-platform-service``, ``x-platform-permissions``, ``x-platform-errors``; operation
 ``x-platform-resource``, ``x-platform-op``, ``x-platform-source`` (list); schema ``x-platform-record`` (on the
 ``get`` answer) and ``x-platform-fields`` (on output schemas, every member of contract §12.4 with its stage-1
-value); the §13 enum components that stage-1 values use. Placeholders, features, actions and FieldSets arrive with
-their stages.
+value); operation ``x-platform-action`` (record actions); the §13 enum components. Placeholders, features and
+FieldSets arrive with their stages.
 
 One source per fact. A field's ``kind`` is the kind its column helper declared (``column.info["kind"]``, the
 same ``FieldKind`` the backend uses); a request body's limits are ``column_constraints`` of the column, which the
@@ -30,7 +30,7 @@ from platform_core.kernel import Severity
 from platform_core.query import (COUNT_CAP, DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_IN, MAX_OFFSET, MAX_PAGE_SIZE, MAX_Q,
                                  MAX_SORT)
 from platform_core.records import OPS, FieldKind, RecordKind, Sensitivity, wire_name
-from platform_core.services import SYSTEM_FIELDS, PagedResultDto
+from platform_core.services import REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, PagedResultDto
 
 from .problems import ERRORS
 from .routes import RouteMeta
@@ -40,7 +40,8 @@ JS_MAX = 9007199254740991
 MAX_REASON = 2000
 PROBLEM_STATUSES = {"list": (401, 403, 422), "get": (401, 403, 404), "create": (401, 403, 409, 413, 415, 422),
                     "update": (401, 403, 404, 409, 413, 415, 422), "deactivate": (401, 403, 404, 409, 413, 415, 422),
-                    "reactivate": (401, 403, 404, 409, 413, 415, 422)}
+                    "reactivate": (401, 403, 404, 409, 413, 415, 422),
+                    "action": (401, 403, 404, 409, 413, 415, 422)}
 AUDIT = {"created_at", "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name"}
 ENVELOPE_ATTRS = ("allowed", "refusals", "masked", "refs", "warnings")
 
@@ -52,8 +53,9 @@ ENUMS: dict[str, list[str]] = {
     "FieldKind": [k.value for k in FieldKind],
     "Sensitivity": [s.value for s in Sensitivity],
     "FilterOp": list(FILTER_OPS),
-    "RefusalCode": ["permission.denied", "record.not_active", "record.locked", "approval.pending",
-                    "workflow.edge_not_allowed", "sod.same_actor", "action.not_applicable", "feature.disabled"],
+    "RefusalCode": list(REFUSAL_CODES),
+    "ActionTarget": ["record", "bulk", "list"],
+    "ActionKind": ["edge", "decide", "custom", "lifecycle"],
     "ActorKind": ["user", "service"],
     "OpName": ["list", "query", "get", "create", "update", "delete", "deactivate", "reactivate", "reveal", "export",
                "action", "custom", "history", "activity", "transitions", "related", "attachments",
@@ -134,7 +136,8 @@ def _fields(service: Any, dto: type) -> dict[str, Any]:
             "maskable": False,
             "maxLength": column_constraints(col).get("maxLength") if col is not None else None,
             "precision": None,
-            "enum": None,
+            "enum": [{"value": v, "labelKey": f"{service.resource}.{name}.{v}"} for v in col.info["enum"]]
+            if col is not None and "enum" in col.info else None,
             "ref": col.info.get("ref") if col is not None else None,
             "currencyField": None, "unitField": None, "zoneField": None,
             "sensitivity": Sensitivity.NORMAL.value,
@@ -255,6 +258,13 @@ def _op_meta(m: RouteMeta) -> dict[str, Any]:
             "allowedKey": m.allowed_key, "body": dict(m.body) if m.body else None}
 
 
+def _action_meta(m: RouteMeta) -> dict[str, Any]:
+    action = m.service.actions[m.allowed_key]  # type: ignore[union-attr]
+    return {"id": action.id, "labelKey": f"{m.resource}.action.{action.id}", "permission": action.permission,
+            "target": "record", "kind": "custom", "requiresReason": action.reason == "required", "confirmCode": None,
+            "longRunning": False, "inlineMax": 1, "bulk": None, "scopeAction": action.id, "input": None, "edge": None}
+
+
 def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: str, compat: int,
                   permissions: Iterable[Any], title: str = "platform", version: str = "1") -> dict[str, Any]:
     services: list[Any] = []
@@ -265,6 +275,8 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
     for s in services:
         models.append((s.get_output_dto, "serialization"))
         models.append((PagedResultDto[s.get_list_output_dto], "serialization"))
+        if getattr(s, "actions", None):
+            models.append((ActionResultDto[s.get_output_dto], "serialization"))
         for attr in ("create_input", "update_input"):
             if hasattr(s, attr):
                 models.append((getattr(s, attr), "validation"))
@@ -291,10 +303,10 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
         if model is not None:
             name = name_of(model, "validation")
             schemas[name] = body_schema(s, model, schemas[name], m.body)
-        else:  # lifecycle: reserved members only
-            name = "LifecycleIn"
+        else:  # lifecycle and record actions: reserved members only
+            name = "LifecycleIn" if m.body["reason"] == "required" else "ActionIn"
             schemas[name] = body_schema(s, None, None, m.body)
-        body_names[(s, m.op)] = name
+        body_names[(s, m.name)] = name
 
     for s in services:
         name = name_of(s.get_output_dto, "serialization")
@@ -312,7 +324,8 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
             paths.setdefault(f"{api_prefix}{m.path}", {})[m.method or "get"] = op
             continue
         path = f"{api_prefix}/{m.resource}" + ("" if m.op in ("list", "create") else "/{id}") + \
-            (f"/{m.op}" if m.op in ("deactivate", "reactivate") else "")
+            (f"/{m.op}" if m.op in ("deactivate", "reactivate") else "") + \
+            (f"/actions/{m.allowed_key}" if m.op == "action" else "")
         method = {"list": "get", "get": "get", "create": "post", "update": "patch"}.get(m.op, "post")
         dto_ref = ref_of(s.get_output_dto, "serialization")
         op = {"operationId": f"{m.resource.replace('.', '__')}__{m.name}", "tags": [m.resource],
@@ -326,10 +339,14 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
             op["responses"]["200"] = {"description": "OK", "content": {"application/json": {"schema": paged}}}
         else:
             code = "201" if m.op == "create" else "200"
-            op["responses"][code] = {"description": "OK", "content": {"application/json": {"schema": dto_ref}}}
-        if (s, m.op) in body_names:
+            answer = dto_ref
+            if m.op == "action":
+                op["x-platform-action"] = _action_meta(m)
+                answer = ref_of(ActionResultDto[s.get_output_dto], "serialization")
+            op["responses"][code] = {"description": "OK", "content": {"application/json": {"schema": answer}}}
+        if (s, m.name) in body_names:
             op["requestBody"] = {"required": True, "content": {"application/json": {
-                "schema": {"$ref": REF.format(model=body_names[(s, m.op)])}}}}
+                "schema": {"$ref": REF.format(model=body_names[(s, m.name)])}}}}
         op["responses"].update(_problems(PROBLEM_STATUSES[m.op]))
         paths.setdefault(path, {})[method] = op
 

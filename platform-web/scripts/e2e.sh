@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The browser tests (pr4.mjs, placements.mjs) against a running dev stack (platform-core/backend/scripts/dev.sh up, started AFTER
+# The browser tests (pr4.mjs, placements.mjs, requests.mjs) against a running dev stack (platform-core/backend/scripts/dev.sh up, started AFTER
 # `npm run build` so the API serves dist/). Chromium, Firefox and WebKit from the Playwright image, --network host.
 # Then the database is checked through the stack's PostgreSQL container. Passwords go by name (-e VAR), never printed.
 set -euo pipefail
@@ -20,7 +20,7 @@ set +e
 docker run --rm --name "$ID-e2e" --label "pcore.devstack=$ID" --network host --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e npm_config_cache=/tmp/npm -e ADMIN_PASSWORD -e VIEWER_PASSWORD -e API_URL \
   -v "$HERE:/w:ro" -v "$HERE/e2e/node_modules:/w/e2e/node_modules" -w /w/e2e "$IMAGE" \
-  bash -c 'node pr4.mjs; a=$?; node placements.mjs; b=$?; exit $((a || b))' | tee "$OUT"
+  bash -c 'node pr4.mjs; a=$?; node placements.mjs; b=$?; node requests.mjs; c=$?; exit $((a || b || c))' | tee "$OUT"
 status=${PIPESTATUS[0]}
 set -e
 

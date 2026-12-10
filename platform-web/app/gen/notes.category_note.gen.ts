@@ -84,6 +84,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": "catalog.category",
+      "enum": null,
       "list": {
         "sort": false,
         "filter": true,
@@ -114,6 +115,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": true,
         "filter": false,
@@ -137,6 +139,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": true,
       "maxLength": 64,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -160,6 +163,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -183,6 +187,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -206,6 +211,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": true,
       "maxLength": 500,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -234,6 +240,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -257,6 +264,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": true,
       "maxLength": 64,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -280,6 +288,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": true,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -303,6 +312,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "nullable": false,
       "maxLength": null,
       "ref": null,
+      "enum": null,
       "list": {
         "sort": false,
         "filter": false,
@@ -389,6 +399,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "background": false
     }
   },
+  "actions": [],
   "source": {
     "sort": [
       "createdAt"

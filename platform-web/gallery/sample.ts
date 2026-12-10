@@ -4,7 +4,8 @@ import { ApiProblem, defineForm, defineList, definePlacement, defineRelation, ty
 
 import { catalogCategory } from '../app/gen/catalog.category.gen'
 import { notesCategoryNote } from '../app/gen/notes.category_note.gen'
-import type { CategoryDto, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, UpdateCategoryIn, UpdateCategoryNoteIn } from '../app/gen/types.gen'
+import { requestsRequest } from '../app/gen/requests.request.gen'
+import type { ActionIn, CategoryDto, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
 
 const NAMES = ['Beverages', 'Cleaning supplies', 'Cold storage', 'Electrical parts', 'Filters', 'Forklift service', 'Furniture',
   'Gloves and masks', 'Hand tools', 'Labels', 'Laboratory', 'Lubricants', 'Office paper', 'Packaging film', 'Pallets',
@@ -42,6 +43,9 @@ const list = (fetch: ListFetch<CategoryDto>) => defineList(catalogCategory, fetc
 export const sampleList = list(fetchSample)
 const active = { active: { op: '=' } } as const
 export const pagePlacement = definePlacement(sampleList, { id: 'gallery.page' })
+// the sample has no session, so its "new" button asks for no permission
+const openCategory = { ...catalogCategory, labelPlural: 'gallery.all_categories', operations: { ...catalogCategory.operations, create: { ...catalogCategory.operations.create!, permission: null } } }
+export const openPagePlacement = definePlacement(defineList(openCategory, fetchSample, { columns: ['code', 'name', 'active'], rowHref, pageSize: 25 }), { id: 'gallery.whole' })
 export const panelPlacement = definePlacement(sampleList, { id: 'gallery.panel', columns: ['code', 'name'], fixedParams: active })
 export const pickerPlacement = definePlacement(sampleList, {
   id: 'gallery.picker', row: 'select', columns: ['code', 'name'], fixedParams: active })
@@ -90,3 +94,34 @@ export const sampleNoteForm = defineForm(notesCategoryNote, {
     return notes.find((n) => n.id === id)!
   },
 }, { fields: ['text'] })
+
+// Sample requests with the backend's rules: a draft is submitted, a submitted one is decided by somebody else.
+const request = (id: string, over: Partial<RequestDto>): RequestDto => ({ id, title: 'Two pallets of filters', categoryId: 'sample-5',
+  details: 'For the trial in January', status: 'submitted', version: 2, createdAt: day(20), createdByName: 'Sam Carter', submittedAt: day(21),
+  _refs: { categoryId: { id: 'sample-5', label: 'Filters', masked: false } }, _allowed: {}, ...over })
+const requests: Record<string, RequestDto> = {
+  draft: request('draft', { status: 'draft', version: 1, submittedAt: null, createdByName: 'You', _allowed: { update: true, submit: true } }),
+  waiting: request('waiting', { _allowed: { approve: true, reject: true } }),
+  mine: request('mine', { createdByName: 'You', _allowed: { approve: false, reject: false }, _refusals: { approve: 'sod.same_actor', reject: 'sod.same_actor' } }),
+}
+const step = (change: (note: string | undefined) => Partial<RequestDto>) => async (id: string, body: ActionIn | LifecycleIn) => {
+  await pause(400)
+  requests[id] = { ...requests[id], ...change(body._reason), version: requests[id].version + 1 }
+  return { outcomes: [], record: requests[id], job: null }
+}
+const decided = (status: 'approved' | 'rejected') => step((note) => ({ status, decidedByName: 'You', decisionNote: note ?? null, _allowed: {} }))
+export const requestApi = {
+  get: async (id: string) => requests[id],
+  update: async (id: string, { version: _, _reason: __, _acks: ___, categoryId, title, ...body }: UpdateRequestIn) => {
+    await pause(400)
+    const name = rows.find((r) => r.id === categoryId)?.name
+    requests[id] = { ...requests[id], ...body, ...(title ? { title } : {}), version: requests[id].version + 1,
+      ...(categoryId && name ? { categoryId, _refs: { categoryId: { id: categoryId, label: name, masked: false } } } : {}) }
+    return requests[id]
+  },
+  actionSubmit: step(() => ({ status: 'submitted', submittedAt: day(22), _allowed: {}, _refusals: { approve: 'sod.same_actor' } })),
+  actionApprove: decided('approved'),
+  actionReject: decided('rejected'),
+}
+export const sampleRequestForm = defineForm(requestsRequest, requestApi, { fields: ['title', 'categoryId', 'details'],
+  pickers: { categoryId: { placement: pickerPlacement, fixed: { active: true } } } })

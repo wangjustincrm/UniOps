@@ -11,6 +11,9 @@ export type PermissionKey =
   | "platform.security.read"
   | "platform.user.manage"
   | "platform.user.read"
+  | "requests.request.approve"
+  | "requests.request.read"
+  | "requests.request.write"
 
 export type ErrorCode =
   | "auth.ambiguous"
@@ -34,6 +37,7 @@ export type ErrorCode =
   | "query.unsupported"
   | "query.value_invalid"
   | "record.already_active"
+  | "record.locked"
   | "record.not_active"
   | "record.not_found"
   | "record.stale_version"
@@ -44,6 +48,8 @@ export type ErrorCode =
   | "request.too_large"
   | "route.method_not_allowed"
   | "route.not_found"
+  | "sod.same_actor"
+  | "workflow.edge_not_allowed"
 
 export const ERROR_TITLES: Readonly<Record<ErrorCode, string>> = {
   "auth.ambiguous": "More than one credential was sent",
@@ -67,6 +73,7 @@ export const ERROR_TITLES: Readonly<Record<ErrorCode, string>> = {
   "query.unsupported": "This list option is not available yet",
   "query.value_invalid": "A filter value is not valid",
   "record.already_active": "The record is already active",
+  "record.locked": "The record can no longer be changed",
   "record.not_active": "The record is not active",
   "record.not_found": "The record was not found",
   "record.stale_version": "The record was changed by someone else",
@@ -76,5 +83,7 @@ export const ERROR_TITLES: Readonly<Record<ErrorCode, string>> = {
   "request.media_type": "The request must be JSON",
   "request.too_large": "The request is too large",
   "route.method_not_allowed": "Method not allowed",
-  "route.not_found": "Not found"
+  "route.not_found": "Not found",
+  "sod.same_actor": "Someone else must do this step",
+  "workflow.edge_not_allowed": "This step is not possible in the record's current state"
 }

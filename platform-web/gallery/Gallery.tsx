@@ -1,18 +1,19 @@
 // The component gallery: every shared component, live, in the states a reviewer needs to see. It imports the
 // library's public entry only, so what is shown here is what an app gets.
 import {
-  Button, DataTable, defineListExtension, Dialog, extendPlacement, Link, ListView, MessagesProvider, Notice, PickerDialog, RecordForm, RefPicker, RouterProvider,
-  Search, TextField, useRelated, type RefValue, type RowActionProps, type SortDescriptor,
+  Button, DataTable, defineListExtension, Dialog, extendPlacement, Link, ListPage, ListView, MessagesProvider, Notice, PickerDialog, RecordActions, RecordDetails, RecordForm, RefPicker, RouterProvider,
+  Search, TextField, useRecord, useRelated, type RefValue, type RowActionProps, type SortDescriptor,
 } from '@platform/web'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
 import { catalogCategory } from '../app/gen/catalog.category.gen'
+import { requestsRequest } from '../app/gen/requests.request.gen'
 import type { CategoryDto } from '../app/gen/types.gen'
 import { MESSAGES } from '../app/messages'
 import {
-  emptyPlacement, failedPlacement, loadingPlacement, pagePlacement, panelPlacement, pickerPlacement, sampleForm, sampleNoteForm, sampleNotes,
-  sampleRecord,
+  emptyPlacement, failedPlacement, loadingPlacement, openPagePlacement, pagePlacement, panelPlacement, pickerPlacement, requestApi, sampleForm, sampleNoteForm, sampleNotes,
+  sampleRecord, sampleRequestForm,
 } from './sample'
 
 /** One state of a component. Its own query cache: two samples of one resource must not answer for each other. */
@@ -143,6 +144,22 @@ const withNotes = extendPlacement(panelPlacement, [defineListExtension(catalogCa
   actions: [{ name: 'notes.edit', label: 'notes.category_note.edit', permission: null, content: EditSampleNote }],
 })])
 
+/** A request as its page shows it: a form while it is a draft, then facts and the steps that are allowed. */
+function RequestDemo({ id }: { id: 'draft' | 'waiting' | 'mine' }) {
+  const record = useRecord(requestsRequest, requestApi, id)
+  const [unsaved, setUnsaved] = useState(false)
+  if (!record.data) return <p>Loading…</p>
+  const r = record.data
+  return (
+    <>
+      <RecordDetails resource={requestsRequest} record={r} fields={r.status === 'draft' ? ['status', 'createdByName']
+        : ['status', 'categoryId', 'details', 'createdByName', 'submittedAt', 'decidedByName', 'decisionNote']} />
+      {r._allowed?.update ? <RecordForm key={r.version} form={sampleRequestForm} mode="update" record={r} onDirtyChange={setUnsaved} onSaved={() => {}} /> : null}
+      <RecordActions resource={requestsRequest} api={requestApi} record={r} unsaved={unsaved} />
+    </>
+  )
+}
+
 export interface Section { readonly id: string; readonly title: string; readonly about: string; readonly shows: readonly string[]; readonly body: () => ReactNode }
 
 export const SECTIONS: readonly Section[] = [
@@ -196,6 +213,14 @@ export const SECTIONS: readonly Section[] = [
       <Demo name="Edit on a page" note="Only the fields you changed are sent."><EditFormDemo /></Demo>
       <Demo name="Create in a dialog"><FormDialogDemo /></Demo>
     </> },
+  { id: 'record', title: 'A record and its steps', about: 'The server says for each record what this person may do now. Every step asks first, because it cannot be taken back.', shows: ['RecordDetails', 'RecordActions'],
+    body: () => <>
+      <Demo name="A draft" note="The writer can still change it. Submitting waits until changes are saved."><RequestDemo id="draft" /></Demo>
+      <Demo name="Waiting for a decision" note="Rejecting needs a reason; approving may have one."><RequestDemo id="waiting" /></Demo>
+      <Demo name="Waiting, written by you" note="Nobody decides their own request."><RequestDemo id="mine" /></Demo>
+    </> },
+  { id: 'page', title: 'A whole page', about: 'Heading, list, and a button that creates, from one line in the app.', shows: ['ListPage'],
+    body: () => <Demo name="Categories"><ListPage placement={openPagePlacement} form={sampleForm} newLabel="catalog.category.new" onCreated={() => {}} /></Demo> },
 ]
 
 /** Phone samples: shown in a 360-pixel frame by phone.html, because the styles answer to the window's width. */

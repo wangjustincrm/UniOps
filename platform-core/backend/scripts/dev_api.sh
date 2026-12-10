@@ -17,8 +17,9 @@ PY="$VENV/bin/python"
 "$PY" manage.py migrate
 "$PY" manage.py seed
 "$PY" manage.py create-admin --issuer "$PLATFORM_OIDC_ISSUER" --subject "$PCORE_DEV_ADMIN_SUBJECT" \
-  --display-name "Dev Admin" --email admin@example.test --role catalog.admin --role notes.editor
+  --display-name "Dev Admin" --email admin@example.test --role catalog.admin --role notes.editor \
+  --role requests.requester --role requests.approver
 "$PY" manage.py create-admin --issuer "$PLATFORM_OIDC_ISSUER" --subject "$PCORE_DEV_VIEWER_SUBJECT" \
-  --display-name "Dev Viewer" --email viewer@example.test --role catalog.viewer
+  --display-name "Dev Viewer" --email viewer@example.test --role catalog.viewer --role requests.requester
 exec "$PY" -m uvicorn --factory devstack.app:create_dev_app --host 0.0.0.0 --port 8000 --no-access-log \
   --ssl-certfile "$PLATFORM_TLS_CERT" --ssl-keyfile "$PLATFORM_TLS_KEY"
