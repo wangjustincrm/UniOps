@@ -268,9 +268,16 @@ Stage-0 decisions (owner, 2026-12-08, later the same day):
 - `acceptance.sh` compares the backend's live OpenAPI export with the committed document before anything else.
 
 **Reviewer's recommendations, awaiting the owner's approval (not decisions):**
-- **Stage 2's first task:** the Portal adoption test (Bearer token accepted by the platform backend, `credentials: "omit"`, keep-alive tab state, account switch clears only platform data in a shared `QueryClient`) in a Sales test environment that also serves as the second application.
+- **Portal adoption test** (no longer proposed as stage 2's first task, see 2026-12-10 below): (Bearer token accepted by the platform backend, `credentials: "omit"`, keep-alive tab state, account switch clears only platform data in a shared `QueryClient`) in a Sales test environment that also serves as the second application.
 - **Standalone `platform-web` package:** accept for stage 1. Before stage 2 is accepted, a second application consumes it through its public entry and exported types; it runs the custom-prefix bootstrap test and uses one list definition on a page and in a `RefPicker`.
 - **Plain CSS:** accept; tokens and shared component styles stay in `ui`.
 - **Zod:** defer for stage 1; the generated metadata is the source of the rules. If Zod is needed later, its schemas are generated from the same contract.
 - **F-5:** limit `record_redirect` to mergeable root records; ENTRY and LOG rows are never a redirect's source or target. A reference to an ENTRY or LOG row carries `RecordRef.at`, the target row's `created_at`, which is part of that row's identity.
 - **F-6:** on a versioned record, when a recompute really changes the stored derived value, bump `version` in the same transaction; a run that changes nothing keeps the version; keep the user's recorded local time and time zone.
+
+## Stage 2, first step: one list, several places (2026-12-10)
+- **Working order** (reviewer's recommendations passed on by the user; awaiting the owner): `ListPlacement` + `RefPicker` on the existing category list; then one typed extension from a second module; then module `requests`; then Sales as the first existing system moved onto the core, starting with the customer list and the customer picker of the order form. Portal and Sales adoption tests may run in parallel and do not set the core's order.
+- **Success measure:** a developer builds the next module with less code, and a shared behaviour is changed in one place for every module that uses it.
+- **Where a limit is fixed:** in the core when an independent second app would hit it too; otherwise in the part whose old assumption causes it (Portal, Sales, Shell, `identity-api`).
+- **As built:** a list is defined once (`defineList`); a place is `definePlacement` (id, what a row does, a subset of the columns, page size, the shape of a fixed filter); the fixed values come from JSX, are required by the type and at run time, and are checked against the server's filterable fields. Search, sort and page belong to the mounted instance (A-7, owner 2026-12-08); other fixed values start a new instance, so no row of the previous parent is shown.
+- **A-6 (pickers over a placement) is still a proposal for the owner.** Built as proposed, single selection only: choosing a row picks it and closes the dialog; arrows move without choosing.
