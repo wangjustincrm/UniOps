@@ -78,6 +78,7 @@ from app.schemas.orders import (
     InvoicePricesIn,
     Later945,
     Later945Item,
+    PoDetailsIn,
     ReturnedIn,
     LinePreview,
     LineRead,
@@ -580,6 +581,14 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
     async def _attempt(self, outbound, id: int, act: str, why: str | None, e: FileRefused, context: dict | None = None) -> None:
         o = await self.uow.session.get(Order, id, populate_existing=True)
         await keep_attempt(outbound.uow_factory, self.uow, (Order, id), act, why, e, step="order", label=f"order {o.label}", context=context, order_id=id)
+
+    @requires(OPERATE)
+    async def fill_po_details(self, id: int, body: PoDetailsIn, tasks, version: VersionArg = None) -> OrderDetail:
+        """User 2026-12-10: the date and prices a retailer's 850 left out, then the re-check (order_amend.py)."""
+        from app.services.orders.order_amend import fill_po_details
+        await fill_po_details(self.uow, tasks, id, requested=body.requested_delivery_date,
+                              prices={x.id: x.unit_price for x in body.lines}, reason=body.reason, version=version)
+        return await self.detail(id)
 
     @requires(OPERATE)
     async def amend(self, id: int, body, outbound, version: VersionArg = None) -> dict:

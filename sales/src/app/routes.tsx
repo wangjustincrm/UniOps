@@ -57,7 +57,7 @@ export const moduleRoutes: RouteDef[] = [
   { path: '/customers', element: <CustomersPage />, tab: { title: 'Customers', icon: 'Users', keyStrategy: 'static' } },
   { path: '/config/items', element: <ItemsPage />, tab: { title: 'Items', icon: 'Package', keyStrategy: 'static' } },
   { path: '/config/partner-codes', element: <PartnerCodesPage />, tab: { title: 'Partner codes', icon: 'Tags', keyStrategy: 'static' } },
-  { path: '/config/dc-routing', element: <DcRoutingPage />, tab: { title: 'DC routing', icon: 'Route', keyStrategy: 'static' } },
+  { path: '/config/dc-routing', element: <DcRoutingPage />, tab: { title: 'Partner locations', icon: 'Route', keyStrategy: 'static' } },
   {
     path: '/runs',
     element: <RunsPage />,

@@ -120,8 +120,12 @@ class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_
         String(50), ForeignKey("sales_items.item_code"), nullable=False)
 
 
-class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="DC routing",
+class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="Partner location",
                 read="sales.read", write="sales.config", parent="sales.partner", parent_key="partner_code"):
+    """A partner's place, by the code its 850 names it with (the N104 of a ship-to or a bill-to, often a GLN): the DC it
+    routes to (FR-OB-03), its address, or both. The address (user 2026-12-10, sales38): some retailers send the code and
+    the name only (Federated Co-op), and the order takes it from here; an address the 850 carries itself always wins
+    (app/domain/address.py). One of the two is always there (services/inventory/items.py). The page: Partner locations."""
     __tablename__ = "sales_dc_routing"
     __table_args__ = (
         UniqueConstraint("partner_code", "ship_to_gln", name="uq_sales_dc_routing_partner_gln"),
@@ -130,7 +134,14 @@ class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sa
     partner_code: Mapped[str] = mapped_column(
         String(50), ForeignKey("sales_partners.code"), nullable=False)
     ship_to_gln: Mapped[str] = mapped_column(String(50), nullable=False)
-    dc_number: Mapped[str] = mapped_column(String(50), nullable=False)
+    dc_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    address1: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    address2: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    province: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    zip: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 

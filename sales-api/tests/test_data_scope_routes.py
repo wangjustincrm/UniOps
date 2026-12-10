@@ -48,6 +48,7 @@ ROUTES: dict[str, tuple[str, str]] = {
     "POST /orders/{id}/filing": (ROW, "sales.order"),
     "POST /orders/{id}/filing/automatic": (ROW, "sales.order"),
     "PUT /orders/{id}/invoice-prices": (ROW, "sales.order"),
+    "PUT /orders/{id}/po-details": (ROW, "sales.order"),
     "POST /orders/{id}/reorder": (ROW, "sales.order"),
     "PUT /orders/{id}/returned": (ROW, "sales.order"),
     "PUT /orders/manual/{id}": (ROW, "sales.order"),

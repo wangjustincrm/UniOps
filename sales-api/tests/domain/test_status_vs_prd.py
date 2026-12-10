@@ -135,6 +135,7 @@ def test_the_listed_additions_are_exactly_the_agreed_ones():
         F.FAILED_940: {F.SHIPPED},
         F.SENT_940: {F.GENERATED_940},   # FR-OB-03c confirmed replacement (P4, 2026-10-30)
         F.ACCEPTED_940: {F.GENERATED_940},
+        F.CANCELLED: {F.REVIEW},         # Reopen order: an 850 that never had a 940 (user 2026-12-10)
     }
     assert st.TRANSFER_ADDITIONS == {st.Transfer.FAILED: {st.Transfer.GENERATED_943, st.Transfer.CANCELLED},
                                      st.Transfer.GENERATED_943: {st.Transfer.FAILED},  # FR-OB-81 (P7, 2026-11-02)

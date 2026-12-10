@@ -163,7 +163,7 @@ async def test_drafts_submit_and_cancel_as_their_routes(env):  # noqa: F811
     assert r.status == "skipped" and r.reason == "not a manual order"
 
 
-@pytest.mark.parametrize("id", ["recheck", "cancel", "release_hold", "submit_draft", "cancel_draft"])
+@pytest.mark.parametrize("id", ["recheck", "cancel", "reopen", "release_hold", "submit_draft", "cancel_draft"])
 async def test_each_needs_the_operators_permission(p6, monkeypatch, id):  # noqa: F811
     o = await _order(p6, "PO-OA6")
 

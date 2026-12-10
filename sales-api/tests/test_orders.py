@@ -452,9 +452,11 @@ async def test_below_the_cutoff_is_historical_and_never_qualifies(env):
 # ── 850s: AC-OB-12 / 13 / 14 / 15, FR-OB-03 DC routing ──────────────────────
 
 def po(partner, number, lines, ship_to_gln="0012345000099"):
+    """A whole PO: an address, a date and a price (without one it waits in Review: test_partner_locations.py)."""
     return {"TradingPartner": partner, "PurchaseOrderNumber": number, "PODate": "2026-10-28",
             "RequestedDeliveryDate": "2026-11-05", "ShipToCode": ship_to_gln, "ShipToName": "DC",
-            "Lines": lines}
+            "ShipToAddress1": "1 Main St", "ShipToCity": "Toronto", "ShipToState": "ON", "ShipToZip": "M5H 1A1",
+            "Lines": [{"UnitPrice": "50"} | ln for ln in lines]}
 
 
 async def store_850(env, body: dict) -> int:
@@ -514,7 +516,7 @@ async def test_fr03_a_walmart_order_without_dc_routing_goes_to_review(env):
     ]})
     w1, _ = await env.order("W-1")
     w2, _ = await env.order("W-2")
-    assert w1.fulfillment_status == F.REVIEW and "no DC routing" in w1.review_reason
+    assert w1.fulfillment_status == F.REVIEW and "no DC number" in w1.review_reason
     assert w2.fulfillment_status == F.PENDING
 
 

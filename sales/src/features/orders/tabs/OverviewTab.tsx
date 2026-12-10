@@ -3,10 +3,15 @@ import {
   useCan,
 } from '@/platform-ui'
 import { partnerLabel } from '@/features/common/labels'
+import { REVIEW_FIX } from '../actions/recheckItems'
 import { SOURCE_LABEL, ordersClient, type OrderDetail } from '../ordersApi'
 
 // Who may see the buyer's own details (bill-to, contact) and reveal the masked ones (the eye).
 const CUSTOMER_READ = 'sales.customer.read'
+
+// The 850 named the place only; its address is ours (user 2026-12-10: Configuration → Partner locations).
+const lentAddress = (a: Record<string, unknown> | null | undefined) =>
+  a?.address_source === 'partner_location' ? 'address from Partner locations' : a?.address_source === 'ship_to' ? "the ship-to's address" : null
 
 // Where each address came from, under it (the 850 ship-to also names its GLN and the DC it routes to).
 function shipToOrigin(o: OrderDetail): string {
@@ -14,13 +19,13 @@ function shipToOrigin(o: OrderDetail): string {
   if (o.source_type === 'MANUAL') return 'Entered by hand'
   if (o.source_type === 'FROM_945') return 'From the 945 ship-to'
   const gln = o.ship_to?.gln
-  return ['From the 850 ShipTo', gln && `GLN ${gln}`, o.dc_number && `DC ${o.dc_number}`].filter(Boolean).join(' · ')
+  return ['From the 850 ShipTo', lentAddress(o.ship_to), gln && `GLN ${gln}`, o.dc_number && `DC ${o.dc_number}`].filter(Boolean).join(' · ')
 }
 function billToOrigin(o: OrderDetail): string {
   if (o.source_type === 'SHOPIFY') return 'From the Shopify billing address (the shipping address when missing or outside Canada)'
   if (o.source_type === 'MANUAL') return 'None for a manual order'
   if (o.source_type === 'FROM_945') return 'None: a 945 has no bill-to'
-  return ['From the 850 BillTo', o.bill_to?.code && `code ${o.bill_to.code}`].filter(Boolean).join(' · ')
+  return ['From the 850 BillTo', lentAddress(o.bill_to), o.bill_to?.code && `code ${o.bill_to.code}`].filter(Boolean).join(' · ')
 }
 
 /** Why it is in review, the order's facts, and its addresses. */
@@ -31,7 +36,7 @@ export function OverviewTab({ o }: { o: OrderDetail }) {
       {o.review_reason && (
         <Callout label="Review reason" title="Needs review">
           <Text as="pre" size="xs" className="whitespace-pre-wrap">{o.review_reason}</Text>
-          <Text as="p" size="xs">Fix the cause in the Item Master (an item, a unit, a partner code, a DC route), then Re-check.</Text>
+          <Text as="p" size="xs">{REVIEW_FIX}.</Text>
         </Callout>
       )}
       <Section title="Order">

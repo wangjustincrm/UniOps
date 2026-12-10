@@ -11,7 +11,7 @@ from app.platform.files import FileResult
 from app.platform.routes import Router, own_commit
 from app.runtime import Runtime, get_runtime
 from app.schemas.orders import (
-    AmendOrderIn, InvoicePricesIn, ReturnedIn, LinePreview, ManualLineIn, ManualOrderIn, OrderDetail, OrderRead, ResolveRowIn,
+    AmendOrderIn, InvoicePricesIn, PoDetailsIn, ReturnedIn, LinePreview, ManualLineIn, ManualOrderIn, OrderDetail, OrderRead, ResolveRowIn,
 )
 from app.services.orders.order_holds import OrderActions
 from app.services.orders.order_views import ManualOrderService, OrderService
@@ -91,6 +91,11 @@ async def set_returned(u: UoW, id: int, body: ReturnedIn, version: Version = Non
 @routes.put("/{id}/invoice-prices", response_model=OrderDetail)
 async def set_invoice_prices(u: UoW, id: int, body: InvoicePricesIn, version: Version = None):
     return await OrderService(u).set_invoice_prices(id, body, version)
+
+
+@routes.put("/{id}/po-details", response_model=OrderDetail)
+async def fill_po_details(u: UoW, rt: Rt, id: int, body: PoDetailsIn, version: Version = None):
+    return await OrderService(u).fill_po_details(id, body, rt.intake.tasks, version)
 
 
 router = resource_router(OrderService, uow=get_uow, custom=routes, runtime=get_runtime)

@@ -24,7 +24,7 @@ from app.services.orders import later_part
 from app.services.outbound.generated import came_to
 from app.services.invoicing.invoice_views import MANAGE as INVOICE_MANAGE
 from app.services.invoicing.invoice_views import InvoiceService
-from app.services.orders.order_holds import OPERATE, OrderActions, cancel_refusal, shadow_refusal
+from app.services.orders.order_holds import OPERATE, OrderActions, cancel_refusal, reopen_refusal, shadow_refusal
 from app.services.orders.order_payment import ORDER_ACTIONS as PAYMENT_ACTIONS
 from app.services.orders.order_views import ManualOrderService, OrderRepository, OrderService
 from app.services.orders.orders import BarcodeLookup, OrderSync
@@ -36,6 +36,18 @@ async def cancel_check(uow, o: Order) -> BusinessError | None:  # noqa: ARG001
 
 async def cancel_run(uow, o: Order, data, ctx) -> None:  # noqa: ARG001
     await OrderActions(uow, ctx.runtime.tasks)._run_cancel(o, ctx.reason)
+
+
+async def reopen_check(uow, o: Order, ctx) -> BusinessError | None:
+    if no := shadow_refusal(o) or reopen_refusal(o):
+        return no
+    if await OrderActions(uow, ctx.runtime.tasks)._made_a_940(o.id):
+        return BusinessError("order.had_940", "a 940 was made for it: the warehouse may know it, so it stays cancelled")
+    return None
+
+
+async def reopen_run(uow, o: Order, data, ctx) -> None:  # noqa: ARG001
+    await OrderActions(uow, ctx.runtime.tasks)._run_reopen(o, ctx.reason)
 
 
 LATER_SENDS = "the Shopify write of the first 945, if its hold stopped it"
@@ -184,6 +196,8 @@ ORDER_ACTIONS = ActionRegistry(OrderRepository, [
     # One at a time (user 2026-11-24): each is a decision about one order.
     Action("cancel", label="Cancel order", permission=OPERATE, check=cancel_check, run=cancel_run, context=True, bulk=False, reason="required",
            confirm="It is Sales' own record: nothing is written to Shopify, the warehouse or a partner."),
+    Action("reopen", label="Reopen order", permission=OPERATE, check=reopen_check, check_context=True, run=reopen_run, context=True, bulk=False,
+           reason="required", confirm="It goes back to Review and waits there: nothing is sent until it is re-checked."),
     Action("release_hold", label="Release hold", permission=OPERATE, input=ReleaseTo, check=release_check, run=release_run, context=True, bulk=False,
            reason="required", sends="the Shopify write its hold stopped, when released to Shipped"),
     # A second 945 (user 2026-11-25): nothing goes to Shopify for it and nobody is emailed. Two actions: the words differ.

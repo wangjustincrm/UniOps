@@ -563,6 +563,20 @@ class InvoicePricesIn(BaseModel):
     lines: Annotated[list[InvoicePriceIn], Field(min_length=1, max_length=500)]
 
 
+class PoPriceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int
+    unit_price: Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=5)]  # per order unit, as on the PO
+
+
+class PoDetailsIn(BaseModel):
+    """What the retailer's 850 left out (user 2026-12-10): the delivery date and the prices of lines without one."""
+    model_config = ConfigDict(extra="forbid")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+    requested_delivery_date: date | None = None
+    lines: Annotated[list[PoPriceIn], Field(max_length=500)] = []
+
+
 class LinePreview(BaseModel):
     item_code: str
     quantity: Decimal

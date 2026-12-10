@@ -57,3 +57,41 @@ def address_flags(a: dict[str, Any] | None) -> list[str]:
     if a and is_po_box(a.get("address1"), a.get("address2")):
         return ["PO box: the carrier may not deliver there"]
     return []
+
+
+# ── what a 940 needs, and an address known by its code (user 2026-12-10) ─────
+# FR-OB-29a: the 940 refuses a ship-to without one of these. An 850 may name a place by its code only (Federated
+# Co-op): its address is then the one recorded for that code (Configuration → Partner locations).
+_STREET = (("address1", "address"), ("city", "city"), ("province", "province"), ("zip", "postal code"))
+# Where an address the 850 did not carry came from, kept on the order's snapshot: it is read again at a re-check.
+ADDRESS_SOURCE = "address_source"
+FROM_BOOK, FROM_SHIP_TO = "partner_location", "ship_to"
+
+
+def _has(a: dict[str, Any] | None, key: str) -> bool:
+    return bool(str((a or {}).get(key) or ((a or {}).get("province_code") if key == "province" else "") or "").strip())
+
+
+def missing_parts(a: dict[str, Any] | None) -> list[str]:
+    """What a ship-to lacks for its 940, in words ([]: nothing)."""
+    return ([] if _has(a, "name") else ["name"]) + [label for key, label in _STREET if not _has(a, key)]
+
+
+def _lent(a: dict[str, Any] | None) -> bool:
+    """The street lines are not the 850's own: incomplete, or filled by us before."""
+    return bool((a or {}).get(ADDRESS_SOURCE)) or any(not _has(a, key) for key, _ in _STREET)
+
+
+def filled(a: dict[str, Any] | None, known: dict[str, Any] | None, source: str) -> dict[str, Any] | None:
+    """`a` with the street lines of `known` as one block (never half of each), when its own are incomplete. An address
+    the 850 carried itself stays. The name stays the 850's; the known one is used only when it has none."""
+    if not known or any(not _has(known, key) for key, _ in _STREET):
+        return a
+    if not _lent(a):  # its own address: only a name it lacks
+        return a if _has(a, "name") or not known.get("name") else {**(a or {}), "name": known["name"]}
+    out = dict(a or {})
+    out.update({k: known.get(k) for k in ("address1", "address2", "city", "province", "zip")})
+    out["country"] = known.get("country") or "CA"
+    out["name"] = out.get("name") or known.get("name")
+    out[ADDRESS_SOURCE] = source
+    return out

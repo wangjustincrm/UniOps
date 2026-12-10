@@ -139,7 +139,7 @@ def build_940(o: Order940, control_no: int, now: datetime) -> Built940:
         if not (value or "").strip():
             errors.append(f"{label} is empty")
     if o.walmart and not (o.dc_number or "").strip():
-        errors.append("a Walmart order needs its DC number (DC routing)")
+        errors.append("a Walmart order needs its DC number (Configuration → Partner locations)")
     if o.manual and o.carrier not in CARRIERS:
         errors.append("a manual order needs its carrier: Purolator, Purolator Express or LTL")
 

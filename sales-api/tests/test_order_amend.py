@@ -25,6 +25,9 @@ async def _order(p6, number, status=None):  # noqa: F811
 
 async def test_a_rejected_order_is_amended_and_a_new_940_goes(p6):  # noqa: F811
     o = await _order(p6, "PO-AM1", "940 Rejected")
+    async with p6.factory(SYSTEM_ACTOR) as u:  # its new 940 is refused: an order from before the address was asked for
+        (await u.session.get(Order, o.id)).ship_to = {"gln": "0012345000011", "name": "DC"}
+        await u.commit()
     [ln] = await p6.q("SELECT id, item_code, qty_ea, factor_ea FROM sales_order_lines WHERE order_id = :o", o=o.id)
     async with p6.factory(OP) as u:
         out = await OrderService(u).amend(o.id, AmendOrderIn(reason="12 cases, not 10", lines=[

@@ -54,6 +54,10 @@ export interface InvoicePricesBody { reason: string | null; lines: { id: number;
 /** `version`: the order as the person saw it; changed meanwhile → refused (entity.stale). */
 export const setInvoicePrices = (id: number, version: number, body: InvoicePricesBody) =>
   api.put<OrderDetail>(`/orders/${id}/invoice-prices?version=${version}`, body)
+/** What the retailer's 850 left out (user 2026-12-10): the delivery date and the prices of lines without one. */
+export interface PoDetailsBody { reason: string; requested_delivery_date: string | null; lines: { id: number; unit_price: string }[] }
+export const fillPoDetails = (id: number, version: number, body: PoDetailsBody) =>
+  api.put<OrderDetail>(`/orders/${id}/po-details?version=${version}`, body)
 /** What the customer returned per line, with why (user 2026-11-12): until the invoice is sent. */
 export interface ReturnedBody { reason: string; lines: { id: number; returned_ea: number }[] }
 export const setReturned = (id: number, version: number, body: ReturnedBody) => api.put<OrderDetail>(`/orders/${id}/returned?version=${version}`, body)

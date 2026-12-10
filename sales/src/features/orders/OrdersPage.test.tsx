@@ -48,13 +48,13 @@ const meta: ListMeta = {
 }
 
 const api = vi.hoisted(() => ({ resolve: vi.fn(), fetchOrder: vi.fn(), list: vi.fn(), send: vi.fn(), replace: vi.fn(),
-  preview: vi.fn(), create: vi.fn(), submit: vi.fn(), update: vi.fn(), prices: vi.fn(), amend: vi.fn(), reorder: vi.fn(), get: vi.fn() }))
+  preview: vi.fn(), create: vi.fn(), submit: vi.fn(), update: vi.fn(), prices: vi.fn(), amend: vi.fn(), reorder: vi.fn(), get: vi.fn(), details: vi.fn() }))
 vi.mock('./ordersApi', async (orig) => {
   const real = await orig<typeof import('./ordersApi')>()
   return { ...real, ordersClient: { ...real.ordersClient, list: api.list, meta: async () => meta, get: api.get },
     fetchOrder: api.fetchOrder, resolveReview: api.resolve, send940: api.send, replace940: api.replace,
     previewManual: api.preview, createManual: api.create, submitManual: api.submit, updateManual: api.update,
-    setInvoicePrices: api.prices, amendOrder: api.amend, reorderOrder: api.reorder }
+    setInvoicePrices: api.prices, amendOrder: api.amend, reorderOrder: api.reorder, fillPoDetails: api.details }
 })
 const look = vi.hoisted(() => ({ customers: vi.fn() }))
 vi.mock('../configuration/lookups', () => ({
@@ -793,6 +793,51 @@ describe('Orders: backordered quantities and the invoice price before the invoic
     await waitFor(() => expect(api.prices).toHaveBeenCalledWith(5, detail.version, { reason: 'agreed promo', lines: [{ id: 2, invoice_unit_price: '145' }] }))
     const lines = await linesOf(sheet)
     expect(within(lines).getByText('CF0093').closest('tr')).toHaveTextContent('145.00 CAD /CASE')
+  })
+
+  it('an 850 in Review without a date or a price: both are filled in on the order, with where they come from', async () => {
+    const po = { ...order, source_type: 'EDI_850' as const, invoice_status: 'Pending', requested_delivery_date: null, source_reference: 'FCL-1' }
+    const unpricedLine = { ...line, id: 3, line_no: 1, unit_price: null, invoice_price: null }
+    api.list.mockResolvedValue({ items: [po], total: 1 })
+    api.fetchOrder.mockResolvedValue({ ...detail, ...po, lines: [unpricedLine, { ...line, id: 4, line_no: 2, unit_price: '9.50' }] })
+    api.details.mockResolvedValue({ ...detail, ...po, fulfillment_status: 'Pending', lines: [{ ...unpricedLine, unit_price: '185.94' }] })
+    renderAs(['sales.read', 'sales.order.operate'])
+    fireEvent.click(await screen.findByText('FCL-1'))
+    const sheet = await screen.findByRole('dialog', { name: 'FCL-1' })
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Fill in PO details' }))
+    const price = await within(sheet).findByRole('textbox', { name: 'Unit price line 1' })
+    expect(within(sheet).queryByRole('textbox', { name: 'Unit price line 2' })).toBeNull()  // the PO priced it
+    fireEvent.change(price, { target: { value: '185.94' } })
+    fireEvent.change(within(sheet).getByLabelText(/Where it comes from/), { target: { value: 'the X12 file' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save and re-check' }))
+    await waitFor(() => expect(api.details).toHaveBeenCalledWith(4, detail.version,
+      { reason: 'the X12 file', requested_delivery_date: null, lines: [{ id: 3, unit_price: '185.94' }] }))
+  })
+
+  it('Reopen order shows on a cancelled retailer PO, not on a cancelled Shopify order', async () => {
+    for (const [source_type, shown] of [['EDI_850', true], ['SHOPIFY', false]] as const) {
+      const po = { ...pending, source_type, fulfillment_status: 'Cancelled', order_status: 'Cancelled' as const }
+      api.list.mockResolvedValue({ items: [po], total: 1 })
+      api.fetchOrder.mockResolvedValue({ ...detail, ...po, lines: [line] })
+      const page = renderAs(['sales.read', 'sales.order.operate'])
+      fireEvent.click(await screen.findByText('SHOP-9303'))
+      const sheet = await screen.findByRole('dialog', { name: 'SHOP-9303' })
+      await linesOf(sheet)
+      expect(!!within(sheet).queryByRole('button', { name: /^Reopen order/ })).toBe(shown)
+      page.unmount()
+    }
+  })
+
+  it('once its 940 has gone an 850 has no PO details to fill in', async () => {
+    const po = { ...pending, source_type: 'EDI_850' as const, fulfillment_status: '940 Accepted', requested_delivery_date: null }
+    api.list.mockResolvedValue({ items: [po], total: 1 })
+    api.fetchOrder.mockResolvedValue({ ...detail, ...po, lines: [line] })
+    renderAs(['sales.read', 'sales.order.operate'])
+    fireEvent.click(await screen.findByText('SHOP-9303'))
+    const sheet = await screen.findByRole('dialog', { name: 'SHOP-9303' })
+    await linesOf(sheet)
+    expect(within(sheet).queryByRole('button', { name: 'Fill in PO details' })).toBeNull()
+    await expectNoMoreAction(/^Fill in PO details/, sheet)
   })
 
   it('once the invoice is drafted the prices are changed on the invoice: no edit on the order', async () => {

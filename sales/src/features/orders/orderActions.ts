@@ -37,6 +37,16 @@ export const ORDER_ACTIONS = defineActions<OrderRead>([
     will: (n) => `${n} will be re-checked`, done: (n) => `${n} re-checked`,
   },
   {
+    // Cancelled by mistake, or to wait for a corrected PO (user 2026-12-10): the same PO comes to the same order.
+    id: 'reopen', label: 'Reopen order', permission: 'sales.order.operate', scope: 'single', placement: ['header'], primary: 9, whenNotFit: 'hidden',
+    eligible: (o) => (o.shadow ? 'A test-run order' : o.fulfillment_status !== 'Cancelled' ? 'Not cancelled'
+      : o.source_type !== 'EDI_850' || o.historical ? "Only a retailer's current PO" : o.source_cancelled_at ? 'The customer cancelled it' : true),
+    input: { reason: { label: 'Why it is reopened' } },
+    title: () => 'Reopen this order',
+    description: 'It goes back to Review and waits there: nothing is sent until you re-check it. Refused when a 940 was ever made for it.',
+    will: () => 'It will go back to Review', done: () => 'Reopened: in Review',
+  },
+  {
     // Mark settled / Undo settled: only the one for the order's state shows (not fitting: hidden, not greyed).
     id: 'settle', label: 'Mark settled', permission: SETTLE, scope: 'group', placement: ['row', 'bulk', 'header'], primary: 40, whenNotFit: 'hidden',
     eligible: (o) => (o.shadow ? 'A test-run order'

@@ -64,7 +64,7 @@ EXPECTED = {
     "sales.order_return": (OrderReturn, "Order return", "sales.read", "sales.order.operate", "sales.order", "id", "int"),
     "sales.item_unit": (ItemUnit, "Item unit", "sales.read", "sales.config", "sales.item", "id", "int"),
     "sales.item_partner_code": (ItemPartnerCode, "Item partner code", "sales.read", "sales.config", "sales.item", "id", "int"),
-    "sales.dc_routing": (DcRouting, "DC routing", "sales.read", "sales.config", "sales.partner", "id", "int"),
+    "sales.dc_routing": (DcRouting, "Partner location", "sales.read", "sales.config", "sales.partner", "id", "int"),
     "sales.stock_count_line": (StockCountLine, "Stock count line", "sales.read", "sales.inventory.adjust",
                                "sales.stock_count", "id", "int"),
     "sales.shipment_row": (ShipmentRow, "Shipment row", "sales.read", None, "sales.shipment", "id", "int"),

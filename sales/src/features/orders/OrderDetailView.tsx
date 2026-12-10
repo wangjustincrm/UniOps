@@ -15,6 +15,8 @@ import { PaymentsAndRefunds } from './tabs/PaymentsAndRefunds'
 import { InvoicePricesForm } from './tabs/InvoicePrices'
 import { ReturnedForm } from './tabs/Returned'
 import { AmendForm } from './actions/Amend'
+import { PoDetailsForm } from './actions/PoDetails'
+import { poDetailsFillable, poDetailsMissing } from './model/poDetails'
 import { recheckItems } from './actions/recheckItems'
 import { useDraftItems } from './actions/draftItems'
 import { useSend940Items } from './actions/Send940'
@@ -54,6 +56,7 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
   const [pricing, setPricing] = useState(false)
   const [returning, setReturning] = useState(false)
   const [amending, setAmending] = useState(false)
+  const [filling, setFilling] = useState(false)
   const [releasing, setReleasing] = useState(false)
   const d = q.data
   const live = d ?? o  // the list's row until the detail arrives
@@ -82,7 +85,13 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
     ...extraTabs,
     { id: 'overview', label: 'Overview', tone: d.review_reason ? 'warning' : undefined, render: () => <OverviewTab o={d} /> },
     { id: 'lines', label: 'Lines', count: open.length, tone: unmatched || (returned ?? 0) > 0 || live.short_shipped || (live.over_shipped_ea ?? 0) > 0 || (live.backordered_ea ?? 0) > 0 ? 'warning' : undefined, render: () => (
-      amending ? (
+      filling && d ? (
+        <PoDetailsForm o={d} onCancel={() => setFilling(false)} onSaved={async (next) => {
+          qc.setQueryData(queryKeys.detail(ordersClient, o.id), next)
+          setFilling(false)
+          await readMoved(qc, o.id, { answered: true })
+        }} />
+      ) : amending ? (
         <AmendForm o={d} onCancel={() => setAmending(false)} onSaved={async () => {
           setAmending(false)
           await readMoved(qc, o.id)
@@ -141,10 +150,13 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
   const declared = useRecordActionItems(d, ORDER_ACTIONS, ORDER_ACTION_HOST)
   const shopify = useFulfilInShopifyItems(d)
   // An edit that opens its form in Lines.
-  const edit = (item: Pick<BarItem, 'id' | 'label' | 'permission' | 'order'>, start: () => void): BarItem =>
-    ({ ...item, refreshes: false, onSelect: () => { start(); showTab('lines') } })
+  const edit = (item: Pick<BarItem, 'id' | 'label' | 'permission' | 'order' | 'primary'>, start: () => void): BarItem =>
+    ({ ...item, refreshes: false, onSelect: () => { setFilling(false); start(); showTab('lines') } })
   const bar: BarItem[] = !d ? [] : [
     ...recheckItems(d, close), ...draft.items, ...send.items, ...shopify, ...hold.items, ...declared.items,
+    ...(poDetailsFillable(d) && !filling ? [edit({ id: 'po-details', label: 'Fill in PO details', permission: 'sales.order.operate',
+      order: 9, primary: poDetailsMissing(d) ? 7 : undefined },
+      () => { setReturning(false); setPricing(false); setAmending(false); setFilling(true) })] : []),
     ...(amendable && !amending ? [edit({ id: 'amend', label: 'Amend and send again…', permission: 'sales.order.operate', order: 10 },
       () => { setReturning(false); setPricing(false); setAmending(true) })] : []),
     ...(returnable && !returning ? [edit({ id: 'edit-returned', label: 'Edit returned', permission: MANAGE_INVOICE, order: 12 },

@@ -5,7 +5,8 @@ Upsert (FR-OB-08, -16; AC-OB-16): the same (partner, source order id) updates
 the order it already has. Lines are matched to the Item Master and converted
 to EA (FR-OB-02, -14); anything that cannot be — unknown partner or item, no
 conversion, a fraction of an EA, zero quantity, a case pack that differs from
-the Item Master, a Walmart order without DC routing — puts the order in Review
+the Item Master, a Walmart order without DC routing, an 850 without a ship-to
+address, a delivery date or a price (user 2026-12-10) — puts the order in Review
 with one task listing what was received (FR-OB-15, AC-OB-13/15). Statuses
 change only through the machines (§4.5). No 940 exists before P4, so every
 update here is "before the 940": the order and its lines are updated; the
@@ -28,7 +29,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from app.domain.address import address_problem
+from app.domain.address import FROM_BOOK, FROM_SHIP_TO, address_problem, filled, missing_parts
 from app.domain.items import barcode_key, titles_list
 from app.domain.order_rules import payment_satisfied, to_ea, unit_from_title
 from app.domain.orders import FROM_945
@@ -79,6 +80,7 @@ class Catalog:
     by_upc_key: dict[str, list[Item]] = field(default_factory=dict)
     buyer_parts: dict[tuple[str, str], str] = field(default_factory=dict)  # (partner, part) → item code
     dc_glns: set[tuple[str, str]] = field(default_factory=set)              # (partner, gln), active
+    addresses: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (partner, its code), active
 
     @classmethod
     async def load(cls, session) -> Catalog:
@@ -94,8 +96,17 @@ class Catalog:
         for pc in (await session.execute(select(ItemPartnerCode))).scalars():
             c.buyer_parts[(pc.partner_code.casefold(), pc.buyer_part.strip().casefold())] = pc.item_code
         for d in (await session.execute(select(DcRouting).where(DcRouting.active.is_(True)))).scalars():
-            c.dc_glns.add((d.partner_code.casefold(), d.ship_to_gln.strip()))
+            if d.dc_number:  # a location may hold an address only: it routes nothing
+                c.dc_glns.add((d.partner_code.casefold(), d.ship_to_gln.strip()))
+            if d.address1:
+                c.addresses[(d.partner_code.casefold(), d.ship_to_gln.strip().casefold())] = {
+                    k: getattr(d, k) for k in ("name", "address1", "address2", "city", "province", "zip", "country")}
         return c
+
+    def address(self, partner_code: str, party: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The address recorded for the code an 850 names this party with."""
+        code = str((party or {}).get("gln") or (party or {}).get("code") or "").strip().casefold()
+        return self.addresses.get((partner_code.casefold(), code)) if code else None
 
     def units(self, item: Item) -> dict[str, Decimal]:
         return {u.unit: Decimal(u.factor_ea) for u in item.units if u.active}
@@ -201,6 +212,52 @@ def plan_lines(src: SourceOrder, catalog: Catalog) -> list[LinePlan]:
     return out
 
 
+def complete_850(src: SourceOrder, catalog: Catalog, order: Order | None = None, lines: list[OrderLine] | None = None) -> None:
+    """What an 850 left out, from what is known (user 2026-12-10). An order being received again keeps the date and the
+    prices it has (a person filled them in, or an earlier file said them): an empty value is not a change. An address
+    comes from the partner's addresses by its code; a bill-to without one takes the ship-to's, as from_850 does."""
+    if src.source_type != "EDI_850":
+        return
+    h = src.header
+    if order is not None:
+        if h.get("requested_delivery_date") is None:
+            h["requested_delivery_date"] = order.requested_delivery_date
+        prices = {ln.line_no: (ln.unit_price, ln.item_code, (ln.source or {}).get("buyer_part")) for ln in lines or []}
+        for ln in src.lines:
+            price, _, part = prices.get(ln.line_no, (None, None, None))
+            if ln.unit_price is None and price is not None and part == (ln.identifiers.get("buyer_part") or None):
+                ln.unit_price = price  # the same line: another product under the number never takes its price
+        old = order.ship_to or {}
+        if missing_parts(h.get("ship_to")) and old.get("gln") == (h.get("ship_to") or {}).get("gln"):
+            h["ship_to"] = filled(h.get("ship_to"), old, old.get("address_source") or FROM_BOOK)
+    h["ship_to"] = filled(h.get("ship_to"), catalog.address(src.partner_code, h.get("ship_to")), FROM_BOOK)
+    bill, known = h.get("bill_to"), catalog.address(src.partner_code, h.get("bill_to"))
+    if known:
+        h["bill_to"] = filled(bill, known, FROM_BOOK)
+    elif (bill or {}).get("address_source") or not ((bill or {}).get("address1") or (bill or {}).get("city")):
+        h["bill_to"] = filled(bill, h["ship_to"], FROM_SHIP_TO)  # none of its own; one that lacks a part stays the 850's
+
+
+def incomplete_850(src: SourceOrder, partner: Partner | None) -> list[str]:
+    """What the 940 and the invoice need and the 850 does not say (user 2026-12-10; Federated Co-op's first PO). Asked
+    here, so the order waits in Review — never on its way to a failed 940 or a blocked invoice."""
+    if src.source_type != "EDI_850" or src.header.get("historical"):
+        return []
+    out = []
+    ship_to = src.header.get("ship_to")
+    if missing := missing_parts(ship_to):
+        code = str((ship_to or {}).get("gln") or "").strip()
+        out.append(f"ship-to {code or '(no code)'} has no {', '.join(missing)} on the 850: record its address under "
+                   "Configuration → Partner locations, then re-check")
+    if src.header.get("requested_delivery_date") is None:
+        out.append("no requested delivery date on the 850: fill it in (Fill in PO details)")
+    if partner is not None and partner.invoice_method != "NONE":
+        unpriced = [str(ln.line_no) for ln in src.lines if not ln.excluded and ln.unit_price is None]
+        if unpriced:
+            out.append(f"no price on the 850 for line {', '.join(unpriced)}: fill it in (Fill in PO details)")
+    return out
+
+
 def review_reasons(src: SourceOrder, partner: Partner | None, plans: list[LinePlan], catalog: Catalog) -> list[str]:
     reasons = []
     if not plans:  # no line at all (e.g. a source file read under the wrong key): never a 940 with nothing in it
@@ -213,9 +270,10 @@ def review_reasons(src: SourceOrder, partner: Partner | None, plans: list[LinePl
     elif partner.dc_routing_required and src.source_type == "EDI_850":  # FR-OB-03: Walmart
         gln = str((src.header.get("ship_to") or {}).get("gln") or "").strip()
         if (partner.code.casefold(), gln) not in catalog.dc_glns:
-            reasons.append(f"no DC routing for ship-to {gln or '(none)'}")
+            reasons.append(f"no DC number for ship-to {gln or '(none)'}: set it under Configuration → Partner locations")
     if why := address_problem(src.header.get("ship_to")):  # FR-OB-29a: checked before any 940, offline
         reasons.append(f"ship-to {why}")
+    reasons += incomplete_850(src, partner)
     for p in plans:
         if p.problem:
             ids = ", ".join(f"{k}={v}" for k, v in p.line.identifiers.items()
@@ -245,11 +303,14 @@ class OrderSync:
         catalog = await Catalog.load(self.s)
         await add_barcodes(src, catalog, barcodes)
         partner = (await self.s.execute(select(Partner).where(Partner.code == src.partner_code))).scalar_one_or_none()
-        plans = plan_lines(src, catalog)
-        reasons = review_reasons(src, partner, plans, catalog)
         order = (await self.s.execute(select(Order).where(
             Order.partner_code == src.partner_code, Order.source_order_id == src.source_order_id).with_for_update()
         )).scalar_one_or_none()
+        if src.source_type == "EDI_850":
+            have = list((await self.s.execute(select(OrderLine).where(OrderLine.order_id == order.id))).scalars()) if order else []
+            complete_850(src, catalog, order, have)
+        plans = plan_lines(src, catalog)
+        reasons = review_reasons(src, partner, plans, catalog)
         if order is None:
             order = await self._create(src, partner, plans, reasons, connection_id, received_at)
         else:
@@ -436,14 +497,20 @@ class OrderSync:
         lines = list((await self.s.execute(select(OrderLine).where(
             OrderLine.order_id == order.id).order_by(OrderLine.line_no))).scalars())
         src = SourceOrder(order.source_type, order.partner_code, order.source_order_id, order.source_order_number,
-                          {"ship_to": order.ship_to, "archived_in_shopify_at": order.archived_in_shopify_at}, [
+                          {"ship_to": order.ship_to, "bill_to": order.bill_to, "historical": order.historical,
+                           "requested_delivery_date": order.requested_delivery_date,
+                           "archived_in_shopify_at": order.archived_in_shopify_at}, [
                               SourceLine(ln.line_no, Decimal(ln.ordered_qty),
                                          ln.order_unit if order.source_type != "SHOPIFY" else None,
                                          {k: v for k, v in ln.source.items() if k != "inner_packs"},
+                                         unit_price=ln.unit_price,
                                          inner_packs=Decimal(ln.source["inner_packs"]) if "inner_packs" in ln.source else None,
                                          excluded=ln.problem if ln.removed else None)
                               for ln in lines])
         await add_barcodes(src, catalog, barcodes)
+        if order.source_type == "EDI_850":  # an address recorded (or corrected) since: the order takes it
+            complete_850(src, catalog)
+            order.ship_to, order.bill_to = src.header["ship_to"], src.header["bill_to"]
         plans = plan_lines(src, catalog)
         reasons = review_reasons(src, partner, plans, catalog)
         by_no = {ln.line_no: ln for ln in lines}
@@ -452,7 +519,15 @@ class OrderSync:
             cur = by_no[p.line.line_no]
             for k in ("item_code", "source", "order_unit", "factor_ea", "qty_ea", "problem"):
                 setattr(cur, k, getattr(fresh, k))
-        order.review_reason = "\n".join(reasons) or None
+        if order.source_reference is None and order.source_type != "MANUAL":
+            # Received before its partner had an abbreviation: the ref it never had (one it has is never changed).
+            order.source_reference = order_ref(partner, order.source_order_number)
+        if order.fulfillment_status in {s.value for s in UPDATABLE}:
+            order.review_reason = "\n".join(reasons) or None
+        if reasons and order.fulfillment_status in (F.PENDING, F.PAYMENT_HOLD):
+            self._to(order, F.REVIEW, "the re-check found a problem (FR-OB-15)")
+            order.hold_reason = None
+            await self._raise_review(order, reasons)
         if not reasons and order.fulfillment_status == F.REVIEW:
             paid = self._paid(partner, order.source_type, order.shopify_financial_status)
             if partner is not None and partner.settlement_mode == "PREPAID" and not paid:

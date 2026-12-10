@@ -52,12 +52,13 @@ STATUS_HELP: dict[str, Help] = {
     WAITING_INVOICE: Help("Delivery confirmed; the invoice is ready to send or queued."),
     COMPLETED: Help("Nothing left to do. A partner without invoicing comes here straight after the 945."),
     ON_HOLD: Help("Stopped until someone acts; the reason says why."),
-    CANCELLED: Help("Cancelled; nothing more is sent."),
+    CANCELLED: Help("Cancelled; nothing more is sent. A retailer's PO cancelled before any 940 was made: "
+                    "Reopen order puts it back in Review.", ("Reopen order",)),
 }
 
 HOLD_HELP: dict[str, Help] = {
-    NEEDS_REVIEW: Help("Something doesn't match the Item Master (an item, a unit, a partner code, a DC route). Fix it there, "
-                       "then Re-check.", ("Re-check",)),
+    NEEDS_REVIEW: Help("Something doesn't match the Item Master (an item, a unit, a partner code, a DC route), or the 850 left out the "
+                       "address, the delivery date or a price. Fix it there (Partner locations, Fill in PO details), then Re-check.", ("Re-check",)),
     PAYMENT_REQUIRED: Help("Shopify hasn't reported it paid. It goes on by itself once paid; nothing to do unless the "
                            "payment never comes."),
     ARCHIVED: Help("Archived in Shopify before it was sent. Un-archive it in Shopify to send it; leave it if the archive "

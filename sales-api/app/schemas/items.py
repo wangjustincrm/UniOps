@@ -125,21 +125,40 @@ class PartnerCodeRead(BaseModel):
     updated_by_name: str | None
 
 
-class DcRoutingCreate(BaseModel):
+# ── partner locations: a place's DC, its address, or both ────────────────────
+def _opt(max_length: int, *, upper: bool = False, min_length: int = 0) -> Any:
+    """An optional text: blank is none, so a cleared box or an empty CSV cell clears it."""
+    rule = StringConstraints(strip_whitespace=True, to_upper=upper, min_length=min_length, max_length=max_length)
+    return Annotated[Annotated[str, rule] | None, BeforeValidator(lambda v: None if isinstance(v, str) and not v.strip() else v)]
+
+
+DcNumber, PlaceName, AddressLine, City = _opt(50), _opt(255), _opt(255), _opt(100)
+Province, PostalCode, Country = _opt(10, upper=True), _opt(20, upper=True), _opt(2, upper=True, min_length=2)
+
+
+class _Location(BaseModel):
+    """Shape only: a DC number or a whole address, the province and the postal code are checked by the service against
+    the whole row (an update may send one of them alone)."""
     model_config = ConfigDict(extra="forbid")
 
+    dc_number: DcNumber = None
+    name: PlaceName = None
+    address1: AddressLine = None
+    address2: AddressLine = None
+    city: City = None
+    province: Province = None
+    zip: PostalCode = None
+    country: Country = None
+    notes: Text | None = None
+
+
+class DcRoutingCreate(_Location):
     partner_code: Code
     ship_to_gln: Code
-    dc_number: Code
-    notes: Text | None = None
     active: bool = True
 
 
-class DcRoutingUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    dc_number: Code = None  # type: ignore[assignment]
-    notes: Text | None = None
+class DcRoutingUpdate(_Location):
     active: bool = None  # type: ignore[assignment]
 
 
@@ -149,7 +168,14 @@ class DcRoutingRead(BaseModel):
     id: int
     partner_code: str
     ship_to_gln: str
-    dc_number: str
+    dc_number: str | None
+    name: str | None
+    address1: str | None
+    address2: str | None
+    city: str | None
+    province: str | None
+    zip: str | None
+    country: str | None
     notes: str | None
     active: bool
     version: int

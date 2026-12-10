@@ -5,6 +5,7 @@ is Replaced by a new one (FR-OB-03c); a rejected, failed or timed-out one is res
 the next pass as usual. Retailer and manual orders only: a Shopify order's items come from the store."""
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -20,6 +21,8 @@ from app.platform.errors import BusinessError, NotFound
 from app.services.system import oplog
 from app.services.outbound.generated import came_to
 
+# The PO's own details may be filled in until its 940 went out (a failed one never did).
+FILLABLE = (F.REVIEW, F.PENDING, F.FAILED_940)
 AMENDABLE = (F.PENDING, F.SENT_940, F.ACCEPTED_940, F.REJECTED_940, F.TIMEOUT_940, F.FAILED_940)
 SOURCES = ("EDI_850", "MANUAL")
 
@@ -95,3 +98,45 @@ async def amend_order(uow, outbound, order_id: int, lines: list[dict[str, Any]],
                       order_id=o.id, document_id=sent.id if sent else None, context={"before": before, "after": after})
     await s.flush()
     return {"document_id": sent.id if sent else None, "sent": sent is not None and problem is None, "problem": problem}
+
+
+async def fill_po_details(uow, tasks, order_id: int, *, requested: date | None, prices: dict[int, Decimal], reason: str,
+                          version: VersionArg = None) -> list[str]:
+    """User 2026-12-10: what the retailer's 850 left out, filled in by a person with where it came from (the retailer's
+    email, its portal): the requested delivery date, and the price of a line that has none. A price the 850 gave is the
+    PO's: what is billed instead is an invoice price (set_invoice_prices). Then the order is re-checked; what is still
+    missing is the answer. A later 850 that says them wins; one that still does not leaves them (complete_850)."""
+    from app.services.orders.orders import OrderSync  # it imports the outbound services
+    s = uow.session
+    o = await s.get(Order, order_id, with_for_update=True)
+    if o is None:
+        raise NotFound("Order", order_id)
+    check_version(o, version, "this order")
+    if o.historical or o.shadow:
+        raise BusinessError("order.po_details", "a historical or test order is not changed")
+    if o.source_type != "EDI_850":
+        raise BusinessError("order.po_details_source", "only a retailer 850's details are filled in here")
+    if F(o.fulfillment_status) not in FILLABLE:
+        raise BusinessError("order.po_details", f"an order in {o.fulfillment_status} is not changed: only before its 940 goes")
+    mine = {ln.id: ln for ln in (await s.execute(select(OrderLine).where(
+        OrderLine.order_id == o.id, OrderLine.removed.is_(False)).with_for_update())).scalars()}
+    said = []
+    if requested is not None and requested != o.requested_delivery_date:
+        said.append(f"requested delivery {o.requested_delivery_date or '—'} → {requested}")
+        o.requested_delivery_date = requested
+    for line_id, price in prices.items():
+        ln = mine.get(line_id)
+        if ln is None:
+            raise BusinessError("order.line", f"line {line_id} is not an open line of this order", {"line_id": line_id})
+        if ln.unit_price is not None:
+            if ln.unit_price == price:
+                continue
+            raise BusinessError("order.po_price", f"line {ln.line_no} has the PO's price: bill another one with Edit invoice prices",
+                                {"line_id": line_id})
+        said.append(f"line {ln.line_no} {ln.item_code or ''} price {price}")
+        ln.unit_price = price
+    uow.set_reason(f"PO details: {reason}")
+    if said:
+        await oplog.write(s, "INFO", "order", f"order {o.label}: PO details filled in: {'; '.join(said)} — {reason}", order_id=o.id)
+    await s.flush()
+    return await OrderSync(uow, tasks).recheck(o)

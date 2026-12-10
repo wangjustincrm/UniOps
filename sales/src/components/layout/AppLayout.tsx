@@ -78,7 +78,7 @@ const NAV: NavItem[] = [
   { label: 'Connections', href: '/config/connections', icon: Plug, perm: 'sales.read', section: 'Configuration' },
   { label: 'Items', href: '/config/items', icon: Package, perm: 'sales.read', section: 'Configuration' },
   { label: 'Partner codes', href: '/config/partner-codes', icon: Tags, perm: 'sales.read', section: 'Configuration' },
-  { label: 'DC routing', href: '/config/dc-routing', icon: RouteIcon, perm: 'sales.read', section: 'Configuration' },
+  { label: 'Partner locations', href: '/config/dc-routing', icon: RouteIcon, perm: 'sales.read', section: 'Configuration' },
   { label: 'Warehouses', href: '/config/warehouses', icon: Warehouse, perm: 'sales.read', section: 'Configuration' },
   { label: 'Customer groups', href: '/config/customer-groups', icon: Network, perm: 'sales.read', section: 'Configuration' },
   { label: 'Places', href: '/config/places', icon: MapPin, perm: 'sales.read', section: 'Configuration' },

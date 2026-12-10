@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import exists, select
 
+from app.domain.address import CA_POSTAL, CA_PROVINCES, postal_mismatch
 from app.domain.items import check_units, factor, normalise_unit, titles_column, titles_list, units_text
 from app.models.config import DcRouting, Item, ItemPartnerCode, ItemUnit, Partner
 from app.platform.data_filter import integrity
@@ -182,20 +183,51 @@ class PartnerCodeService(CrudService[ItemPartnerCode, PartnerCodeRead, PartnerCo
         await _require(self.uow.session, Item, Item.item_code, changes.get("item_code"), "item_code", "item")
 
 
+_ADDRESS = ("address1", "city", "province", "zip")
+_PLACE = ("name", "address1", "address2", "city", "province", "zip", "country")
+
+
 class DcRoutingRepository(Repository[DcRouting]):
     model = DcRouting
-    search_fields = ("partner_code", "ship_to_gln", "dc_number", "notes")
-    list_fields = ("partner_code", "ship_to_gln", "dc_number", "notes", "active", "created_at", "updated_at")
-    labels = {"ship_to_gln": "Ship-to GLN", "dc_number": "DC number"}
+    search_fields = ("partner_code", "ship_to_gln", "dc_number", "name", "address1", "city", "zip", "notes")
+    list_fields = ("partner_code", "ship_to_gln", "dc_number", *_PLACE, "notes", "active", "created_at", "updated_at")
+    labels = {"ship_to_gln": "Location code (GLN)", "dc_number": "DC number", "address1": "Address", "address2": "Address line 2",
+              "zip": "Postal code"}
     default_sort = ("partner_code", "ship_to_gln")
-    groupable = ("partner_code", "active")
+    groupable = ("partner_code", "province", "active")
     presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
                Preset("inactive", "Inactive", {"filters": [{"field": "active", "op": "eq", "value": "false"}]}),
                Preset("all", "All"))
 
 
+def _checked_location(row: dict[str, Any]) -> dict[str, Any]:
+    """What a location must hold, over the whole row: a DC number, or an address the 940 can carry (the same rules as a
+    manual order's ship-to, schemas/orders.py AddressIn). Answers the postal code and the country as they are kept."""
+    if not any(row.get(k) for k in (*_ADDRESS, "address2")):
+        if not row.get("dc_number"):
+            raise InvalidInput("dc_routing.empty", "a DC number, or the address", {"field": "dc_number"})
+        return {"country": None}  # a country alone says nothing
+    for k in _ADDRESS:
+        if not row.get(k):
+            raise InvalidInput("dc_routing.address", "required with an address: the 940 needs the whole of it", {"field": k})
+    country, code = row.get("country") or "CA", row["zip"]
+    if country != "CA":
+        return {"country": country, "zip": code}
+    if row["province"] not in CA_PROVINCES:
+        raise InvalidInput("dc_routing.province", "a Canadian province code (e.g. ON, QC)", {"field": "province"})
+    if not CA_POSTAL.match(code):
+        raise InvalidInput("dc_routing.zip", "a Canadian postal code: A1A 1A1", {"field": "zip"})
+    plain = code.replace(" ", "")
+    code = f"{plain[:3]} {plain[3:]}"
+    if why := postal_mismatch(row["province"], code):
+        raise InvalidInput("dc_routing.zip", f"the {why}", {"field": "zip"})
+    return {"country": country, "zip": code}
+
+
 class DcRoutingService(CrudService[DcRouting, DcRoutingRead, DcRoutingCreate, DcRoutingUpdate]):
-    """FR-OB-03: DC routing references the partner directly."""
+    """FR-OB-03: DC routing references the partner directly. Since 2026-12-10 the page is Partner locations: a place holds
+    its DC, its address or both. An order takes the address when it is received and at every Re-check
+    (services/orders/orders.py); orders already sent are not touched."""
     repo_cls = DcRoutingRepository
     read_schema = DcRoutingRead
     create_schema = DcRoutingCreate
@@ -204,8 +236,15 @@ class DcRoutingService(CrudService[DcRouting, DcRoutingRead, DcRoutingCreate, Dc
     resource = Resource(path="/config/dc-routing", tags=("dc-routing",), history=True)
     write_permission = CONFIG
     csv_key = ("partner_code", "ship_to_gln")
-    csv_columns = ("partner_code", "ship_to_gln", "dc_number", "notes", "active")
+    csv_columns = ("partner_code", "ship_to_gln", "dc_number", *_PLACE, "notes", "active")
     unique_constraints = {"uq_sales_dc_routing_partner_gln": ("dc_routing.taken", "ship_to_gln")}
 
     async def validate_create(self, data: DcRoutingCreate) -> None:
         await _require(self.uow.session, Partner, Partner.code, data.partner_code, "partner_code", "partner")
+        for k, v in _checked_location(data.model_dump()).items():
+            setattr(data, k, v)
+
+    async def before_update(self, entity: DcRouting, changes: dict[str, Any]) -> None:
+        held = ("dc_number", *_PLACE)
+        if set(held) & set(changes):
+            changes.update(_checked_location({k: changes.get(k, getattr(entity, k)) for k in held}))

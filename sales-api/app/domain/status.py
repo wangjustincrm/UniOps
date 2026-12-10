@@ -100,6 +100,9 @@ FULFILLMENT_ADDITIONS = {
     # over from 940 Generated; the previous file becomes Replaced.
     F.SENT_940: {F.GENERATED_940},
     F.ACCEPTED_940: {F.GENERATED_940},
+    # User 2026-12-10: an 850 cancelled by a person before any 940 was made may be reopened (order_holds.reopen_refusal):
+    # its PO number is taken, so a corrected file can only come to the same order.
+    F.CANCELLED: {F.REVIEW},
 }
 # User 2026-11-09: only a 945 proves shipment, and it always does: goods that left are Shipped also when
 # no 940 of ours went (archived in Shopify, sent by hand, held for review or payment). Its checks still warn.

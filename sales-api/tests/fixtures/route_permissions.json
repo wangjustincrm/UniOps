@@ -1839,6 +1839,26 @@
   "sales.settle": 422,
   "sales.transfer.manage": 422
  },
+ "PUT /api/v1/orders/{id}/po-details": {
+  "nothing": 422,
+  "sales.config": 422,
+  "sales.customer.read": 422,
+  "sales.file.retry": 422,
+  "sales.inventory.adjust": 422,
+  "sales.invoice.manage": 422,
+  "sales.order.operate": 422,
+  "sales.read": 422,
+  "sales.read+sales.config": 422,
+  "sales.read+sales.customer.read": 422,
+  "sales.read+sales.file.retry": 422,
+  "sales.read+sales.inventory.adjust": 422,
+  "sales.read+sales.invoice.manage": 422,
+  "sales.read+sales.order.operate": 422,
+  "sales.read+sales.settle": 422,
+  "sales.read+sales.transfer.manage": 422,
+  "sales.settle": 422,
+  "sales.transfer.manage": 422
+ },
  "PUT /api/v1/orders/{id}/returned": {
   "nothing": 422,
   "sales.config": 422,

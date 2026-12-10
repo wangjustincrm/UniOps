@@ -48,6 +48,7 @@ from app.services.system.problems import (
     ORDER_ARCHIVED,
     ORDER_REVIEW,
     SECOND_945,
+    problem,
 )
 from app.services.outbound.shipments import queue_stopped
 
@@ -68,6 +69,17 @@ def cancel_refusal(o: Order) -> BusinessError | None:
     return BusinessError("order.not_cancellable", f"an order in {o.fulfillment_status} cannot be cancelled here"
                          + (": a 940 at the warehouse is cancelled through On Hold" if o.fulfillment_status in (F.SENT_940, F.ACCEPTED_940) else ""),
                          {"status": o.fulfillment_status})
+
+
+def reopen_refusal(o: Order) -> BusinessError | None:
+    """Why this cancelled order cannot be opened again; None: it can, unless a 940 was ever made (asked in the check)."""
+    if o.fulfillment_status != F.CANCELLED:
+        return BusinessError("order.not_cancelled", f"not cancelled (it is {o.fulfillment_status})")
+    if o.source_type != "EDI_850" or o.historical:
+        return BusinessError("order.not_reopenable", "only a retailer's current PO is reopened here: make a new order instead")
+    if o.source_cancelled_at is not None:
+        return BusinessError("order.cancelled_at_source", "the customer cancelled it: it is not reopened")
+    return None
 
 
 class OrderActions(Service):
@@ -103,6 +115,21 @@ class OrderActions(Service):
     async def _run_cancel(self, o: Order, reason: str) -> None:
         self.uow.set_reason(f"order cancelled: {reason}")
         await self._cancel(o, reason)
+        await self.s.flush()
+
+    async def _made_a_940(self, order_id: int) -> bool:
+        return (await self.s.execute(select(Document.id).join(DocumentLink, DocumentLink.document_id == Document.id).where(
+            DocumentLink.entity_type == "order", DocumentLink.entity_id == order_id, Document.kind == "940_EDI").limit(1))).first() is not None
+
+    async def _run_reopen(self, o: Order, reason: str) -> None:
+        """User 2026-12-10: back to Review, and it waits there whatever it lacks: a person looks, then re-checks. Never
+        straight to Pending, where an automatic partner's 940 (its delay long over) would go at once."""
+        self.uow.set_reason(f"order reopened: {reason}")
+        FULFILLMENT.transition(o, F.REVIEW, actor=self.uow.actor, events=self.uow.events, reason=reason)
+        o.review_reason = f"reopened: {reason}. Check the order, then re-check"
+        await self.tasks.raise_problem(self.s, ORDER_REVIEW, o.id, problem(
+            ORDER_REVIEW, f"Order {o.label} needs review", f"Order {o.label}:\n{o.review_reason}"))
+        await oplog.write(self.s, "INFO", STEP, f"order {o.label} reopened: {reason}", order_id=o.id)
         await self.s.flush()
 
     async def _applied(self, order_id: int) -> list[Shipment]:
