@@ -16,6 +16,6 @@
     "baseUrl": ".",
     "paths": { "@platform/web": ["src/index.ts"], "@platform/web/generated": ["src/generated.ts"] }
   },
-  "include": ["src", "app"],
+  "include": ["src", "app", "gallery"],
   "exclude": ["node_modules", "dist", "spikes", "typetests", "src/**/*.test.ts", "src/**/*.test.tsx"]
 }

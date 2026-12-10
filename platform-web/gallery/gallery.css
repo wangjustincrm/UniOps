@@ -1,0 +1,31 @@
+/* The gallery's own frame around the components. Component styles live in src/ui/styles.css and are not changed here. */
+.g-head { padding: 2.5rem max(5vw, 1rem) 1.5rem; max-inline-size: 76rem; margin-inline: auto; }
+.g-head h1 { font-size: 2.2rem; line-height: 1.1; margin: 0; }
+.g-head p { margin: 0.6rem 0 0; color: var(--c-muted); }
+.g-nav { display: flex; gap: 0.25rem; overflow-x: auto; padding: 0.4rem max(calc(50vw - 38rem + 5vw - 0.7rem), calc(5vw - 0.7rem), 0.3rem); border-block: 1px solid var(--c-border); background: var(--c-bg); }
+.g-nav a { flex: none; color: var(--c-accent); padding: 0.6rem 0.7rem; text-decoration: none; border-radius: var(--radius); }
+.g-nav a:hover { background: var(--c-surface); }
+@media (min-width: 900px) { .g-nav { position: sticky; inset-block-start: 0; z-index: 2; } html { scroll-padding-top: 4.5rem; } }
+.g-main { padding: 0 max(5vw, 1rem) 4rem; max-inline-size: 76rem; margin-inline: auto; }
+.g-section { padding-block: 2.5rem; border-block-end: 1px solid var(--c-border); }
+.g-section h2 { font-size: 1.5rem; margin: 0; }
+.g-about { margin: 0.35rem 0 1.5rem; color: var(--c-muted); max-inline-size: 68ch; }
+.g-demos { display: grid; gap: 2rem; grid-template-columns: minmax(0, 1fr); }
+.g-demo { min-inline-size: 0; }
+.g-demo h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+.g-note { margin: 0 0 0.6rem; color: var(--c-muted); font-size: 0.95rem; }
+.g-stage { padding: 1.25rem; border: 1px solid var(--c-border); border-radius: var(--radius); overflow-x: auto; }
+.g-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.g-three { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+#buttons .g-demos, #fields .g-demos, #table .g-demos, #forms .g-demos, #pickers .g-demos { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.g-tokens { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.g-tokens li { display: grid; gap: 0.15rem; }
+.g-tokens code { color: var(--c-muted); font-size: 0.85rem; }
+.g-swatch { block-size: 3.5rem; border-radius: var(--radius); border: 1px solid var(--c-border); }
+.g-swatch.c-text { background: var(--c-text); } .g-swatch.c-muted { background: var(--c-muted); }
+.g-swatch.c-border { background: var(--c-border); } .g-swatch.c-bg { background: var(--c-bg); }
+.g-swatch.c-surface { background: var(--c-surface); } .g-swatch.c-accent { background: var(--c-accent); }
+.g-swatch.c-danger { background: var(--c-danger); } .g-swatch.c-success { background: var(--c-success); }
+.g-frame { inline-size: min(100%, 362px); block-size: 46rem; border: 1px solid var(--c-text); border-radius: 18px; background: var(--c-bg); display: block; }
+.g-phone { padding: 1rem; display: grid; gap: 1.5rem; } .g-phone h1 { margin: 0; } .g-phone .g-stage { border: 0; padding: 0; }
+.g-toast { position: fixed; inset-inline: 1rem; inset-block-end: 1rem; display: grid; justify-content: center; z-index: 5; }

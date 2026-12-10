@@ -1,0 +1,228 @@
+// The component gallery: every shared component, live, in the states a reviewer needs to see. It imports the
+// library's public entry only, so what is shown here is what an app gets.
+import {
+  Button, DataTable, Dialog, Link, ListView, MessagesProvider, Notice, PickerDialog, RecordForm, RefPicker, RouterProvider,
+  Search, TextField, type RefValue, type SortDescriptor,
+} from '@platform/web'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
+
+import { MESSAGES } from '../app/messages'
+import {
+  emptyPlacement, failedPlacement, loadingPlacement, pagePlacement, panelPlacement, pickerPlacement, sampleForm, sampleRecord,
+} from './sample'
+
+/** One state of a component. Its own query cache: two samples of one resource must not answer for each other. */
+function Demo({ name, note, children }: { name: string; note?: string; children: ReactNode }) {
+  const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }))
+  return (
+    <div className="g-demo">
+      <h3>{name}</h3>
+      {note ? <p className="g-note">{note}</p> : null}
+      <div className="g-stage"><QueryClientProvider client={qc}>{children}</QueryClientProvider></div>
+    </div>
+  )
+}
+
+const TOKENS = [['--c-text', 'Text'], ['--c-muted', 'Muted text'], ['--c-border', 'Border'], ['--c-bg', 'Background'],
+  ['--c-surface', 'Surface'], ['--c-accent', 'Accent'], ['--c-danger', 'Error'], ['--c-success', 'Success']] as const
+
+function Tokens() {
+  return (
+    <ul className="g-tokens">
+      {TOKENS.map(([token, label]) => (
+        <li key={token}><span className={`g-swatch ${token.slice(2)}`} /><strong>{label}</strong><code>{token}</code></li>
+      ))}
+    </ul>
+  )
+}
+
+function Field(p: { label: string; start?: string; error?: string; required?: boolean; help?: string }) {
+  const [v, setV] = useState(p.start ?? '')
+  return <TextField name={p.label} label={p.label} value={v} onChange={setV} error={p.error} isRequired={p.required} description={p.help} />
+}
+
+function SearchDemo() {
+  const [q, setQ] = useState('')
+  return <><Search label="Search" value={q} onSubmit={setQ} /><p className="g-note" role="status">{q ? `Searched for “${q}”.` : 'Press Enter to search.'}</p></>
+}
+
+interface Part { readonly id: string; readonly name: string; readonly stock: number }
+const PARTS: readonly Part[] = [{ id: '1', name: 'Bearing', stock: 12 }, { id: '2', name: 'Gasket', stock: 140 }, { id: '3', name: 'Valve', stock: 3 }]
+
+function TableDemo({ select, rows = PARTS }: { select?: boolean; rows?: readonly Part[] }) {
+  const [sort, setSort] = useState<SortDescriptor>({ column: 'name', direction: 'ascending' })
+  const [key, setKey] = useState<string | null>(select ? '2' : null)
+  const sign = sort.direction === 'ascending' ? 1 : -1
+  const sorted = [...rows].sort((a, b) => (sort.column === 'stock' ? a.stock - b.stock : a.name.localeCompare(b.name)) * sign)
+  return (
+    <DataTable label="Parts" rows={sorted} rowKey={(r) => r.id} sort={sort} onSortChange={setSort} empty="No records."
+      {...(select ? { selectedKey: key, onSelectRow: (r: Part) => setKey(r.id) } : {})}
+      columns={[{ id: 'name', label: 'Part', sortable: true, isRowHeader: true, render: (r) => r.name },
+        { id: 'stock', label: 'In stock', sortable: true, render: (r) => r.stock }]} />
+  )
+}
+
+function DialogDemo() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button onPress={() => setOpen(true)}>Open dialog</Button>
+      <Dialog title="Remove this item?" isOpen={open} onOpenChange={setOpen}>
+        <p>You can add it again later.</p>
+        <div className="form-actions">
+          <Button onPress={() => setOpen(false)}>Remove</Button>
+          <Button variant="secondary" onPress={() => setOpen(false)}>Cancel</Button>
+        </div>
+      </Dialog>
+    </>
+  )
+}
+
+function FormDialogDemo() {
+  const [open, setOpen] = useState(false)
+  const [saved, setSaved] = useState<string | null>(null)
+  return (
+    <>
+      {saved ? <Notice tone="success">Created {saved}.</Notice> : null}
+      <Button onPress={() => setOpen(true)}>New category</Button>
+      <Dialog title="New category" isOpen={open} onOpenChange={setOpen}>
+        <RecordForm form={sampleForm} mode="create" autoFocus onCancel={() => setOpen(false)} onSaved={(r) => { setSaved(r.name); setOpen(false) }} />
+      </Dialog>
+    </>
+  )
+}
+
+function EditFormDemo() {
+  const [record, setRecord] = useState(sampleRecord)
+  return (
+    <>
+      {record.version > 1 ? <Notice tone="success">Saved.</Notice> : null}
+      <RecordForm key={record.version} form={sampleForm} mode="update" record={record} onSaved={setRecord} />
+    </>
+  )
+}
+
+function PickerDemo() {
+  const [first, setFirst] = useState<RefValue | null>({ id: 'sample-9', label: 'Hand tools' })
+  const [second, setSecond] = useState<RefValue | null>(null)
+  return (
+    <>
+      <RefPicker placement={pickerPlacement} fixed={{ active: true }} label="Category" value={first} onChange={setFirst} />
+      <RefPicker placement={pickerPlacement} fixed={{ active: true }} label="Second category" value={second} onChange={setSecond} />
+    </>
+  )
+}
+
+function PickerDialogDemo() {
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState<string | null>(null)
+  return (
+    <>
+      <p className="g-note" role="status">{picked ? `Chosen: ${picked}` : 'Nothing chosen yet.'}</p>
+      <Button variant="secondary" onPress={() => setOpen(true)}>Open picker</Button>
+      <PickerDialog placement={pickerPlacement} fixed={{ active: true }} title="Choose a category" isOpen={open} onOpenChange={setOpen}
+        onPick={(r) => setPicked(r.name)} />
+    </>
+  )
+}
+
+export interface Section { readonly id: string; readonly title: string; readonly about: string; readonly shows: readonly string[]; readonly body: () => ReactNode }
+
+export const SECTIONS: readonly Section[] = [
+  { id: 'colours', title: 'Colours and text', about: 'Every component takes its colours from these tokens; changing one changes all of them.', shows: [],
+    body: () => <Demo name="Tokens"><Tokens /></Demo> },
+  { id: 'buttons', title: 'Buttons and links', about: 'One main action per place; everything else is secondary.', shows: ['Button', 'Link'],
+    body: () => <>
+      <Demo name="Main and secondary"><div className="g-row"><Button>Save</Button><Button variant="secondary">Cancel</Button></div></Demo>
+      <Demo name="Disabled" note="While a request is running, or when the action is not possible."><div className="g-row"><Button isDisabled>Save</Button><Button variant="secondary" isDisabled>Previous</Button></div></Demo>
+      <Demo name="Link"><Link href="/sample/link">Open the record</Link></Demo>
+    </> },
+  { id: 'fields', title: 'Fields', about: 'The space for an error is always reserved, so nothing moves when one appears.', shows: ['TextField', 'Search'],
+    body: () => <>
+      <Demo name="Normal"><Field label="Name" start="Hand tools" /></Demo>
+      <Demo name="With help"><Field label="Code" help="Letters, digits and . _ : - only." /></Demo>
+      <Demo name="Error"><Field label="Required name" required error="Enter a value." /></Demo>
+      <Demo name="Search"><SearchDemo /></Demo>
+    </> },
+  { id: 'notices', title: 'Notices', about: 'Read out by screen readers; an error interrupts, the others wait.', shows: ['Notice'],
+    body: () => <Demo name="Three tones">
+      <Notice tone="info">This page is out of date.</Notice><Notice tone="success">Saved.</Notice><Notice tone="error">The list could not be loaded.</Notice>
+    </Demo> },
+  { id: 'dialogs', title: 'Dialog', about: 'Focus moves in and returns to the button that opened it. Escape or a click outside closes it.', shows: ['Dialog'],
+    body: () => <Demo name="Question"><DialogDemo /></Demo> },
+  { id: 'table', title: 'Table', about: 'Arrow keys move between cells; a header sorts.', shows: ['DataTable'],
+    body: () => <>
+      <Demo name="Sortable"><TableDemo /></Demo>
+      <Demo name="Choosing a row" note="Click a row, or press Enter or Space on it."><TableDemo select /></Demo>
+      <Demo name="No rows"><TableDemo rows={[]} /></Demo>
+    </> },
+  { id: 'list', title: 'One list, several places', about: 'The columns, search, sorting and loading are written once. Each place states only what differs.', shows: ['ListView'],
+    body: () => <>
+      <Demo name="On a page" note="All columns; a row opens the record."><ListView placement={pagePlacement} label="Categories" toolbar={<Button>New category</Button>} /></Demo>
+      <Demo name="In a panel" note="Two columns, active records only."><ListView placement={panelPlacement} fixed={{ active: true }} label="Active categories" /></Demo>
+      <div className="g-three">
+        <Demo name="Loading"><ListView placement={loadingPlacement} label="Loading sample" /></Demo>
+        <Demo name="Empty"><ListView placement={emptyPlacement} label="Empty sample" /></Demo>
+        <Demo name="Failed"><ListView placement={failedPlacement} label="Failed sample" /></Demo>
+      </div>
+    </> },
+  { id: 'pickers', title: 'Choosing a record', about: 'The same list again, inside a dialog. A row is chosen instead of opened.', shows: ['RefPicker', 'PickerDialog'],
+    body: () => <>
+      <Demo name="As a field" note="Two independent fields with one definition."><PickerDemo /></Demo>
+      <Demo name="The dialog on its own"><PickerDialogDemo /></Demo>
+    </> },
+  { id: 'forms', title: 'Forms', about: 'One form definition for the page and the dialog. Try the code CAT-002: the sample server refuses it.', shows: ['RecordForm'],
+    body: () => <>
+      <Demo name="Edit on a page" note="Only the fields you changed are sent."><EditFormDemo /></Demo>
+      <Demo name="Create in a dialog"><FormDialogDemo /></Demo>
+    </> },
+]
+
+/** Phone samples: shown in a 360-pixel frame by phone.html, because the styles answer to the window's width. */
+function Phone() {
+  return (
+    <main className="g-phone">
+      <h1>Categories</h1>
+      <Demo name="Picker"><PickerDemo /></Demo>
+      <Demo name="Form"><EditFormDemo /></Demo>
+      <Demo name="List"><ListView placement={panelPlacement} fixed={{ active: true }} label="Active categories" /></Demo>
+    </main>
+  )
+}
+
+export function Gallery({ view, phoneSrc }: { view: 'full' | 'phone'; phoneSrc?: string }) {
+  const [opened, setOpened] = useState<string | null>(null)
+  return (
+    <MessagesProvider messages={MESSAGES}>
+      <RouterProvider navigate={(to) => setOpened(to)}>
+        {view === 'phone' ? <Phone /> : (
+          <>
+            <header className="g-head">
+              <h1>Component gallery</h1>
+              <p>The shared components, live. Records are samples and nothing is saved.</p>
+            </header>
+            <nav className="g-nav" aria-label="Sections">{[...SECTIONS.map((s) => [s.id, s.title]), ['phone', 'Phone width']].map(([id, title]) => <a key={id} href={`#${id}`}>{title}</a>)}</nav>
+            <main className="g-main">
+              {SECTIONS.map((s) => (
+                <section key={s.id} id={s.id} className="g-section">
+                  <h2>{s.title}</h2>
+                  <p className="g-about">{s.about}</p>
+                  <div className="g-demos">{s.body()}</div>
+                </section>
+              ))}
+              <section id="phone" className="g-section">
+                <h2>Phone width</h2>
+                <p className="g-about">The picker, the form and the list at 360 pixels. Scroll inside the frame. Lists keep their first two columns.</p>
+                {phoneSrc ? <iframe className="g-frame" title="Components at phone width" src={phoneSrc} /> : null}
+              </section>
+            </main>
+          </>
+        )}
+        {opened ? (
+          <div className="g-toast"><Notice tone="info">In an app this opens {opened}. <Button variant="secondary" onPress={() => setOpened(null)}>Close</Button></Notice></div>
+        ) : null}
+      </RouterProvider>
+    </MessagesProvider>
+  )
+}

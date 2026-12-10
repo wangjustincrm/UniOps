@@ -11,7 +11,8 @@
     "check:csp": "node scripts/csp-hashes.mjs --check",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit && tsc -p tsconfig.typetests.json --noEmit",
     "test": "vitest run",
-    "build": "vite build"
+    "build": "vite build",
+    "gallery": "node gallery/build.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.7",

@@ -27,6 +27,7 @@ npx tsc -p tsconfig.tests.json --noEmit
 npx tsc -p tsconfig.typetests.json --noEmit
 npx vitest run
 npx vite build
+npm run --silent gallery
 [ -d e2e/node_modules/playwright-core ] || (cd e2e && npm install --no-audit --no-fund --silent)
 trap 'rm -f "$LIVE"; "$BACKEND/scripts/dev.sh" down >/dev/null 2>&1 || true' EXIT
 PCORE_DEV_SESSION_IDLE_SECONDS=20 "$BACKEND/scripts/dev.sh" up
