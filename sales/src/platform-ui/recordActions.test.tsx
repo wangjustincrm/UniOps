@@ -56,7 +56,7 @@ describe('record actions on a list', () => {
     expect(action).toHaveBeenCalledWith('finish', { ids: { 1: 4, 2: 1, 3: 2 }, dry_run: true })
     fireEvent.change(within(dialog).getByLabelText(/Why/), { target: { value: 'all done today' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish (2)' }))
-    await waitFor(() => expect(action).toHaveBeenLastCalledWith('finish', { ids: { 1: 4, 2: 1, 3: 2 }, input: { reason: 'all done today' } }))
+    await waitFor(() => expect(action).toHaveBeenLastCalledWith('finish', { ids: { 1: 4, 2: 1, 3: 2 }, reason: 'all done today', input: { reason: 'all done today' } }))
     expect(await screen.findByText('2 finished · 1 skipped')).toBeInTheDocument()  // the list's status row
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected records' })).toBeNull())  // cleared
   })

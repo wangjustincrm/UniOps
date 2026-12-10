@@ -224,6 +224,18 @@ async def test_a_cancelled_po_is_reopened_into_review_and_goes_on_only_after_a_r
     assert (o.fulfillment_status, o.review_reason, o.source_reference) == ("Pending", None, "LBL-R-1")
 
 
+async def test_reopen_takes_the_body_the_page_sends(api):  # noqa: F811
+    """The dialog's form sends the reason both as the request's own and in `input` (RecordActionDialog)."""
+    await run_850(api.env, fcl("R-3", price="1", requested="2026-12-24", **OWN))
+    await press(api, "cancel", (await status(api, "R-3"))[0], "need update")
+    o, _ = await status(api, "R-3")
+    url, ids = "/api/v1/orders/actions/reopen", {str(o.id): o.version}
+    r = await api.post(url, json={"ids": ids, "input": {"reason": "the first order"}}, headers=OPERATOR)
+    assert r.status_code == 422 and r.json()["error"]["details"]["field"] == "reason"  # what the page sent before
+    r = await api.post(url, json={"ids": ids, "reason": "the first order", "input": {"reason": "the first order"}}, headers=OPERATOR)
+    assert r.status_code == 200 and (await status(api, "R-3"))[0].fulfillment_status == "Review"
+
+
 async def test_what_is_not_reopened(api):  # noqa: F811
     await run_850(api.env, fcl("R-2", price="1", requested="2026-12-24", **OWN))
     o, _ = await status(api, "R-2")

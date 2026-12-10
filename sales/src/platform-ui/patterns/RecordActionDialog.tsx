@@ -49,6 +49,9 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
           fields: [{ name: 'reason', label: input.reason.label, type: 'textarea', required: true }] as FieldSpec[], defaults: { reason: '' } }
       : { schema: input.schema, fields: input.fields, defaults: input.defaults() }
   const toInput = (v: Record<string, unknown>) => (input && 'schema' in input && input.toBody ? input.toBody(v) : v)
+  // A reason is the request's own field for a server action that says reason="required" (Reopen order), and part of the
+  // input for one whose input names it (Undo settled): a reason-only form sends both, and each server action reads its own.
+  const reasonOf = (v: Record<string, unknown>) => (input && 'reason' in input ? { reason: v.reason as string } : {})
   const left = preview ? preview.results.filter((r) => r.status !== 'done') : []
   const will = preview?.counts.done ?? 0
   // How the ones that fit go, when the server says it (a dry run's note per record): "2 — an 810 file to …".
@@ -90,7 +93,7 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
         {preview && will > 0 && (
           <SchemaForm schema={form.schema} fields={form.fields} defaultValues={form.defaults}
             submitLabel={`${action.label} (${will})`} onCancel={() => onOpenChange(false)}
-            onSubmit={(v) => host.run(action.id, { ...body(), input: toInput(v) })} invalidates={action.invalidates}
+            onSubmit={(v) => host.run(action.id, { ...body(), ...reasonOf(v), input: toInput(v) })} invalidates={action.invalidates}
             done={(res) => {
               const out = res as ActionOut
               return { key: `action:${action.id}`, tone: out.counts.failed || out.results.some((r) => r.problem) ? 'warning' : 'success', text: resultText(action, out, nameOf) }
