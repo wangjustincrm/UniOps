@@ -135,6 +135,26 @@ describe('one definition in three places', () => {
     expect([rowsOf(one), rowsOf(two)]).toEqual([['A5', 'A4'], ['A5']])
   })
 
+  it('a list that could not be loaded does not say that it is empty', async () => {
+    await show(<ListView placement={pagePlace} label="Good" />)
+    expect(lists('t.page')[0].textContent).toContain('A1')
+    server.mockRejectedValueOnce(new Error('down'))
+    await show(<ListView key="again" placement={pagePlace} label="Bad" />)
+    const [bad] = lists('t.page')
+    expect(bad.textContent).toContain('Failed')
+    expect(bad.textContent).not.toContain('Empty')
+    expect(bad.querySelector('[role="grid"], .pager')).toBeNull()
+    await click(button(bad, 'Refresh'))
+    expect(rowsOf(bad)).toContain('A1')
+    expect(bad.textContent).not.toContain('Failed')
+  })
+
+  it('the page buttons of two lists on one screen have different names', async () => {
+    await show(<><ListView placement={pagePlace} label="First" /><ListView placement={pagePlace} label="Second" /></>)
+    const names = [...document.querySelectorAll('.pager')].map((n) => n.getAttribute('aria-label'))
+    expect(names).toEqual(['First: Pages', 'Second: Pages'])
+  })
+
   it('another fixed value is another list: no page, search or row of the previous one carries over', async () => {
     let set!: (v: boolean) => void
     function Parent() {

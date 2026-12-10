@@ -67,6 +67,8 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
       return i === 0 && !selects && list.rowHref ? <Link href={list.rowHref(row)}>{text}</Link> : text
     },
   }))
+  // A failed load with no rows to show says so and nothing more: "No records" would be a claim nobody checked.
+  const unknown = result.isError && !result.data
   const total = result.data?.totalCount ?? 0
   const pages = Math.max(1, Math.ceil(total / size))
   return (
@@ -79,14 +81,14 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
         {toolbar}
       </div>
       {result.isError ? <Notice tone="error">{t('platform.list.failed')}</Notice> : null}
-      <DataTable label={label} columns={columns} rows={result.data?.items ?? []} rowKey={rowKey} sort={sort}
+      {unknown ? null : <DataTable label={label} columns={columns} rows={result.data?.items ?? []} rowKey={rowKey} sort={sort}
         onSortChange={(s) => { setSort(s); setPage(1) }} selectedKey={selectedKey} onSelectRow={onSelect}
-        empty={result.isPending ? t('platform.list.loading') : t('platform.list.empty')} />
-      <nav className="pager" aria-label={t('platform.list.pages')}>
+        empty={result.isPending ? t('platform.list.loading') : t('platform.list.empty')} />}
+      {unknown ? null : <nav className="pager" aria-label={`${label}: ${t('platform.list.pages')}`}>
         <Button variant="secondary" isDisabled={page <= 1} onPress={() => setPage(page - 1)}>{t('platform.list.previous')}</Button>
         <span>{t('platform.list.page_of', { page, pages })}</span>
         <Button variant="secondary" isDisabled={page >= pages} onPress={() => setPage(page + 1)}>{t('platform.list.next')}</Button>
-      </nav>
+      </nav>}
     </section>
   )
 }
