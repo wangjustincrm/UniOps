@@ -20,6 +20,9 @@ src/
                size, fixed filter), ListView (one mounted instance; sort, search, paging only where x-platform-source
                allows them), PickerDialog and RefPicker over a `row: 'select'` placement of the same list
                extension.ts: what another module adds to a placement; relation.ts: related records in one request
+               ListPage.tsx: a resource's whole main page from one line
+  record/      RecordActions (the steps the server allows on this record), RecordDetails, useRecord; value.ts: how a
+               field reads as text, by its kind, everywhere
   i18n/        messages (the app's English catalog until export-messages exists)
 app/           reference app: generated client in app/gen (do not edit), catalog definitions, pages
 gallery/       every shared component, live, in its states, on sample data and without a server (imports the public
@@ -28,7 +31,8 @@ openapi/       platform.json: the backend's exported document, the generator's o
                platform.prefix-custom.json: the same export with api_prefix /svc/platform/v7 (tests only)
 scripts/       export-openapi.sh, generate-proxy.mjs, csp-hashes.mjs, e2e.sh, acceptance.sh
 typetests/     compile-time tests (a PATCH body without version, a placement without its fixed values must not compile)
-e2e/           pr4.mjs (Chromium, Firefox, WebKit as an iPhone), placements.mjs (page, panel, pickers), lib.mjs
+e2e/           pr4.mjs (Chromium, Firefox, WebKit as an iPhone), placements.mjs (page, panel, pickers), requests.mjs (two people, one
+               request), lib.mjs
 csp.json       the deployment CSP every server of dist/ sends, with the two React Aria style hashes
 spikes/d0-7/   the UI-base spike that chose React Aria (kept as evidence)
 ```

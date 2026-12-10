@@ -20,7 +20,7 @@ from modules.catalog.module import MODULE as CATALOG
 from modules.notes.module import MODULE as NOTES
 from platform_core.access import EffectivePermissions, PermissionChecker
 from platform_core.auditing import AuditSink
-from platform_core.data import ConstraintCodes, UnitOfWorkFactory, default_data_hooks, make_sessionmaker
+from platform_core.data import ConstraintCodes, UnitOfWorkFactory, default_data_hooks, make_engine, make_sessionmaker
 from platform_core.http import PlatformRouter, crud_routes
 from platform_core.identity import UserNames
 from platform_core.kernel import BusinessError, ConfigError, PermissionDenied, PlatformError
@@ -163,6 +163,17 @@ async def test_a_call_runs_in_the_owners_own_read_only_unit_of_work(engine):
                 getattr(peek, name)
         with pytest.raises(PlatformError, match="integration.not_wired"):
             ApplicationService(uow, deps(engine)).integration(Peek)
+
+
+async def test_the_connection_is_writable_again_after_a_read_only_call(engine):
+    pooled = make_engine(db_url(), pool_size=1, max_overflow=0)  # the next unit of work gets the same connection
+    try:
+        link = connect(CategoryLookup, CategoryLookupService, methods=("get_many",), caller="notes",
+                       uows=uows(pooled), deps=deps(engine))
+        assert await link.client(make_ctx()).get_many([uuid.uuid4()]) == {}
+        assert await category(pooled)
+    finally:
+        await pooled.dispose()
 
 
 async def test_the_chain_of_units_never_holds_two_of_one_module(engine):
