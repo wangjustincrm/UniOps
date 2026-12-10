@@ -9,6 +9,7 @@ import { COMPAT } from './gen/compat.gen'
 import { platformAppConfigGet } from './gen/platform.gen'
 import type { AppConfigOut } from './gen/types.gen'
 import { MESSAGES } from './messages'
+import { CategoryComparePage } from './pages/CategoryComparePage'
 import { CategoryListPage } from './pages/CategoryListPage'
 import { CategoryPage } from './pages/CategoryPage'
 
@@ -58,7 +59,8 @@ function Shell({ children }: { children: ReactNode }) {
     <>
       <header className="app-header">
         <Link href="/catalog/categories">{t('app.title')}</Link>
-        <nav aria-label="Main"><Link href="/catalog/categories">{t('catalog.category.label_plural')}</Link></nav>
+        <nav aria-label="Main"><Link href="/catalog/categories">{t('catalog.category.label_plural')}</Link>{' '}
+          <Link href="/catalog/compare">{t('catalog.category.compare')}</Link></nav>
         {session.status === 'ready' ? (
           <span className="who">
             <span data-actor-tag={session.actorTag}>{session.config.actor.displayName}</span>
@@ -88,6 +90,7 @@ export function App() {
                   <Routes>
                     <Route path="/" element={<Navigate to="/catalog/categories" replace />} />
                     <Route path="/catalog/categories" element={<CategoryListPage />} />
+                    <Route path="/catalog/compare" element={<CategoryComparePage />} />
                     <Route path="/catalog/categories/:id" element={<CategoryPage />} />
                     <Route path="*" element={<p>{MESSAGES['app.not_found']}</p>} />
                   </Routes>

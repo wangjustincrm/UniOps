@@ -1,9 +1,9 @@
-import { Notice, RecordForm, recordKeys, useT } from '@platform/web'
+import { ListView, Notice, RecordForm, recordKeys, useT } from '@platform/web'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 
-import { categoryForm } from '../catalog'
+import { categoryForm, categoryPanelPlacement } from '../catalog'
 import { catalogCategory, catalogCategoryApi } from '../gen/catalog.category.gen'
 
 export function CategoryPage() {
@@ -34,6 +34,10 @@ export function CategoryPage() {
           <dt>{t('catalog.category.active')}</dt><dd>{r.active ? t('platform.yes') : t('platform.no')}</dd>
         </dl>
       )}
+      <aside className="panel">
+        <h2>{t('catalog.category.active_panel')}</h2>
+        <ListView placement={categoryPanelPlacement} fixed={{ active: true }} label={t('catalog.category.active_panel')} />
+      </aside>
     </>
   )
 }

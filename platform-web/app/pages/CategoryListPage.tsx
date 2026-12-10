@@ -2,7 +2,7 @@ import { Button, Dialog, ListView, RecordForm, useCan, useT } from '@platform/we
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { categoryForm, categoryList, categoryPath } from '../catalog'
+import { categoryForm, categoryPagePlacement, categoryPath } from '../catalog'
 import { catalogCategory } from '../gen/catalog.category.gen'
 
 export function CategoryListPage() {
@@ -13,7 +13,7 @@ export function CategoryListPage() {
   return (
     <>
       <h1>{t(catalogCategory.labelPlural)}</h1>
-      <ListView list={categoryList} label={t(catalogCategory.labelPlural)} toolbar={canCreate ? (
+      <ListView placement={categoryPagePlacement} label={t(catalogCategory.labelPlural)} toolbar={canCreate ? (
         <Button onPress={() => setOpen(true)}>{t('catalog.category.new')}</Button>
       ) : null} />
       <Dialog title={t('catalog.category.new')} isOpen={open} onOpenChange={setOpen}>

@@ -24,7 +24,7 @@ h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .button.secondary { background: var(--c-bg); color: var(--c-accent); }
 .button[data-disabled] { opacity: 0.55; cursor: default; }
 .field { display: flex; flex-direction: column; gap: 0.25rem; margin-block-end: 0.25rem; max-inline-size: 32rem; }
-.field label { font-weight: 600; }
+.field label, .field-label { font-weight: 600; }
 .field input { font: inherit; padding: 0.45rem; border: 1px solid var(--c-border); border-radius: var(--radius); inline-size: 100%; }
 .field input[aria-invalid="true"] { border-color: var(--c-danger); }
 /* the error line's space is always reserved: an error appearing or clearing never moves the buttons */
@@ -43,10 +43,18 @@ h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .table th { background: var(--c-surface); }
 .table [role="row"][data-focus-visible], .table [role="gridcell"][data-focus-visible] { outline: 2px solid var(--c-focus); outline-offset: -2px; }
 .pager { display: flex; gap: var(--space); align-items: center; margin-block-start: var(--space); }
+.panel { margin-block-start: calc(var(--space) * 4); }
+h2 { font-size: 1.2rem; margin-block: 0 var(--space); }
 .details { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
 .details dt { font-weight: 600; }
 .modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); display: flex; align-items: center;
   justify-content: center; padding: var(--space); z-index: 10; }
+.modal.wide { max-inline-size: 60rem; }
+.ref-picker { margin-block-end: calc(var(--space) * 2); }
+.ref-picker-row { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; }
+.ref-picker-value { min-inline-size: 12rem; }
+.table.selectable [role="row"][aria-selected] { cursor: pointer; }
+.table.selectable [role="row"][aria-selected="true"] { background: var(--c-surface); font-weight: 600; }
 .modal { background: var(--c-bg); border-radius: var(--radius); max-inline-size: 36rem; inline-size: 100%;
   max-block-size: 90vh; overflow: auto; }
 .dialog { padding: calc(var(--space) * 2); outline: none; }

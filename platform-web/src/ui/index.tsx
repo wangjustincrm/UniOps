@@ -49,10 +49,11 @@ export function TextField(p: TextFieldProps) {
   )
 }
 
-export function Search({ label, value, onSubmit }: { label: string; value: string; onSubmit: (v: string) => void }) {
+export function Search({ label, value, onSubmit, autoFocus }: {
+  label: string; value: string; onSubmit: (v: string) => void; autoFocus?: boolean }) {
   return (
     <SearchField aria-label={label} defaultValue={value} onSubmit={onSubmit} onClear={() => onSubmit('')}
-      className="search">
+      autoFocus={autoFocus} className="search">
       <Input placeholder={label} />
     </SearchField>
   )
@@ -62,14 +63,16 @@ export interface DialogProps {
   readonly title: string
   readonly isOpen: boolean
   readonly onOpenChange: (open: boolean) => void
+  /** `wide` for a list inside the dialog. */
+  readonly size?: 'form' | 'wide'
   readonly children: ReactNode
 }
 
 /** A modal dialog; focus moves in on open and back to the opener on every close path (React Aria). */
-export function Dialog({ title, isOpen, onOpenChange, children }: DialogProps) {
+export function Dialog({ title, isOpen, onOpenChange, size = 'form', children }: DialogProps) {
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable className="modal-overlay">
-      <Modal className="modal">
+      <Modal className={`modal ${size}`}>
         <AriaDialog className="dialog">
           <Heading slot="title" className="dialog-title">{title}</Heading>
           {children}
@@ -94,13 +97,27 @@ export interface DataTableProps<T> {
   readonly rowKey: (row: T) => string
   readonly sort?: SortDescriptor
   readonly onSortChange?: (s: SortDescriptor) => void
+  /** With `onSelectRow`, a click (or Enter/Space) on a row selects it; `selectedKey` is marked `aria-selected`. */
+  readonly selectedKey?: string | null
+  readonly onSelectRow?: (row: T) => void
   readonly empty: ReactNode
 }
 
 /** The FD-7 winner's keyboard table (arrows, Home/End, cell navigation); sort through the header. */
 export function DataTable<T>(p: DataTableProps<T>) {
+  const select = p.onSelectRow
   return (
-    <Table aria-label={p.label} sortDescriptor={p.sort} onSortChange={p.onSortChange} className="table">
+    <Table aria-label={p.label} sortDescriptor={p.sort} onSortChange={p.onSortChange}
+      className={select ? 'table selectable' : 'table'}
+      {...(select ? {
+        selectionMode: 'single' as const, selectedKeys: p.selectedKey ? [p.selectedKey] : [],
+        onSelectionChange: (keys: 'all' | Set<string | number>) => {
+          // choosing the selected row again arrives as an empty set: that is still this row
+          const key = keys === 'all' ? undefined : [...keys][0] ?? p.selectedKey
+          const row = p.rows.find((r) => p.rowKey(r) === key)
+          if (row) select(row)
+        },
+      } : {})}>
       <TableHeader>
         {p.columns.map((c) => (
           <Column key={c.id} id={c.id} isRowHeader={c.isRowHeader} allowsSorting={c.sortable}>

@@ -1,0 +1,146 @@
+// Stage 2 browser test: one list definition on the page, in a panel and in two pickers (FE §4.1.6, A-6, A-7), against
+// the real API. Runs after pr4.mjs on the same stack.
+import { chromium, devices } from 'playwright-core'
+
+import { API, axe, check, finish, newContext, signIn, stamp, violations } from './lib.mjs'
+
+const N = 30                                                      // more than one page of 25
+const OFF = `P${stamp}-99`
+const browser = await chromium.launch()
+try {
+  const context = await newContext(browser)
+  const page = await context.newPage()
+  await signIn(page, 'admin@example.test', process.env.ADMIN_PASSWORD)
+  const seeded = await page.evaluate(async ({ stamp, n, off }) => {
+    const csrf = decodeURIComponent((document.cookie.match(/(?:^|; )__Host-csrf=([^;]*)/) || [])[1] || '')
+    const post = async (path, body) => {
+      const r = await fetch('/api/v1/catalog.category' + path, { method: 'POST', body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } })
+      return { status: r.status, body: await r.json() }
+    }
+    const ids = []
+    for (let i = 1; i <= n; i++) {
+      const r = await post('', { code: `P${stamp}-${String(i).padStart(2, '0')}`, name: `Place ${stamp} ${i}` })
+      if (r.status !== 201) return { error: r }
+      ids.push(r.body.id)
+    }
+    const last = await post('', { code: off, name: `Place ${stamp} off` })
+    const done = await post(`/${last.body.id}/deactivate`, { version: last.body.version, _reason: 'placement test' })
+    return { ids, off: done.status, active: done.body.active }
+  }, { stamp, n: N, off: OFF })
+  check('setup: active categories and one inactive', seeded.ids?.length === N && seeded.off === 200 && seeded.active === false,
+    JSON.stringify(seeded.error ?? { off: seeded.off }))
+
+  const listCalls = []
+  page.on('request', (r) => {
+    const u = new URL(r.url())
+    if (r.method() === 'GET' && u.pathname === '/api/v1/catalog.category') listCalls.push(Object.fromEntries(u.searchParams))
+  })
+  const place = (scope, id) => scope.locator(`[data-placement="catalog.category.list.${id}"]`)
+  const search = async (list, text) => {
+    await list.getByRole('searchbox').fill(text)
+    await list.getByRole('searchbox').press('Enter')
+  }
+  const codes = async (list) => (await list.getByRole('rowheader').allInnerTexts()).map((s) => s.trim())
+
+  // ── the page: every category, rows are links ──────────────────────────────────────────────────────────────
+  await page.goto(`${API}/catalog/categories`)
+  const main = place(page, 'page')
+  await search(main, OFF)
+  await main.getByRole('link', { name: OFF }).waitFor()
+  check('page: the main list finds the inactive category too, as a link', (await codes(main)).join() === OFF)
+
+  // ── the panel beside a record: active only, two columns, its own search and page ──────────────────────────
+  await page.goto(`${API}/catalog/categories/${seeded.ids[0]}`)
+  const panel = place(page, 'panel')
+  await panel.getByRole('rowheader').first().waitFor()
+  await search(panel, `P${stamp}`)
+  await panel.getByText('Page 1 of 2').waitFor()
+  check('panel: two of the list\'s columns', (await panel.getByRole('columnheader').allInnerTexts()).map((s) => s.replace(/[▲▼\s]/g, '')).join() === 'Code,Name')
+  await panel.getByRole('button', { name: 'Next' }).click()
+  await panel.getByRole('link', { name: `P${stamp}-30` }).waitFor()
+  check('panel: page 2 holds the last five active ones and not the inactive one',
+    (await codes(panel)).join() === [26, 27, 28, 29, 30].map((i) => `P${stamp}-${i}`).join(), (await codes(panel)).join())
+  check('panel: every request carries the fixed filter', listCalls.filter((c) => c.size === '25').length >= 3 &&
+    listCalls.filter((c) => c.size === '25').every((c) => c.filter === 'active:=:true'), JSON.stringify(listCalls.at(-1)))
+  await axe(page, 'record page with a panel')
+  await panel.getByRole('link', { name: `P${stamp}-30` }).click()
+  await page.getByRole('heading', { name: `Place ${stamp} 30` }).waitFor()
+  check('panel: a row opens the record', page.url().endsWith(seeded.ids[29]))
+
+  // ── two pickers ───────────────────────────────────────────────────────────────────────────────────────────
+  await page.goto(`${API}/catalog/compare`)
+  const first = page.getByRole('group', { name: 'First category' })
+  const second = page.getByRole('group', { name: 'Second category' })
+  const dialog = page.getByRole('dialog')
+  const opener = first.getByRole('button', { name: 'Choose… First category' })
+  await opener.click()
+  const picker = place(dialog, 'picker')
+  await picker.getByRole('rowheader').first().waitFor()
+  check('picker: focus starts in its search box', await page.evaluate(() => document.activeElement?.getAttribute('type')) === 'search')
+  await axe(page, 'picker open')
+  await search(picker, OFF)
+  await picker.getByText('No records.').waitFor()
+  check('picker: an inactive category cannot be chosen', (await picker.getByText(OFF).count()) === 0)
+  await search(picker, `P${stamp}-07`)
+  await picker.getByRole('rowheader', { name: `P${stamp}-07` }).waitFor()
+  check('picker: rows are chosen, not links', (await picker.getByRole('link').count()) === 0)
+  await picker.getByRole('rowheader', { name: `P${stamp}-07` }).click()
+  await dialog.waitFor({ state: 'detached' })
+  await first.getByText(`Place ${stamp} 7`, { exact: true }).waitFor()
+  check('picker: choosing closes it and focus returns to its button', await opener.evaluate((b) => b === document.activeElement))
+
+  // the keyboard only: search, arrow to the row, Enter
+  await second.getByRole('button', { name: 'Choose… Second category' }).press('Enter')
+  await picker.getByRole('rowheader').first().waitFor()
+  check('picker: the second one starts with its own empty search and no chosen row',
+    (await picker.getByRole('searchbox').inputValue()) === '' && (await picker.locator('tbody [aria-selected="true"]').count()) === 0)
+  await page.keyboard.type(`P${stamp}-0`)
+  await page.keyboard.press('Enter')
+  await picker.getByText('Page 1 of 1').waitFor()
+  await picker.getByRole('rowheader', { name: `P${stamp}-09` }).waitFor()
+  for (let i = 0; i < 6 && !(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="grid"]')))); i++) await page.keyboard.press('Tab')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  const focused = await page.evaluate(() => document.activeElement?.closest('tbody [role="row"]')?.querySelector('[role="rowheader"]')?.textContent)
+  check('picker: the arrows move between rows without choosing', Boolean(focused) && (await dialog.count()) === 1, focused)
+  await page.keyboard.press('Enter')
+  await dialog.waitFor({ state: 'detached' })
+  const chosen = `Place ${stamp} ${Number(String(focused).split('-').pop())}`
+  await second.getByText(chosen, { exact: true }).waitFor()
+  check('picker: Enter chooses the focused row; the first reference is unchanged',
+    (await first.getByText(`Place ${stamp} 7`, { exact: true }).count()) === 1, chosen)
+
+  // Escape changes nothing
+  await opener.click()
+  await picker.getByRole('rowheader').first().waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  check('picker: Escape keeps the value', (await first.getByText(`Place ${stamp} 7`, { exact: true }).count()) === 1)
+  await axe(page, 'compare page')
+  check('placements: zero CSP violations (Chromium)', (await violations(page)).length === 0, (await violations(page)).join(' | '))
+  await context.close()
+
+  // ── 360 px wide, touch: the picker fits and a tap chooses ─────────────────────────────────────────────────
+  const { defaultBrowserType: _, ...phone } = devices['Pixel 5']
+  const small = await newContext(browser, { ...phone, viewport: { width: 360, height: 740 } })
+  const p = await small.newPage()
+  await signIn(p, 'viewer@example.test', process.env.VIEWER_PASSWORD)
+  await p.goto(`${API}/catalog/compare`)
+  await p.getByRole('button', { name: 'Choose… First category' }).tap()
+  const tapList = place(p.getByRole('dialog'), 'picker')
+  await search(tapList, `P${stamp}-03`)
+  await tapList.getByRole('rowheader', { name: `P${stamp}-03` }).waitFor()
+  const overflow = await p.evaluate(() => {
+    const m = document.querySelector('.modal')
+    return { doc: document.documentElement.scrollWidth, modal: m.scrollWidth - m.clientWidth }
+  })
+  check('phone: nothing scrolls sideways at 360 px', overflow.doc <= 360 && overflow.modal <= 0, JSON.stringify(overflow))
+  await tapList.getByRole('rowheader', { name: `P${stamp}-03` }).tap()
+  await p.getByRole('group', { name: 'First category' }).getByText(`Place ${stamp} 3`, { exact: true }).waitFor()
+  check('phone: a viewer chooses with a tap', (await p.getByRole('dialog').count()) === 0)
+  await small.close()
+} finally {
+  await browser.close()
+}
+finish()

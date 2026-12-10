@@ -16,14 +16,16 @@ src/
                from @platform/web
   ui/          the only importer of react-aria-components (FD-7 winner) + styles.css (one static stylesheet)
   form/        defineForm + RecordForm: one form for page and dialog; only placement settings differ
-  list/        defineList + ListView: sort, search, paging only where x-platform-source allows them
+  list/        defineList (one list, written once), definePlacement (a place: what a row does, fewer columns, page
+               size, fixed filter), ListView (one mounted instance; sort, search, paging only where x-platform-source
+               allows them), PickerDialog and RefPicker over a `row: 'select'` placement of the same list
   i18n/        messages (the app's English catalog until export-messages exists)
 app/           reference app: generated client in app/gen (do not edit), catalog definitions, pages
 openapi/       platform.json: the backend's exported document, the generator's only input;
                platform.prefix-custom.json: the same export with api_prefix /svc/platform/v7 (tests only)
 scripts/       export-openapi.sh, generate-proxy.mjs, csp-hashes.mjs, e2e.sh, acceptance.sh
-typetests/     compile-time tests of the generated client (a PATCH body without version must not compile)
-e2e/           pr4.mjs: the browser test (Chromium, Firefox, WebKit as an iPhone)
+typetests/     compile-time tests (a PATCH body without version, a placement without its fixed values must not compile)
+e2e/           pr4.mjs (Chromium, Firefox, WebKit as an iPhone), placements.mjs (page, panel, pickers), lib.mjs
 csp.json       the deployment CSP every server of dist/ sends, with the two React Aria style hashes
 spikes/d0-7/   the UI-base spike that chose React Aria (kept as evidence)
 ```
