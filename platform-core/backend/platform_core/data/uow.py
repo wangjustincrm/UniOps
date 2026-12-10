@@ -71,15 +71,21 @@ class UnitOfWorkFactory:
         self.max_events = max_events
         self.time_guard = time_guard
 
-    def __call__(self, ctx: ExecutionContext, *, join: Literal["require_new", "join"] = "require_new") -> "UnitOfWork":
+    def __call__(self, ctx: ExecutionContext, *,
+                 join: Literal["require_new", "join", "other_module"] = "require_new") -> "UnitOfWork":
+        """Inside an open unit of work a plain call is refused (``uow.nested``). ``join`` shares the open one of
+        THIS factory; ``other_module`` opens this module's own beside the caller's (D0-4), never a second one of a
+        module that is already in the chain."""
         outer = _open_uow.get()
         if outer is not None and outer.is_open:
             if _current_task() is not outer._owner_task:
                 if join == "join":
                     raise PlatformError("uow.foreign_task")
                 return UnitOfWork(self, ctx)  # a child task opens its own unit of work
-            if join == "join":
+            if join == "join" and outer.factory is self:
                 return JoinedUnitOfWork(outer)  # type: ignore[return-value]
+            if join == "other_module" and not outer.in_chain(self):
+                return UnitOfWork(self, ctx)
             raise PlatformError("uow.nested")
         return UnitOfWork(self, ctx)
 
@@ -103,6 +109,7 @@ class UnitOfWork:
         self._opening_savepoint = False  # set only by savepoint()
         self._owner_task: asyncio.Task[Any] | None = None
         self._token: Token[UnitOfWork | None] | None = None
+        self._outer: UnitOfWork | None = None  # the caller's, when opened with join="other_module"
 
     # ── lifecycle (owner only) ────────────────────────────────────────────────────────────────────
     @property
@@ -112,6 +119,14 @@ class UnitOfWork:
     @property
     def is_open(self) -> bool:
         return self.state == "open"
+
+    def in_chain(self, factory: UnitOfWorkFactory) -> bool:
+        uow: UnitOfWork | None = self
+        while uow is not None:
+            if uow.factory is factory:
+                return True
+            uow = uow._outer
+        return False
 
     async def __aenter__(self) -> "UnitOfWork":
         if self.state != "new":
@@ -134,6 +149,8 @@ class UnitOfWork:
 
         sync.begin_nested = begin_nested  # type: ignore[method-assign]
         self._owner_task = _current_task()
+        outer = _open_uow.get()
+        self._outer = outer if outer is not None and outer.is_open and outer._owner_task is self._owner_task else None
         self._token = _open_uow.set(self)
         self.state = "open"
         return self

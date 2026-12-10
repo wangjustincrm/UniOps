@@ -1,11 +1,12 @@
-"""CategoryNoteAppService. A second note for one category hits ``uq_notes_category_note_category_id`` → 409.
-
-The service does not check that the category exists: that needs ``catalog.contracts.CategoryLookup`` (stage 3)."""
+"""CategoryNoteAppService. A second note for one category hits ``uq_notes_category_note_category_id`` → 409;
+a note for a category `catalog` does not know → 422."""
 
 from __future__ import annotations
 
 from uuid import UUID
 
+from modules.catalog.contracts import CategoryLookup
+from platform_core.kernel import BusinessError
 from platform_core.query import QuerySpecIn
 from platform_core.services import CrudAppService
 
@@ -21,3 +22,7 @@ class CategoryNoteAppService(CrudAppService[CategoryNote, CategoryNoteDto, Categ
     default_sort = (("created_at", False),)
     sortable = ("created_at",)
     filterable = {"category_id": ("=", "in")}
+
+    async def on_creating(self, entity: CategoryNote, input: CreateCategoryNoteIn) -> None:
+        if not await self.integration(CategoryLookup).get_many([entity.category_id]):
+            raise BusinessError("notes.category_note.category_unknown", field="category_id")

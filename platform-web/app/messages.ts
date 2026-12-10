@@ -43,6 +43,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'error.field.too_long': 'Use at most {max} characters.',
   'error.field.invalid': 'This value is not valid.',
   'error.field.pattern.catalog.category.code': 'Use letters, digits and . _ : - only, without spaces.',
+  'error.catalog.category.inactive': 'Choose an active category.',
   'error.catalog.category.code_taken': 'An active category already uses this code.',
   'error.client.actor_changed': 'You signed in as someone else in another tab. The page was reloaded for that account.',
   'error.client.actor_tag_missing': 'The answer could not be verified.',
@@ -63,5 +64,6 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'catalog.category.version': 'Version',
   'notes.category_note.text': 'Note',
   'notes.category_note.edit': 'Edit note',
+  'error.notes.category_note.category_unknown': 'This category does not exist.',
   'error.notes.category_note.exists': 'Someone else has just written this note. Close and open it again.',
 }

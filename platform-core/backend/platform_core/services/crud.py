@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Generic, TypeVar, final
 
 from sqlalchemy import Select, and_, inspect, or_
@@ -35,6 +35,7 @@ TKey = TypeVar("TKey")
 TGetListInput = TypeVar("TGetListInput")
 TCreateInput = TypeVar("TCreateInput")
 TUpdateInput = TypeVar("TUpdateInput")
+TProtocol = TypeVar("TProtocol")
 
 MAX_REASON = 2000
 
@@ -46,6 +47,7 @@ class ServiceDeps:
     checker: PermissionChecker
     user_names: Callable[[Iterable[str | None]], Awaitable[Mapping[str, str]]]
     constraint_codes: ConstraintCodes
+    integrations: Mapping[type, Any] = field(default_factory=dict)  # protocol → services.integration.Connection
 
 
 class ApplicationService:
@@ -61,6 +63,13 @@ class ApplicationService:
     @property
     def clock(self) -> Clock:
         return self.uow.ctx.clock
+
+    def integration(self, protocol: type[TProtocol]) -> TProtocol:
+        """Another module's published service, if this module's ``ModuleDef.uses`` names its protocol."""
+        connection = self.deps.integrations.get(protocol)
+        if connection is None:
+            raise PlatformError("integration.not_wired", {"protocol": protocol.__name__})
+        return connection.client(self.uow.ctx)
 
     async def held_permissions(self) -> frozenset[str]:
         """The actor's effective permissions, read once per service call (never cached across requests)."""

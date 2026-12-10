@@ -29,8 +29,8 @@ from platform_core.http import (ActorTags, AuthSettings, CorrelationMiddleware, 
                                 build_openapi, health_router, include_api, install_problem_handlers, openapi_json)
 from platform_core.query import DEFAULT_PAGE_SIZE
 from platform_core.identity import Csrf, OidcClient, OidcSettings, SessionConfig, Sessions, UserNames
-from platform_core.kernel import Clock, Locale, SystemClock
-from platform_core.services import ServiceDeps
+from platform_core.kernel import Clock, ConfigError, Locale, SystemClock
+from platform_core.services import Connection, IntegrationService, ServiceDeps, connect
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,8 @@ class ModuleDef:
     routers: Sequence[PlatformRouter] = ()
     constraint_codes: Sequence[ConstraintCode] = ()
     permissions: Sequence[PermissionDef] = ()
+    provides: Mapping[type, type[IntegrationService]] = field(default_factory=dict)  # protocol → implementation
+    uses: Mapping[type, Sequence[str]] = field(default_factory=dict)  # other modules' protocol → methods called
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,25 @@ class Wiring:
                              api_prefix=self.settings.api_prefix, compat=self.settings.compat, permissions=perms)
 
 
+def connect_modules(modules: Sequence[ModuleDef], runtimes: Mapping[str, ModuleRuntime],
+                    connections: Mapping[str, dict[type, Connection]]) -> None:
+    """Gives each module the protocols its ``uses`` names, or refuses to start (``integration.*``)."""
+    owners: dict[type, ModuleDef] = {}
+    for m in modules:
+        for protocol in m.provides:
+            if protocol in owners:
+                raise ConfigError("integration.provided_twice", {"protocol": protocol.__name__})
+            owners[protocol] = m
+    for m in modules:
+        for protocol, methods in m.uses.items():
+            owner = owners.get(protocol)
+            if owner is None or owner is m:
+                raise ConfigError("integration.not_provided", {"protocol": protocol.__name__, "caller": m.name})
+            runtime = runtimes[owner.name]
+            connections[m.name][protocol] = connect(protocol, owner.provides[protocol], methods=methods,
+                                                    caller=m.name, uows=runtime.uows, deps=runtime.deps)
+
+
 def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
                engines: Mapping[str, AsyncEngine] | None = None, clock: Clock | None = None,
                idp_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
@@ -103,11 +124,14 @@ def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
                           Csrf(settings.base_url, settings.allowed_origins), contexts,
                           ActorTags(settings.actor_tag_key or secrets.token_bytes(32)))
     names = UserNames(platform)
-    runtimes = {}
+    runtimes: dict[str, ModuleRuntime] = {}
+    connections: dict[str, dict[type, Connection]] = {m.name: {} for m in modules}
     for m in modules:
         engine = engine_for(m.name, settings.module_database_urls.get(m.name, settings.database_url))
         uows = UnitOfWorkFactory(make_sessionmaker(engine), [*default_data_hooks(), AuditWriter()])
-        runtimes[m.name] = ModuleRuntime(m.name, uows, ServiceDeps(checker, names, ConstraintCodes(m.constraint_codes)))
+        runtimes[m.name] = ModuleRuntime(m.name, uows, ServiceDeps(
+            checker, names, ConstraintCodes(m.constraint_codes), connections[m.name]))
+    connect_modules(modules, runtimes, connections)
     runtime = HttpRuntime(principal, runtimes, settings.api_prefix, settings.max_json_bytes)
     wiring = Wiring(settings, platform, {k: v for k, v in given.items() if k != "platform"}, contexts, sink, checker,
                     principal, runtime, tuple(modules), owned)
