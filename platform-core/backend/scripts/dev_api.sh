@@ -17,7 +17,7 @@ PY="$VENV/bin/python"
 "$PY" manage.py migrate
 "$PY" manage.py seed
 "$PY" manage.py create-admin --issuer "$PLATFORM_OIDC_ISSUER" --subject "$PCORE_DEV_ADMIN_SUBJECT" \
-  --display-name "Dev Admin" --email admin@example.test --role catalog.admin
+  --display-name "Dev Admin" --email admin@example.test --role catalog.admin --role notes.editor
 "$PY" manage.py create-admin --issuer "$PLATFORM_OIDC_ISSUER" --subject "$PCORE_DEV_VIEWER_SUBJECT" \
   --display-name "Dev Viewer" --email viewer@example.test --role catalog.viewer
 exec "$PY" -m uvicorn --factory devstack.app:create_dev_app --host 0.0.0.0 --port 8000 --no-access-log \

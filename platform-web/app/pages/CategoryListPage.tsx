@@ -1,11 +1,13 @@
-import { Button, Dialog, ListView, RecordForm, useCan, useT } from '@platform/web'
+import { Button, Dialog, ListView, RecordForm, useCan, useT, type ListPlacement } from '@platform/web'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { categoryForm, categoryPagePlacement, categoryPath } from '../catalog'
+import { categoryForm, categoryPath } from '../catalog'
 import { catalogCategory } from '../gen/catalog.category.gen'
+import type { CategoryDto } from '../gen/types.gen'
 
-export function CategoryListPage() {
+/** The placement comes from composition.ts, so what other modules add never touches this page. */
+export function CategoryListPage({ placement }: { placement: ListPlacement<CategoryDto> }) {
   const t = useT()
   const navigate = useNavigate()
   const canCreate = useCan(catalogCategory.operations.create?.permission)
@@ -13,7 +15,7 @@ export function CategoryListPage() {
   return (
     <>
       <h1>{t(catalogCategory.labelPlural)}</h1>
-      <ListView placement={categoryPagePlacement} label={t(catalogCategory.labelPlural)} toolbar={canCreate ? (
+      <ListView placement={placement} label={t(catalogCategory.labelPlural)} toolbar={canCreate ? (
         <Button onPress={() => setOpen(true)}>{t('catalog.category.new')}</Button>
       ) : null} />
       <Dialog title={t('catalog.category.new')} isOpen={open} onOpenChange={setOpen}>

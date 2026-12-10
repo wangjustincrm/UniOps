@@ -3,6 +3,8 @@
 export type PermissionKey =
   | "catalog.category.manage"
   | "catalog.category.read"
+  | "notes.category_note.manage"
+  | "notes.category_note.read"
   | "platform.audit.read"
   | "platform.role.manage"
   | "platform.role.read"

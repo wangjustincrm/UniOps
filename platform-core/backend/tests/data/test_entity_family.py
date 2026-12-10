@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from platform_core.data import (JS_MAX, AuditedAggregateRoot, Composite, Deactivatable, DefinitionError, Entity,
                                 FullAuditedAggregateRoot, HasCreationTime, code_column, live_unique, make_base,
-                                ref_column, text_column)
+                                external_ref_column, ref_column, text_column)
 from platform_core.kernel import Actor
 from platform_core.records import RecordKind
 
@@ -119,6 +119,24 @@ def test_code_ref_and_live_unique():
     assert fk2.target_fullname == "fam.fam_k.id" and not L.__table__.c.k_id.nullable
     (ix,) = [i for i in K.__table__.indexes if i.name == "uq_fam_k_code"]
     assert ix.unique and str(ix.dialect_options["postgresql"]["where"]) == "active"
+
+
+def test_a_reference_to_another_module_is_its_key_without_an_fk():
+    Base = make_base("fam")
+
+    class M(Entity[int], Base):
+        __tablename__ = "fam_m"
+        a_id: Mapped[uuid.UUID] = external_ref_column("other.a", uuid.UUID)
+        b_id: Mapped[int | None] = external_ref_column("other.b", int, nullable=True, index=False)
+
+    a, b = M.__table__.c.a_id, M.__table__.c.b_id
+    assert not M.__table__.foreign_keys and isinstance(a.type, Uuid)
+    assert (a.nullable, a.index, b.nullable, b.index) == (False, True, True, False)
+    assert a.info["kind"] == "REF" and a.info["ref"] == "other.a" and "ck_fam_m_b_id_range" in checks(M)
+    with pytest.raises(DefinitionError, match="ref.not_external"):  # inside one module the database checks it
+        class N(Entity[int], Base):
+            __tablename__ = "fam_n"
+            m_id: Mapped[int] = external_ref_column("fam.m", int)
 
 
 def test_live_unique_on_soft_delete_and_deactivatable():

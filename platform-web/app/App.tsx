@@ -5,6 +5,7 @@ import {
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useHref, useLocation, useNavigate, useSearchParams } from 'react-router'
 
+import { categoryPage } from './composition'
 import { COMPAT } from './gen/compat.gen'
 import { platformAppConfigGet } from './gen/platform.gen'
 import type { AppConfigOut } from './gen/types.gen'
@@ -89,7 +90,7 @@ export function App() {
                 <Shell>
                   <Routes>
                     <Route path="/" element={<Navigate to="/catalog/categories" replace />} />
-                    <Route path="/catalog/categories" element={<CategoryListPage />} />
+                    <Route path="/catalog/categories" element={<CategoryListPage placement={categoryPage} />} />
                     <Route path="/catalog/compare" element={<CategoryComparePage />} />
                     <Route path="/catalog/categories/:id" element={<CategoryPage />} />
                     <Route path="*" element={<p>{MESSAGES['app.not_found']}</p>} />

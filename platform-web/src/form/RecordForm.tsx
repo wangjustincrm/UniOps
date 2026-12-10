@@ -1,6 +1,6 @@
 // F1 `defineForm` + F5 `RecordForm` (FE §4.4): one form, written once, placed on a page or in a dialog.
 //
-// Placement settings are the only difference between places (D0-7 criterion): `onSaved`, `onCancel`,
+// Placement settings are the only difference between places (D0-7 criterion): `fixed`, `onSaved`, `onCancel`,
 // `autoFocus`. Focus, validation, error mapping and submit logic live here and never vary by placement.
 //
 // - Limits come from the generated definition (the request schema's `maxLength`/`pattern`, `required`, and the
@@ -49,17 +49,22 @@ export interface RecordFormProps<TRecord> {
   readonly form: FormDef<TRecord>
   readonly mode: 'create' | 'update'
   readonly record?: TRecord
+  /** Create only: members every create from this place sends and the user does not see (the parent's key). */
+  readonly fixed?: Readonly<Record<string, unknown>>
   readonly onSaved: (record: TRecord) => void
   readonly onCancel?: () => void
   readonly autoFocus?: boolean
 }
 
-export function RecordForm<TRecord>({ form, mode, record, onSaved, onCancel, autoFocus }: RecordFormProps<TRecord>) {
+export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCancel, autoFocus }: RecordFormProps<TRecord>) {
   const t = useT()
   const qc = useQueryClient()
   const res = form.resource
   const limits = res.inputs[mode] ?? {}
   const fields = form.fields.filter((n) => res.fields[n].form?.on.includes(mode))
+  for (const n of Object.keys(fixed ?? {})) {
+    if (mode !== 'create' || !limits[n] || fields.includes(n)) throw new Error(`form.fixed_unknown: ${res.key}.${n} (${mode})`)
+  }
   const current = record as unknown as Rec | undefined
   const initial: Values = Object.fromEntries(fields.map((n) => [n, String(current?.[n] ?? '')]))
   const { control, handleSubmit, setError, setFocus } = useForm<Values>({
@@ -70,7 +75,7 @@ export function RecordForm<TRecord>({ form, mode, record, onSaved, onCancel, aut
   const save = useMutation({
     mutationFn: async (values: Values): Promise<TRecord | null> => {
       if (mode === 'create') {
-        const body = Object.fromEntries(fields.map((n) => [n, values[n]]))
+        const body = { ...Object.fromEntries(fields.map((n) => [n, values[n]])), ...fixed }
         return form.api.create!(body as never)
       }
       const changed = Object.fromEntries(fields.filter((n) => values[n] !== initial[n]).map((n) => [n, values[n]]))

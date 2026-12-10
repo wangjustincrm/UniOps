@@ -3,7 +3,7 @@
 #   own Docker network; PostgreSQL 15 (ICU, tmpfs); Dex with two static test users; the API (uvicorn).
 #   HTTPS end to end (PR 3a): a throw-away CA and a server certificate for the host address are made at `up`
 #   (.devstack/tls); Dex and the API serve TLS with it; the API trusts the CA through PLATFORM_OIDC_CA_FILE.
-#   At `up` the API container migrates, seeds, and binds admin@ (catalog.admin) and viewer@ (catalog.viewer)
+#   At `up` the API container migrates, seeds, and binds admin@ (catalog.admin, notes.editor) and viewer@ (catalog.viewer)
 #   by (issuer, subject); Dex's subject is derived from the static userID (see dex_subject).
 #
 #   scripts/dev.sh up      start, then run the checks below; prints the URLs

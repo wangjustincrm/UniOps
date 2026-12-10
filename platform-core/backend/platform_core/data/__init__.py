@@ -15,7 +15,7 @@ from .hooks import (AppendOnlyGuard, HookBase, PartVersionHook, ProvenanceHook, 
                     default_data_hooks, phase_of)
 from .integrity import IntegrityReads
 from .items import AppendList, Items
-from .keys import JS_MAX, uuid7
+from .keys import JS_MAX, external_ref_column, uuid7
 from .lifecycle import Deactivatable
 from .markers import is_integrity, is_unscoped, unscoped
 from .parts import PartOf
@@ -33,7 +33,7 @@ __all__ = [
     "IntegrityReads", "Items", "JS_MAX", "JoinedUnitOfWork", "NAMING", "NfcString", "PartOf", "PartVersionHook",
     "PartitionedEntity", "PlaceholderDef", "ProvenanceHook", "SAFE_LITERALS", "ScopeBuilder", "SoftDelete", "TODAY",
     "TextRefused", "UnitOfWork", "UnitOfWorkFactory", "Versioned", "code_column", "live_unique", "make_library_base",
-    "ref_column",
+    "ref_column", "external_ref_column",
     "text_column", "column_constraints", "actor_id_column", "actor_kind_column", "stamp_actor", "admits", "bind_digest", "changed_columns", "check_zone_safe", "commit_shielded",
     "compile_criteria", "default_data_hooks", "make_base", "make_engine", "make_sessionmaker",
     "naive_timestamp_columns", "phase_of", "refuse_raw_sql", "relationship", "resolve_placeholders", "run_checks",

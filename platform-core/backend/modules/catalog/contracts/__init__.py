@@ -4,4 +4,6 @@ stage 3."""
 from .dtos import CategoryDto, CreateCategoryIn, UpdateCategoryIn
 from .permissions import MANAGE, READ
 
-__all__ = ["CategoryDto", "CreateCategoryIn", "MANAGE", "READ", "UpdateCategoryIn"]
+CATEGORY = "catalog.category"  # the record type key other modules refer to
+
+__all__ = ["CATEGORY", "CategoryDto", "CreateCategoryIn", "MANAGE", "READ", "UpdateCategoryIn"]

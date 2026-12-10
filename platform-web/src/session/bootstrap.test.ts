@@ -83,7 +83,7 @@ describe('ordinary requests cannot take the bootstrap path', () => {
     const pub = await import('../index')
     const gen = await import('../generated')
     expect(['defineBootstrap' in pub, typeof gen.defineBootstrap]).toEqual([false, 'function'])
-  })
+  }, 30_000)   // the first import of the whole library: slow on a cold cache, not a behaviour under test
 
   it('the generated client takes defineBootstrap from @platform/web/generated, everything else from @platform/web', () => {
     const doc = JSON.parse(readFileSync(join(ROOT, 'openapi/platform.json'), 'utf8'))

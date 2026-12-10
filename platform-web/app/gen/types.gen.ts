@@ -42,11 +42,36 @@ export type CategoryDto = {
   readonly warnings?: readonly (Readonly<Record<string, unknown>>)[]
 }
 
+export type CategoryNoteDto = {
+  readonly _allowed?: Readonly<Record<string, boolean>>
+  readonly _masked?: readonly (string)[]
+  readonly _refs?: Readonly<Record<string, unknown>>
+  readonly _refusals?: Readonly<Record<string, string>>
+  readonly categoryId: string
+  readonly createdAt: string
+  readonly createdBy?: string | null
+  readonly createdByName?: string | null
+  readonly id: string
+  readonly text?: string | null
+  readonly updatedAt?: string | null
+  readonly updatedBy?: string | null
+  readonly updatedByName?: string | null
+  readonly version: number
+  readonly warnings?: readonly (Readonly<Record<string, unknown>>)[]
+}
+
 export type CreateCategoryIn = {
   readonly _acks?: readonly (string)[]
   readonly _reason?: string
   readonly code: string
   readonly name: string
+}
+
+export type CreateCategoryNoteIn = {
+  readonly _acks?: readonly (string)[]
+  readonly _reason?: string
+  readonly categoryId: string
+  readonly text?: string | null
 }
 
 export type CurrencyOut = {
@@ -98,6 +123,15 @@ export type PagedResultDto_CategoryDto_ = {
   readonly totals?: Readonly<Record<string, unknown>>
 }
 
+export type PagedResultDto_CategoryNoteDto_ = {
+  readonly groups?: readonly (unknown)[] | null
+  readonly items: readonly (CategoryNoteDto)[]
+  readonly nextAfter?: string | null
+  readonly totalCapped?: boolean
+  readonly totalCount: number | null
+  readonly totals?: Readonly<Record<string, unknown>>
+}
+
 export type Problem = {
   readonly code: string
   readonly correlationId: string
@@ -125,5 +159,12 @@ export type UpdateCategoryIn = {
   readonly _reason?: string
   readonly code?: string
   readonly name?: string
+  readonly version: number
+}
+
+export type UpdateCategoryNoteIn = {
+  readonly _acks?: readonly (string)[]
+  readonly _reason?: string
+  readonly text?: string | null
   readonly version: number
 }

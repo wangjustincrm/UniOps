@@ -19,6 +19,7 @@ src/
   list/        defineList (one list, written once), definePlacement (a place: what a row does, fewer columns, page
                size, fixed filter), ListView (one mounted instance; sort, search, paging only where x-platform-source
                allows them), PickerDialog and RefPicker over a `row: 'select'` placement of the same list
+               extension.ts: what another module adds to a placement; relation.ts: related records in one request
   i18n/        messages (the app's English catalog until export-messages exists)
 app/           reference app: generated client in app/gen (do not edit), catalog definitions, pages
 gallery/       every shared component, live, in its states, on sample data and without a server (imports the public

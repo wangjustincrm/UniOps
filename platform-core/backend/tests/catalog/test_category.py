@@ -59,11 +59,11 @@ async def refused(cat, fn) -> PlatformError:
 async def test_the_table_comes_from_the_migration_chain(engine):
     async with engine.connect() as conn:
         version = (await conn.execute(text("SELECT version_num FROM catalog.alembic_version"))).scalar_one()
-        registered = (await conn.execute(text("SELECT app_key FROM platform.app_registry"))).scalars().all()
+        registered = (await conn.execute(text("SELECT app_key FROM platform.app_registry ORDER BY 1"))).scalars().all()
         indexdef = (await conn.execute(text(
             "SELECT indexdef FROM pg_indexes WHERE schemaname = 'catalog' AND indexname = 'uq_catalog_category_code'"
         ))).scalar_one()
-    assert version == "c0001_catalog_category" and registered == ["catalog"]
+    assert version == "c0001_catalog_category" and registered == ["catalog", "notes"]
     assert "UNIQUE" in indexdef and indexdef.endswith("WHERE active")
 
 

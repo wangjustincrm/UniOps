@@ -818,6 +818,597 @@
           "titleField": "name"
         }
       },
+      "CategoryNoteDto": {
+        "properties": {
+          "_allowed": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Allowed",
+            "type": "object"
+          },
+          "_masked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked",
+            "type": "array"
+          },
+          "_refs": {
+            "additionalProperties": true,
+            "title": "Refs",
+            "type": "object"
+          },
+          "_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "object"
+          },
+          "categoryId": {
+            "format": "uuid",
+            "title": "Categoryid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdby"
+          },
+          "createdByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdbyname"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
+          "updatedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedby"
+          },
+          "updatedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedbyname"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "createdAt",
+          "categoryId"
+        ],
+        "title": "CategoryNoteDto",
+        "type": "object",
+        "x-platform-fields": {
+          "categoryId": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "REF",
+            "labelKey": "notes.category_note.category_id",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "categoryId",
+            "nullable": false,
+            "ops": [
+              "=",
+              "in"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": "catalog.category",
+            "required": true,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": true,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "notes.category_note.created_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdAt",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "notes.category_note.created_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "createdBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "notes.category_note.created_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "id": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "notes.category_note.id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "id",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "text": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "notes.category_note.text",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 500,
+            "name": "text",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "updatedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "notes.category_note.updated_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "notes.category_note.updated_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "updatedBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "notes.category_note.updated_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "version": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INT",
+            "labelKey": "notes.category_note.version",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "version",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "version",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "number",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          }
+        },
+        "x-platform-record": {
+          "attachable": null,
+          "capabilities": [],
+          "feature": null,
+          "gates": [],
+          "key": {
+            "type": "uuid",
+            "wire": "string"
+          },
+          "kind": "MASTER",
+          "labelKey": "notes.category_note.label",
+          "labelPluralKey": "notes.category_note.label_plural",
+          "machines": [],
+          "numberField": null,
+          "parent": null,
+          "parts": [],
+          "permissions": {
+            "delete": null,
+            "read": "notes.category_note.read",
+            "write": "notes.category_note.manage"
+          },
+          "resource": "notes.category_note",
+          "statusFields": [],
+          "titleField": null
+        }
+      },
       "CreateCategoryIn": {
         "additionalProperties": false,
         "properties": {
@@ -849,6 +1440,45 @@
           "name"
         ],
         "title": "CreateCategoryIn",
+        "type": "object"
+      },
+      "CreateCategoryNoteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "categoryId": {
+            "format": "uuid",
+            "title": "Categoryid",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "required": [
+          "categoryId"
+        ],
+        "title": "CreateCategoryNoteIn",
         "type": "object"
       },
       "CurrencyOut": {
@@ -1138,6 +1768,69 @@
         "title": "PagedResultDto[CategoryDto]",
         "type": "object"
       },
+      "PagedResultDto_CategoryNoteDto_": {
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Groups"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryNoteDto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nextafter"
+          },
+          "totalCapped": {
+            "default": false,
+            "title": "Totalcapped",
+            "type": "boolean"
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcount"
+          },
+          "totals": {
+            "additionalProperties": true,
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "PagedResultDto[CategoryNoteDto]",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "code": {
@@ -1281,6 +1974,46 @@
           "version"
         ],
         "title": "UpdateCategoryIn",
+        "type": "object"
+      },
+      "UpdateCategoryNoteIn": {
+        "additionalProperties": false,
+        "description": "The category a note belongs to never changes, so it is not a member here.",
+        "properties": {
+          "_acks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "_reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "version": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "UpdateCategoryNoteIn",
         "type": "object"
       }
     }
@@ -2061,6 +2794,469 @@
         },
         "x-platform-resource": "catalog.category"
       }
+    },
+    "/svc/platform/v7/notes.category_note": {
+      "get": {
+        "operationId": "notes__category_note__list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultDto_CategoryNoteDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "notes.category_note"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "list",
+          "op": "list",
+          "permission": "notes.category_note.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "notes.category_note",
+        "x-platform-source": {
+          "defaultSort": [
+            {
+              "desc": false,
+              "field": "createdAt"
+            }
+          ],
+          "fields": {
+            "$ref": "#/components/schemas/CategoryNoteDto"
+          },
+          "filter": [
+            "categoryId"
+          ],
+          "group": [],
+          "keyset": false,
+          "limits": {
+            "countCap": 10000,
+            "defaultPageSize": 50,
+            "maxFilters": 20,
+            "maxIn": 500,
+            "maxOffset": 10000,
+            "maxPageSize": 200,
+            "maxQ": 200,
+            "maxSort": 3,
+            "pageSizes": [
+              25,
+              50,
+              100,
+              200
+            ]
+          },
+          "offset": true,
+          "presets": [],
+          "search": false,
+          "sort": [
+            "createdAt"
+          ],
+          "total": []
+        }
+      },
+      "post": {
+        "operationId": "notes__category_note__create",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryNoteDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "notes.category_note"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "none"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "create",
+          "op": "create",
+          "permission": "notes.category_note.manage",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "notes.category_note"
+      }
+    },
+    "/svc/platform/v7/notes.category_note/{id}": {
+      "get": {
+        "operationId": "notes__category_note__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryNoteDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "notes.category_note"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "get",
+          "op": "get",
+          "permission": "notes.category_note.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "notes.category_note"
+      },
+      "patch": {
+        "operationId": "notes__category_note__update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryNoteDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "notes.category_note"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "update",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "optional",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "update",
+          "op": "update",
+          "permission": "notes.category_note.manage",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "notes.category_note"
+      }
     }
   },
   "x-platform-errors": {
@@ -2200,6 +3396,18 @@
       "feature": null,
       "key": "catalog.category.read",
       "labelKey": "catalog.category.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "notes.category_note.manage",
+      "labelKey": "notes.category_note.manage.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "notes.category_note.read",
+      "labelKey": "notes.category_note.read.label",
       "parent": null
     },
     {

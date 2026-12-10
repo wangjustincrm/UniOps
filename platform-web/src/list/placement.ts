@@ -2,9 +2,11 @@
 // that states only its differences. Both run at module scope, so a wrong name stops at import, not on a click.
 //
 // The fixed filter's shape (field and operator) belongs to the placement; the values come from JSX (`fixed`).
-// Not offered yet (DELIVERY_PLAN stage 2): `state: "url"`, saved layouts, contributors, multi selection.
+// What other modules add to a placement is in extension.ts.
+// Not offered yet (DELIVERY_PLAN stage 2): `state: "url"`, saved layouts, multi selection.
 import type { FilterOp, Paged, ResourceDef } from '../defs/types'
 import type { ListQuery, SendOptions } from '../transport/send'
+import type { AddedColumn, RowAction } from './extension'
 
 export type ListFetch<TRecord> = (query?: ListQuery, options?: SendOptions) => Promise<Paged<TRecord>>
 
@@ -28,6 +30,12 @@ export interface ListPlacement<TRecord, P extends string = never> {
   readonly columns: readonly string[]
   readonly pageSize: number
   readonly fixedParams: { readonly [F in P]: { readonly op: FilterOp } }
+  /** Own columns (field names) and the ones other modules added, in display sequence. */
+  readonly order: readonly (string | AddedColumn)[]
+  /** Row actions other modules added. Not shown where a row is chosen (`row: 'select'`). */
+  readonly actions: readonly RowAction<TRecord>[]
+  /** What `extendPlacement` could not place as asked; the app's test expects none. */
+  readonly problems: readonly string[]
 }
 
 /** The values of a placement's fixed filter: required as soon as the placement declares one, refused otherwise. */
@@ -60,7 +68,7 @@ export function definePlacement<TRecord, P extends string = never>(list: ListDef
     if (!res.source.filter.includes(field)) throw new Error(`view.fixed_not_filterable: ${spec.id}.${field}`)
     if (!res.fields[field].ops.includes(op)) throw new Error(`view.fixed_op: ${spec.id}.${field} ${op}`)
   }
-  return { id: spec.id, list, row: spec.row ?? 'open', columns, fixedParams,
+  return { id: spec.id, list, row: spec.row ?? 'open', columns, fixedParams, order: columns, actions: [], problems: [],
     pageSize: spec.pageSize ?? list.pageSize ?? res.source.limits.defaultPageSize }
 }
 

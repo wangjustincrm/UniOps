@@ -1,9 +1,10 @@
 // An in-memory server for the gallery: the generated category definition, with a list that searches, filters, sorts
 // and pages like the backend and a form API that answers with the backend's own problems.
-import { ApiProblem, defineForm, defineList, definePlacement, type ListFetch } from '@platform/web'
+import { ApiProblem, defineForm, defineList, definePlacement, defineRelation, type ListFetch } from '@platform/web'
 
 import { catalogCategory } from '../app/gen/catalog.category.gen'
-import type { CategoryDto, CreateCategoryIn, UpdateCategoryIn } from '../app/gen/types.gen'
+import { notesCategoryNote } from '../app/gen/notes.category_note.gen'
+import type { CategoryDto, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, UpdateCategoryIn, UpdateCategoryNoteIn } from '../app/gen/types.gen'
 
 const NAMES = ['Beverages', 'Cleaning supplies', 'Cold storage', 'Electrical parts', 'Filters', 'Forklift service', 'Furniture',
   'Gloves and masks', 'Hand tools', 'Labels', 'Laboratory', 'Lubricants', 'Office paper', 'Packaging film', 'Pallets',
@@ -66,3 +67,26 @@ export const sampleForm = defineForm(catalogCategory, {
     return { ...sampleRecord, code: body.code ?? sampleRecord.code, name: body.name ?? sampleRecord.name, id, version: body.version + 1 }
   },
 }, { fields: ['code', 'name'] })
+
+// A second module's sample records: notes, kept apart from the categories they belong to.
+let notes: CategoryNoteDto[] = [['sample-1', 'Cold drinks only'], ['sample-3', 'Check the temperature log'], ['sample-6', 'Yearly contract']]
+  .map(([categoryId, text], i) => ({ id: `note-${i}`, categoryId, text, version: 1, createdAt: day(i) }))
+export const sampleNotes = defineRelation(notesCategoryNote, async (query = {}) => {
+  await pause(600)
+  const ids = JSON.parse(query.filter![0].slice('categoryId:in:'.length)) as string[]
+  const items = notes.filter((n) => ids.includes(n.categoryId))
+  return { items, totalCount: items.length }
+}, { by: 'categoryId' })
+export const sampleNoteForm = defineForm(notesCategoryNote, {
+  create: async (body: CreateCategoryNoteIn): Promise<CategoryNoteDto> => {
+    await pause(300)
+    const note = { id: `note-${body.categoryId}`, categoryId: body.categoryId, text: body.text, version: 1, createdAt: day(9) }
+    notes = [...notes, note]
+    return note
+  },
+  update: async (id: string, body: UpdateCategoryNoteIn): Promise<CategoryNoteDto> => {
+    await pause(300)
+    notes = notes.map((n) => (n.id === id ? { ...n, text: body.text, version: n.version + 1 } : n))
+    return notes.find((n) => n.id === id)!
+  },
+}, { fields: ['text'] })

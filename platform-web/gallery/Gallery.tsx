@@ -1,15 +1,18 @@
 // The component gallery: every shared component, live, in the states a reviewer needs to see. It imports the
 // library's public entry only, so what is shown here is what an app gets.
 import {
-  Button, DataTable, Dialog, Link, ListView, MessagesProvider, Notice, PickerDialog, RecordForm, RefPicker, RouterProvider,
-  Search, TextField, type RefValue, type SortDescriptor,
+  Button, DataTable, defineListExtension, Dialog, extendPlacement, Link, ListView, MessagesProvider, Notice, PickerDialog, RecordForm, RefPicker, RouterProvider,
+  Search, TextField, useRelated, type RefValue, type RowActionProps, type SortDescriptor,
 } from '@platform/web'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
+import { catalogCategory } from '../app/gen/catalog.category.gen'
+import type { CategoryDto } from '../app/gen/types.gen'
 import { MESSAGES } from '../app/messages'
 import {
-  emptyPlacement, failedPlacement, loadingPlacement, pagePlacement, panelPlacement, pickerPlacement, sampleForm, sampleRecord,
+  emptyPlacement, failedPlacement, loadingPlacement, pagePlacement, panelPlacement, pickerPlacement, sampleForm, sampleNoteForm, sampleNotes,
+  sampleRecord,
 } from './sample'
 
 /** One state of a component. Its own query cache: two samples of one resource must not answer for each other. */
@@ -128,6 +131,18 @@ function PickerDialogDemo() {
   )
 }
 
+function EditSampleNote({ row, close }: RowActionProps<CategoryDto>) {
+  const note = useRelated(sampleNotes, row.id)
+  if (!note.isSuccess) return <p>Loading…</p>
+  const place = note.data ? { mode: 'update' as const, record: note.data } : { mode: 'create' as const, fixed: { categoryId: row.id } }
+  return <RecordForm form={sampleNoteForm} {...place} autoFocus onSaved={close} onCancel={close} />
+}
+const withNotes = extendPlacement(panelPlacement, [defineListExtension(catalogCategory, {
+  module: 'notes',
+  columns: (list) => list.addAfter('name', { name: 'notes.text', label: 'notes.category_note.text', permission: null, related: sampleNotes, show: 'text' }),
+  actions: [{ name: 'notes.edit', label: 'notes.category_note.edit', permission: null, content: EditSampleNote }],
+})])
+
 export interface Section { readonly id: string; readonly title: string; readonly about: string; readonly shows: readonly string[]; readonly body: () => ReactNode }
 
 export const SECTIONS: readonly Section[] = [
@@ -169,6 +184,8 @@ export const SECTIONS: readonly Section[] = [
         <Demo name="Failed"><ListView placement={failedPlacement} label="Failed sample" /></Demo>
       </div>
     </> },
+  { id: 'extension', title: 'Added by another module', about: 'The Note column and its button come from a second module. The list\'s own module does not know them, and their data loads after the list in one request.', shows: [],
+    body: () => <Demo name="The panel list, extended"><ListView placement={withNotes} fixed={{ active: true }} label="Categories with notes" /></Demo> },
   { id: 'pickers', title: 'Choosing a record', about: 'The same list again, inside a dialog. A row is chosen instead of opened.', shows: ['RefPicker', 'PickerDialog'],
     body: () => <>
       <Demo name="As a field" note="Independent fields with one definition: free, required and disabled."><PickerDemo /></Demo>

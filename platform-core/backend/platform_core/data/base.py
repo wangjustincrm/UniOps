@@ -115,6 +115,9 @@ def _before_mapping(cls: type, base: Any, key_wire: str, record_kw: dict[str, An
                 problems.append(f"entity.get_keys_override: {klass.__name__}")
 
     for name, value in list(vars(cls).items()):
+        if isinstance(value, MappedColumn) and value.column.info.get("external") and \
+                value.column.info["ref"].split(".")[0] == base.__platform_schema__:
+            problems.append(f"ref.not_external: {where}.{name} → {value.column.info['ref']} (use ref_column)")
         if isinstance(value, RefColumn):
             col = _resolve_ref(cls, base, name, value, own_key, record_kw, problems)
             if col is not None:

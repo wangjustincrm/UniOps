@@ -119,8 +119,8 @@ async def test_migrate_check_on_an_empty_database():
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "migrate --check: OK alembic check (no autogenerate difference)" in proc.stdout
         assert "migrate --check: OK downgrade newest revision" in proc.stdout
-        assert "migrate --check: PASSED at heads platform=0003_identity_access, catalog=c0001_catalog_category" \
-            in proc.stdout
+        assert "migrate --check: PASSED at heads platform=0003_identity_access, catalog=c0001_catalog_category, " \
+            "notes=n0001_category_note" in proc.stdout
         again = run_manage("migrate", "--check", url=url)  # refuses a database that is not empty
         assert again.returncode == 2 and "not empty" in again.stdout
         # negative control: the same `alembic check` reports drift when the schema lacks an index
@@ -188,7 +188,7 @@ async def test_a_fresh_database_puts_every_evidence_object_in_schema_platform():
             assert fn == [("platform",)]
             versions = await rows("SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                                   "WHERE c.relname = 'alembic_version' ORDER BY 1")
-            assert versions == [("catalog",), ("platform",)]
+            assert versions == [("catalog",), ("notes",), ("platform",)]
         await eng.dispose()
     finally:
         await _admin(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")

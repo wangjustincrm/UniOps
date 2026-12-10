@@ -34,6 +34,8 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'platform.list.previous': 'Previous',
   'platform.list.next': 'Next',
   'platform.list.page_of': 'Page {page} of {pages}',
+  'platform.list.actions': 'Actions',
+  'platform.list.unavailable': 'Unavailable',
   'platform.picker.choose': 'Choose…',
   'platform.picker.clear': 'Clear',
   'platform.picker.none': 'None chosen',
@@ -59,4 +61,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'catalog.category.updated_at': 'Updated',
   'catalog.category.created_at': 'Created',
   'catalog.category.version': 'Version',
+  'notes.category_note.text': 'Note',
+  'notes.category_note.edit': 'Edit note',
+  'error.notes.category_note.exists': 'Someone else has just written this note. Close and open it again.',
 }

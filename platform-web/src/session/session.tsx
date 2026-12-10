@@ -203,6 +203,16 @@ export function useCan(permission: string | null | undefined): boolean {
   return !permission || (s.status === 'ready' && s.config.permissions.includes(permission))
 }
 
+/** The same question for a list of keys known only at run time. Outside a PlatformProvider every key is refused. */
+export function useHolds(): (permission: string | null) => boolean {
+  const store = useContext(SessionContext)
+  const state = useSyncExternalStore(store?.subscribe ?? noSubscription, store?.get ?? noSession)
+  return (permission) => permission === null || (state.status === 'ready' && state.config.permissions.includes(permission))
+}
+const noSubscription = () => () => {}
+const LOADING: SessionState = { status: 'loading' }
+const noSession = () => LOADING
+
 export function useCompatSkewed(): boolean {
   return useSyncExternalStore(compatState.subscribe, compatState.isSkewed)
 }

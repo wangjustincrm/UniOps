@@ -34,7 +34,8 @@ def test_catalog_category_carries_the_platform_extensions():
     assert doc["x-platform-errors"]["record.stale_version"]["status"] == 409
     ops = {op["operationId"]: (path, method, op) for path, item in doc["paths"].items() for method, op in item.items()}
     assert set(ops) == {f"catalog__category__{n}" for n in
-                        ("list", "get", "create", "update", "deactivate", "reactivate")} | {"platform__app_config__get"}
+                        ("list", "get", "create", "update", "deactivate", "reactivate")} \
+        | {f"notes__category_note__{n}" for n in ("list", "get", "create", "update")} | {"platform__app_config__get"}
     path, method, update = ops["catalog__category__update"]
     assert (path, method) == ("/api/v1/catalog.category/{id}", "patch")
     assert update["x-platform-resource"] == "catalog.category"
