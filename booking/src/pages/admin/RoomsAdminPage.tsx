@@ -68,13 +68,14 @@ interface StatusChangeDialogProps {
 function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
   const navigate = useNavigate()
   const [status, setStatus] = useState<string>(room.status)
-  const [notes, setNotes] = useState('')
+  // Starts from the note the room has now: what is applied replaces it (ISS-0407).
+  const [notes, setNotes] = useState(room.notes ?? '')
   const [affectedWarning, setAffectedWarning] = useState<number | null>(null)
   const mut = useAdminSetRoomStatus(room.id)
 
   async function handleApply() {
     try {
-      const res = await mut.mutateAsync({ status, notes: notes || undefined })
+      const res = await mut.mutateAsync({ status, notes: notes.trim() })
       if (res.affected_future_bookings > 0) {
         setAffectedWarning(res.affected_future_bookings)
       } else {

@@ -7,7 +7,7 @@
  * All paths here must include /api/v1 explicitly.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, getToken } from '@/lib/api'
+import { api, detailText, getToken } from '@/lib/api'
 import { todayISO } from '@/lib/utils'
 import type {
   AdminBookingFilters,
@@ -349,7 +349,7 @@ export async function uploadRoomImage(file: File, docId: string): Promise<string
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `Upload failed: HTTP ${resp.status}`)
+    throw new Error(detailText(err.detail, `Upload failed: HTTP ${resp.status}`))
   }
   const data: { id: string } = await resp.json()
   return data.id
@@ -369,7 +369,7 @@ async function postMultipart<T>(path: string, formData: FormData): Promise<T> {
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `HTTP ${resp.status}`)
+    throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
   }
   return resp.json()
 }
@@ -382,7 +382,7 @@ async function fetchBlob(path: string): Promise<Blob> {
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `HTTP ${resp.status}`)
+    throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
   }
   return resp.blob()
 }

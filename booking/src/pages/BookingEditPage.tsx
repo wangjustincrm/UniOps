@@ -26,6 +26,7 @@ import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { ArrowLeft, CheckCircle2, AlertCircle, Info } from 'lucide-react'
 import { formatDate, formatTime, isoDateInZone, todayISO, wallClockToISO } from '@/lib/utils'
 import { ApiError } from '@/lib/api'
+import { bookingFormProblem } from '@/lib/bookingForm'
 import {
   useBooking,
   useUpdateBooking,
@@ -154,6 +155,8 @@ export default function BookingEditPage() {
   }, [booking, formInitialised])
 
   // ── Precheck (single mode only) ───────────────────────────────────────────────
+  const [conflictResult, setConflictResult] = useState<PrecheckOut | null>(null)
+  const [occurrenceConflicts, setOccurrenceConflicts] = useState<OccurrenceConflict[]>([])
   const [precheckResult, setPrecheckResult] = useState<PrecheckOut | null>(null)
   const [precheckAvailable, setPrecheckAvailable] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -210,18 +213,24 @@ export default function BookingEditPage() {
   }, [isSeries, roomId, date, startTime, endTime, attendees.length, hasWindow, id, precheck])
 
   useEffect(() => {
+    // The answer to an earlier Save was about the earlier values (as on the
+    // booking form, ISS-0395).
+    if (conflictResult) {
+      setConflictResult(null)
+      setOccurrenceConflicts([])
+      setPrecheckResult(null)
+      setPrecheckAvailable(false)
+    }
     if (!formInitialised || isSeries) return
     runPrecheck()
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, startTime, endTime, roomId, formInitialised, isSeries])
+  }, [date, startTime, endTime, roomId, attendees.length, formInitialised, isSeries])
 
   // ── Submit / conflict state ───────────────────────────────────────────────────
   const [formError, setFormError]       = useState<string | null>(null)
-  const [conflictResult, setConflictResult] = useState<PrecheckOut | null>(null)
-  const [occurrenceConflicts, setOccurrenceConflicts] = useState<OccurrenceConflict[]>([])
 
   const update = useUpdateBooking(id)
   const updateSeries = useUpdateSeries(booking?.series_id ?? undefined)
@@ -249,7 +258,9 @@ export default function BookingEditPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit) return
-    setFormError(null)
+    const problem = bookingFormProblem(title)
+    setFormError(problem)
+    if (problem) return
     setConflictResult(null)
     setOccurrenceConflicts([])
 

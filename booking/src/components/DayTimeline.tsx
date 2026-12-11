@@ -140,12 +140,6 @@ export function DayTimeline({ openStart, openEnd, bookings, day }: Props) {
           </div>
         )}
       </div>
-
-      {/* Open hours label */}
-      <div className="mt-1 flex justify-between text-2xs text-fg-muted">
-        <span>{openStart?.slice(0, 5) ?? '08:00'}</span>
-        <span>{openEnd?.slice(0, 5) ?? '20:00'}</span>
-      </div>
     </div>
   )
 }

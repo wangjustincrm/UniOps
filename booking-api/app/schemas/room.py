@@ -71,5 +71,9 @@ class RoomWithStatusOut(RoomOut):
 
 
 class RoomDetailOut(RoomWithStatusOut):
+    # Opening hours that apply, "HH:MM": the room's own, or the configured
+    # default when it has none (BK-ROOM-04, ISS-0395).
+    hours_start: str
+    hours_end: str
     today_bookings: list[BookingSlimOut]
     week_bookings: list[BookingSlimOut]

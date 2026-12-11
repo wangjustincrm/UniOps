@@ -198,8 +198,8 @@ class DaySummaryBookingOut(BookingSlimOut):
 class DaySummaryOut(BaseModel):
     """Response from GET /bookings/day."""
     date: str                       # "YYYY-MM-DD"
-    open_start: str                 # "HH:MM"  from config defaults
-    open_end: str                   # "HH:MM"
+    open_start: str                 # "HH:MM"  first hour to show: covers every room and meeting
+    open_end: str                   # "HH:MM"  last hour to show, up to "24:00"
     timezone: str                   # IANA name, e.g. "America/Toronto" (= Company Settings → Time Zone)
     rooms: list[DaySummaryRoom]     # non-disabled rooms, sorted floor then name
     bookings: list[DaySummaryBookingOut]  # confirmed bookings in the day window

@@ -2,7 +2,8 @@
  *
  * The Host ticks "PPE needed"; the form expands with one size group per
  * visitor on the appointment (primary + companions). On submit the parent
- * serializes this into the VisitCreate payload's `ppe_requested.items[]`;
+ * serializes this into the VisitCreate payload's `ppe_requested.items[]`
+ * with `ppeItemsFor` (one item per visitor, as shown here);
  * when the visit clears approval the Janitor receives an email listing
  * each visitor's gear.
  *
@@ -14,6 +15,7 @@ import { Checkbox, FormField, Input, Select, Textarea } from '@uniops/shell'
 import type {
   ClothingSize, FootwearKind, PpeItem, PpeRequest, ShoeSize, Visitor,
 } from '@/services/api'
+import { blankPpeItem, ppeItemsFor } from '@/lib/ppe'
 
 const CLOTHING_SIZES: ClothingSize[] = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'other']
 const SHOE_SIZES: ShoeSize[] = ['7', '8', '9', '10', '11', '12', '13', '14', 'other']
@@ -25,15 +27,6 @@ interface Props {
   onChange: (next: PpeRequest | null) => void
 }
 
-function blankItem(visitorId: string): PpeItem {
-  return {
-    visitor_id: visitorId,
-    clothing_size: 'M',
-    footwear: 'shoe_covers',
-    shoe_size: null,
-  }
-}
-
 export function PpeRequestForm({ visitors, value, onChange }: Props) {
   const enabled = value !== null
 
@@ -41,20 +34,14 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
   // render — visitors can be added / removed upstream after the box was
   // ticked. `useMemo` keeps the array stable when nothing actually changed
   // so the inputs don't re-key.
-  const items = useMemo<PpeItem[]>(() => {
-    if (!value) return []
-    // Defensive: `value.items` should always be an array given how `toggle`
-    // and `updateItem` construct it, but a stale draft loaded from a
-    // pre-refactor session (or an HMR mid-render glitch) might be missing
-    // the field — fall back to `[]` so we re-seed cleanly per visitor.
-    const existing = value.items ?? []
-    const byVisitor = new Map(existing.map((it) => [it.visitor_id, it]))
-    return visitors.map((v) => byVisitor.get(v.id) ?? blankItem(v.id))
-  }, [value, visitors])
+  const items = useMemo<PpeItem[]>(
+    () => (value ? ppeItemsFor(value, visitors.map((v) => v.id)) : []),
+    [value, visitors],
+  )
 
   const toggle = (on: boolean) => {
     if (on) {
-      onChange({ items: visitors.map((v) => blankItem(v.id)), notes: null })
+      onChange({ items: visitors.map((v) => blankPpeItem(v.id)), notes: null })
     } else {
       onChange(null)
     }

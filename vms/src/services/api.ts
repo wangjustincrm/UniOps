@@ -96,8 +96,9 @@ export interface Visit {
   additional_visitors: Visitor[]
   /** Detail only: the approver's comment on the last return / reject. */
   approval_note?: ApprovalNote | null
-  /** Create only: why the visit could not be sent for approval (it is saved
-   *  as Pending Approval and waits for "Submit for approval"). */
+  /** Why the visit could not be sent for approval (it is saved as Pending
+   *  Approval and waits for "Submit for approval"). On create: any failure;
+   *  on detail: only while its zone has no active manager. */
   approval_submit_error?: string | null
   /** Detail only: may I edit / resubmit / cancel it (server's own rule). */
   can_manage?: boolean | null
@@ -823,6 +824,7 @@ export interface BadgePrint {
   id: string
   visit_id: string
   printed_by: string
+  printed_by_name: string | null
   printed_at: string
   reprint_reason: string | null
   template_used: string

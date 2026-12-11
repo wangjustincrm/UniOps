@@ -159,7 +159,7 @@ export default function AuditLogPage() {
             value={pending.user_id ?? ''}
             onChange={(e) => setPending({ ...pending, user_id: e.target.value || undefined })}
             placeholder="optional"
-            inputSize="sm" className="font-mono"
+            className="font-mono"
           />
         </FormField>
         <FormField label="From (date)">

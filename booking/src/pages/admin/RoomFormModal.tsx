@@ -80,6 +80,7 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   // Stable doc_id for file-api uploads: for edit use the room id;
   // for new rooms, generate a client-side UUID once per modal session so all
   // images uploaded before save share the same doc_id.
@@ -149,6 +150,12 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
     }))
   }
 
+  // The message is at the top of the form, which may be scrolled out of view.
+  function showError(message: string) {
+    setError(message)
+    formRef.current?.scrollTo({ top: 0 })
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
@@ -161,7 +168,14 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
       open_time_end: nullify(form.open_time_end as string | undefined),
       owner_department: nullify(form.owner_department as string | undefined),
       notes: nullify(form.notes as string | undefined),
-      advance_booking_days: form.advance_booking_days || undefined,
+      // null, not undefined: an undefined field is not sent, so an emptied box
+      // kept the old value (ISS-0395). Blank = system default (BK-ROOM-04).
+      advance_booking_days: form.advance_booking_days || null,
+    }
+
+    if (payload.open_time_start && payload.open_time_end && payload.open_time_start >= payload.open_time_end) {
+      showError('Open Time Start must be earlier than Open Time End.')
+      return
     }
 
     try {
@@ -175,11 +189,11 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError('Room code already exists. Choose a different code.')
+        showError('Room code already exists. Choose a different code.')
       } else if (err instanceof Error) {
-        setError(err.message)
+        showError(err.message)
       } else {
-        setError('An unexpected error occurred.')
+        showError('An unexpected error occurred.')
       }
     }
   }
@@ -214,7 +228,7 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
       </>}
     >
         {/* Scrollable body */}
-        <form id={formId} onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
+        <form ref={formRef} id={formId} onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
           {error && (
             <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
               <AlertCircle className="h-4 w-4 shrink-0" />

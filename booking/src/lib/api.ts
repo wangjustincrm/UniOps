@@ -20,6 +20,24 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The server's `detail` as one sentence. FastAPI sends a list of
+ * {loc, msg} objects for a field that fails validation; put straight into an
+ * Error it read "[object Object]" (ISS-0407).
+ */
+export function detailText(detail: unknown, fallback: string): string {
+  if (typeof detail === 'string' && detail) return detail
+  if (!Array.isArray(detail)) return fallback
+  const lines = detail.flatMap((d: { loc?: unknown[]; msg?: unknown } | null) => {
+    if (typeof d?.msg !== 'string') return []
+    const msg = d.msg.replace(/^Value error, /, '')
+    const field = d.loc?.filter((p) => typeof p === 'string' && p !== 'body').pop()
+    const label = typeof field === 'string' ? field.replace(/_/g, ' ') : ''
+    return [label ? `${label[0].toUpperCase()}${label.slice(1)}: ${msg}` : msg]
+  })
+  return lines.join('; ') || fallback
+}
+
 export function getToken(): string | null {
   try {
     // Prefer Booking's own persisted store, fall back to portal-auth (right after
@@ -54,7 +72,7 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(err.detail ?? `HTTP ${res.status}`, res.status, err)
+    throw new ApiError(detailText(err.detail, `HTTP ${res.status}`), res.status, err)
   }
   if (res.status === 204) return undefined as T
   return res.json()

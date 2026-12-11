@@ -18,7 +18,7 @@ import { VisitAttachments } from '@/components/VisitAttachments'
 import { EditVisitModal } from '@/components/EditVisitModal'
 import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
-import { PURPOSES } from '@/lib/visitOptions'
+import { PURPOSES, healthDeclLabel } from '@/lib/visitOptions'
 
 import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent } from '@uniops/shell'
 function getRole(): string | null {
@@ -35,14 +35,6 @@ function getRole(): string | null {
 /** Stored codes as the words VMS shows elsewhere (New Visit purpose list, VMS.md VMS-PR-004). Display only. */
 function purposeLabel(code: string): string {
   return PURPOSES.find((p) => p.value === code)?.label ?? code.replace(/_/g, ' ')
-}
-
-/** Health-declaration result (VMS.md data model: passed / failed / restricted / not required). */
-const HEALTH_DECL_LABEL: Record<string, string> = {
-  passed: 'Passed', failed: 'Failed', restricted: 'Restricted', not_required: 'Not Required',
-}
-function healthDeclLabel(code: string): string {
-  return HEALTH_DECL_LABEL[code] ?? code.replace(/_/g, ' ')
 }
 
 export default function VisitDetailPage() {
@@ -340,7 +332,10 @@ export default function VisitDetailPage() {
                     <span className="ml-2 text-xs text-fg-muted">({p.reprint_reason})</span>
                   )}
                 </span>
-                <span className="text-xs text-fg-muted">{formatDateTime(p.printed_at)}</span>
+                <span className="text-xs text-fg-muted">
+                  {formatDateTime(p.printed_at)}
+                  {p.printed_by_name && ` by ${p.printed_by_name}`}
+                </span>
               </li>
             ))}
           </ul>
@@ -466,10 +461,15 @@ export default function VisitDetailPage() {
       {awaitingSubmit && (
         <div className="mt-6 rounded-lg border border-warning-line bg-warning-soft p-4 text-sm text-warning-fg">
           <p className="font-semibold">Not sent for approval yet</p>
-          <p className="mt-0.5 text-xs">
-            The approval service did not accept this visit when it was created. It is saved, but nobody
-            has been asked to approve it and the badge cannot print until it is submitted.
-          </p>
+          {/* The reason when it is known (PRD 2.1.5, ISS-0406); after a failed Submit it is below. */}
+          {!(visit.approval_submit_error && submit.error) && (
+            <p className="mt-0.5 text-xs">
+              {visit.approval_submit_error
+                ?? 'The approval service did not accept this visit when it was created.'}
+              {' '}The visit is saved, but nobody has been asked to approve it and the badge cannot print
+              until it is submitted.
+            </p>
+          )}
           {canManage && (
             <Button size="sm"
               onClick={() => submit.mutate()}
@@ -569,9 +569,6 @@ export default function VisitDetailPage() {
               Reject
             </Button>
           </div>
-          {action.error && (
-            <p className="mt-2 text-xs text-danger-fg">{action.error.message}</p>
-          )}
         </div>
       )}
 
@@ -707,6 +704,9 @@ export default function VisitDetailPage() {
               className="mt-3 w-full"
               autoFocus
             />
+            {action.error && (
+              <p className="mt-3 text-xs text-danger-fg">{action.error.message}</p>
+            )}
           </div>
         </Modal>
       )}

@@ -328,4 +328,4 @@ async def test_training_email_body_includes_visitor_and_visit_details(
     assert "Ada" in body
     assert "Lovelace" in body
     assert "Analytical Engine Co." in body
-    assert "production gmp" in body.lower()
+    assert "Production (GMP)" in body  # the zone name, not its code (ISS-0406)

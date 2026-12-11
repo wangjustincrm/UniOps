@@ -212,8 +212,8 @@ export default function RoomDetailPage() {
                 {new Date(`${selectedDay}T12:00:00`).toLocaleDateString('en-CA', { weekday: 'long' })}, {formatDate(selectedDay)}
               </p>
               <DayTimeline
-                openStart={room.open_time_start}
-                openEnd={room.open_time_end}
+                openStart={room.hours_start}
+                openEnd={room.hours_end}
                 bookings={selectedDay === today ? room.today_bookings : room.week_bookings}
                 day={selectedDay}
               />

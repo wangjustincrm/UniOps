@@ -24,7 +24,6 @@ from app.models.user_mirror import User
 from app.models.visit import Visit, VisitStatus
 from app.models.visitor import Visitor
 from app.models.vms_config import VmsConfig
-from app.models.approval_event_mirror import ApprovalEvent
 from app.schemas.visit import (
     ApprovalNote,
     VisitCheckOut,
@@ -162,22 +161,15 @@ async def get_visit(
     resp = items[0].model_copy(update={"can_manage": _can_manage(row, meta, host_dept)})
     if row.approval_status in ("returned", "rejected"):
         resp = resp.model_copy(update={"approval_note": await _latest_approval_note(db, row.id)})
+    if reason := await approval_svc.why_not_submitted(db, row):
+        resp = resp.model_copy(update={"approval_submit_error": reason})
     return resp
 
 
 async def _latest_approval_note(db, visit_id: uuid.UUID) -> ApprovalNote | None:
     """The approver's comment on the most recent return / reject, so the Host
     sees what to fix without hunting through the approval history."""
-    ev = (await db.execute(
-        select(ApprovalEvent)
-        .where(
-            ApprovalEvent.document_type == "vms_visit",
-            ApprovalEvent.document_id == visit_id,
-            ApprovalEvent.action.in_(("return", "reject")),
-        )
-        .order_by(ApprovalEvent.created_at.desc())
-        .limit(1)
-    )).scalar_one_or_none()
+    ev = await approval_svc.latest_decision(db, visit_id, ("return", "reject"))
     if ev is None:
         return None
     actor = (await db.execute(select(User.full_name).where(User.id == ev.actor_id))).scalar_one_or_none()

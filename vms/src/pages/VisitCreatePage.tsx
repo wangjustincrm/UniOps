@@ -5,6 +5,7 @@ import { AlertCircle } from 'lucide-react'
 import { VisitorSearch } from '@/components/VisitorSearch'
 import { HostSearch } from '@/components/HostSearch'
 import { PpeRequestForm } from '@/components/PpeRequestForm'
+import { ppeItemsFor } from '@/lib/ppe'
 import { PURPOSES, areaRequirementText, zoneOptions } from '@/lib/visitOptions'
 import {
   useAreaRules,
@@ -179,10 +180,11 @@ export default function VisitCreatePage() {
     const departureIso = departureTime
       ? plantWallClockToISO(visitDate, departureTime)
       : null
+    const companionIds = additionalVisitors.map((v) => v.id)
     mutate(
       {
         visitor_id: visitor.id,
-        additional_visitor_ids: additionalVisitors.map((v) => v.id),
+        additional_visitor_ids: companionIds,
         host_id: host.id,
         visit_date: visitDate,
         planned_arrival: arrivalIso,
@@ -190,7 +192,10 @@ export default function VisitCreatePage() {
         visit_purpose: purpose,
         access_area: area,
         notes: notes.trim() || null,
-        ppe_requested: ppeRequest,
+        ppe_requested: ppeRequest && {
+          ...ppeRequest,
+          items: ppeItemsFor(ppeRequest, [visitor.id, ...companionIds]),
+        },
       },
       { onSuccess: (visit) => replaceTab(`/${visit.id}`) },
     )

@@ -151,9 +151,9 @@ async def _build_conflict_response(
     conflicts: list[Booking],
     cfg_rules: dict,
     needs_video_conf: bool = False,
+    attendee_count: int | None = None,
 ) -> JSONResponse:
     """Build a flat 400 conflict JSON response with suggestions."""
-    attendee_count = None
     suggest_result = await suggest(
         db,
         room=room,
@@ -687,6 +687,30 @@ async def get_my_bookings_paged(
 # GET /bookings/day
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _day_view_hours(
+    open_start: str,
+    open_end: str,
+    rooms: list[MeetingRoom],
+    bookings: list[Booking],
+    day_start: datetime,
+) -> tuple[str, str]:
+    """Hours the day grid covers, "HH:MM": the default opening hours, widened to
+    every shown room's own hours and to whole hours around every meeting, so no
+    confirmed meeting of the day is left out (BK-SUM-01, ISS-0395).
+    `day_start` is the day's midnight in the plant time zone."""
+    starts = [_parse_time(open_start)] + [r.open_time_start for r in rooms if r.open_time_start]
+    ends = [_parse_time(open_end)] + [r.open_time_end for r in rooms if r.open_time_end]
+    first = min(t.hour * 60 + t.minute for t in starts)
+    last = max(t.hour * 60 + t.minute for t in ends)
+    for b in bookings:
+        s = b.starts_at.astimezone(day_start.tzinfo)
+        e = b.ends_at.astimezone(day_start.tzinfo)
+        first = min(first, s.hour * 60 if s.date() == day_start.date() else 0)
+        ends_today = e.date() == day_start.date()
+        last = max(last, -(-(e.hour * 60 + e.minute) // 60) * 60 if ends_today else 24 * 60)
+    return f"{first // 60:02d}:{first % 60:02d}", f"{last // 60:02d}:{last % 60:02d}"
+
+
 @router.get("/day", response_model=DaySummaryOut)
 async def get_day_summary(
     db: SessionDep,
@@ -753,6 +777,9 @@ async def get_day_summary(
         )
     )
     booking_rows = bookings_result.all()
+    open_start, open_end = _day_view_hours(
+        open_start, open_end, rooms, [b for b, _ in booking_rows], day_start_local,
+    )
 
     return DaySummaryOut(
         date=parsed_date.isoformat(),
@@ -1283,6 +1310,10 @@ async def update_booking(
             return await _build_conflict_response(
                 db, new_room, new_starts_at, new_ends_at, conflicts,
                 cfg_rules,
+                # Rooms of a fitting size first (BK-SUG-03, ISS-0395).
+                attendee_count=len(
+                    booking.attendee_ids if body.attendee_ids is None else body.attendee_ids
+                ) or None,
             )
     else:
         cfg_rules = {}
@@ -1305,7 +1336,8 @@ async def update_booking(
     # Apply updates
     if body.title is not None:
         booking.title = body.title
-    if body.description is not None:
+    # Sent as null = the description was emptied (BK-CHG-02, ISS-0395).
+    if "description" in body.model_fields_set:
         booking.description = body.description
     if body.attendee_ids is not None:
         booking.attendee_ids = [str(aid) for aid in body.attendee_ids]

@@ -6,11 +6,12 @@
  * Submit → 201 success toast + navigate /my | 400 conflict SuggestionPanel | 422 error.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { ArrowLeft, CheckCircle2, AlertCircle, Info } from 'lucide-react'
 import { cn, formatTime, isoDateInZone, todayISO, wallClockToISO } from '@/lib/utils'
 import { ApiError } from '@/lib/api'
+import { bookingFormProblem, useCarriedDraft } from '@/lib/bookingForm'
 import { useRoomDetail, usePrecheckBooking, useCreateBooking } from '@/services/api'
 import type { DirectoryUserOut, SeriesSpec } from '@/lib/types'
 import type { PrecheckOut } from '@/services/api'
@@ -49,32 +50,15 @@ const isoToDate = (iso: string) => isoDateInZone(new Date(iso))
 
 interface ToastState { message: string; type: 'success' | 'error' }
 
-// ── Form state from location (room swap preserving form state) ────────────────
-
-interface FormState {
-  title?: string
-  description?: string
-  date?: string
-  startTime?: string
-  endTime?: string
-  attendees?: DirectoryUserOut[]
-  needsVideoConf?: boolean
-  series?: SeriesSpec | null
-}
-
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function BookingCreatePage() {
   const { id: roomId } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const location = useLocation()
 
   // Current user id — used to exclude organizer from the attendee picker
   const currentUserId = useBookingAuth((s) => s.user?.id)
-
-  // Restore form state when navigating from "pick alternative room"
-  const locationState = (location.state as FormState | null) ?? {}
 
   const { data: room, isLoading: roomLoading } = useRoomDetail(roomId)
   useDocTabTitle(room?.name && `Book ${room.name}`)
@@ -82,53 +66,48 @@ export default function BookingCreatePage() {
   // ── Form state ──────────────────────────────────────────────────────────────
   const today = todayISO()
 
-  // Prefill from query params (from RoomsPage/RoomDetailPage) or location state
+  // Prefill from query params (from RoomsPage/RoomDetailPage)
   const startParam = searchParams.get('start')
   const endParam   = searchParams.get('end')
 
-  const [title, setTitle]       = useState(locationState.title ?? '')
-  const [description, setDesc]  = useState(locationState.description ?? '')
+  const [title, setTitle]       = useState('')
+  const [description, setDesc]  = useState('')
   const [date, setDate]         = useState(() => {
-    if (locationState.date) return locationState.date
     if (startParam) return isoToDate(startParam)
     return today
   })
   const [startTime, setStart]   = useState(() => {
-    if (locationState.startTime) return locationState.startTime
     if (startParam) return isoToHM(startParam)
     return '09:00'
   })
   const [endTime, setEnd]       = useState(() => {
-    if (locationState.endTime) return locationState.endTime
     if (endParam) return isoToHM(endParam)
     return '10:00'
   })
-  const [attendees, setAttendees]   = useState<DirectoryUserOut[]>(locationState.attendees ?? [])
-  const [needsVideo, setNeedsVideo] = useState(locationState.needsVideoConf ?? false)
-  const [series, setSeries]         = useState<SeriesSpec | null>(locationState.series ?? null)
+  const [attendees, setAttendees]   = useState<DirectoryUserOut[]>([])
+  const [needsVideo, setNeedsVideo] = useState(false)
+  const [series, setSeries]         = useState<SeriesSpec | null>(null)
 
-  // B5: When the same component instance is kept alive (tab already open) and a new
-  // room or location.state arrives (e.g. user picked an alternative room from a conflict
-  // flow), apply the carried form snapshot explicitly — useState initialisers don't rerun.
-  const prevRoomIdRef = useRef<string | undefined>(undefined)
-  const prevStateRef  = useRef<FormState>({})
+  // Take over the form of the page this room was picked on (BK-SUG-04). An
+  // effect, not initial values: the tab of this room may be open already.
+  const carried = useCarriedDraft((s) => s.carried)
+  const dropCarried = useCarriedDraft((s) => s.drop)
+  const carryDraft = useCarriedDraft((s) => s.carry)
+  const [formVersion, setFormVersion] = useState(0)  // remounts RecurrencePicker (own state)
   useEffect(() => {
-    const stateChanged = location.state !== null && location.state !== prevStateRef.current
-    const roomChanged  = roomId !== prevRoomIdRef.current
-    if ((stateChanged || roomChanged) && location.state) {
-      const s = location.state as FormState
-      if (s.title        !== undefined) setTitle(s.title)
-      if (s.description  !== undefined) setDesc(s.description)
-      if (s.date         !== undefined) setDate(s.date)
-      if (s.startTime    !== undefined) setStart(s.startTime)
-      if (s.endTime      !== undefined) setEnd(s.endTime)
-      if (s.attendees    !== undefined) setAttendees(s.attendees)
-      if (s.needsVideoConf !== undefined) setNeedsVideo(s.needsVideoConf)
-      if (s.series       !== undefined) setSeries(s.series)
-    }
-    prevRoomIdRef.current  = roomId
-    prevStateRef.current   = (location.state as FormState) ?? {}
-  }, [roomId, location.state])
+    if (!carried || carried.roomId !== roomId) return
+    const d = carried.draft
+    setTitle(d.title)
+    setDesc(d.description)
+    setDate(d.date)
+    setStart(d.startTime)
+    setEnd(d.endTime)
+    setAttendees(d.attendees)
+    setNeedsVideo(d.needsVideoConf)
+    setSeries(d.series)
+    setFormVersion((n) => n + 1)
+    dropCarried()
+  }, [carried, roomId, dropCarried])
 
   // ── Precheck ────────────────────────────────────────────────────────────────
   const [precheckResult, setPrecheckResult] = useState<PrecheckOut | null>(null)
@@ -184,14 +163,21 @@ export default function BookingCreatePage() {
     }, 400)
   }, [roomId, date, startTime, endTime, attendees.length, series, hasWindow, precheck])
 
-  // Trigger precheck on relevant field changes
+  // Trigger precheck on relevant field changes. The number of attendees is one:
+  // the rooms are sorted for it (BK-SUG-03, ISS-0395).
   useEffect(() => {
+    // The answer to an earlier Book Room was about the earlier values (BK-BOOK-09).
+    if (conflictResult) {
+      setConflictResult(null)
+      setPrecheckResult(null)
+      setPrecheckAvailable(false)
+    }
     runPrecheck()
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, startTime, endTime, series, roomId])
+  }, [date, startTime, endTime, series, roomId, attendees.length])
 
   // ── Video conf guard ────────────────────────────────────────────────────────
   const roomHasVideo = room?.equipment.includes('video_conf') ?? false
@@ -210,7 +196,9 @@ export default function BookingCreatePage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit || !roomId) return
-    setFormError(null)
+    const problem = bookingFormProblem(title, series)
+    setFormError(problem)
+    if (problem) return
     setConflictResult(null)
     setTruncatedNotice(false)
 
@@ -259,11 +247,11 @@ export default function BookingCreatePage() {
   }
 
   function handlePickRoom(altRoom: RoomWithStatusOut) {
-    // Navigate to that room's booking page, preserving form state
-    const state: FormState = {
+    // To that room's booking page, with this form
+    carryDraft(altRoom.id, {
       title, description, date, startTime, endTime, attendees, needsVideoConf: needsVideo, series,
-    }
-    navigate(`/rooms/${altRoom.id}/book`, { state })
+    })
+    navigate(`/rooms/${altRoom.id}/book`)
   }
 
   // ── Derived display state ───────────────────────────────────────────────────
@@ -457,7 +445,7 @@ export default function BookingCreatePage() {
           </Section>
 
           <Section title="Recurrence" className="gap-4">
-            <RecurrencePicker value={series} onChange={setSeries} />
+            <RecurrencePicker key={formVersion} value={series} onChange={setSeries} />
           </Section>
 
           {/* Form-level error */}

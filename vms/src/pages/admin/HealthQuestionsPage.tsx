@@ -10,7 +10,7 @@
  * handlers (not during render) for new question ids.
  */
 import { useMemo, useState } from 'react'
-import { Input, Select, Button, cardClass } from '@uniops/shell'
+import { Input, Select, Textarea, Button, cardClass } from '@uniops/shell'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Plus, RotateCcw, X } from 'lucide-react'
 import {
   useHealthQuestionsAdmin, useSetHealthQuestions,
@@ -167,18 +167,20 @@ export default function HealthQuestionsPage() {
               cn(cardClass({ inset: true }), 'p-3', dupSet.has(q.id) ? 'border-danger-line' : 'border-line')
             }
           >
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-[180px_1fr_120px_auto]">
+            <div className="grid grid-cols-1 items-start gap-2 md:grid-cols-[180px_1fr_120px_auto]">
               <Input inputSize="sm"
                 value={q.id}
                 onChange={(e) => updateQuestion(idx, { id: e.target.value })}
                 placeholder="id"
                 className="font-mono"
               />
-              <Input
+              {/* Tall enough for the whole question; a question stays one paragraph. */}
+              <Textarea
                 value={q.text}
-                onChange={(e) => updateQuestion(idx, { text: e.target.value })}
+                onChange={(e) => updateQuestion(idx, { text: e.target.value.replace(/\s*\n\s*/g, ' ') })}
                 placeholder="Question text"
-               
+                rows={Math.max(3, Math.ceil(q.text.length / 40))}
+                className="resize-y"
               />
               <Select
                 value={q.fail_on}

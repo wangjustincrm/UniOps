@@ -25,8 +25,10 @@ from __future__ import annotations
 import uuid
 
 import httpx
+from sqlalchemy import select
 
 from app.core.config import settings
+from app.models.approval_event_mirror import ApprovalEvent
 from app.models.visit import Visit, VisitStatus
 from app.services import area_rules
 
@@ -98,6 +100,41 @@ async def submit_for_approval(visit_id: uuid.UUID, bearer_token: str) -> dict:
         return resp.json()
 
 
+def no_active_manager_text(zone_name: str) -> str:
+    return (
+        f"No active manager is set for zone '{zone_name}'. Ask a VMS admin to "
+        f"update the zone's managers (VMS Admin → Zones), then submit again."
+    )
+
+
+async def why_not_submitted(db, row: Visit) -> str | None:
+    """For a visit still waiting to be submitted: the zone has managers but none
+    is active, so submitting cannot work yet (PRD 2.1.5, ISS-0406). Read from
+    the zone as it is now; any other failed hand-off is worth a retry → None."""
+    if row.status != VisitStatus.pending_approval or row.approval_status != "draft":
+        return None
+    rules = await area_rules.rules_for(db, row.access_area)
+    if rules is None or not rules.requires_approval or rules.active_manager_ids:
+        return None
+    return no_active_manager_text(rules.name)
+
+
+async def latest_decision(
+    db, visit_id: uuid.UUID, actions: tuple[str, ...],
+) -> ApprovalEvent | None:
+    """The newest approval event of these kinds on a visit (carries the comment)."""
+    return (await db.execute(
+        select(ApprovalEvent)
+        .where(
+            ApprovalEvent.document_type == "vms_visit",
+            ApprovalEvent.document_id == visit_id,
+            ApprovalEvent.action.in_(actions),
+        )
+        .order_by(ApprovalEvent.created_at.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+
+
 async def prepare_and_submit(db, row: Visit, bearer_token: str) -> str | None:
     """Put `row` into Pending Approval and hand it to approval-api.
 
@@ -133,11 +170,7 @@ async def prepare_and_submit(db, row: Visit, bearer_token: str) -> str | None:
         # step to. Stop here instead of letting the engine auto-skip the step.
         await db.commit()
         await db.refresh(row)
-        name = rules.name if rules else row.access_area
-        return (
-            f"No active manager is set for zone '{name}'. Ask a VMS admin to "
-            f"update the zone's managers (VMS Admin → Zones), then submit again."
-        )
+        return no_active_manager_text(rules.name if rules else row.access_area)
 
     # COMMIT before the HTTP call so approval-api's own session sees the row.
     await db.commit()

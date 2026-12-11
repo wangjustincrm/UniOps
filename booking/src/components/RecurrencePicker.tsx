@@ -19,7 +19,7 @@ export function RecurrencePicker({ value, onChange }: Props) {
   // endMode is local state so clicking "By date" before entering a date doesn't snap back.
   // Initialised from value prop once (if parent already has an until date set).
   const [endMode, setEndModeState] = useState<'count' | 'until'>(
-    value?.until ? 'until' : 'count',
+    value && !value.count ? 'until' : 'count',
   )
 
   const freq = value?.freq ?? null

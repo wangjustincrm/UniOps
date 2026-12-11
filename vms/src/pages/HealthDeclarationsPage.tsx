@@ -10,7 +10,7 @@ import { Eye, Search, ShieldCheck, ShieldAlert } from 'lucide-react'
 import {
   useAreaRules, useBrowseHealthDeclarations, type HealthDeclarationListItem,
 } from '@/services/api'
-import { zoneName } from '@/lib/visitOptions'
+import { healthDeclLabel, zoneName } from '@/lib/visitOptions'
 import { HealthDeclView } from '@/components/HealthDeclView'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -109,7 +109,7 @@ export default function HealthDeclarationsPage() {
                     {it.result === 'passed'
                       ? <ShieldCheck className="h-3.5 w-3.5" />
                       : <ShieldAlert className="h-3.5 w-3.5" />}
-                    {it.result}
+                    {healthDeclLabel(it.result)}
                   </span>
                 </Td>
                 <Td className="text-fg-muted whitespace-nowrap">{formatDateTime(it.updated_at)}</Td>

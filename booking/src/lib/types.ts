@@ -38,6 +38,9 @@ export interface RoomWithStatusOut {
 
 /** Room detail with today's and this week's bookings */
 export interface RoomDetailOut extends RoomWithStatusOut {
+  /** Opening hours that apply, "HH:MM": the room's own or the configured default. */
+  hours_start: string
+  hours_end: string
   today_bookings: BookingSlimOut[]
   week_bookings: BookingSlimOut[]
 }
@@ -316,8 +319,8 @@ export interface DaySummaryBooking extends BookingSlimOut {
 
 export interface DaySummaryOut {
   date: string          // "YYYY-MM-DD"
-  open_start: string    // "HH:MM"
-  open_end: string      // "HH:MM"
+  open_start: string    // "HH:MM" — first hour to show (covers every room and meeting)
+  open_end: string      // "HH:MM" — last hour to show, up to "24:00"
   timezone: string      // IANA name, e.g. "America/Toronto"
   rooms: DaySummaryRoom[]
   bookings: DaySummaryBooking[]

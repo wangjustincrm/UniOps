@@ -278,21 +278,23 @@ async def send_notification(db: AsyncSession, log_entry: NotificationLog) -> boo
                 await _propagate_series_sync_status(db, booking, "sent")
             return True
 
-        # Resolve organizer
+        # The text of the email always names the person who booked (BK-NOTIF-03,
+        # ISS-0359); organizer_mode only decides the invitation's organizer (BK-CAL-08).
+        org_result = await db.execute(
+            select(User).where(User.id == booking.organizer_id)
+        )
+        org_user = org_result.scalar_one_or_none()
+        organizer_name = org_user.full_name if org_user else "Unknown"
+
+        # Resolve the invitation's organizer
         if config.organizer_mode == "initiator":
-            org_result = await db.execute(
-                select(User).where(User.id == booking.organizer_id)
-            )
-            org_user = org_result.scalar_one_or_none()
             organizer_email = org_user.email if org_user else (smtp_cfg.get("from_email") or "booking@system")
             organizer_cn = org_user.full_name if org_user else None
-            organizer_name = org_user.full_name if org_user else "Unknown"
         else:
             # system mode
             from_email_val = smtp_cfg.get("from_email") or "booking@system"
             organizer_email = from_email_val
             organizer_cn = "UniOps Booking"
-            organizer_name = "UniOps Booking"
 
         from_email = smtp_cfg.get("from_email") or organizer_email
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { UserCheck, Users } from 'lucide-react'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
@@ -28,6 +28,13 @@ export default function ActiveVisitsPage() {
     checked_in: (v) => v.actual_arrival,
     duration: (v) => (v.actual_arrival ? Date.now() - Date.parse(v.actual_arrival) : null),
   })
+  // Duration counts up while the page stays open (VMS-CO-012, ISS-0406). The
+  // 60 s refetch alone does not redraw it: unchanged data renders nothing new.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), 60_000)
+    return () => clearInterval(id)
+  }, [])
   const isAdmin = getRole() === 'system_admin'
 
   const batch = useBatchCheckOut()

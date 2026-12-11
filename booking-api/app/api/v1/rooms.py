@@ -6,7 +6,7 @@ so FastAPI does not match the literal string "availability" as a UUID path param
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import httpx
@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.core.plant_time import plant_tz
 from app.core.deps import SessionDep
 from app.core.permissions import CurrentUser
+from app.crud.config import get_or_create_config
 from app.models.booking import Booking
 from app.models.room import MeetingRoom
 from app.models.user_mirror import User
@@ -343,10 +344,17 @@ async def get_room_detail(
     status_now = compute_room_status(room, bookings_today_all, now)
     next_at = _next_meeting(bookings_week, now)
 
+    rules = (await get_or_create_config(db)).rules or {}
+
+    def _hours(own: time | None, rule: str, fallback: str) -> str:
+        return own.strftime("%H:%M") if own else (rules.get(rule) or fallback)
+
     return RoomDetailOut(
         **RoomOut.model_validate(room).model_dump(),
         status_now=status_now,
         next_meeting_at=next_at,
+        hours_start=_hours(room.open_time_start, "default_open_start", "08:00"),
+        hours_end=_hours(room.open_time_end, "default_open_end", "20:00"),
         today_bookings=today_slim,
         week_bookings=week_slim,
     )
