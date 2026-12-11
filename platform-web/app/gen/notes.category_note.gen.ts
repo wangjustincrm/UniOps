@@ -13,7 +13,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   },
   "create": {
     "operationId": "notes__category_note__create",
@@ -28,7 +29,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "none"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "get": {
     "operationId": "notes__category_note__get",
@@ -39,7 +41,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   },
   "update": {
     "operationId": "notes__category_note__update",
@@ -54,7 +57,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   }
 } as const
 
@@ -356,7 +360,8 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "routeClass": "authenticated",
       "allowedKey": null,
       "body": null,
-      "background": false
+      "background": false,
+      "idempotent": false
     },
     "create": {
       "operationId": "notes__category_note__create",
@@ -371,7 +376,8 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "reason": "optional",
         "version": "none"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     },
     "get": {
       "operationId": "notes__category_note__get",
@@ -382,7 +388,8 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "routeClass": "authenticated",
       "allowedKey": null,
       "body": null,
-      "background": false
+      "background": false,
+      "idempotent": false
     },
     "update": {
       "operationId": "notes__category_note__update",
@@ -397,7 +404,8 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "reason": "optional",
         "version": "required"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     }
   },
   "actions": [],

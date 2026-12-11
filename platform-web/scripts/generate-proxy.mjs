@@ -101,6 +101,7 @@ function operationRef(o) {
   return {
     operationId: o.op.operationId, kind: m.op, method: o.method, path: o.path, permission: m.permission,
     routeClass: m.routeClass, allowedKey: m.allowedKey, body: m.body, background: m.background,
+    idempotent: m.idempotent,
   }
 }
 

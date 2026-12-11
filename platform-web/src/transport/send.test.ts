@@ -228,3 +228,38 @@ describe('paths', () => {
       .toBe('/api/v1/catalog.category/a%2Cb?q=x+y&filter=code%3A%3D%3A%22A%22&page=2&size=25')
   })
 })
+
+describe('Idempotency-Key (contract §8.1)', () => {
+  const TAG = { 'X-Actor': 'aaaaaaaaaaaaaaaa', 'X-Api-Compat': '1' }
+  const busy = () => answer(409, { code: 'idempotency.in_progress', title: 'busy', errors: [] }, { ...TAG, 'Retry-After': '1' })
+
+  it('sends the key, and asks again with the same key while the first send is still running', async () => {
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(answer(200, { id: 'x' }, TAG))
+      const done = send(OP, { path: { id: 'x' }, body: { version: 1 }, idempotencyKey: 'intent-1' })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(await done).toEqual({ id: 'x' })
+      expect(fetchMock.mock.calls.map(([, init]) => init.headers['Idempotency-Key'])).toEqual(['intent-1', 'intent-1'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives up after a few tries, and never retries a send without a key', async () => {
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockImplementation(async () => busy())
+      const failed = send(OP, { path: { id: 'x' }, body: {}, idempotencyKey: 'k' }).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await failed).toMatchObject({ code: 'idempotency.in_progress', retryAfterSeconds: 1 })
+      expect(fetchMock).toHaveBeenCalledTimes(5)
+      fetchMock.mockClear()
+      await expect(send(OP, { path: { id: 'x' }, body: {} })).rejects.toMatchObject({ code: 'idempotency.in_progress' })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(fetchMock.mock.calls[0][1].headers['Idempotency-Key']).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

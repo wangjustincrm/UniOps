@@ -76,6 +76,10 @@ ERRORS: Mapping[str, tuple[int | None, str]] = {
     "db.constraint_unmapped": (500, "The request could not be completed"),
     "internal.error": (500, "The request could not be completed"),
     "needs_decision": (409, "Confirmation needed"),
+    "idempotency.in_progress": (409, "The same request is still being processed"),
+    "idempotency.key_reused": (409, "This request key was already used for another request"),
+    "idempotency.key_invalid": (422, "The request key is not valid"),
+    "idempotency.unsupported": (422, "This request cannot carry a request key"),
 }
 
 
@@ -174,7 +178,8 @@ def install_problem_handlers(app: FastAPI) -> None:
     async def _platform(request: Request, exc: PlatformError) -> JSONResponse:
         if exc.status >= 500:
             log.error("platform error %s at %s", exc.code, request.url.path)
-        return problem(request, exc.status, exc.code, errors=_errors(exc), findings=_findings(exc))
+        return problem(request, exc.status, exc.code, errors=_errors(exc), findings=_findings(exc),
+                       headers=getattr(exc, "headers", None))
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:

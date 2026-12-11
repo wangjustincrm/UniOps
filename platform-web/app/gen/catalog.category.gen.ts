@@ -13,7 +13,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   },
   "create": {
     "operationId": "catalog__category__create",
@@ -28,7 +29,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "none"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "get": {
     "operationId": "catalog__category__get",
@@ -39,7 +41,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   },
   "update": {
     "operationId": "catalog__category__update",
@@ -54,7 +57,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "deactivate": {
     "operationId": "catalog__category__deactivate",
@@ -69,7 +73,8 @@ const OPERATIONS = {
       "reason": "required",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "reactivate": {
     "operationId": "catalog__category__reactivate",
@@ -84,7 +89,8 @@ const OPERATIONS = {
       "reason": "required",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   }
 } as const
 
@@ -449,7 +455,8 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "routeClass": "authenticated",
       "allowedKey": null,
       "body": null,
-      "background": false
+      "background": false,
+      "idempotent": false
     },
     "create": {
       "operationId": "catalog__category__create",
@@ -464,7 +471,8 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "reason": "optional",
         "version": "none"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     },
     "get": {
       "operationId": "catalog__category__get",
@@ -475,7 +483,8 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       "routeClass": "authenticated",
       "allowedKey": null,
       "body": null,
-      "background": false
+      "background": false,
+      "idempotent": false
     },
     "update": {
       "operationId": "catalog__category__update",
@@ -490,7 +499,8 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "reason": "optional",
         "version": "required"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     },
     "deactivate": {
       "operationId": "catalog__category__deactivate",
@@ -505,7 +515,8 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "reason": "required",
         "version": "required"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     },
     "reactivate": {
       "operationId": "catalog__category__reactivate",
@@ -520,7 +531,8 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "reason": "required",
         "version": "required"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     }
   },
   "actions": [],

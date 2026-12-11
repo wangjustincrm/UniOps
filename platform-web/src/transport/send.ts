@@ -27,6 +27,8 @@ export interface SendOptions {
   readonly background?: boolean
   readonly signal?: AbortSignal
   readonly correlationId?: string
+  /** One user intent (contract §8.1): a repeat with this key is done once and answered with the first result. */
+  readonly idempotencyKey?: string
 }
 
 export interface OperationLike {
@@ -49,6 +51,8 @@ export interface FieldErrorOut { readonly loc: readonly (string | number)[]; rea
 export class ApiProblem extends Error {
   /** The answer's `X-Actor`, when it had one: whose answer this problem is (the session reads it on a bootstrap). */
   actorTag: string | null = null
+  /** `Retry-After` of the answer, 1–10 s (read for 409 `idempotency.in_progress`). */
+  retryAfterSeconds = 1
   constructor(
     readonly status: number,
     readonly code: string,
@@ -101,8 +105,24 @@ export function buildUrl(op: OperationLike, args: SendArgs): string {
 }
 
 /** Every generated proxy function: the fenced exchange. There is no option that turns the fence off. */
+/** How often a keyed write still being processed elsewhere is asked again, `Retry-After` apart (contract §5). */
+export const IN_PROGRESS_TRIES = 5
+
 export async function send<T>(op: OperationLike, args: SendArgs = {}): Promise<T> {
-  return (await exchange<T>(op, args, false)).body
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await exchange<T>(op, args, false)).body
+    } catch (e) {
+      // the same key is still running (a double click, a retried request): wait, then ask again with the same key
+      if (!(e instanceof ApiProblem && e.code === 'idempotency.in_progress' && args.idempotencyKey) || attempt >= IN_PROGRESS_TRIES) throw e
+      await new Promise((resolve) => setTimeout(resolve, e.retryAfterSeconds * 1000))
+    }
+  }
+}
+
+/** A fresh `Idempotency-Key` for one user intent. */
+export function newIntentKey(): string {
+  return crypto.randomUUID()
 }
 
 /** Internal (not exported from the package entry): only `defineBootstrap`'s reader calls it. The answer is not
@@ -119,6 +139,7 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
   if (UNSAFE.has(op.method)) headers['X-CSRF-Token'] = readCookie('__Host-csrf')
   if (args.background) headers['X-Request-Kind'] = 'background'
   if (args.correlationId) headers['X-Correlation-ID'] = args.correlationId
+  if (args.idempotencyKey) headers['Idempotency-Key'] = args.idempotencyKey
   // Fenced: every authenticated answer except the bootstrap's (which the session store fences with its tickets).
   const fenced = op.routeClass === 'authenticated' && !bootstrap
   const epochAtSend = actorFence.epoch
@@ -150,6 +171,7 @@ async function exchange<T>(op: OperationLike, args: SendArgs, bootstrap: boolean
   }
   if (!res.ok) {
     const problem = await problemOf(res)
+    problem.retryAfterSeconds = Math.min(10, Math.max(1, Number(res.headers.get('Retry-After')) || 1))
     stillSameActor()
     problem.actorTag = tag
     throw problem

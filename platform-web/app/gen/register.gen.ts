@@ -29,6 +29,10 @@ export type ErrorCode =
   | "field.too_long"
   | "field.unknown"
   | "field.value_unknown"
+  | "idempotency.in_progress"
+  | "idempotency.key_invalid"
+  | "idempotency.key_reused"
+  | "idempotency.unsupported"
   | "internal.error"
   | "lines.create_add_only"
   | "lines.too_many"
@@ -68,6 +72,10 @@ export const ERROR_TITLES: Readonly<Record<ErrorCode, string>> = {
   "field.too_long": "A value is too long",
   "field.unknown": "Unknown member",
   "field.value_unknown": "A value is not one of the allowed values",
+  "idempotency.in_progress": "The same request is still being processed",
+  "idempotency.key_invalid": "The request key is not valid",
+  "idempotency.key_reused": "This request key was already used for another request",
+  "idempotency.unsupported": "This request cannot carry a request key",
   "internal.error": "The request could not be completed",
   "lines.create_add_only": "A new record can only add lines",
   "lines.too_many": "Too many lines in one request",

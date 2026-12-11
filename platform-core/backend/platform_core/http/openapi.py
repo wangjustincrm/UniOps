@@ -260,6 +260,10 @@ def body_schema(service: Any, model: type | None, base: Mapping[str, Any] | None
     return schema
 
 
+# contract §8.1: optional on every write of a service with idempotency; one key per user intent, 24 h
+IDEMPOTENCY_PARAM = {"name": "Idempotency-Key", "in": "header", "required": False,
+                     "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}}
+
 LIST_PARAMS = [
     {"name": "q", "in": "query", "required": False, "schema": {"type": "string", "maxLength": MAX_Q}},
     {"name": "filter", "in": "query", "required": False, "style": "form", "explode": True,
@@ -278,7 +282,8 @@ def _problems(statuses: Iterable[int]) -> dict[str, Any]:
 
 def _op_meta(m: RouteMeta) -> dict[str, Any]:
     return {"op": m.op, "name": m.name, "ackTarget": None, "permission": m.permission, "feature": None,
-            "routeClass": "authenticated", "uow": m.uow, "idempotent": False, "background": False,
+            "routeClass": "authenticated", "uow": m.uow,
+            "idempotent": m.service is not None and m.uow == "write", "background": False,
             "allowedKey": m.allowed_key, "body": dict(m.body) if m.body else None}
 
 
@@ -364,6 +369,8 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
               "x-platform-resource": m.resource, "x-platform-op": _op_meta(m), "parameters": [], "responses": {}}
         if m.op not in ("list", "create"):
             op["parameters"].append({"name": "id", "in": "path", "required": True, "schema": _key_schema(s)})
+        if m.uow == "write":
+            op["parameters"].append(IDEMPOTENCY_PARAM)
         if m.op == "list":
             op["parameters"].extend(LIST_PARAMS)
             paged = ref_of(PagedResultDto[s.get_list_output_dto], "serialization")

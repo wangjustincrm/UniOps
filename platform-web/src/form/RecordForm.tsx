@@ -21,6 +21,7 @@ import type { ListPlacement } from '../list/placement'
 import { RefPicker, type RefPickerProps } from '../list/RefPicker'
 import { checkLines, countErrors, defineLines, LINES, linesBody, linesChanged, savedLines, type LineDraft, type LineErrors, type LinesDef } from './lines'
 import { LinesEditor } from './LinesEditor'
+import { useIntentKey } from './intent'
 
 const TEXT_KINDS: readonly FieldKind[] = ['TEXT', 'CODE']
 
@@ -115,20 +116,23 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
     () => Object.fromEntries(fields.map((n) => [n, current?._refs?.[n]?.label ?? null])))
   const wire = (n: string, v: string) => (res.fields[n].kind === 'REF' && v === '' ? null : v)
 
+  const intent = useIntentKey()
   const save = useMutation({
     mutationFn: async (values: Values): Promise<TRecord | null> => {
       if (mode === 'create') {
         const body = { ...Object.fromEntries(fields.map((n) => [n, wire(n, values[n])])), ...fixed,
           ...(lineDef ? { [LINES]: linesBody(lineDef, mode, lines, linesBefore) } : {}) }
-        return form.api.create!(body as never)
+        return form.api.create!(body as never, { idempotencyKey: intent.current() })
       }
       const changed: Record<string, unknown> = Object.fromEntries(fields.filter((n) => values[n] !== initial[n]).map((n) => [n, wire(n, values[n])]))
       const linesPatch = lineDef ? linesBody(lineDef, mode, lines, linesBefore) : undefined
       if (linesPatch) changed[LINES] = linesPatch
       if (Object.keys(changed).length === 0) return null
-      return form.api.update!(String(current!.id) as never, { version: current!.version, ...changed } as never)
+      return form.api.update!(String(current!.id) as never, { version: current!.version, ...changed } as never,
+        { idempotencyKey: intent.current() })
     },
     onSuccess: (saved) => {
+      intent.settled()
       if (saved === null) {
         setFormError(t('platform.form.nothing_changed'))
         return
@@ -139,6 +143,7 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
       onSaved(saved)
     },
     onError: (e) => {
+      intent.settled(e)
       if (e instanceof ApiProblem) {
         // a line's error: loc ["lines", <id or _key>, <field>] lands on that line's field
         const onLine = e.errors.filter((er) => er.loc[0] === LINES && lines.some((l) => l.key === String(er.loc[1]))

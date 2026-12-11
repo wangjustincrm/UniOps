@@ -43,10 +43,16 @@ def test_catalog_category_carries_the_platform_extensions():
     assert update["x-platform-resource"] == "catalog.category"
     assert update["x-platform-op"] == {"op": "update", "name": "update", "ackTarget": None,
                                        "permission": "catalog.category.manage", "feature": None,
-                                       "routeClass": "authenticated", "uow": "write", "idempotent": False,
+                                       "routeClass": "authenticated", "uow": "write", "idempotent": True,
                                        "background": False, "allowedKey": "update",
                                        "body": {"version": "required", "acks": "list", "reason": "optional"}}
     assert set(update["responses"]) >= {"200", "401", "403", "404", "409", "422"}
+    # every write takes an optional Idempotency-Key; a read publishes none and is not idempotent
+    key = {"name": "Idempotency-Key", "in": "header", "required": False,
+           "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}}
+    for op_id, (_, _, op) in ops.items():
+        write = op["x-platform-op"]["uow"] == "write" and "x-platform-source" not in op and op_id != "platform__app_config__get"
+        assert (key in op["parameters"]) is write and op["x-platform-op"]["idempotent"] is write, op_id
     source = ops["catalog__category__list"][2]["x-platform-source"]
     assert source["defaultSort"] == [{"field": "code", "desc": False}] and "createdAt" in source["sort"]
     dto = doc["components"]["schemas"]["CategoryDto"]

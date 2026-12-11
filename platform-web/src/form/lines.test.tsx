@@ -79,7 +79,7 @@ it('create sends every new line under its own key, after the page has checked th
   expect(fieldError(`lines.${k}.quantity`)).toBe('')
   await type(`lines.${k}.unit`, 'each')
   await press('Create')
-  expect(create.mock.calls).toEqual([[{ title: 'Pallets', lines: { add: [{ _key: k, description: 'Filter', quantity: '12', unit: 'each' }] } }]])
+  expect(create.mock.calls).toEqual([[{ title: 'Pallets', lines: { add: [{ _key: k, description: 'Filter', quantity: '12', unit: 'each' }] } }, { idempotencyKey: expect.any(String) }]])
 })
 
 it('update sends only what changed in the lines, with the removed ones by id', async () => {
@@ -105,7 +105,7 @@ it('update sends only what changed in the lines, with the removed ones by id', a
   await type(`lines.${k}.unit`, 'kg')
   await press('Save')
   expect(update.mock.calls).toEqual([['r1', { version: 4, lines: {
-    add: [{ _key: k, description: 'New', quantity: '1', unit: 'kg' }], update: [{ id: 'l1', quantity: '3' }], remove: ['l2'] } }]])
+    add: [{ _key: k, description: 'New', quantity: '1', unit: 'kg' }], update: [{ id: 'l1', quantity: '3' }], remove: ['l2'] } }, { idempotencyKey: expect.any(String) }]])
 })
 
 it('the server\'s error on a line lands on that line\'s field; one it cannot place is said above the form', async () => {
@@ -131,4 +131,24 @@ it('reads the lines as a table, numbers aligned to the end', async () => {
   expect(rows).toEqual([['#', 'Description', 'Quantity', 'Unit'], ['1', 'Thing 1', '2.5', 'box'], ['2', 'Thing 2', '2.5', 'box']])
   await show(<RecordLines resource={requestsRequest} record={draft({ lines: [] })} fields={LINE_FIELDS} />)
   expect(host.textContent).toContain('No lines yet.')
+})
+
+it('one intent, one key: a failed save is sent again with the same key, the next save after a success with a new one', async () => {
+  let fail = true
+  const update = vi.fn(async (_id: string, body: { version: number }) => {
+    if (fail) { fail = false; throw new ApiProblem(503, 'internal.error', 'x', [], 'cid') }
+    return draft({ version: body.version + 1 })
+  })
+  const form = defineForm(requestsRequest, { update }, { fields: ['title'] })
+  await show(<RecordForm form={form} mode="update" record={draft()} onSaved={() => {}} />)
+  await type('title', 'One')
+  await press('Save')
+  await press('Save')
+  await type('title', 'Two')
+  await press('Save')
+  const keys = update.mock.calls.map((c) => (c as unknown[])[2] as { idempotencyKey: string })
+  expect(keys).toHaveLength(3)
+  expect(keys[1].idempotencyKey).toBe(keys[0].idempotencyKey)
+  expect(keys[2].idempotencyKey).not.toBe(keys[0].idempotencyKey)
+  expect(keys[0].idempotencyKey).toMatch(/^[A-Za-z0-9_-]{1,128}$/)
 })

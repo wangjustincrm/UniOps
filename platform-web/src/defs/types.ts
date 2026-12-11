@@ -49,6 +49,8 @@ export interface OperationRef {
   readonly allowedKey: string | null
   readonly body: BodySpec | null
   readonly background: boolean
+  /** The operation takes an `Idempotency-Key` (contract §8.1): every write. */
+  readonly idempotent: boolean
 }
 
 /** One thing a user does to one record besides editing it (`x-platform-action`, target `record`). */

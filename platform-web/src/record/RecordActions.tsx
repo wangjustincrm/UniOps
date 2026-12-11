@@ -13,6 +13,7 @@ import { problemText } from '../i18n/problem'
 import { recordKeys } from '../list/keys'
 import type { SendOptions } from '../transport/send'
 import { Button, Dialog, Notice, TextField } from '../ui'
+import { useIntentKey } from '../form/intent'
 
 const MAX_REASON = 2000
 /** Refusals that explain nothing new: the button is simply not there. */
@@ -67,19 +68,24 @@ function Question({ action, version, resource, api, id, onClose, onDone }: {
   const [reason, setReason] = useState('')
   const [missing, setMissing] = useState(false)
   const key = recordKeys.get(resource.key, String(id))
+  const intent = useIntentKey()
   const run = useMutation({
     mutationFn: () => {
       const call = (api as Readonly<Record<string, Run>>)[action.call]
       if (!call) throw new Error(`view.action_unknown: ${resource.key}.${action.id}`)
       const text = reason.trim()
-      return call(id, { version, ...(text ? { _reason: text } : {}) })
+      return call(id, { version, ...(text ? { _reason: text } : {}) }, { idempotencyKey: intent.current() })
     },
     onSuccess: ({ record }) => {
+      intent.settled()
       if (record) qc.setQueryData(key, record)
       void qc.invalidateQueries({ queryKey: recordKeys.lists(resource.key) })
       onDone()
     },
-    onError: () => void qc.invalidateQueries({ queryKey: key }),
+    onError: (e) => {
+      intent.settled(e)
+      void qc.invalidateQueries({ queryKey: key })
+    },
   })
   return (
     <Dialog title={t(action.label)} isOpen onOpenChange={(open) => { if (!open) onClose() }}>

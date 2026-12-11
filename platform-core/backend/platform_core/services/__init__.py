@@ -3,12 +3,13 @@
 from .crud import (SYSTEM_FIELDS, ApplicationService, CrudAppService, ReadOnlyAppService, RecordActionDef, ServiceDeps,
                    check_reason, record_action)
 from .integration import Connection, IntegrationService, authorize, connect, internal_only
+from .idempotency import IDEMPOTENCY_HEADER, IdempotencyRecord, Keyed, Stored, check_key, request_hash
 from .lines import LINES, LineCreateIn, LinesCreate, LinesPatch, LineUpdateIn, line_errors
 from .dtos import (REFUSAL_CODES, ActionResultDto, AuditedEntityDto, CreationAuditedEntityDto, EntityDto, HasVersionDto, PagedResultDto,
                    RefOut)
 
 __all__ = ["ActionResultDto", "ApplicationService", "AuditedEntityDto", "Connection", "CreationAuditedEntityDto", "CrudAppService",
-           "EntityDto", "HasVersionDto", "IntegrationService", "LINES", "LineCreateIn", "LineUpdateIn", "LinesCreate", "LinesPatch", "PagedResultDto", "REFUSAL_CODES", "ReadOnlyAppService",
+           "EntityDto", "HasVersionDto", "IDEMPOTENCY_HEADER", "IdempotencyRecord", "Keyed", "Stored", "check_key", "request_hash", "IntegrationService", "LINES", "LineCreateIn", "LineUpdateIn", "LinesCreate", "LinesPatch", "PagedResultDto", "REFUSAL_CODES", "ReadOnlyAppService",
            "RecordActionDef", "RefOut", "SYSTEM_FIELDS",
            "ServiceDeps", "authorize", "check_reason", "connect", "internal_only", "line_errors",
            "record_action"]

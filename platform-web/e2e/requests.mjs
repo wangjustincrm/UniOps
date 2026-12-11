@@ -10,11 +10,12 @@ try {
   const adminContext = await newContext(browser)
   const admin = await adminContext.newPage()
   await signIn(admin, 'admin@example.test', process.env.ADMIN_PASSWORD)
-  const post = (page, path, body) => page.evaluate(async ({ path, body }) => {
+  const post = (page, path, body, key) => page.evaluate(async ({ path, body, key }) => {
     const csrf = decodeURIComponent((document.cookie.match(/(?:^|; )__Host-csrf=([^;]*)/) || [])[1] || '')
-    const r = await fetch('/api/v1/' + path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } })
+    const r = await fetch('/api/v1/' + path, { method: 'POST', body: JSON.stringify(body), headers: {
+      'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(key ? { 'Idempotency-Key': key } : {}) } })
     return { status: r.status, body: await r.json() }
-  }, { path, body })
+  }, { path, body, key })
   const category = (await post(admin, 'catalog.category', { code: `R${stamp}`, name: CATEGORY })).body
 
   // ── the writer ────────────────────────────────────────────────────────────────────────────────────────────
@@ -145,8 +146,10 @@ try {
   check('conflict: the page behind already shows the first decision', (await other.getByRole('button', { name: /Approve|Reject/ }).count()) === 0)
 
   // ── nobody decides their own ──────────────────────────────────────────────────────────────────────────────
-  const own = (await post(admin, 'requests.request', { title: `Own ${stamp}`, categoryId: category.id,
-    lines: { add: [{ _key: 'a', description: 'Pallet', quantity: '1', unit: 'each' }] } })).body
+  const ownBody = { title: `Own ${stamp}`, categoryId: category.id,
+    lines: { add: [{ _key: 'a', description: 'Pallet', quantity: '1', unit: 'each' }] } }
+  const [own, twice] = (await Promise.all([1, 2].map(() => post(admin, 'requests.request', ownBody, `own-${stamp}`)))).map((r) => r.body)
+  check('idempotency: one create sent twice at once with one key makes one request', own.id && own.id === twice.id, JSON.stringify([own.id, twice.id]))
   await post(admin, `requests.request/${own.id}/actions/submit`, { version: 1 })
   await admin.goto(`${API}/requests/${own.id}`)
   await admin.getByText('You wrote this request, so someone else must decide it.').waitFor()

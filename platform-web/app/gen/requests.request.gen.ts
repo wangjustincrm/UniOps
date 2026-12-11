@@ -13,7 +13,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   },
   "create": {
     "operationId": "requests__request__create",
@@ -28,7 +29,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "none"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "get": {
     "operationId": "requests__request__get",
@@ -39,7 +41,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   },
   "update": {
     "operationId": "requests__request__update",
@@ -54,7 +57,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "actionApprove": {
     "operationId": "requests__request__action__approve",
@@ -69,7 +73,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "actionReject": {
     "operationId": "requests__request__action__reject",
@@ -84,7 +89,8 @@ const OPERATIONS = {
       "reason": "required",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "actionReturnForEdit": {
     "operationId": "requests__request__action__return_for_edit",
@@ -99,7 +105,8 @@ const OPERATIONS = {
       "reason": "required",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   },
   "actionSubmit": {
     "operationId": "requests__request__action__submit",
@@ -114,7 +121,8 @@ const OPERATIONS = {
       "reason": "optional",
       "version": "required"
     },
-    "background": false
+    "background": false,
+    "idempotent": true
   }
 } as const
 
@@ -918,7 +926,8 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "routeClass": "authenticated",
       "allowedKey": null,
       "body": null,
-      "background": false
+      "background": false,
+      "idempotent": false
     },
     "create": {
       "operationId": "requests__request__create",
@@ -933,7 +942,8 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "reason": "optional",
         "version": "none"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     },
     "get": {
       "operationId": "requests__request__get",
@@ -944,7 +954,8 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "routeClass": "authenticated",
       "allowedKey": null,
       "body": null,
-      "background": false
+      "background": false,
+      "idempotent": false
     },
     "update": {
       "operationId": "requests__request__update",
@@ -959,7 +970,8 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "reason": "optional",
         "version": "required"
       },
-      "background": false
+      "background": false,
+      "idempotent": true
     }
   },
   "actions": [

@@ -26,7 +26,8 @@ from platform_core.data import UnitOfWorkFactory, commit_shielded
 from platform_core.kernel import BusinessError, ExecutionContext, InvalidInput, NotFound, PlatformError
 from platform_core.query import QuerySpecIn, from_query_string, pydantic_errors
 from platform_core.records import key_text, parse_key_text
-from platform_core.services import CrudAppService, ReadOnlyAppService, ServiceDeps, check_reason, line_errors
+from platform_core.services import (IDEMPOTENCY_HEADER, ActionResultDto, CrudAppService, Keyed, ReadOnlyAppService,
+                                    ServiceDeps, Stored, check_key, check_reason, line_errors, request_hash)
 
 from .auth import Principal
 from .problems import json_bytes
@@ -169,14 +170,47 @@ def parse_key(service: type, segment: str) -> Any:
         raise NotFound("record.not_found") from None
 
 
+# ── idempotency (contract §7.9, §8.1) ──────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Replay:
+    """A keyed write: the key, how to answer a repeat, and what of the answer to remember."""
+
+    keyed: Keyed
+    again: Callable[[Any, Stored], Awaitable[Any]]
+    remember: Callable[[Any], tuple[str | None, Any]]
+
+
+def no_key(request: Request) -> None:
+    """A read never carries a key (contract §8.1): 422 ``idempotency.unsupported``."""
+    if request.headers.get(IDEMPOTENCY_HEADER) is not None:
+        raise BusinessError("idempotency.unsupported")
+
+
+def keyed_request(request: Request, operation_id: str, target: str | None, version: int | None,
+                  data: Mapping[str, Any]) -> Keyed | None:
+    key = check_key(request.headers.get(IDEMPOTENCY_HEADER))
+    if key is None:
+        return None
+    return Keyed(key, operation_id, request_hash(operation_id, request.url.path, target, version, data))
+
+
 # ── unit of work owner ───────────────────────────────────────────────────────────────────────────
 async def owned_uow(module: ModuleRuntime, ctx: ExecutionContext, service: type,
                     work: Callable[[Any], Awaitable[Any]], *, commit: bool, status: int = 200,
-                    headers: Callable[[Any], Mapping[str, str]] | None = None) -> Response:
+                    headers: Callable[[Any], Mapping[str, str]] | None = None, replay: Replay | None = None) -> Response:
     """Opens the module's UoW, runs ``work(service)``, renders the answer to bytes, then commits once,
-    shielded from cancellation; any failure (also at COMMIT) rolls back and becomes a Problem."""
+    shielded from cancellation; any failure (also at COMMIT) rolls back and becomes a Problem. With a key, the
+    key is held first; a repeat of a success is answered again from the record as it is now."""
     async with module.uows(ctx) as uow:
-        result = await work(service(uow, module.deps))
+        svc = service(uow, module.deps)
+        stored = await replay.keyed.begin(uow) if replay else None
+        if stored is not None:
+            result = await replay.again(svc, stored)  # type: ignore[union-attr]
+            status = stored.status
+        else:
+            result = await work(svc)
+            if replay:
+                await replay.keyed.complete(uow, status, *replay.remember(result))
         body = json_bytes(result.model_dump(mode="json", by_alias=True))
         extra = dict(headers(result)) if headers else {}
         if commit:
@@ -221,6 +255,7 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
     if "list" in ops:
         async def list_endpoint(request: Request) -> Response:
             runtime, ctx = await context(request)
+            no_key(request)
             spec = from_query_string(request.query_params.multi_items())
             return await owned_uow(runtime.modules[module], ctx, service, lambda s: s.get_list(spec), commit=False)
         add("list", "GET", f"/{rt}", list_endpoint, status=200,
@@ -229,6 +264,7 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
     if "get" in ops:
         async def get_endpoint(request: Request) -> Response:
             runtime, ctx = await context(request)
+            no_key(request)
             key = parse_key(service, request.path_params["id"])
             return await owned_uow(runtime.modules[module], ctx, service, lambda s: s.get(key), commit=False)
         add("get", "GET", f"/{rt}/{{id}}", get_endpoint, status=200, permission=read_perm, allowed_key=None,
@@ -243,10 +279,17 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
                 check_reason(reason)  # optional on create; when sent, 1–2000 characters
             dto = parse_dto(service.create_input, data)  # type: ignore[attr-defined]
 
+            keyed = keyed_request(request, f"{area_name}__create", None, None, data)
+
             def location(result: Any) -> Mapping[str, str]:
                 return {"Location": f"{runtime.api_prefix}/{rt}/{quote(key_text(result.id), safe='')}"}
+
+            async def again(s: Any, stored: Stored) -> Any:
+                await s.check_create_policy()
+                return await s.get(parse_key(service, stored.result_ref or ""))
             return await owned_uow(runtime.modules[module], ctx, service, lambda s: s.create(dto), commit=True,
-                                   status=201, headers=location)
+                                   status=201, headers=location,
+                                   replay=Replay(keyed, again, _record_ref) if keyed else None)
         add("create", "POST", f"/{rt}", create_endpoint, status=201,
             permission=service.create_policy_name, allowed_key=None,  # type: ignore[attr-defined]
             body={"version": "none", "acks": "list", "reason": "optional"})
@@ -260,8 +303,10 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
             if reason is not None:
                 check_reason(reason)
             dto = parse_dto(service.update_input, data)  # type: ignore[attr-defined]
+            keyed = keyed_request(request, f"{area_name}__update", key_text(key), version, data)
             return await owned_uow(runtime.modules[module], ctx, service,
-                                   lambda s: s.update(key, dto, version=version), commit=True)
+                                   lambda s: s.update(key, dto, version=version), commit=True,
+                                   replay=Replay(keyed, _again_update(key), _record_ref) if keyed else None)
         add("update", "PATCH", f"/{rt}/{{id}}", update_endpoint, status=200,
             permission=service.update_policy_name, allowed_key="update",  # type: ignore[attr-defined]
             body={"version": "required", "acks": "list", "reason": "optional"})
@@ -278,8 +323,10 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
                 version, reason = take_reserved(data, version=True, reason=True)
                 if data:
                     raise InvalidInput([((k,), "field.unknown", {}) for k in data])
+                keyed = keyed_request(request, f"{area_name}__{op}", key_text(key), version, data)
                 return await owned_uow(runtime.modules[module], ctx, service,
-                                       lambda s: getattr(s, op)(key, version=version, reason=reason), commit=True)
+                                       lambda s: getattr(s, op)(key, version=version, reason=reason), commit=True,
+                                       replay=Replay(keyed, _again_update(key), _record_ref) if keyed else None)
             return endpoint
         add(op, "POST", f"/{rt}/{{id}}/{op}", lifecycle(), status=200,
             permission=service.update_policy_name, allowed_key=op,  # type: ignore[attr-defined]
@@ -294,14 +341,37 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
                 version, reason = take_reserved(data, version=True, reason=True)
                 if data:
                     raise InvalidInput([((k,), "field.unknown", {}) for k in data])
+                name = "action__" + action.id.replace(".", "__")
+                keyed = keyed_request(request, f"{area_name}__{name}", key_text(key), version, data)
+
+                async def again(s: Any, stored: Stored) -> Any:
+                    await s.authorize(action.permission, ref_type=rt, ref_id=str(key))
+                    record = await s.get(key)
+                    return ActionResultDto[service.get_output_dto](  # type: ignore[name-defined]
+                        outcomes=stored.outcomes or [], record=record)
                 return await owned_uow(runtime.modules[module], ctx, service,
                                        lambda s: s.run_action(action.id, key, version=version, reason=reason),
-                                       commit=True)
+                                       commit=True, replay=Replay(keyed, again, _action_ref) if keyed else None)
             return endpoint
         add("action", "POST", f"/{rt}/{{id}}/actions/{action.id}", run(), status=200, permission=action.permission,
             allowed_key=action.id, body={"version": "required", "acks": "list", "reason": action.reason},
             name="action__" + action.id.replace(".", "__"))
     return added
+
+
+def _record_ref(result: Any) -> tuple[str | None, Any]:
+    return key_text(result.id), None
+
+
+def _action_ref(result: Any) -> tuple[str | None, Any]:
+    return key_text(result.record.id), [o.model_dump(mode="json", by_alias=True) for o in result.outcomes]
+
+
+def _again_update(key: Any) -> Callable[[Any, Stored], Awaitable[Any]]:
+    async def again(s: Any, stored: Stored) -> Any:
+        await s.check_update_policy()
+        return await s.get(key)
+    return again
 
 
 __all__ = ["HttpRuntime", "ModuleRuntime", "OPS", "PlatformRouter", "QuerySpecIn", "RouteMeta", "crud_routes",

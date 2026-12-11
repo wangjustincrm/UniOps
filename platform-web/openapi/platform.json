@@ -4276,7 +4276,17 @@
       },
       "post": {
         "operationId": "catalog__category__create",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4372,7 +4382,7 @@
             "version": "none"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "create",
           "op": "create",
           "permission": "catalog.category.manage",
@@ -4465,6 +4475,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -4574,7 +4593,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "update",
           "op": "update",
           "permission": "catalog.category.manage",
@@ -4594,6 +4613,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -4703,7 +4731,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "deactivate",
           "op": "deactivate",
           "permission": "catalog.category.manage",
@@ -4723,6 +4751,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -4832,7 +4869,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "reactivate",
           "op": "reactivate",
           "permission": "catalog.category.manage",
@@ -4997,7 +5034,17 @@
       },
       "post": {
         "operationId": "notes__category_note__create",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5093,7 +5140,7 @@
             "version": "none"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "create",
           "op": "create",
           "permission": "notes.category_note.manage",
@@ -5186,6 +5233,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -5295,7 +5351,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "update",
           "op": "update",
           "permission": "notes.category_note.manage",
@@ -5465,7 +5521,17 @@
       },
       "post": {
         "operationId": "requests__request__create",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5561,7 +5627,7 @@
             "version": "none"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "create",
           "op": "create",
           "permission": "requests.request.write",
@@ -5654,6 +5720,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -5763,7 +5838,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "update",
           "op": "update",
           "permission": "requests.request.write",
@@ -5783,6 +5858,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -5907,7 +5991,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "action__approve",
           "op": "action",
           "permission": "requests.request.approve",
@@ -5927,6 +6011,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -6051,7 +6144,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "action__reject",
           "op": "action",
           "permission": "requests.request.approve",
@@ -6071,6 +6164,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -6195,7 +6297,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "action__return_for_edit",
           "op": "action",
           "permission": "requests.request.approve",
@@ -6215,6 +6317,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
               "type": "string"
             }
           }
@@ -6339,7 +6450,7 @@
             "version": "required"
           },
           "feature": null,
-          "idempotent": false,
+          "idempotent": true,
           "name": "action__submit",
           "op": "action",
           "permission": "requests.request.write",
@@ -6402,6 +6513,22 @@
     "field.value_unknown": {
       "status": 422,
       "title": "A value is not one of the allowed values"
+    },
+    "idempotency.in_progress": {
+      "status": 409,
+      "title": "The same request is still being processed"
+    },
+    "idempotency.key_invalid": {
+      "status": 422,
+      "title": "The request key is not valid"
+    },
+    "idempotency.key_reused": {
+      "status": 409,
+      "title": "This request key was already used for another request"
+    },
+    "idempotency.unsupported": {
+      "status": 422,
+      "title": "This request cannot carry a request key"
     },
     "internal.error": {
       "status": 500,

@@ -13,7 +13,8 @@ const OPERATIONS = {
     "routeClass": "authenticated",
     "allowedKey": null,
     "body": null,
-    "background": false
+    "background": false,
+    "idempotent": false
   }
 } as const
 
