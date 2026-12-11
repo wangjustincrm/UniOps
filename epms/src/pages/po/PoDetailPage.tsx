@@ -34,7 +34,7 @@ import { buildApprovalNodes } from '@/lib/approvalTimeline'
 import type { GrStatus } from '@/services/gr'
 import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
-import { canWithdrawDocument } from '@/lib/documentActions'
+import { canCreateGrForPo, canWithdrawDocument, mayReceiveGoods } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
 import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
@@ -581,10 +581,10 @@ export default function PoDetailPage() {
   // api/v1/gr.py has always admitted the pair. Checking only type 4 here left
   // project POs reachable from GR List but not from their own PO page.
   const isServicePo = po?.type === 4 || po?.type === 6
-  // Physical PO: warehouse/procurement roles, PO must be issued or partially received
+  // Physical PO: holders of Receive Goods, PO must be issued or partially received
   // Service PO: the *owner or requester of the linked PR* (not the PO creator,
   // not a generic 'requester' role) can confirm delivery / create the GR, from
-  // approved onwards.
+  // approved onwards — or a holder of Receive Goods (ISS-0370).
   //
   // The UNION of pr_owner_id and pr_requester_id, matching POST /gr's own gate
   // (epms-api api/v1/gr.py). The two differ whenever a service/project PR named
@@ -598,11 +598,8 @@ export default function PoDetailPage() {
   // A service PO confirmed while still approved keeps that status (PT-008),
   // so the status alone cannot tell that nothing is left to confirm (ISS-0108).
   const hasOpenQty = (po?.line_items ?? []).some((li) => Number(li.received_qty ?? 0) < Number(li.qty))
-  const canCreateGr = (!isServicePo || hasOpenQty) && (
-    (['warehouse_staff', 'procurement_officer', 'procurement_manager', 'system_admin'].includes(user?.role ?? '') &&
-      ['issued', 'partially_received'].includes(po?.status ?? '')) ||
-    (isServicePo && canConfirmService &&
-      ['approved', 'issued', 'partially_received'].includes(po?.status ?? '')))
+  const canCreateGr = !!po && (!isServicePo || hasOpenQty) &&
+    canCreateGrForPo(po, mayReceiveGoods(user ?? {}, perms), canConfirmService)
 
   const handleDownloadPdf = () => {
     if (!po || !config) return

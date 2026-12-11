@@ -299,8 +299,9 @@ def test_the_service_confirmer_is_the_owner_or_the_requester():
     """ISS-0029, ISS-0055: owner on the PR, OR its requester — not the PO."""
     from app.api.v1 import gr as gr_api
 
-    src = inspect.getsource(gr_api.create_gr)
-    assert "may_confirm = actor_id in {i for i in (pr_requester_id, pr_owner_id) if i}" in src
+    assert "await _may_confirm_service(db, user, po)" in inspect.getsource(gr_api.create_gr)
+    src = inspect.getsource(gr_api._may_confirm_service)
+    assert 'uuid.UUID(user["sub"]) in {i for i in (pr_requester_id, pr_owner_id) if i}' in src
     page = _src("epms/src/pages/po/PoDetailPage.tsx")
     assert "po.pr_owner_id === user?.id" in page and "po.pr_requester_id === user?.id" in page
 

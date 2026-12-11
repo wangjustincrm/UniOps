@@ -1,17 +1,37 @@
-"""Report export endpoints — all return CSV downloads."""
+"""Report export endpoints — all return CSV downloads.
+
+ISS-0361: they used to check only that the caller was signed in. A document
+export now needs the View permission of its list page and holds exactly the rows
+that list gives the caller; Budget needs the Budget Dashboard's permission.
+Vendors stay open to every EPMS user (EPMS.md §3.10)."""
 from __future__ import annotations
 
 import uuid
 from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from app.core.access_scope import build_scope
+from app.core.authz import require_permission
 from app.core.plant_time import plant_today
 from app.core.deps import CurrentUserPayload, SessionDep
 from app.crud import reports as rep
 
 router = APIRouter(prefix="/reports", tags=["reports"])
+
+BudgetViewDep = Annotated[dict, Depends(require_permission("view_budget_dashboard"))]
+
+
+async def _scope_for(db, user: dict, view_key: str) -> dict:
+    """The caller's document scope, refused when they lack the View permission
+    (the list page is empty for them, so the export has nothing to give)."""
+    scope = await build_scope(db, user)
+    if not scope["perms"].get(view_key, False):
+        raise HTTPException(
+            status_code=403, detail="You do not have permission to export this report.")
+    return scope
 
 
 def _csv_response(content: str, filename: str) -> StreamingResponse:
@@ -27,7 +47,7 @@ def _csv_response(content: str, filename: str) -> StreamingResponse:
 @router.get("/pr")
 async def export_pr(
     db: SessionDep,
-    _: CurrentUserPayload,
+    user: CurrentUserPayload,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -37,6 +57,7 @@ async def export_pr(
     """Export Purchase Requisitions as CSV."""
     csv = await rep.pr_report(
         db,
+        scope=await _scope_for(db, user, "view_pr"),
         date_from=date_from, date_to=date_to,
         status=status, pr_type=pr_type,
         cost_center_id=str(cost_center_id) if cost_center_id else None,
@@ -49,7 +70,7 @@ async def export_pr(
 @router.get("/po")
 async def export_po(
     db: SessionDep,
-    _: CurrentUserPayload,
+    user: CurrentUserPayload,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -59,6 +80,7 @@ async def export_po(
     """Export Purchase Orders as CSV."""
     csv = await rep.po_report(
         db,
+        scope=await _scope_for(db, user, "view_po"),
         date_from=date_from, date_to=date_to,
         status=status, po_type=po_type,
         vendor_id=str(vendor_id) if vendor_id else None,
@@ -71,7 +93,7 @@ async def export_po(
 @router.get("/gr")
 async def export_gr(
     db: SessionDep,
-    _: CurrentUserPayload,
+    user: CurrentUserPayload,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -80,6 +102,7 @@ async def export_gr(
     """Export Goods Receipts as CSV."""
     csv = await rep.gr_report(
         db,
+        scope=await _scope_for(db, user, "view_gr"),
         date_from=date_from, date_to=date_to,
         status=status, gr_type=gr_type,
     )
@@ -91,7 +114,7 @@ async def export_gr(
 @router.get("/invoices")
 async def export_invoices(
     db: SessionDep,
-    _: CurrentUserPayload,
+    user: CurrentUserPayload,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -100,6 +123,7 @@ async def export_invoices(
     """Export Invoices as CSV."""
     csv = await rep.invoice_report(
         db,
+        scope=await _scope_for(db, user, "view_invoice"),
         date_from=date_from, date_to=date_to,
         status=status,
         vendor_id=str(vendor_id) if vendor_id else None,
@@ -112,7 +136,7 @@ async def export_invoices(
 @router.get("/pa")
 async def export_pa(
     db: SessionDep,
-    _: CurrentUserPayload,
+    user: CurrentUserPayload,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -122,6 +146,7 @@ async def export_pa(
     """Export Payment Applications as CSV."""
     csv = await rep.pa_report(
         db,
+        scope=await _scope_for(db, user, "view_pa"),
         date_from=date_from, date_to=date_to,
         status=status, pa_type=pa_type,
         vendor_id=str(vendor_id) if vendor_id else None,
@@ -132,7 +157,7 @@ async def export_pa(
 # ── Budget ────────────────────────────────────────────────────────────────────
 
 @router.get("/budget")
-async def export_budget(db: SessionDep, _: CurrentUserPayload):
+async def export_budget(db: SessionDep, _: BudgetViewDep):
     """Export Budget accounts (all active L1/L2) as CSV."""
     csv = await rep.budget_report(db)
     return _csv_response(csv, f"budget-report-{plant_today()}.csv")

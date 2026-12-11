@@ -70,6 +70,34 @@ export interface PoLineOpenQty {
   open: number
 }
 
+/** A PO a receipt can be recorded for by the current user (GET /gr/receivable-pos,
+ *  ISS-0358). Not an ApiPo: its readers may not hold View PO, so it carries only
+ *  what New GR shows. */
+export interface ReceivablePo {
+  id: string
+  number: string
+  title: string
+  type: number
+  status: string
+  currency: string
+  total: number
+  vendor_name: string
+  expected_delivery?: string | null
+}
+
+export interface ReceivablePoDetail extends ReceivablePo {
+  delivery_address?: string | null
+  line_items: {
+    id: string
+    description: string
+    material_id?: string
+    qty: number
+    received_qty: number
+    unit: string
+    unit_price: number
+  }[]
+}
+
 /** The API refuses an over-receipt without a reason with a 422 whose detail starts with this. */
 export const OVER_RECEIPT_PREFIX = 'Over-receipt'
 
@@ -145,4 +173,10 @@ export const grService = {
 
   openQuantities: (poId: string) =>
     api.get<PoLineOpenQty[]>('/gr/open-quantities', { po_id: poId }),
+
+  receivablePos: () =>
+    api.get<ReceivablePo[]>('/gr/receivable-pos'),
+
+  receivablePo: (poId: string) =>
+    api.get<ReceivablePoDetail>(`/gr/receivable-pos/${poId}`),
 }

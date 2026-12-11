@@ -52,8 +52,8 @@ export default function PrListPage() {
   const [deptFilter, setDeptFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
   const [prepaidFilter, setPrepaidFilter] = useState('all')
-  // Requester filter: a pure requester is locked to their own PRs; anyone who can
-  // see others' PRs (Department Admin, procurement, finance, …) can pick one.
+  // Requester filter: for anyone who can see others' PRs by department or role
+  // (Department Admin, procurement, finance, …).
   const [requesterFilter, setRequesterFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   // Paged by the API, so the API sorts; a new order starts again at page 1.
@@ -96,10 +96,10 @@ export default function PrListPage() {
     .slice()
     .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
-  // A pure requester is pinned to their own PRs; otherwise honour the picker.
-  const createdByFilter = isRequesterOnly
-    ? (user?.id ?? undefined)
-    : requesterFilter !== 'all' ? requesterFilter : undefined
+  // The server decides which PRs a person sees. A Requester also sees the PRs
+  // they own as Service/Project Owner or hold a task on (PL-008), so the page
+  // adds no filter of its own for them (ISS-0360).
+  const createdByFilter = requesterFilter !== 'all' ? requesterFilter : undefined
 
   const { data, isLoading } = usePrs({
     search: search || undefined,
@@ -121,12 +121,10 @@ export default function PrListPage() {
     setSelectedPrId(null)
   }
 
-  // Requester is dropped for a pure requester — the list is already only their
-  // own PRs, so the column would repeat their name on every row.
   const columns = ([
     ['number', 'PR Number'],
     ['title', 'Title'],
-    ...(isRequesterOnly ? [] : [['created_by_name', 'Requester']]),
+    ['created_by_name', 'Requester'],
     ['vendor_name', 'Vendor'],
     ['amount', 'Amount (CAD)'],
     ['type', 'Type'],
@@ -140,9 +138,7 @@ export default function PrListPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">
-          {isRequesterOnly ? 'My Purchase Requisitions' : 'Purchase Requisitions'}
-        </h1>
+        <h1 className="text-2xl font-semibold text-fg">Purchase Requisitions</h1>
         <div className="flex items-center gap-2">
           {selectedPrId && (
             <Button
@@ -267,9 +263,7 @@ export default function PrListPage() {
                   <Td className="text-fg">
                     <p className="line-clamp-2 min-w-44 max-w-64 break-words" title={pr.title}>{pr.title}</p>
                   </Td>
-                  {!isRequesterOnly && (
-                    <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.created_by_name ?? '—'}</ClampText></Td>
-                  )}
+                  <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.created_by_name ?? '—'}</ClampText></Td>
                   <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.vendor_name}</ClampText></Td>
                   <Td className="amount text-fg">{formatAmount(pr.amount, pr.currency)}</Td>
                   <Td className="text-fg-muted whitespace-nowrap">{TYPE_LABELS[pr.type] ?? `Type ${pr.type}`}</Td>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canApproveVendorCredit, canCancelGr, canRecallDocument, canSubmitDocument, canWithdrawDocument,
+  canApproveVendorCredit, canCancelGr, canCreateGrForPo, canRecallDocument, canSubmitDocument,
+  canWithdrawDocument, mayReceiveGoods,
 } from './documentActions'
 
 const CREATOR = 'u-creator'
@@ -106,5 +107,36 @@ describe('canApproveVendorCredit', () => {
   it('needs the permission and a credit awaiting review', () => {
     expect(canApproveVendorCredit(pending, { id: 'u-fbp', role: 'finance_bp' }, false)).toBe(false)
     expect(canApproveVendorCredit({ status: 'available', uploaded_by: 'u-x' }, admin, true)).toBe(false)
+  })
+})
+
+describe('who may record a goods receipt (ISS-0370)', () => {
+  it('Receive Goods is the only permission that counts', () => {
+    expect(mayReceiveGoods({ role: 'warehouse_staff' }, { 'epms.gr.receive': true })).toBe(true)
+    // Procurement Manager holds "Create GR" but not Receive Goods: POST /gr refuses.
+    expect(mayReceiveGoods({ role: 'procurement_manager' }, { create_gr: true })).toBe(false)
+    expect(mayReceiveGoods({ role: 'requester' }, undefined)).toBe(false)
+    expect(mayReceiveGoods(admin, undefined)).toBe(true)
+    // Held through an additional role: the permission says so, not the main role.
+    expect(mayReceiveGoods({ role: 'requester' }, { 'epms.gr.receive': true })).toBe(true)
+  })
+
+  it.each([1, 2, 3, 5])('a type %i (goods) PO: receivers only, issued or partially received', (type) => {
+    for (const status of ['issued', 'partially_received']) {
+      expect(canCreateGrForPo({ type, status }, true, false)).toBe(true)
+      expect(canCreateGrForPo({ type, status }, false, true)).toBe(false)
+    }
+    for (const status of ['approved', 'fully_received', 'nc_milk', 'nc_pending', 'cancelled', 'draft']) {
+      expect(canCreateGrForPo({ type, status }, true, true)).toBe(false)
+    }
+  })
+
+  it.each([4, 6])('a type %i (service / project) PO: receivers and the PR requester or owner, from approved', (type) => {
+    for (const status of ['approved', 'issued', 'partially_received']) {
+      expect(canCreateGrForPo({ type, status }, false, true)).toBe(true)
+      expect(canCreateGrForPo({ type, status }, true, false)).toBe(true)
+      expect(canCreateGrForPo({ type, status }, false, false)).toBe(false)
+    }
+    expect(canCreateGrForPo({ type, status: 'fully_received' }, true, true)).toBe(false)
   })
 })

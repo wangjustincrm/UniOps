@@ -1,4 +1,9 @@
-"""Report generation: query + CSV serialisation."""
+"""Report generation: query + CSV serialisation.
+
+Every document export takes the caller's `scope` (access_scope.build_scope) and
+applies the row scope its list page applies, so a file never holds a document
+the caller cannot find in EPMS (EPMS.md §1.3, ISS-0361). The View permission is
+checked by the endpoint."""
 from __future__ import annotations
 
 import csv
@@ -8,6 +13,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ontology import scope_gr, scope_invoice, scope_pa, scope_po, scope_pr
 from app.core.plant_time import plant_day_start, to_plant
 
 # NOTE: Budget data moved to budget-api (:8007). Budget reports now return an
@@ -69,13 +75,14 @@ PR_HEADERS = [
 async def pr_report(
     db: AsyncSession,
     *,
+    scope: dict,
     date_from: date | None = None,
     date_to: date | None = None,
     status: str | None = None,
     pr_type: int | None = None,
     cost_center_id: str | None = None,
 ) -> str:
-    q = select(PurchaseRequest)
+    q = await scope_pr(select(PurchaseRequest), scope, db)
     q = q.where(*_in_range(PurchaseRequest.created_at, date_from, date_to))
     if status:
         q = q.where(PurchaseRequest.status == status)
@@ -111,13 +118,14 @@ PO_HEADERS = [
 async def po_report(
     db: AsyncSession,
     *,
+    scope: dict,
     date_from: date | None = None,
     date_to: date | None = None,
     status: str | None = None,
     po_type: int | None = None,
     vendor_id: str | None = None,
 ) -> str:
-    q = select(PurchaseOrder)
+    q = await scope_po(select(PurchaseOrder), scope, db)
     q = q.where(*_in_range(PurchaseOrder.created_at, date_from, date_to))
     if status:
         q = q.where(PurchaseOrder.status == status)
@@ -153,12 +161,13 @@ GR_HEADERS = [
 async def gr_report(
     db: AsyncSession,
     *,
+    scope: dict,
     date_from: date | None = None,
     date_to: date | None = None,
     status: str | None = None,
     gr_type: str | None = None,
 ) -> str:
-    q = select(GoodsReceipt)
+    q = await scope_gr(select(GoodsReceipt), scope, db)
     q = q.where(*_in_range(GoodsReceipt.created_at, date_from, date_to))
     if status:
         q = q.where(GoodsReceipt.status == status)
@@ -193,12 +202,13 @@ INVOICE_HEADERS = [
 async def invoice_report(
     db: AsyncSession,
     *,
+    scope: dict,
     date_from: date | None = None,
     date_to: date | None = None,
     status: str | None = None,
     vendor_id: str | None = None,
 ) -> str:
-    q = select(Invoice)
+    q = await scope_invoice(select(Invoice), scope, db)
     q = q.where(*_in_range(Invoice.created_at, date_from, date_to))
     if status:
         q = q.where(Invoice.status == status)
@@ -235,13 +245,14 @@ PA_HEADERS = [
 async def pa_report(
     db: AsyncSession,
     *,
+    scope: dict,
     date_from: date | None = None,
     date_to: date | None = None,
     status: str | None = None,
     pa_type: str | None = None,
     vendor_id: str | None = None,
 ) -> str:
-    q = select(PaymentApplication)
+    q = await scope_pa(select(PaymentApplication), scope, db)
     q = q.where(*_in_range(PaymentApplication.created_at, date_from, date_to))
     if status:
         q = q.where(PaymentApplication.status == status)
@@ -275,7 +286,8 @@ BUDGET_HEADERS = [
 
 async def budget_report(db: AsyncSession) -> str:  # noqa: ARG001
     # Budget data now lives in budget-api. The front-end should call
-    # budget-api GET /api/v1/catalog/export instead.
+    # budget-api GET /api/v1/catalog/export instead. Whoever fills this in must
+    # also apply the Budget Dashboard's cost-centre scope (§3.8).
     return _csv([], BUDGET_HEADERS)
 
 

@@ -6,10 +6,9 @@ import { ArrowLeft, AlertTriangle, CheckCircle2, Package, Paperclip, X, Upload }
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate, formatQty, todayISO } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth.store'
-import { usePo, usePos } from '@/hooks/usePos'
-import { useCreateGr, usePoOpenQuantities } from '@/hooks/useGrs'
-import { type GrLineCondition, type GrAttachmentIn } from '@/services/gr'
-import { type ApiPo } from '@/services/po'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { useCreateGr, usePoOpenQuantities, useReceivablePo, useReceivablePos } from '@/hooks/useGrs'
+import { type GrLineCondition, type GrAttachmentIn, type ReceivablePoDetail } from '@/services/gr'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 
 async function fileToBase64(file: File): Promise<string> {
@@ -39,15 +38,6 @@ const CONDITION_OPTIONS: { value: GrLineCondition; label: string; color: string 
 // type 4 = Service, type 6 = Project — non-physical GR flow; everything else is physical
 const isPhysicalGr = (type: number) => type !== 4 && type !== 6
 
-// Which POs can still take a goods receipt. Mirrors the server-side gate in
-// `POST /gr` exactly (physical: issued/partially_received; service & project:
-// also approved) — keep the two in step, or the picker offers POs the API
-// rejects with a 409.
-const canReceive = (p: ApiPo) =>
-  p.status === 'issued' ||
-  p.status === 'partially_received' ||
-  ((p.type === 4 || p.type === 6) && p.status === 'approved')
-
 interface FormGrLineItem {
   id: string
   po_line_id: string
@@ -74,37 +64,34 @@ export default function GrCreatePage() {
   const createGr = useCreateGr()
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
-  const { data: posData } = usePos()
-  const eligiblePos = (posData?.items ?? []).filter(canReceive)
+  // GET /gr/receivable-pos: the server decides which POs this person may record a
+  // receipt for. The PO list needs View PO, which Warehouse Staff do not hold, so
+  // their picker was always empty (ISS-0358).
+  const posQuery = useReceivablePos()
+  const eligiblePos = posQuery.data ?? []
   const { user } = useAuthStore()
+  // "Open the PO" only leads somewhere with View PO.
+  const perms = useRolePermissions().data?.permissions
+  const canOpenPo = user?.role === 'system_admin' || !!perms?.view_po
 
   const preselectedPoId = searchParams.get('poId') ?? ''
   const [selectedPoId, setSelectedPoId] = useState(preselectedPoId)
   const [poSearch, setPoSearch] = useState('')
   const [showPoDropdown, setShowPoDropdown] = useState(false)
 
-  // A deep link (?poId=… from the PO detail page, or from a confirm_receipt
-  // reminder mail / task) fetches that one PO on its own instead of waiting for
-  // the picker's list: the list pages through every PO in the system — 30+
-  // parallel requests — and on this path the picker is never opened at all.
-  // GET /po/{id} enforces the same visibility scope as the list, so this widens
-  // nothing; it only makes the preselected PO arrive sooner and independently.
-  const { data: deepLinkedPo } = usePo(preselectedPoId)
-
-  const listedPo = eligiblePos.find((p) => p.id === selectedPoId) ?? null
-  const linkedPo =
-    deepLinkedPo && deepLinkedPo.id === selectedPoId && canReceive(deepLinkedPo)
-      ? deepLinkedPo
-      : null
-  const selectedPo: ApiPo | null = listedPo ?? linkedPo
-
-  // The deep link resolved to a real PO that can no longer take a receipt —
+  // The PO picked, or the one a link names (?poId=… from the PO detail page or a
+  // confirm_receipt reminder), fetched on its own with its lines. The list below
+  // carries no lines.
+  const selectedPoQuery = useReceivablePo(selectedPoId)
+  // 403 / 404 / 409: this PO cannot be received by this person, or not any more —
   // typically a reminder mail opened after somebody else already received the
   // goods. Say so, instead of dropping the user on a blank picker.
-  const linkedPoNotReceivable =
-    deepLinkedPo && deepLinkedPo.id === selectedPoId && !canReceive(deepLinkedPo)
-      ? deepLinkedPo
-      : null
+  const poErrorStatus = (selectedPoQuery.error as { status?: number } | null)?.status
+  const poRefused = !!selectedPoId && [403, 404, 409].includes(poErrorStatus ?? 0)
+  const selectedPo: ReceivablePoDetail | null =
+    selectedPoId && !poRefused ? selectedPoQuery.data ?? null : null
+  // What the field shows: the picked PO's name at once, its lines a moment later.
+  const shownPo = selectedPo ?? (poRefused ? null : eligiblePos.find((p) => p.id === selectedPoId) ?? null)
 
   const [receivedAt, setReceivedAt] = useState(todayISO())
   // GR-P-002: title and received by are the user's to enter (ISS-0091). They
@@ -354,16 +341,16 @@ export default function GrCreatePage() {
             <Input
               type="text"
               placeholder="Search by PO number, vendor, or title..."
-              value={selectedPo ? `${selectedPo.number} — ${selectedPo.vendor_name} — ${selectedPo.title}` : poSearch}
-              onFocus={() => { if (!selectedPo) setShowPoDropdown(true) }}
+              value={shownPo ? `${shownPo.number} — ${shownPo.vendor_name} — ${shownPo.title}` : poSearch}
+              onFocus={() => { if (!shownPo) setShowPoDropdown(true) }}
               onChange={(e) => {
                 setPoSearch(e.target.value)
                 setSelectedPoId('')
                 setShowPoDropdown(true)
               }}
-              error={!!(submitted && !selectedPo)}
+              error={!!(submitted && !shownPo)}
             />
-            {selectedPo && (
+            {shownPo && (
               <Button variant="subtle" size="icon-xs" aria-label="Clear"
                 className="absolute right-1.5 top-1/2 -translate-y-1/2"
                 onClick={() => { setSelectedPoId(''); setPoSearch(''); setShowPoDropdown(true) }}
@@ -371,10 +358,16 @@ export default function GrCreatePage() {
                 ×
               </Button>
             )}
-            {showPoDropdown && !selectedPo && (
+            {showPoDropdown && !shownPo && (
               <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
                 {filteredPos.length === 0 ? (
-                  <div className="px-4 py-3 text-sm text-fg-muted">No eligible POs found (must be issued, partially received, or approved service PO)</div>
+                  <div className="px-4 py-3 text-sm text-fg-muted">
+                    {posQuery.isLoading
+                      ? 'Loading…'
+                      : posQuery.isError
+                        ? 'The purchase orders could not be loaded. Close this tab and open New GR again.'
+                        : 'No eligible POs found (must be issued, partially received, or approved service PO)'}
+                  </div>
                 ) : (
                   filteredPos.map((p) => (
                     <MenuItem
@@ -400,26 +393,35 @@ export default function GrCreatePage() {
               </div>
             )}
           </div>
-          {submitted && !selectedPo && (
+          {submitted && !shownPo && (
             <p className="text-xs text-danger-fg">Please select a Purchase Order</p>
           )}
         </div>
 
-        {linkedPoNotReceivable && (
+        {selectedPoId && !selectedPo && !poRefused && (
+          <p className={cn('text-sm', selectedPoQuery.isError ? 'text-danger-fg' : 'text-fg-muted')}>
+            {selectedPoQuery.isError
+              ? 'The purchase order could not be loaded. Pick it again.'
+              : 'Loading the purchase order…'}
+          </p>
+        )}
+
+        {poRefused && (
           <div className="rounded-lg border border-warning-line bg-warning-soft p-4 flex gap-3">
             <AlertTriangle className="h-5 w-5 text-warning-fg flex-shrink-0 mt-0.5" />
             <div className="text-sm">
-              <p className="font-semibold text-warning-fg">
-                {linkedPoNotReceivable.number} cannot take a goods receipt right now
-              </p>
+              <p className="font-semibold text-warning-fg">{selectedPoQuery.error?.message}</p>
               <p className="text-warning-fg mt-0.5">
-                It is in status <span className="font-medium">{linkedPoNotReceivable.status.replace(/_/g, ' ')}</span>.
-                A receipt needs an issued or partially received PO — or an approved one for service and project POs.
-                {' '}
-                <Link to={`/po/${linkedPoNotReceivable.id}`} className="underline hover:text-warning-fg">
-                  Open the PO
-                </Link>{' '}
-                to check whether it has already been received, or pick another PO above.
+                {poErrorStatus === 409 &&
+                  'A receipt needs an issued or partially received PO — or an approved one for service and project POs. '}
+                {poErrorStatus === 409 && canOpenPo ? (
+                  <>
+                    <Link to={`/po/${selectedPoId}`} className="underline hover:text-warning-fg">
+                      Open the PO
+                    </Link>{' '}
+                    to check whether it has already been received, or pick another PO above.
+                  </>
+                ) : 'Pick another PO above.'}
               </p>
             </div>
           </div>

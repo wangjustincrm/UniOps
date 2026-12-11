@@ -513,8 +513,13 @@ def test_decomposition_factors_are_required_on_submit_only():
 def test_pr_list_filters():
     page = _src("epms/src/pages/pr/PrListPage.tsx")
     for text in ("Search by PR#, title, vendor, budget code", "All Departments",
-                 "{!isRequesterOnly && (", "My Purchase Requisitions", "prepaidFilter"):
+                 "{!isRequesterOnly && (", "['created_by_name', 'Requester']", "prepaidFilter"):
         assert text in page, text
+    # ISS-0360: the page pins nobody to their own PRs — the server's scope
+    # decides (PL-008: Service/Project Owner too).
+    assert "My Purchase Requisitions" not in page
+    assert "created_by: createdByFilter" in page
+    assert "const createdByFilter = requesterFilter !== 'all' ? requesterFilter : undefined" in page
 
 
 def test_a_pr_is_copied_from_the_list():

@@ -48,8 +48,13 @@ type Matrix = Record<string, Record<string, boolean>>
  * patch_matrix couples them), so showing it as a separate toggle would let an
  * admin desync the two. See
  * docs/superpowers/specs/2026-08-01-vendor-master-authz-coupling-design.md
+ *
+ * `create_gr` ("Create GR") decides nothing: recording a receipt is gated by
+ * Receive Goods (`epms.gr.receive`), so ticking it promised something the
+ * server refused (ISS-0370). Only the row is hidden — the stored values stay
+ * as they are, because Save sends changed cells only.
  */
-const HIDDEN_PERMISSION_KEYS = new Set<string>(['mdm.vendor.write'])
+const HIDDEN_PERMISSION_KEYS = new Set<string>(['mdm.vendor.write', 'create_gr'])
 
 interface ApiUser {
   id: string

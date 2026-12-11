@@ -250,9 +250,10 @@ rules:
     answer: >
       The PR list has a search box (PR number, title, vendor, budget code)
       and filters for Status, Department, Requester, Type and Prepaid.
-      Someone who is only a Requester sees only their own PRs: the
-      Department and Requester filters are not shown and the list is titled
-      My Purchase Requisitions.
+      Someone who is only a Requester finds the PRs they raised there, plus
+      the PRs they are the Service/Project Owner of or hold an open approval
+      task on; the Requester column says whose each one is. For them the
+      Department and Requester filters are not shown.
     enforced_in: "epms/src/pages/pr/PrListPage.tsx"
     provenance: pinned
     test:

@@ -33,7 +33,10 @@ rules:
     answer: >
       Reports → Report Centre has {count} exports (CSV): {reports}. The
       Receiving Report is separate — open it from the Goods Receipts list.
-      Budget figures in detail are on the Budget Dashboard.
+      Each person sees only the exports they may use (the View permission of
+      that document; the Budget Dashboard permission for budgets; Vendors is
+      open to everyone), and a file holds only the documents that person can
+      see in EPMS. Budget figures in detail are on the Budget Dashboard.
     provenance: derived
     derive: report_types
     enforced_in: "epms-api app/api/v1/reports.py router; epms/src/pages/reports/ReportCentrePage.tsx"

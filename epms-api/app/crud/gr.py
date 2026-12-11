@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_now
@@ -23,7 +23,7 @@ from app.models.invoice_allocation import InvoicePoAllocation
 from app.models.po import PoLineItem, PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
-from app.schemas.gr import DAMAGE_RESOLUTIONS, GrCreate, GrActionRequest, is_physical
+from app.schemas.gr import DAMAGE_RESOLUTIONS, SERVICE_TYPES, GrCreate, GrActionRequest, is_physical
 from app.services.pdf_gr import generate_gr_pdf
 from app.services.task_titles import task_title
 
@@ -126,6 +126,40 @@ async def open_qty_by_po_line(
             "description": pl.description,
         }
     return out
+
+
+async def receivable_pos(
+    db: AsyncSession, *, service_statuses, physical_statuses,
+    confirmer_id: uuid.UUID | None = None, po_ids_subq=None,
+) -> list:
+    """POs a receipt can be created for, newest first — New GR's PO field.
+
+    `confirmer_id` narrows to the service / project POs whose PR that person
+    raised or owns — the people POST /gr admits without `epms.gr.receive`
+    (same two identities as get_pr_requester_id / crud.pr_owner, which honours
+    owner_id on service types only). `po_ids_subq` = their PO scope.
+    """
+    service = PurchaseOrder.type.in_(SERVICE_TYPES)
+    # Columns, not rows: the field lists every open order, and loading each
+    # order's lines with it is what made the old picker slow.
+    q = select(
+        PurchaseOrder.id, PurchaseOrder.number, PurchaseOrder.title, PurchaseOrder.type,
+        PurchaseOrder.status, PurchaseOrder.currency, PurchaseOrder.total,
+        PurchaseOrder.vendor_name, PurchaseOrder.expected_delivery,
+    ).where(or_(
+        and_(service, PurchaseOrder.status.in_(service_statuses)),
+        and_(~service, PurchaseOrder.status.in_(physical_statuses)),
+    ))
+    if confirmer_id is not None:
+        q = q.where(service, PurchaseOrder.pr_id.in_(
+            select(PurchaseRequest.id).where(or_(
+                PurchaseRequest.created_by == confirmer_id,
+                and_(PurchaseRequest.type.in_(SERVICE_TYPES),
+                     PurchaseRequest.owner_id == confirmer_id)))))
+    if po_ids_subq is not None:
+        q = q.where(PurchaseOrder.id.in_(po_ids_subq))
+    return list((await db.execute(
+        q.order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.id))).all())
 
 
 def _fmt_qty(q: Decimal) -> str:

@@ -110,3 +110,31 @@ export function canCancelGr(
   if (!(GR_CANCELLABLE_STATUSES as readonly string[]).includes(gr.status)) return false
   return isAdmin(actor) || isCreator(actor, gr.created_by) || canReceive
 }
+
+/** Whoever holds Receive Goods in Access Control may record any receipt; there
+ *  is no second permission for it (ISS-0370). epms-api api/v1/gr.py::_holds_receive. */
+export function mayReceiveGoods(
+  actor: Actor,
+  perms: Partial<Record<string, boolean>> | undefined,
+): boolean {
+  return isAdmin(actor) || !!perms?.['epms.gr.receive']
+}
+
+/** epms-api api/v1/gr.py PHYSICAL_GR_PO_STATUSES / SERVICE_GR_PO_STATUSES. */
+export const PHYSICAL_GR_PO_STATUSES = ['issued', 'partially_received'] as const
+export const SERVICE_GR_PO_STATUSES = ['approved', 'issued', 'partially_received'] as const
+
+/**
+ * Create GR / Confirm Service / Confirm Completion on a PO, mirroring POST /gr.
+ * `confirmsService`: the actor is the linked PR's requester or Service/Project
+ * Owner — enough on a service or project PO, not on a physical one.
+ */
+export function canCreateGrForPo(
+  po: { type: number; status: string },
+  receiver: boolean,
+  confirmsService: boolean,
+): boolean {
+  const service = po.type === 4 || po.type === 6
+  const statuses: readonly string[] = service ? SERVICE_GR_PO_STATUSES : PHYSICAL_GR_PO_STATUSES
+  return statuses.includes(po.status) && (receiver || (service && confirmsService))
+}

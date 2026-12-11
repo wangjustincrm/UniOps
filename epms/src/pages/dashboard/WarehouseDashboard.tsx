@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { mayReceiveGoods } from '@/lib/documentActions'
+import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatDate } from '@/lib/utils'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
 
@@ -32,6 +35,9 @@ function GrStatusBadge({ status }: { status: string }) {
 
 export default function WarehouseDashboard() {
   const { data } = useDashboard()
+  // Same gate as New GR on the GR list (ISS-0370).
+  const user = useAuthStore((s) => s.user)
+  const canReceive = mayReceiveGoods(user ?? {}, useRolePermissions().data?.permissions)
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   // Recent-N widget, loaded whole: sorting the rows here is exact.
@@ -50,9 +56,11 @@ export default function WarehouseDashboard() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-fg">Warehouse Dashboard</h1>
-        <Link to="/gr/new" className="rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-          + New GR
-        </Link>
+        {canReceive && (
+          <Link to="/gr/new" className="rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+            + New GR
+          </Link>
+        )}
       </div>
 
       {/* Stats bar */}
@@ -95,9 +103,11 @@ export default function WarehouseDashboard() {
           <div className="py-12 text-center">
             <p className="text-sm font-medium text-fg-muted">No open goods receipts</p>
             <p className="mt-1 text-xs text-fg-muted">All GRs are resolved or cancelled.</p>
-            <Link to="/gr/new" className="mt-4 inline-flex items-center rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-              Create New GR
-            </Link>
+            {canReceive && (
+              <Link to="/gr/new" className="mt-4 inline-flex items-center rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                Create New GR
+              </Link>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

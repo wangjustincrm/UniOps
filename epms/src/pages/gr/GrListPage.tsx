@@ -1,29 +1,23 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, Warehouse, ClipboardList } from 'lucide-react'
-import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, useSort, type BadgeTone, Card, ClampText } from '@uniops/shell'
+import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, useSort, Card, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
 import { formatDate, formatAmount } from '@/lib/utils'
-import { useGrs } from '@/hooks/useGrs'
+import { useGrs, useReceivablePos } from '@/hooks/useGrs'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { mayReceiveGoods } from '@/lib/documentActions'
+import { GR_STATUS_FILTERS, grStatusBadge } from '@/lib/grStatus'
 import { useAuthStore } from '@/stores/auth.store'
 import type { GrStatus } from '@/services/gr'
 import type { ApiGr } from '@/services/gr'
 
 // ─── GR Status badge ──────────────────────────────────────────────────────────
 
-const GR_STATUS_CONFIG: Record<GrStatus, { label: string; variant: BadgeTone }> = {
-  pending_ack:        { label: 'Pending Acknowledgement', variant: 'warning' },
-  collection_pending: { label: 'Collection Pending',      variant: 'warning' },
-  collected:          { label: 'Collected',               variant: 'success' },
-  confirmed:          { label: 'Confirmed',               variant: 'success' },
-  discrepancy:        { label: 'Discrepancy',             variant: 'danger'  },
-  cancelled:          { label: 'Cancelled',               variant: 'outline' },
-}
-
 export function GrStatusBadge({ status }: { status: GrStatus }) {
-  const cfg = GR_STATUS_CONFIG[status]
+  const cfg = grStatusBadge(status)
   return (
     <Badge variant={cfg.variant} dot>
       {cfg.label}
@@ -37,15 +31,6 @@ export function GrStatusBadge({ status }: { status: GrStatus }) {
 type SortField =
   | 'number' | 'po_number' | 'vendor_name' | 'gr_type' | 'status' | 'received_at'
   | 'total_value' | 'received_by'
-
-const STATUS_FILTERS: { value: GrStatus | 'all'; label: string }[] = [
-  { value: 'all',                label: 'All' },
-  { value: 'pending_ack',        label: 'Pending Ack.' },
-  { value: 'collection_pending', label: 'Collection Pending' },
-  { value: 'collected',          label: 'Collected' },
-  { value: 'confirmed',          label: 'Confirmed' },
-  { value: 'discrepancy',        label: 'Discrepancy' },
-]
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -71,8 +56,13 @@ export default function GrListPage() {
   const grs = data?.items ?? []
   const total = data?.total ?? 0
 
-  // Requesters can create service GRs (type 4 PO service confirmation)
-  const canCreate = ['warehouse_staff', 'procurement_officer', 'procurement_manager', 'system_admin', 'requester'].includes(user?.role ?? '')
+  // New GR: whoever holds Receive Goods, and the requester / Service-Project
+  // Owner of a service or project PR who has a PO to confirm — what POST /gr
+  // allows, not a list of roles (ISS-0370).
+  const perms = useRolePermissions().data?.permissions
+  const receiver = mayReceiveGoods(user ?? {}, perms)
+  const { data: ownPos } = useReceivablePos(!!perms && !receiver)
+  const canCreate = receiver || (ownPos?.length ?? 0) > 0
 
   return (
     <div className="flex flex-col gap-6">
@@ -109,7 +99,7 @@ export default function GrListPage() {
           />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <ChipGroup label="Status" items={STATUS_FILTERS.map((f) => ({ key: f.value, label: f.label }))} value={statusFilter} onChange={(k) => { setStatusFilter(k as GrStatus | 'all'); setPage(1) }} />
+          <ChipGroup label="Status" items={GR_STATUS_FILTERS.map((f) => ({ key: f.value, label: f.label }))} value={statusFilter} onChange={(k) => { setStatusFilter(k as GrStatus | 'all'); setPage(1) }} />
         </div>
       </Card>
 
