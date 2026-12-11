@@ -293,7 +293,7 @@ These were decided by the tester (Cassie) while the Assistant was being tested a
 | 2026-11-25, 2026-11-26 | Conclusion first, details under More details, rule and process answers first (AST-050); screenshots approved 2026-11-26 | Plan §8 |
 | 2026-11-25 | Users, departments, cost centres, roles and "who is asking" stay with EPMS for now | Split |
 | 2026-11-24 | The test sites get no model key; the model's wording is checked on production after release | Split |
-| 2026-11-30 | Calculations are done by the server, the model only explains them (AST-055); first: comparisons, shares, budget used, document tax as recorded, days overdue (AST-056 – AST-060); budget forecasts not done | Calculation development plan (`迁移\AI助手计算开发方案.md`) §6 |
+| 2026-11-30 | Calculations are done by the server, the model only explains them (AST-055); first: comparisons, shares, budget used, document tax as recorded, days overdue (AST-056 – AST-060); budget forecasts not done | Calculation development plan (local file) §6 |
 | 2026-11-30 | Number display (thousands separators, two decimals, percentages half up to one decimal) for the Assistant only; making it the rule for every UniOps page is the administrator's to decide | Calculation plan §6 item 5 |
 | 2026-11-30 | Different currencies are kept apart; converted to CAD only when asked, at Finance's rate of each document's own date, and anyone who may see the documents may see the CAD total (AST-061) | Calculation plan §6 item 3 |
 | 2026-11-30 | Weeks start on Monday (unchanged); OA expense claims are not connected to the Assistant for now | Calculation plan §6 items 4, 6 |
@@ -372,4 +372,4 @@ All on `dev/cassie` in `/srv/uniops/uniops-cassie`; not pushed, not merged. Chec
 
 ISS-0287 (which BOM) is a question on the tracker with no code change; it is the source of AST-OI-06 only.
 
-Related documents (local): the Assistant issue fix plan (`AI助手问题修复计划_20261125.md`, §3, §8), Assistant_Fixes_PRD_Differences_For_Admin_Review.md, Admin_Report_List.md (part 2), Assistant_Split_Handover_Notes.md.
+Related documents (local): the Assistant issue fix plan (local file, §3, §8), Assistant_Fixes_PRD_Differences_For_Admin_Review.md, Admin_Report_List.md (part 2), Assistant_Split_Handover_Notes.md.

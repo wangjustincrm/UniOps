@@ -46,7 +46,7 @@ The commits exist on the server only; Cassie keeps a git bundle of them (it need
 
 ## 2a. Calculation feature (2026-12-01)
 
-After the split, the calculation feature from the 13/11 meeting (the calculation development plan, `迁移\AI助手计算开发方案.md`; Cassie decided the open questions of its section 6 on 30/11): differences, changes in percent, shares, budget sums, document tax, days overdue and CAD totals are worked out by the server and said with their formula; the model's own figures are taken out of the reply. Requirements: AI Assistant PRD draft §3.12 (AST-055 – AST-061). Three commits on `dev/cassie`, each can be released or left out on its own (a later one needs the earlier ones). The Assistant's files are changed in **both** copies (epms-api and assistant-api, identical as before), so it works whether forwarding is on or off — except CAD totals (commit 3), which need the Assistant service.
+After the split, the calculation feature from the 13/11 meeting (the calculation development plan, a local file; Cassie decided the open questions of its section 6 on 30/11): differences, changes in percent, shares, budget sums, document tax, days overdue and CAD totals are worked out by the server and said with their formula; the model's own figures are taken out of the reply. Requirements: AI Assistant PRD draft §3.12 (AST-055 – AST-061). Three commits on `dev/cassie`, each can be released or left out on its own (a later one needs the earlier ones). The Assistant's files are changed in **both** copies (epms-api and assistant-api, identical as before), so it works whether forwarding is on or off — except CAD totals (commit 3), which need the Assistant service.
 
 | # | Commit | What | Also touches |
 |---|---|---|---|

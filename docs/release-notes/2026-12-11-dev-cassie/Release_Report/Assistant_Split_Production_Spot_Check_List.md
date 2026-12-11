@@ -112,7 +112,7 @@ If this is not possible, this section can be skipped; the snapshot tests on the 
 
 ## 7. Fixes after the split that need retesting (added 2026-11-27)
 
-These two are fixes made after the split by the "Assistant migration" session ("AI助手迁移"). The test site has no AI key, so they can only be checked on production after the release. For the other fixes made by the bug-fix sessions, the retest steps are in the comments of their tracker issues (To verify).
+These two are fixes made after the split by the "Assistant migration" session. The test site has no AI key, so they can only be checked on production after the release. For the other fixes made by the bug-fix sessions, the retest steps are in the comments of their tracker issues (To verify).
 
 ### 1. Every language is first turned into English (`64d63d86`)
 

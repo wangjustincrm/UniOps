@@ -57,9 +57,9 @@ Format: PRD text (rule) → what the system / the Assistant does now → related
 | 8 | Approval workflow of custom forms | Can be answered (OA.md 7.1 default Department Manager; the form's own workflow under CFM-003 takes precedence); Custom Form is not in AST-005's list of documents whose approval workflow can be asked about | `2dbba731`; ISS-0284 | AST-005 |
 | 9 | Only "change the language" | AST-009 already says "repeat the previous answer". Now the code translates the previous answer into that language directly; the question is not answered again | `4ab2a415`; ISS-0264 | AST-009 (change together with 1.1) |
 
-### 2026-12-01 addition: calculation feature (done in the "Assistant migration" session ("AI助手迁移"))
+### 2026-12-01 addition: calculation feature (done in the "Assistant migration" session)
 
-Basis: the calculation development plan (`迁移\AI助手计算开发方案.md`, written after the 11-13 meeting); its section 6 had 7 questions, decided by Cassie on 30/11. The PRD has no rule about "calculation" at all; everything below is new and is written in the AI Assistant PRD draft (AI_Assistant_PRD_Draft_20261126.md) §3.12 (AST-055 – AST-061).
+Basis: the calculation development plan (local file, written after the 11-13 meeting); its section 6 had 7 questions, decided by Cassie on 30/11. The PRD has no rule about "calculation" at all; everything below is new and is written in the AI Assistant PRD draft (AI_Assistant_PRD_Draft_20261126.md) §3.12 (AST-055 – AST-061).
 
 | # | Topic | What it does now | Basis / commit | Suggested place |
 |---|---|---|---|---|
@@ -74,7 +74,7 @@ Basis: the calculation development plan (`迁移\AI助手计算开发方案.md`,
 | 18 | Amount with tax | "1,000 加税是多少" ("how much is 1,000 with tax"), "PR-… 加税是多少" ("how much is PR-… with tax"): estimated at the master-data tax rate (the tax code or province named in the question if any; for a province without HST, the federal GST is listed as well, each calculated separately and then added; if neither is named, Ontario HST, because the plant is in Ontario, and the answer says so); no estimate for non-CAD amounts; marked as an estimate. Tax codes were already readable by every signed-in user (the drop-downs on the PR and PO forms); the Assistant did not widen any permission | Decided by Cassie 01/12 (Ontario by default); `383d0197` | AST-062 |
 | 19 | Language when only a code is sent | When a message contains only a code, a number or a document number (e.g. "S0102"), the language of the last question in the conversation that had a language is kept; before, the model decided and answered in English | ISS-0316; `1e7ac795` | AST-009 (change together with 1.1) |
 
-### 2026-12-02 addition: calculation feature batches 1–7 (done in the "Assistant migration" session ("AI助手迁移"), commit `4aa8da36`)
+### 2026-12-02 addition: calculation feature batches 1–7 (done in the "Assistant migration" session, commit `4aa8da36`)
 
 | # | Topic | What it does now | Decided by / commit | PRD draft |
 |---|---|---|---|---|
@@ -103,4 +103,4 @@ Basis: the calculation development plan (`迁移\AI助手计算开发方案.md`,
 
 ## 3. Not in scope here, for reference
 
-- **PORTAL.md §3.5** still says the Assistant is "provided by the EPMS API". Since the split it is a separate assistant-api, and each module provides its data through /assistant-data. This is handled in the AI Assistant PRD draft being written in the "Assistant migration" session ("AI助手迁移").
+- **PORTAL.md §3.5** still says the Assistant is "provided by the EPMS API". Since the split it is a separate assistant-api, and each module provides its data through /assistant-data. This is handled in the AI Assistant PRD draft being written in the "Assistant migration" session.
