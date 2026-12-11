@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, Pencil, Trash2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
@@ -32,8 +32,11 @@ interface Status {
   currencies: { currency: string; latest_date: string; rows: number }[]
   fetch_currencies: string[]
 }
+/** A foreign currency posting booked at rate 1 because no rate was found (FIN-FX-05). */
+interface NoRate { id: string; date: string; document: string; kind: string; currency: string; amount: string }
 
 const PAGE_SIZE = 100
+const NO_RATE_PAGE_SIZE = 50
 
 /** Today at the plant (company time zone), YYYY-MM-DD. */
 function todayLocal(): string {
@@ -79,6 +82,12 @@ export default function ExchangeRatesPage() {
       `/fx/rate?currency=${encodeURIComponent(probe.currency)}&on=${probe.on}`),
     enabled: !!probe.currency && /^\d{4}-\d{2}-\d{2}$/.test(probe.on),
   })
+  const [noRatePage, setNoRatePage] = useState(0)
+  const { data: noRate, error: noRateError } = useQuery({
+    queryKey: ['fx-no-rate', noRatePage],
+    queryFn: () => financeApi.get<{ total: number; items: NoRate[] }>(
+      `/fx/postings-without-rate?limit=${NO_RATE_PAGE_SIZE}&offset=${noRatePage * NO_RATE_PAGE_SIZE}`),
+  })
   const rows = data?.items ?? []
   const total = data?.total ?? 0
   const currencies = Array.from(new Set([...(status?.fetch_currencies ?? []),
@@ -108,8 +117,10 @@ export default function ExchangeRatesPage() {
     if (!edit || saving) return
     setSaving(true); setBanner(null)
     try {
-      await financeApi.put('/fx/rates', edit)
-      setBanner({ kind: 'ok', text: `Saved ${edit.from_currency} ${formatDate(edit.effective_date)} = ${edit.rate} (manual).` })
+      // The server keeps RMB as CNY (FIN-FX-01): name the currency it saved.
+      const saved = await financeApi.put<Rate>('/fx/rates', edit)
+      setBanner({ kind: 'ok', text: `Saved ${saved.from_currency} ${formatDate(edit.effective_date)} = ${edit.rate} (manual).`
+        + (saved.from_currency === edit.from_currency.trim() ? '' : ` ${edit.from_currency.trim()} rates are kept as ${saved.from_currency}.`) })
       setEdit(null)
       refresh()
     } catch (e) {
@@ -279,6 +290,52 @@ export default function ExchangeRatesPage() {
         </TableScroll>
         <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'rate' : 'rates'}
                     onPageChange={(p) => setPage(p - 1)} className="" />
+
+        {/* ISS-0377: the list FIN-FX-05 refers to, read from the posting lines */}
+        <div className="pt-4">
+          <h2 className="text-sm font-medium text-fg">Postings without a rate</h2>
+          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-fg-muted">
+            Payments and invoices in a foreign currency that were posted at rate 1 because no rate was found
+            for their date, so their CAD amount in UniOps is not right. Setting a rate now does not change them.
+          </p>
+          <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th className="w-32">Date</Th>
+                  <Th>Document</Th>
+                  <Th className="w-48">Type</Th>
+                  <Th className="w-28">Currency</Th>
+                  <Th align="right" className="w-40">Amount</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {noRateError ? (
+                  <Tr><Td align="center" colSpan={5} className="text-danger-fg">
+                    Could not load this list: {(noRateError as Error).message}
+                  </Td></Tr>
+                ) : !noRate ? (
+                  <Tr><Td align="center" colSpan={5}><LoadingState className="py-0" /></Td></Tr>
+                ) : noRate.items.length === 0 ? (
+                  <Tr><Td align="center" colSpan={5} className="text-fg-muted">
+                    None. Every posting in a foreign currency has a rate.
+                  </Td></Tr>
+                ) : noRate.items.map((r) => (
+                  <Tr key={r.id} className="border-t border-line-subtle">
+                    <Td className="whitespace-nowrap font-mono text-xs">{formatDate(r.date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{r.document}</Td>
+                    <Td className="whitespace-nowrap">{r.kind}</Td>
+                    <Td className="whitespace-nowrap">{r.currency}</Td>
+                    <Td align="right" className="whitespace-nowrap font-mono tabular-nums">{formatAmount(r.amount, r.currency)}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </TableScroll>
+          <Pagination page={noRatePage + 1} pageSize={NO_RATE_PAGE_SIZE} total={noRate?.total ?? 0}
+                      noun={noRate?.total === 1 ? 'posting' : 'postings'}
+                      onPageChange={(p) => setNoRatePage(p - 1)} className="mt-3" />
+        </div>
       </div>
     </PortalChromeLayout>
   )

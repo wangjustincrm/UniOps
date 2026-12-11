@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
 from app.crud import payment_execute
+from app.crud import vendor_credit as vendor_credit_crud
 from uniops_numbering import next_number
 from app.models.number_counter import FinanceNumberCounter
 from app.crud.payment_execute import PaymentPermissionError
@@ -363,6 +364,67 @@ async def cancel_batch(db: AsyncSession, batch: PaymentBatch) -> PaymentBatch:
     return batch
 
 
+async def batch_lines(db: AsyncSession, batch_id: uuid.UUID) -> list[PaymentBatchLine]:
+    """A batch's lines in the one order it is shown, planned and executed in. The
+    lines of a batch share their created_at, so the document number decides:
+    which line a vendor credit goes to depends on it."""
+    return list((await db.execute(
+        select(PaymentBatchLine).where(PaymentBatchLine.batch_id == batch_id)
+        .order_by(PaymentBatchLine.created_at, PaymentBatchLine.doc_number,
+                  PaymentBatchLine.id)
+    )).scalars().all())
+
+
+async def credit_plan(db: AsyncSession, batch: PaymentBatch,
+                      unticked: dict[uuid.UUID, list[uuid.UUID]] | None = None) -> dict:
+    """Which vendor credits executing this draft would net off, line by line.
+
+    Same rule as the execution (VC-005): oldest first, up to the line's amount,
+    and a credit one line has used is gone for the next — asking for each PA on
+    its own showed one credit in full on every PA of the vendor (ISS-0161).
+    `unticked`: {doc id: credits the operator does not want on it}. Reads only;
+    the execution takes the locks and decides again.
+    """
+    lines = await batch_lines(db, batch.id)
+    pas = {p.id: p for p in (await db.execute(
+        select(PaymentApplication).where(
+            PaymentApplication.id.in_([ln.doc_id for ln in lines
+                                       if ln.doc_kind in ("pa", "pa_dir")]))
+    )).scalars().all()}
+    credits: dict[tuple, list] = {}
+    left: dict[uuid.UUID, Decimal] = {}
+    out: list[dict] = []
+    for ln in lines:
+        pa = pas.get(ln.doc_id)
+        if pa is None:
+            continue
+        rows: list[dict] = []
+        need = ln.amount
+        if pa.status == "approved":     # anything else fails at execution
+            key = (pa.vendor_id, pa.currency)
+            if key not in credits:
+                credits[key] = await vendor_credit_crud.applicable_credits(
+                    db, vendor_id=pa.vendor_id, currency=pa.currency)
+            off = set((unticked or {}).get(ln.doc_id, []))
+            for c in credits[key]:
+                ticked = c.id not in off
+                free = left.setdefault(c.id, c.remaining_amount)
+                take = min(free, need) if ticked else Decimal("0.00")
+                if take <= 0 and ticked:
+                    continue            # used up by the lines before, or not needed
+                left[c.id] = free - take
+                need -= take
+                rows.append({"credit_id": c.id, "credit_number": c.credit_number,
+                             "vendor_credit_number": c.vendor_credit_number,
+                             "credit_date": c.credit_date, "remaining": c.remaining_amount,
+                             "apply": take, "ticked": ticked})
+        out.append({"doc_id": ln.doc_id, "doc_number": ln.doc_number, "gross": ln.amount,
+                    "credits": rows, "credit_applied": ln.amount - need, "net": need})
+    gross = sum((ln.amount for ln in lines), Decimal("0.00"))
+    applied = sum((r["credit_applied"] for r in out), Decimal("0.00"))
+    return {"lines": out, "gross": gross, "credit_applied": applied, "net": gross - applied}
+
+
 async def execute_batch(db: AsyncSession, batch: PaymentBatch, user: dict,
                         bearer_token: str | None,
                         bank_account_id: uuid.UUID | None = None,
@@ -380,9 +442,7 @@ async def execute_batch(db: AsyncSession, batch: PaymentBatch, user: dict,
     bank = await payment_execute._resolve_bank(db, bank_account_id, batch.currency)
     if bank is not None:
         batch.bank_account_id = bank.id
-    lines = (await db.execute(
-        select(PaymentBatchLine).where(PaymentBatchLine.batch_id == batch.id)
-    )).scalars().all()
+    lines = await batch_lines(db, batch.id)
 
     for ln in lines:
         if ln.status == "paid":

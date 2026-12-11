@@ -16,6 +16,7 @@ from app.crud import bank as bank_crud
 from app.db.base import get_db
 from app.models.bank import MATCHED, UNMATCHED, BankAccount, BankTransaction, ExchangeRate
 from app.models.payment import PaymentRecord
+from app.services import fx_rates
 
 router = APIRouter(prefix="/bank", tags=["bank-reconciliation"])
 
@@ -288,9 +289,11 @@ async def list_rates(_: CurrentUser, db: AsyncSession = Depends(get_db)):
 @router.post("/rates", status_code=201)
 async def upsert_rate(body: RateIn, user: CurrentUser, db: AsyncSession = Depends(get_db)):
     await _require_manage(db, user)
+    # RMB is stored as CNY, the code every lookup reads (FIN-FX-01, ISS-0377)
+    from_ccy = fx_rates.iso_currency(body.from_currency)
     existing = (await db.execute(
         select(ExchangeRate).where(
-            ExchangeRate.from_currency == body.from_currency,
+            ExchangeRate.from_currency == from_ccy,
             ExchangeRate.to_currency == body.to_currency,
             ExchangeRate.effective_date == body.effective_date,
         )
@@ -300,7 +303,7 @@ async def upsert_rate(body: RateIn, user: CurrentUser, db: AsyncSession = Depend
         existing.rate = body.rate
         existing.source = "manual"
     else:
-        db.add(ExchangeRate(**body.model_dump(), source="manual"))
+        db.add(ExchangeRate(**{**body.model_dump(), "from_currency": from_ccy}, source="manual"))
     await db.flush()
     await db.commit()
     return {"ok": True}

@@ -311,6 +311,22 @@ class CreditUnavailable(ValueError):
     """
 
 
+def _applicable(vendor_id: uuid.UUID, currency: str):
+    """The credits a payment to this vendor may use, oldest first."""
+    return select(VendorCredit).where(
+        VendorCredit.vendor_id == vendor_id,
+        VendorCredit.currency == currency,
+        VendorCredit.status == AVAILABLE,
+        VendorCredit.remaining_amount > _ZERO,
+    ).order_by(VendorCredit.credit_date, VendorCredit.created_at)
+
+
+async def applicable_credits(db: AsyncSession, *, vendor_id: uuid.UUID,
+                             currency: str) -> list[VendorCredit]:
+    """Read-only list for a preview: no locks."""
+    return list((await db.execute(_applicable(vendor_id, currency))).scalars().all())
+
+
 async def select_credits_for_payment(
     db: AsyncSession, *, vendor_id: uuid.UUID, currency: str, base: Decimal,
     credit_ids: list[uuid.UUID] | None = None, lock: bool = True,
@@ -334,12 +350,7 @@ async def select_credits_for_payment(
     if base <= _ZERO:
         return []
 
-    q = select(VendorCredit).where(
-        VendorCredit.vendor_id == vendor_id,
-        VendorCredit.currency == currency,
-        VendorCredit.status == AVAILABLE,
-        VendorCredit.remaining_amount > _ZERO,
-    ).order_by(VendorCredit.credit_date, VendorCredit.created_at)
+    q = _applicable(vendor_id, currency)
 
     if credit_ids is not None:
         q = q.where(VendorCredit.id.in_(credit_ids))

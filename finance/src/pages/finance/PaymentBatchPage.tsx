@@ -19,7 +19,7 @@
  */
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
 import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
@@ -29,8 +29,7 @@ import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { RemittancePanel } from '@/components/remittance/RemittancePanel'
 import { RemittanceDialog } from '@/components/remittance/RemittanceDialog'
 import { fetchPreview, scopeKey } from '@/services/remittance'
-import { planApplications, plannedTotal, suggestCredits,
-         type CreditSuggestResponse } from '@/services/vendorCredits'
+import { fetchCreditPlan } from '@/services/vendorCredits'
 
 interface Due {
   doc_kind: string; doc_id: string; doc_number: string | null
@@ -589,13 +588,9 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
   // pop a modal in the operator's face every time they reopen a past batch
   // to check on it — the Remittance section below covers that case instead.
   const [showRemittance, setShowRemittance] = useState(false)
-  // Vendor-credit netting preview, keyed by doc_id — fetched read-only while
-  // the batch still sits in `draft` so the operator can see what the FIFO
-  // default would apply before committing to Execute. `deselected` holds the
-  // credit_ids the operator has unchecked per doc; a doc absent here (or
-  // present with an empty Set) means "leave the automatic default alone".
-  const [suggestions, setSuggestions] = useState<Record<string, CreditSuggestResponse>>({})
-  const [deselected, setDeselected] = useState<Record<string, Set<string>>>({})
+  // Vendor credits the operator has unticked, per document. A document absent
+  // here keeps the automatic default (oldest credit first).
+  const [unticked, setUnticked] = useState<Record<string, string[]>>({})
   const { data, isLoading } = useQuery({
     queryKey: ['batch', batchId],
     queryFn: () => financeApi.get<{ batch: Batch; lines: BatchLine[] }>(`/payments/batches/${batchId}`),
@@ -608,58 +603,41 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
   const batch = data?.batch
   const lines = data?.lines ?? []
 
-  // Vendor credits only apply to vendor payments (pa / pa_dir) — the suggest
-  // endpoint 422s for expense_claim, and expense-claim payments never take
-  // credits (Phase A design). Fetch one suggestion per creditable line in
-  // parallel, once, while the batch is still draft.
+  // What executing this draft would net off, worked out by the server over the
+  // whole batch: one credit is used only up to its balance, so each tick can
+  // move what the other lines get (ISS-0161). The previous answer stays on
+  // screen while a new one loads.
+  const hasUnticked = Object.keys(unticked).length > 0
+  const plan = useQuery({
+    queryKey: ['batch-credit-plan', batchId, unticked],
+    queryFn: () => fetchCreditPlan(batchId, unticked),
+    enabled: batch?.status === 'draft' && lines.some((ln) => ln.doc_kind !== 'expense_claim'),
+    placeholderData: keepPreviousData,
+    // Credits change outside this window; a reopened draft must not show old ones.
+    gcTime: 0,
+  })
+  // Only a draft has a preview; lines no credit reaches are not listed.
+  const creditLines = batch?.status === 'draft'
+    ? (plan.data?.lines ?? []).filter((ln) => ln.credits.length > 0) : []
+  const planError = plan.isError
   useEffect(() => {
-    if (batch?.status !== 'draft') return
-    const creditable = lines.filter((ln) => ln.doc_kind === 'pa' || ln.doc_kind === 'pa_dir')
-    if (creditable.length === 0) return
-    let cancelled = false
-    // allSettled, not all: one line's suggestCredits failing must not blank
-    // the whole panel — the lines that did resolve should still render their
-    // FIFO preview. A doc missing from `suggestions` just falls back to the
-    // server's automatic default at execute time (safe), but the operator
-    // still needs to be told the preview is incomplete, or they might read
-    // "no panel" as "no credits" — hence the flash on any failure.
-    void Promise.allSettled(
-      creditable.map(async (ln) => [ln.doc_id, await suggestCredits(ln.doc_kind, ln.doc_id, ln.amount)] as const),
-    ).then((results) => {
-      if (cancelled) return
-      const entries: Array<readonly [string, CreditSuggestResponse]> = []
-      let failed = 0
-      for (const r of results) {
-        if (r.status === 'fulfilled') entries.push(r.value)
-        else failed++
-      }
-      setSuggestions(Object.fromEntries(entries))
-      if (failed > 0) {
-        onError(`Could not load the vendor-credit preview for ${failed} of ${creditable.length} line(s) — the automatic default will still apply when you execute.`)
-      }
-    })
-    return () => { cancelled = true }
+    if (planError) {
+      onError(hasUnticked
+        ? 'Could not load the vendor-credit preview for your selection. Close the batch, open it again and repeat the change before you execute.'
+        : 'Could not load the vendor-credit preview. The automatic default will still apply when you execute.')
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batch?.status, lines])
+  }, [planError])
+  // With an unticked credit, execute only what the screen shows.
+  const planPending = hasUnticked && (!plan.isSuccess || plan.isPlaceholderData)
 
   const toggleCredit = (docId: string, creditId: string) => {
-    setDeselected((prev) => {
-      const off = new Set(prev[docId] ?? [])
-      off.has(creditId) ? off.delete(creditId) : off.add(creditId)
-      return { ...prev, [docId]: off }
+    setUnticked((prev) => {
+      const off = prev[docId] ?? []
+      const next = off.includes(creditId) ? off.filter((id) => id !== creditId) : [...off, creditId]
+      const { [docId]: _, ...rest } = prev
+      return next.length > 0 ? { ...rest, [docId]: next } : rest
     })
-  }
-
-  /** What the server would actually apply to this doc given the current
-   * selection. Recomputed with planApplications (capped FIFO over the still-
-   * checked credits) rather than summing the preview's `apply` values: those
-   * were computed in the FULL FIFO context and stop being true the moment a
-   * credit is deselected — see planApplications' doc comment for the worked
-   * example. */
-  const planFor = (docId: string) => {
-    const s = suggestions[docId]
-    if (!s) return []
-    return planApplications(s, deselected[docId] ?? new Set<string>())
   }
 
   // Cancel a draft (ISS-0163): the lines stay as history; its documents were
@@ -687,20 +665,13 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
 
   const execute = useMutation({
     mutationFn: () => {
-      // Build the override map only for docs the operator actually touched.
-      // A doc left untouched must stay absent from the map so the server
-      // keeps applying its own automatic FIFO default — sending its full id
-      // list here would work today but would silently diverge from the
-      // server's own choice if a new credit landed between preview and
-      // execute.
+      // Name credits only for the documents the operator touched. The others
+      // stay absent, so the server applies its automatic default to them even
+      // if a new credit landed since the preview.
       const creditIdsByDoc: Record<string, string[]> = {}
-      for (const ln of lines) {
-        const off = deselected[ln.doc_id]
-        if (!off || off.size === 0) continue
-        const s = suggestions[ln.doc_id]
-        creditIdsByDoc[ln.doc_id] = (s?.suggested ?? [])
-          .filter((c) => !off.has(c.credit_id))
-          .map((c) => c.credit_id)
+      for (const ln of plan.data?.lines ?? []) {
+        if (!unticked[ln.doc_id]) continue
+        creditIdsByDoc[ln.doc_id] = ln.credits.filter((c) => c.ticked).map((c) => c.credit_id)
       }
       return financeApi.post<{ batch: Batch; paid: number; failed: number; lines: BatchLine[] }>(
         `/payments/batches/${batchId}/execute`,
@@ -806,7 +777,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
               ))}
             </Select>
           </label>
-          <Button type="button" size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId}
+          <Button type="button" size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId || planPending}
                   title={!bankId ? 'Select a funding bank first' : undefined} loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
             Execute Batch
           </Button>
@@ -821,6 +792,10 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
               <span>Date: {formatDate(batch.batch_date)}</span>
               <span>Currency: {batch.currency}</span>
               <span>Total: <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>
+              {creditLines.length > 0 && plan.data && (<>
+                <span>Credits: <span className="font-mono">{fmtMoney(plan.data.credit_applied, batch.currency)}</span></span>
+                <span>To pay: <span className="font-mono font-semibold text-fg">{fmtMoney(plan.data.net, batch.currency)}</span></span>
+              </>)}
               <span>{lines.length} lines</span>
               {batch.bank_account_id && <span>Bank: {bankLabel(batch.bank_account_id)}</span>}
             </div>
@@ -856,64 +831,42 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             </Table>
           </TableScroll>
 
-          {batch?.status === 'draft' && lines.some((ln) => (suggestions[ln.doc_id]?.suggested.length ?? 0) > 0) && (
+          {creditLines.length > 0 && (
             <div className="mt-4">
               <h3 className="mb-2 text-sm font-semibold text-fg-secondary">Vendor credits to apply</h3>
               <div className="space-y-3 rounded-lg border border-line p-3">
-                {lines
-                  .filter((ln) => (suggestions[ln.doc_id]?.suggested.length ?? 0) > 0)
-                  .map((ln) => {
-                    const s = suggestions[ln.doc_id]!
-                    const off = deselected[ln.doc_id] ?? new Set<string>()
-                    const plan = planFor(ln.doc_id)
-                    // What each still-checked credit would actually take,
-                    // keyed for the per-row figure below. A credit absent
-                    // here contributes nothing: either deselected, or the
-                    // base ran out before FIFO reached it.
-                    const takeById = new Map(plan.map((p) => [p.credit.credit_id, p.take]))
-                    const applied = plannedTotal(plan)
-                    const net = Number(s.gross) - applied
-                    return (
-                      <div key={ln.doc_id} className="border-b border-line-subtle pb-3 last:border-0 last:pb-0 last:pt-0">
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-                          <span className="font-mono text-fg-secondary">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
-                          <span className="text-fg-secondary">
-                            Gross <span className="font-mono">{fmtMoney(s.gross, batch?.currency)}</span>
-                            {'  ·  '}Credits <span className="font-mono">{fmtMoney(String(applied), batch?.currency)}</span>
-                            {'  ·  '}Net <span className="font-mono font-semibold text-fg">{fmtMoney(String(net), batch?.currency)}</span>
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                          {s.suggested.map((c) => {
-                            const take = takeById.get(c.credit_id)
-                            return (
-                              <label key={c.credit_id} className="flex items-center gap-1.5 text-xs text-fg-secondary">
-                                <Checkbox checked={!off.has(c.credit_id)}
-                                       onChange={() => toggleCredit(ln.doc_id, c.credit_id)} />
-                                <span className="font-mono">{c.credit_number}</span>
-                                {/* The vendor's own credit-note number — AP
-                                    needs both: credit_number to find the
-                                    record here, vendor_credit_number to
-                                    talk to the vendor about it. */}
-                                <span className="font-mono text-fg-muted">{c.vendor_credit_number}</span>
-                                <span className="text-fg-muted">{formatDate(c.credit_date)}</span>
-                                {/* The recomputed take, never c.apply — a
-                                    deselection reshuffles what every later
-                                    credit contributes, so showing the
-                                    preview figure would keep the individual
-                                    rows lying even once the total is right.
-                                    Excluded (or unreached) credits show
-                                    their remaining balance struck through. */}
-                                {take === undefined
-                                  ? <span className="font-mono text-fg-faint line-through">{fmtMoney(c.remaining, batch?.currency)}</span>
-                                  : <span className="font-mono">{fmtMoney(String(take), batch?.currency)}</span>}
-                              </label>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )
-                  })}
+                {creditLines.map((ln) => (
+                  <div key={ln.doc_id} className="border-b border-line-subtle pb-3 last:border-0 last:pb-0 last:pt-0">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+                      <span className="font-mono text-fg-secondary">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
+                      <span className="text-fg-secondary">
+                        Gross <span className="font-mono">{fmtMoney(ln.gross, batch?.currency)}</span>
+                        {'  ·  '}Credits <span className="font-mono">{fmtMoney(ln.credit_applied, batch?.currency)}</span>
+                        {'  ·  '}Net <span className="font-mono font-semibold text-fg">{fmtMoney(ln.net, batch?.currency)}</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                      {ln.credits.map((c) => (
+                        <label key={c.credit_id} className="flex items-center gap-1.5 text-xs text-fg-secondary">
+                          <Checkbox checked={!unticked[ln.doc_id]?.includes(c.credit_id)}
+                                 onChange={() => toggleCredit(ln.doc_id, c.credit_id)} />
+                          <span className="font-mono">{c.credit_number}</span>
+                          {/* The vendor's own credit-note number — AP
+                              needs both: credit_number to find the
+                              record here, vendor_credit_number to
+                              talk to the vendor about it. */}
+                          <span className="font-mono text-fg-muted">{c.vendor_credit_number}</span>
+                          <span className="text-fg-muted">{formatDate(c.credit_date)}</span>
+                          {/* What this line takes; an unticked credit shows
+                              its remaining balance struck through. */}
+                          {c.ticked
+                            ? <span className="font-mono">{fmtMoney(c.apply, batch?.currency)}</span>
+                            : <span className="font-mono text-fg-faint line-through">{fmtMoney(c.remaining, batch?.currency)}</span>}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}

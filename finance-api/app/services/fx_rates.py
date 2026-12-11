@@ -8,11 +8,12 @@ fetches them itself and every consumer reads one history table.
 Rules:
 * One row per (currency -> CAD, business day). BoC publishes business days
   only; a weekend or holiday takes the previous business day (user, 2026-10-27:
-  "the usual practice"), which is what `rate_on` returns.
+  "the usual practice"), which is what `rate_for` returns.
 * A manual row (finance typed it in) is never overwritten by a fetch.
 * A lookup further than MAX_LOOKBACK_DAYS before the date is "no rate", so a
   fetch that silently stopped cannot keep stamping a weeks-old rate.
-* Never fall back to 1.0 — a caller gets None and decides (the AP push refuses).
+* Never fall back to 1.0 — a caller gets None and decides (the AP push refuses;
+  a posting keeps rate 1 and is listed by `postings_without_rate`).
 """
 from __future__ import annotations
 
@@ -23,11 +24,12 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.plant_time import plant_tz_name
 from app.models.ap_invoice import ApInvoice
 from app.models.bank import ExchangeRate, FxFetchRun
 
@@ -185,3 +187,57 @@ async def rate_for(db: AsyncSession, currency: str, as_of: date) -> RateLookup |
     if row is None:
         return None
     return RateLookup(Decimal(row.rate), row.effective_date, row.source)
+
+
+# What a posting is, in the words of the list. A type missing here reads "Other".
+POSTING_KINDS = {
+    "payment": "Payment",
+    "expense_paid": "Expense payment",
+    "accrual": "Supplier invoice",
+    "accrual_reversal": "Supplier invoice reversal",
+    "revenue": "Customer invoice",
+    "receipt": "Customer receipt",
+}
+
+# One row per posting and currency, straight from the posting lines — nothing is
+# stored. `on_date` is the day the rate was looked up for (payment, invoice or
+# receipt date), because that is the day a rate is missing for; the posting's own
+# plant day when the document is no longer there.
+_NO_RATE_SQL = """
+    select e.id, e.source_doc_number, e.event_type, upper(btrim(l.currency)) as currency,
+           greatest(sum(l.debit), sum(l.credit)) as amount,
+           coalesce(
+             (select p.payment_date from payment_records p
+               where e.event_type in ('payment', 'expense_paid') and p.status = 'completed'
+                 and (p.id = e.source_doc_id
+                      or (p.doc_id = e.source_doc_id and p.invoice_ids is null))
+               order by p.created_at desc limit 1),
+             (select i.invoice_date from ap_invoices i
+               where e.source_doc_type = 'ap_invoice' and i.id = e.source_doc_id),
+             (select i.invoice_date from ar_invoices i
+               where e.source_doc_type = 'ar_invoice' and i.id = e.source_doc_id),
+             (select r.receipt_date from ar_receipts r
+               where e.source_doc_type = 'ar_receipt' and r.id = e.source_doc_id),
+             (timezone(:plant_tz, e.occurred_at))::date) as on_date
+      from posting_lines l
+      join posting_events e on e.id = l.event_id
+     where upper(btrim(l.currency)) <> 'CAD' and l.fx_rate = 1
+     group by e.id, upper(btrim(l.currency))
+"""
+
+
+async def postings_without_rate(db: AsyncSession, *, limit: int, offset: int) -> dict:
+    """Foreign currency postings booked at rate 1 because no valid rate was found
+    (FIN-FX-05, ISS-0377). Read only: a rate added later does not change them."""
+    params = {"plant_tz": plant_tz_name()}
+    total = (await db.execute(
+        text(f"select count(*) from ({_NO_RATE_SQL}) x"), params)).scalar_one()
+    rows = (await db.execute(
+        text(f"select * from ({_NO_RATE_SQL}) x order by on_date desc, id, currency "
+             "limit :limit offset :offset"),
+        {**params, "limit": limit, "offset": offset})).mappings().all()
+    return {"total": total, "items": [{
+        "id": f"{r['id']}:{r['currency']}", "date": r["on_date"].isoformat(),
+        "document": r["source_doc_number"], "kind": POSTING_KINDS.get(r["event_type"], "Other"),
+        "currency": r["currency"], "amount": str(r["amount"]),
+    } for r in rows]}

@@ -218,7 +218,7 @@ export default function BudgetPlanEditPage() {
         },
         onError: (err) => {
           setImportResult({
-            lines_updated: 0, accounts_touched: 0, accounts_skipped: 0, breakdowns_cleared: 0,
+            lines_updated: 0, accounts_touched: 0, accounts_skipped: 0,
             errors: [err instanceof Error ? err.message : 'Import failed'],
           })
         },
@@ -795,10 +795,7 @@ function ImportResultBanner({
             ? `${result.lines_updated} cell${result.lines_updated !== 1 ? 's' : ''} updated across ${result.accounts_touched} account${result.accounts_touched !== 1 ? 's' : ''}.`
             : 'No cells changed.'}
           {result.accounts_skipped > 0 && (
-            <> · {result.accounts_skipped} decomposed account{result.accounts_skipped !== 1 ? 's' : ''} skipped.</>
-          )}
-          {result.breakdowns_cleared > 0 && (
-            <> · {result.breakdowns_cleared} factor breakdown{result.breakdowns_cleared !== 1 ? 's' : ''} replaced by imported totals.</>
+            <> {result.accounts_skipped} account{result.accounts_skipped !== 1 ? 's' : ''} with a factor breakdown skipped: enter {result.accounts_skipped !== 1 ? 'those' : 'it'} in the Budget Breakdown window.</>
           )}
         </p>
         {result.errors.length > 0 && (

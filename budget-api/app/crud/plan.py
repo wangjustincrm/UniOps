@@ -2,12 +2,9 @@
 
 Key invariant (FR BPLAN-004): when account.decomposition_enabled = True,
   plan_line.amount = SUM(plan_line.breakdowns.amount)
-Enforced by recalculating plan_line.amount after every breakdown write.
-
-Exception — CSV import: import_plan_csv is allowed to write a direct month total
-to a decomposition-enabled account. When it does, it clears that (account, month)
-cell's breakdowns so the cell becomes an "undecomposed total" (amount set, no
-breakdowns). The matrix editor shows it empty and the user can re-decompose later.
+Enforced by recalculating plan_line.amount after every breakdown write. The CSV
+import never writes a decomposition-enabled account: it is skipped and counted,
+its breakdowns are entered in the matrix editor only (BPIE-004, ISS-0371).
 
 Revision model (Plan A): every (cost_center_id, fiscal_year) may have multiple
 versions. Only the version with `is_current=True` is consulted by balance/actuals
@@ -20,7 +17,7 @@ import uuid
 from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.catalog import BudgetAccount, BudgetL1
@@ -362,6 +359,10 @@ async def supersede_parent_on_approval(
     parent = await db.get(BudgetPlan, plan.parent_plan_id)
     if parent is not None and parent.is_current:
         parent.is_current = False
+        # Written first: one flush for both orders the updates by id, and
+        # uq_budget_plan_current refuses two current plans even for a moment
+        # (ISS-0363).
+        await db.flush()
     plan.is_current = True
     await db.flush()
 
@@ -844,8 +845,8 @@ async def import_plan_csv(
 
     Format must match `export_plan_csv` headers (extra columns are ignored).
     Blank month cells leave the existing amount unchanged; explicit "0" sets it.
-    Decomposition-enabled accounts ARE imported: a direct month total overrides
-    (and clears) that (account, month) cell's factor breakdowns.
+    Decomposition-enabled accounts are skipped and counted in accounts_skipped;
+    their amounts and factor breakdowns stay as they are (BPIE-004).
     Plan must be in 'draft' or 'returned' status.
     """
     if plan.status not in ("draft", "returned"):
@@ -876,6 +877,7 @@ async def import_plan_csv(
         )
 
     touched: set[uuid.UUID] = set()
+    skipped: set[uuid.UUID] = set()
     for row_idx, row in enumerate(reader, start=2):  # row 1 is header
         code = (row.get("Account Code") or "").strip()
         if not code:
@@ -884,9 +886,11 @@ async def import_plan_csv(
         if acct is None:
             result.errors.append(f"Row {row_idx}: unknown account code '{code}' — skipped")
             continue
+        if acct.decomposition_enabled:
+            skipped.add(acct.id)
+            continue
 
         row_changed = False
-        row_cleared = False
         for m_idx, col in enumerate(_CSV_MONTH_HEADERS, start=1):
             cell = row.get(col)
             try:
@@ -899,45 +903,25 @@ async def import_plan_csv(
 
             key = (acct.id, m_idx)
             line = line_by_key.get(key)
-            changed = False
             if line is None:
+                if amount == 0:
+                    continue  # a cell without a line already reads (and exports) as 0
                 line = BudgetPlanLine(
                     plan_id=plan.id, account_id=acct.id, month=m_idx, amount=amount,
                 )
                 db.add(line)
                 line_by_key[key] = line
-                changed = True
+            elif line.amount != amount:
+                line.amount = amount
             else:
-                if line.amount != amount:
-                    line.amount = amount
-                    changed = True
-                # Decomposed account: a direct total overrides factor breakdowns.
-                # Clear them so the cell becomes an undecomposed total.
-                if acct.decomposition_enabled:
-                    res = await db.execute(
-                        delete(BudgetPlanBreakdown).where(
-                            BudgetPlanBreakdown.plan_line_id == line.id
-                        )
-                    )
-                    cleared = res.rowcount or 0
-                    if cleared:
-                        result.breakdowns_cleared += cleared
-                        changed = True
-                        row_cleared = True
-
-            if not changed:
-                continue  # unchanged, nothing cleared
+                continue  # unchanged
             result.lines_updated += 1
             row_changed = True
 
         if row_changed:
             touched.add(acct.id)
-        if row_cleared:
-            result.errors.append(
-                f"Row {row_idx}: account '{code}' uses factor decomposition — "
-                f"imported totals replaced its factor breakdowns"
-            )
 
     result.accounts_touched = len(touched)
+    result.accounts_skipped = len(skipped)
     await db.flush()
     return result

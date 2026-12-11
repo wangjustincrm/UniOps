@@ -12,11 +12,15 @@ are made in NC and never flow back, which is why 31 of our invoices worth
 Everything here is DERIVED ON READ. There is no reconciliation table to fall
 out of date: the mirror is the state, this is a view over it.
 
-Three rules that come straight from how NC actually stores things:
+Four rules, the first three straight from how NC actually stores things:
 
 * **Match on the normalised invoice number, plus the supplier when we know it.**
   `vendors.erp_id` maps 700-for-700 onto `BD_SUPPLIER.code` (verified
   2026-09-21), so supplier is a real join key here, not a name comparison.
+  When both sides carry a supplier code and the codes differ, the bill is NOT a
+  match, whatever its number (FIN-APR-02, ISS-0380): invoice numbers are only
+  unique within a supplier, and counting it would hide an invoice NC never got.
+  The other supplier's bill is reported next to the invoice as a hint.
 * **"No match" is never a conclusion on its own.** Before calling an invoice
   missing, look for the same supplier and the same amount under a *different*
   invoice number — that is how the two real NC keying errors were found
@@ -24,6 +28,8 @@ Three rules that come straight from how NC actually stores things:
   that skips this step reports typos as missing money.
 * **Drafts are not findings.** A draft that is not in NC is a draft, not a gap.
   The categories keep them separate rather than padding the alarm count.
+* **Currencies are never mixed** (FIN-RL-06, ISS-0380): one total per currency,
+  and no difference between two amounts in different currencies.
 """
 from __future__ import annotations
 
@@ -34,6 +40,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
+from app.services.fx_rates import BASE, CURRENCY_ALIASES
 
 # Category keys — stable, used by the API and the UI.
 IN_NC_OPEN = "in_nc_open"                  # NC has it, still unpaid there →真欠
@@ -86,23 +93,35 @@ class ReconFilters:
 # removed, empty treated as unknown.
 _OURS_NORM = r"nullif(upper(regexp_replace(coalesce(i.vendor_invoice_number,''), '\s', '', 'g')), '')"
 
+
+def _ccy(col: str) -> str:
+    """SQL: the ISO code of a currency column, NULL when blank. One spelling per
+    currency — our invoices say RMB, NC says CNY (FIN-FX-01)."""
+    code = f"nullif(upper(btrim({col})), '')"
+    aliases = " ".join(f"when '{a}' then '{iso}'" for a, iso in CURRENCY_ALIASES.items())
+    return f"(case {code} {aliases} else {code} end)"
+
+
 _BASE = f"""
 with ours as (
     select i.id, i.ap_invoice_number, i.vendor_invoice_number,
            {_OURS_NORM} as inv_norm,
-           v.erp_id, i.vendor_name, i.total_amount, i.paid_amount,
+           -- blank = we do not know the NC supplier code
+           nullif(btrim(v.erp_id), '') as erp_id,
+           i.vendor_name, i.total_amount, i.paid_amount,
+           i.currency, coalesce({_ccy('i.currency')}, '{BASE}') as ccy,
            i.invoice_date, i.due_date, i.status, i.po_number, i.source
       from ap_invoices i
       left join vendors v on v.id = i.vendor_id
      where {{where}}
 ),
--- One row per (invoice number, supplier) as NC holds it. Grouped because a
--- single NC bill can carry the same invoice number on several lines.
+-- One row per (invoice number, supplier, currency) as NC holds it. Grouped
+-- because a single NC bill can carry the same invoice number on several lines.
 -- Only documents NC actually stands behind. Matching against an unapproved
 -- draft would report our invoice as "on NC's books" when NC never accepted it;
 -- 13 of 149 matches were exactly that before this filter existed.
 nc_inv as (
-    select l.invoice_no_norm, l.supplier_code,
+    select l.invoice_no_norm, l.supplier_code, {_ccy('b.currency')} as nc_ccy,
            sum(l.money_cr) as nc_money_cr,
            sum(l.money_bal) as nc_money_bal,
            min(l.bill_no) as nc_bill_no,
@@ -111,7 +130,7 @@ nc_inv as (
       join nc_ap_bills b on b.id = l.bill_id
      where l.invoice_no_norm is not null
        and b.bill_status = 1 and b.approve_status = 1
-     group by l.invoice_no_norm, l.supplier_code
+     group by l.invoice_no_norm, l.supplier_code, {_ccy('b.currency')}
 ),
 -- The same lookup over the documents NC did NOT approve. An invoice that only
 -- matches here is a real finding of its own: finance raised the document and
@@ -126,19 +145,26 @@ nc_inv_unapproved as (
 ),
 -- distinct on keeps this to exactly ONE row per invoice of ours. Without it a
 -- number reused across suppliers would fan out and inflate every count in the
--- summary. Ordering puts the supplier that actually agrees first.
+-- summary. A known, different supplier is no match at all; with a code missing
+-- on either side the number alone decides. Ordering puts the supplier that
+-- actually agrees first, then the bill in the invoice's own currency.
 matched as (
     select distinct on (o.id) o.id,
            n.nc_bill_no, n.nc_money_cr, n.nc_money_bal, n.nc_lines,
+           coalesce(n.nc_ccy, o.ccy) as nc_ccy,
            (o.erp_id is not null and n.supplier_code = o.erp_id) as supplier_agrees
       from ours o
       join nc_inv n on n.invoice_no_norm = o.inv_norm
+                   and (o.erp_id is null or n.supplier_code is null
+                        or n.supplier_code = o.erp_id)
      order by o.id,
-              (o.erp_id is not null and n.supplier_code = o.erp_id) desc,
+              coalesce(o.erp_id is not null and n.supplier_code = o.erp_id, false) desc,
+              (coalesce(n.nc_ccy, o.ccy) = o.ccy) desc,
               n.nc_bill_no
 ),
 -- Judgement 2: the invoice is not findable by number, but the same supplier has
--- a line for exactly the same money. That is an NC keying error, not a gap.
+-- a line for exactly the same money, currency included (a blank NC currency is
+-- not a difference). That is an NC keying error, not a gap.
 by_amount as (
     select distinct on (o.id) o.id,
            l.bill_no as alt_bill_no,
@@ -153,6 +179,7 @@ by_amount as (
       join nc_ap_bills ab
         on ab.id = l.bill_id and ab.bill_status = 1 and ab.approve_status = 1
        and abs(l.money_cr - o.total_amount) <= {AMOUNT_EPSILON}
+       and coalesce({_ccy('ab.currency')}, o.ccy) = o.ccy
        and o.invoice_date is not null
        and l.bill_date is not null
        and abs(l.bill_date::date - o.invoice_date) <= {AMOUNT_MATCH_MAX_DAY_GAP}
@@ -164,18 +191,38 @@ unapproved as (
     select distinct on (o.id) o.id, n.nc_bill_no as unapproved_bill_no
       from ours o
       join nc_inv_unapproved n on n.invoice_no_norm = o.inv_norm
+                              and (o.erp_id is null or n.supplier_code is null
+                                   or n.supplier_code = o.erp_id)
      where not exists (select 1 from matched m where m.id = o.id)
      order by o.id, n.nc_bill_no
+),
+-- A hint, never a match: NC holds our number under a supplier we know is not
+-- ours. Either a coincidence or NC booked it on the wrong supplier — a person
+-- has to look. An approved bill is named before an abandoned one.
+other_supplier as (
+    select distinct on (o.id) o.id,
+           l.bill_no as other_bill_no, l.supplier_code as other_supplier_code,
+           coalesce(l.supplier_name, b.supplier_name) as other_supplier_name,
+           coalesce(b.bill_status = 1 and b.approve_status = 1, false) as other_approved
+      from ours o
+      join nc_ap_bill_lines l on l.invoice_no_norm = o.inv_norm
+                             and l.supplier_code <> o.erp_id
+      join nc_ap_bills b on b.id = l.bill_id
+     where not exists (select 1 from matched m where m.id = o.id)
+     order by o.id, other_approved desc, l.bill_no
 ),
 classified as (
     select o.*, u.unapproved_bill_no,
            m.nc_bill_no, m.nc_money_cr, m.nc_money_bal, m.nc_lines, m.supplier_agrees,
+           m.nc_ccy, coalesce(m.nc_ccy <> o.ccy, false) as currency_differs,
+           x.other_bill_no, x.other_supplier_code, x.other_supplier_name, x.other_approved,
            -- Judgement 7: same invoice number, same supplier, DIFFERENT money.
            -- The mirror image of invoice_no_mismatch, and invisible without it:
            -- an invoice in this state looks perfectly reconciled. Positive means
            -- NC billed MORE than we recorded, which is the direction almost all
-           -- of them run — see amount_mismatches() for why that matters.
-           case when m.nc_bill_no is not null
+           -- of them run — see amount_mismatches() for why that matters. NULL
+           -- when NC billed in another currency: there is nothing to subtract.
+           case when m.nc_bill_no is not null and m.nc_ccy = o.ccy
                 then m.nc_money_cr - o.total_amount end as amount_gap,
            a.alt_bill_no, a.alt_invoice_no, a.alt_money_cr, a.alt_money_bal,
            a.alt_bill_date, a.alt_day_gap,
@@ -192,35 +239,53 @@ classified as (
       left join matched m on m.id = o.id
       left join by_amount a on a.id = o.id
       left join unapproved u on u.id = o.id
+      left join other_supplier x on x.id = o.id
 )
 """
 
 
 async def summary(db: AsyncSession, f: ReconFilters) -> dict:
-    """The first screen: how much money sits in each state."""
+    """The first screen: how much money sits in each state, one total per
+    currency. Our totals are in the invoice's currency, NC's in the NC bill's."""
     where, params = f.clause()
     sql = _BASE.format(where=where) + """
-    select category,
+    select category, ccy, nc_ccy,
            count(*) as invoices,
            coalesce(sum(total_amount), 0) as our_total,
            coalesce(sum(total_amount - coalesce(paid_amount, 0)), 0) as our_outstanding,
            coalesce(sum(nc_money_bal), 0) as nc_open
       from classified
-     group by category
+     group by category, ccy, nc_ccy
     """
-    rows = (await db.execute(text(sql), params)).mappings().all()
-    by_cat = {r["category"]: dict(r) for r in rows}
+    by_cat: dict[str, list] = {}
+    for r in (await db.execute(text(sql), params)).mappings():
+        by_cat.setdefault(r["category"], []).append(r)
     out = []
     for key in CATEGORIES:
-        r = by_cat.get(key)
+        rows = by_cat.get(key, [])
+        total = _per_currency((r["ccy"], r["our_total"]) for r in rows)
+        outstanding = _per_currency((r["ccy"], r["our_outstanding"]) for r in rows)
+        nc_open = _per_currency((r["nc_ccy"], r["nc_open"]) for r in rows if r["nc_ccy"])
         out.append({
             "category": key,
-            "invoices": int(r["invoices"]) if r else 0,
-            "our_total": str(r["our_total"]) if r else "0",
-            "our_outstanding": str(r["our_outstanding"]) if r else "0",
-            "nc_open": str(r["nc_open"]) if r else "0",
+            "invoices": sum(int(r["invoices"]) for r in rows),
+            "our_totals": [{"currency": c, "total": str(v), "outstanding": str(outstanding[c])}
+                           for c, v in total.items()],
+            "nc_open_totals": _amounts(nc_open),
         })
     return {"categories": out}
+
+
+def _per_currency(pairs) -> dict:
+    """(currency, amount) pairs -> {currency: sum}, CAD first then by code."""
+    sums: dict = {}
+    for ccy, amount in pairs:
+        sums[ccy] = sums.get(ccy, 0) + amount
+    return {c: sums[c] for c in sorted(sums, key=lambda c: (c != BASE, c))}
+
+
+def _amounts(sums: dict) -> list[dict]:
+    return [{"currency": c, "amount": str(v)} for c, v in sums.items()]
 
 
 # Click-to-sort whitelist for items(): key -> SQL over the `classified` CTE.
@@ -256,7 +321,8 @@ async def items(db: AsyncSession, f: ReconFilters, category: str,
     select id, ap_invoice_number, vendor_invoice_number, vendor_name, erp_id,
            total_amount, paid_amount, invoice_date, due_date, status, po_number,
            source, category, nc_bill_no, nc_money_cr, nc_money_bal, nc_lines,
-           supplier_agrees, amount_gap,
+           supplier_agrees, amount_gap, currency, ccy, nc_ccy, currency_differs,
+           other_bill_no, other_supplier_code, other_supplier_name, other_approved,
            alt_bill_no, alt_invoice_no, alt_money_cr, alt_money_bal,
            alt_bill_date, alt_day_gap, unapproved_bill_no
       from classified
@@ -280,6 +346,7 @@ def _item_out(r) -> dict:
         "vendor_invoice_number": r["vendor_invoice_number"],
         "vendor_name": r["vendor_name"],
         "vendor_erp_id": r["erp_id"],
+        "currency": r["currency"] or r["ccy"],
         "total_amount": s(r["total_amount"]),
         "paid_amount": s(r["paid_amount"]),
         "invoice_date": r["invoice_date"].isoformat() if r["invoice_date"] else None,
@@ -291,6 +358,9 @@ def _item_out(r) -> dict:
         "unapproved_bill_no": r["unapproved_bill_no"],
         "nc": {
             "bill_no": r["nc_bill_no"],
+            # NC's own currency: money_cr and money_bal are in it, not in ours.
+            "currency": r["nc_ccy"],
+            "currency_differs": r["currency_differs"],
             "money_cr": s(r["nc_money_cr"]),
             "money_bal": s(r["nc_money_bal"]),
             "lines": r["nc_lines"],
@@ -299,12 +369,21 @@ def _item_out(r) -> dict:
             # not just in the dedicated panel, so a difference cannot be missed
             # by someone working the open list.
             "amount_gap": s(r["amount_gap"]),
-            "amount_differs": r["amount_gap"] is not None
-            and abs(r["amount_gap"]) > float(AMOUNT_EPSILON),
+            "amount_differs": r["currency_differs"] or (
+                r["amount_gap"] is not None
+                and abs(r["amount_gap"]) > float(AMOUNT_EPSILON)),
             # A negative NC line under our invoice number is a credit note, not
             # a smaller bill. Saying so stops it being read as an under-billing.
             "is_credit": r["nc_money_cr"] is not None and r["nc_money_cr"] < 0,
         } if r["nc_bill_no"] else None,
+        # NC holds this number under another supplier. Not a match — shown so
+        # somebody checks whether NC booked our invoice on the wrong supplier.
+        "other_supplier": {
+            "bill_no": r["other_bill_no"],
+            "supplier_code": r["other_supplier_code"],
+            "supplier_name": r["other_supplier_name"],
+            "approved": r["other_approved"],
+        } if r["other_bill_no"] else None,
         # Only present for invoice_no_mismatch: what NC appears to have keyed
         # instead. Shown so a human confirms before anyone edits NC.
         "nc_amount_match": {
@@ -331,7 +410,7 @@ async def date_anomalies(db: AsyncSession, f: ReconFilters) -> dict:
     where, params = f.clause()
     sql = f"""
     select i.id, i.ap_invoice_number, i.vendor_name, i.vendor_invoice_number,
-           i.total_amount, i.invoice_date, i.due_date, i.status,
+           i.total_amount, i.currency, i.invoice_date, i.due_date, i.status,
            case when i.due_date < i.invoice_date then 'due_before_invoice'
                 else 'invoice_in_future' end as reason
       from ap_invoices i
@@ -347,6 +426,7 @@ async def date_anomalies(db: AsyncSession, f: ReconFilters) -> dict:
         "ap_invoice_number": r["ap_invoice_number"],
         "vendor_name": r["vendor_name"],
         "vendor_invoice_number": r["vendor_invoice_number"],
+        "currency": r["currency"],
         "total_amount": str(r["total_amount"]) if r["total_amount"] is not None else None,
         "invoice_date": r["invoice_date"].isoformat() if r["invoice_date"] else None,
         "due_date": r["due_date"].isoformat() if r["due_date"] else None,
@@ -377,6 +457,9 @@ async def amount_mismatches(db: AsyncSession, f: ReconFilters) -> dict:
       against a purchase order, which is exactly the money a three-way match is
       supposed to protect.
 
+    An invoice NC billed in another currency is a finding too, but it has no
+    difference to show: it is listed and counted on its own, never subtracted.
+
     Drafts are excluded, the same way they are excluded everywhere else here: a
     draft can still be edited, so it is not yet a discrepancy. They are counted
     separately rather than dropped silently.
@@ -385,37 +468,42 @@ async def amount_mismatches(db: AsyncSession, f: ReconFilters) -> dict:
     sql = _BASE.format(where=where) + f"""
     select id, ap_invoice_number, vendor_invoice_number, vendor_name, erp_id,
            total_amount, invoice_date, status, po_number, source, category,
-           nc_bill_no, nc_money_cr, nc_money_bal, nc_lines, amount_gap
+           nc_bill_no, nc_money_cr, nc_money_bal, nc_lines, amount_gap,
+           currency, ccy, nc_ccy, currency_differs
       from classified
      where nc_bill_no is not null
-       and abs(amount_gap) > {AMOUNT_EPSILON}
+       and (currency_differs or abs(amount_gap) > {AMOUNT_EPSILON})
        and status <> 'draft'
-     order by abs(amount_gap) desc
+     order by abs(amount_gap) desc nulls first, id
     """
     rows = (await db.execute(text(sql), params)).mappings().all()
     drafts = (await db.execute(text(_BASE.format(where=where) + f"""
         select count(*) from classified
-         where nc_bill_no is not null and abs(amount_gap) > {AMOUNT_EPSILON}
+         where nc_bill_no is not null
+           and (currency_differs or abs(amount_gap) > {AMOUNT_EPSILON})
            and status = 'draft'
     """), params)).scalar_one()
 
-    # Totals over the whole finding, per direction. One net figure alone would
-    # let an over-billing cancel an under-billing and report neither.
-    over = sum(r["amount_gap"] for r in rows if r["amount_gap"] > 0)
-    under = sum(-r["amount_gap"] for r in rows if r["amount_gap"] < 0)
+    # Totals over the whole finding, per direction and currency. One net figure
+    # alone would let an over-billing cancel an under-billing and report neither.
+    gaps = [(r["ccy"], r["amount_gap"]) for r in rows if not r["currency_differs"]]
+    over = [(c, g) for c, g in gaps if g > 0]
+    under = [(c, -g) for c, g in gaps if g < 0]
     return {
         "total": len(rows),
         "drafts_excluded": int(drafts),
-        "nc_billed_more": {"invoices": sum(1 for r in rows if r["amount_gap"] > 0),
-                           "amount": str(over)},
-        "nc_billed_less": {"invoices": sum(1 for r in rows if r["amount_gap"] < 0),
-                           "amount": str(under)},
+        "nc_billed_more": {"invoices": len(over), "amounts": _amounts(_per_currency(over))},
+        "nc_billed_less": {"invoices": len(under), "amounts": _amounts(_per_currency(under))},
+        "different_currency": len(rows) - len(gaps),
         "items": [{
             "id": str(r["id"]),
             "ap_invoice_number": r["ap_invoice_number"],
             "vendor_invoice_number": r["vendor_invoice_number"],
             "vendor_name": r["vendor_name"],
             "vendor_erp_id": r["erp_id"],
+            "currency": r["currency"] or r["ccy"],
+            "nc_currency": r["nc_ccy"],
+            "currency_differs": r["currency_differs"],
             "total_amount": str(r["total_amount"]) if r["total_amount"] is not None else None,
             "invoice_date": r["invoice_date"].isoformat() if r["invoice_date"] else None,
             "status": r["status"],
@@ -426,7 +514,7 @@ async def amount_mismatches(db: AsyncSession, f: ReconFilters) -> dict:
             "nc_money_cr": str(r["nc_money_cr"]),
             "nc_money_bal": str(r["nc_money_bal"]),
             "nc_lines": r["nc_lines"],
-            "amount_gap": str(r["amount_gap"]),
+            "amount_gap": None if r["amount_gap"] is None else str(r["amount_gap"]),
             # NC's line is negative under our invoice number: a credit note, not
             # a smaller bill.
             "is_credit": r["nc_money_cr"] is not None and r["nc_money_cr"] < 0,

@@ -434,23 +434,9 @@ def _summary_from_stored(rec: BankReconciliation, account) -> dict:
     }
 
 
-async def recompute(db: AsyncSession, rec: BankReconciliation,
-                    account: BankAccount) -> dict:
-    """Refresh the session's totals from what is actually stored.
-
-    `difference` is the number the whole feature exists to drive to zero:
-    statement closing minus (book opening + everything the ledger did this
-    period). It is NOT computed from the cleared lines — that would define away
-    the discrepancy it is supposed to expose.
-
-    ★ A finalized period is NOT recomputed. Sign-off freezes the snapshot for the
-    report, but every read still ran this and overwrote the stored figures, so a
-    signed-off July went from 0.00 to −255,207.81 the moment August was imported
-    (production, 2026-09-24). "Frozen" that only protects the PDF is not frozen:
-    what the auditor is shown on screen has to be what was signed.
-    """
-    if rec.status == FINALIZED:
-        return _summary_from_stored(rec, account)
+async def _two_sides(db: AsyncSession, rec: BankReconciliation,
+                     account: BankAccount) -> tuple:
+    """(ledger period, statement or None) an open period is worked out from."""
     period = await bank_book.book_period(db, account, rec.period_start, rec.period_end,
                                          rec.include_unposted)
 
@@ -478,6 +464,57 @@ async def recompute(db: AsyncSession, rec: BankReconciliation,
     # genuine re-import of the same month still wins over the original.
     statement = max(overlapping, key=lambda st: (_overlap_days(st), st.period_end),
                     default=None)
+    return period, statement
+
+
+async def list_figures(db: AsyncSession, rec: BankReconciliation,
+                       account: BankAccount) -> dict:
+    """What the period list shows: the figures of the period's own cards.
+
+    Signed off: what was signed. Open: worked out now, like recompute(), because
+    the stored columns are only as fresh as the last time the period was opened
+    (ISS-0341). Nothing is written. Without a ledger side (no NC link) the stored
+    figures are all there is.
+    """
+    if rec.status == FINALIZED:
+        s = _summary_from_stored(rec, account)
+        return {"currency": s.get("currency") or rec.currency, "difference": s["difference"],
+                "statement_closing": s.get("statement_closing"),
+                "book_closing": s.get("book_closing")}
+    try:
+        period, statement = await _two_sides(db, rec, account)
+    except LookupError:
+        return {"currency": rec.currency, "difference": str(rec.difference),
+                "statement_closing": _opt(rec.statement_closing),
+                "book_closing": _opt(rec.book_closing)}
+    closing = statement.closing_balance if statement else None
+    return {"currency": period.currency,
+            "difference": str((closing or ZERO) - period.closing),
+            "statement_closing": _opt(closing), "book_closing": str(period.closing)}
+
+
+def _opt(value) -> str | None:
+    return None if value is None else str(value)
+
+
+async def recompute(db: AsyncSession, rec: BankReconciliation,
+                    account: BankAccount) -> dict:
+    """Refresh the session's totals from what is actually stored.
+
+    `difference` is the number the whole feature exists to drive to zero:
+    statement closing minus (book opening + everything the ledger did this
+    period). It is NOT computed from the cleared lines — that would define away
+    the discrepancy it is supposed to expose.
+
+    ★ A finalized period is NOT recomputed. Sign-off freezes the snapshot for the
+    report, but every read still ran this and overwrote the stored figures, so a
+    signed-off July went from 0.00 to −255,207.81 the moment August was imported
+    (production, 2026-09-24). "Frozen" that only protects the PDF is not frozen:
+    what the auditor is shown on screen has to be what was signed.
+    """
+    if rec.status == FINALIZED:
+        return _summary_from_stored(rec, account)
+    period, statement = await _two_sides(db, rec, account)
 
     claimed_txn, claimed_book = await _claimed(db, rec)
     txns = await _period_txns(db, rec)

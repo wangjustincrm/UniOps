@@ -1434,6 +1434,7 @@ async def _post_approve_budget_plan(db: AsyncSession, plan: BudgetPlan) -> None:
     - For v1 plans (parent_plan_id IS NULL): just ensure is_current=True.
     - For revisions (parent_plan_id is set): mark parent.is_current=False and
       this row .is_current=True. Old parent stays status='approved' for audit.
+      Both in the caller's transaction (BPREV-004).
     """
     if plan.is_current:
         # Already current; nothing to do.
@@ -1446,6 +1447,10 @@ async def _post_approve_budget_plan(db: AsyncSession, plan: BudgetPlan) -> None:
     )).scalar_one_or_none()
     if parent is not None and parent.is_current:
         parent.is_current = False
+        # Written first: one flush for both orders the updates by id, and
+        # uq_budget_plan_current refuses two current plans even for a moment
+        # (ISS-0363).
+        await db.flush()
     plan.is_current = True
 
 

@@ -83,7 +83,7 @@ interface MatchGroup {
 /** A row of `GET /bank-recon/{account}/reconciliations` — the history the backend
  *  has always served and nothing ever asked for. */
 interface PeriodRow {
-  id: string; period_start: string; period_end: string; status: string
+  id: string; period_start: string; period_end: string; status: string; currency: string
   difference: string; statement_closing: string | null; book_closing: string | null
   finalized_at: string | null; has_report: boolean
 }

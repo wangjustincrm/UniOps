@@ -24,10 +24,11 @@ from app.crud.remittance import applied_credit_notes_by_payment
 from app.models.bank import BankAccount
 from app.models.mirrors import ExpenseClaim
 from app.models.payment import PaymentRecord
-from app.models.payment_batch import PaymentBatch, PaymentBatchLine
+from app.models.payment_batch import DRAFT, PaymentBatch, PaymentBatchLine
 from app.models.remittance import SENT
 from app.schemas.payment import PaymentListResponse, PaymentResponse, PaymentSummaryRow
 from app.schemas.payment_execute import PaymentExecuteRequest, PaymentExecuteResponse
+from app.schemas.vendor_credit import BatchCreditPlan
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
@@ -326,6 +327,11 @@ class ExecuteBatchRequest(BaseModel):
     credit_ids_by_doc: dict[uuid.UUID, list[uuid.UUID]] | None = None
 
 
+class CreditPlanRequest(BaseModel):
+    # doc_id -> credits the operator unticked on that line
+    unticked: dict[uuid.UUID, list[uuid.UUID]] = {}
+
+
 class ReverseBatchRequest(BaseModel):
     reason: str
 
@@ -404,10 +410,7 @@ async def get_batch(batch_id: uuid.UUID, user: CurrentUser, db: AsyncSession = D
     )).scalar_one_or_none()
     if batch is None:
         raise HTTPException(status_code=404, detail="Batch not found")
-    lines = (await db.execute(
-        select(PaymentBatchLine).where(PaymentBatchLine.batch_id == batch_id)
-        .order_by(PaymentBatchLine.created_at)
-    )).scalars().all()
+    lines = await batch_crud.batch_lines(db, batch_id)
     return {
         "batch": BatchOut.model_validate(batch).model_dump(),
         "lines": await _lines_out(db, lines),
@@ -435,6 +438,23 @@ async def create_batch(body: CreateBatchRequest, user: CurrentUser,
         return batch
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/batches/{batch_id}/credit-plan", response_model=BatchCreditPlan)
+async def batch_credit_plan(batch_id: uuid.UUID, body: CreditPlanRequest, user: CurrentUser,
+                            db: AsyncSession = Depends(get_db)):
+    """Preview: the vendor credits executing this draft would net off, shared out
+    over its lines (ISS-0161). Read only — POST because the unticked credits are
+    part of the question."""
+    await _authorize_read(db, user)
+    batch = (await db.execute(
+        select(PaymentBatch).where(PaymentBatch.id == batch_id)
+    )).scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    if batch.status != DRAFT:
+        raise HTTPException(status_code=409, detail=f"Batch is already {batch.status}")
+    return await batch_crud.credit_plan(db, batch, body.unticked)
 
 
 @router.post("/batches/{batch_id}/cancel", response_model=BatchOut)
@@ -482,8 +502,7 @@ async def execute_batch(batch_id: uuid.UUID, token: BearerToken, user: CurrentUs
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    lines = (await db.execute(
-        select(PaymentBatchLine).where(PaymentBatchLine.batch_id == batch_id))).scalars().all()
+    lines = await batch_crud.batch_lines(db, batch_id)
     return {
         "batch": BatchOut.model_validate(batch).model_dump(),
         "paid": sum(1 for l in lines if l.status == "paid"),

@@ -177,7 +177,6 @@ export interface PlanImportResult {
   lines_updated: number
   accounts_touched: number
   accounts_skipped: number
-  breakdowns_cleared: number
   errors: string[]
 }
 
