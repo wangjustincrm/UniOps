@@ -120,7 +120,7 @@ async def test_migrate_check_on_an_empty_database():
         assert "migrate --check: OK alembic check (no autogenerate difference)" in proc.stdout
         assert "migrate --check: OK downgrade newest revision" in proc.stdout
         assert "migrate --check: PASSED at heads platform=0003_identity_access, catalog=c0001_catalog_category, " \
-            "notes=n0001_category_note, requests=r0002_request_line" in proc.stdout
+            "notes=n0001_category_note, requests=r0003_request_return" in proc.stdout
         again = run_manage("migrate", "--check", url=url)  # refuses a database that is not empty
         assert again.returncode == 2 and "not empty" in again.stdout
         # negative control: the same `alembic check` reports drift when the schema lacks an index

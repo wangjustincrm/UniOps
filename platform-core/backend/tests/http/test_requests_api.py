@@ -64,8 +64,9 @@ async def test_the_whole_life_of_a_request(client, idp, engine):  # noqa: F811
     # ANA may not read categories, and still sees the name: `catalog` allows the MODULE to show it
     assert (await client.get("/api/v1/catalog.category")).status_code == 403
     assert draft["_refs"] == {"categoryId": {"id": str(chosen), "label": "Lookup", "masked": False}}
-    assert draft["_allowed"] == {"update": True, "submit": True, "approve": False, "reject": False}
-    assert draft["_refusals"] == {"approve": "permission.denied", "reject": "permission.denied"}
+    assert draft["_allowed"] == {"update": True, "submit": True, "approve": False, "reject": False, "return_for_edit": False}
+    assert draft["_refusals"] == {"approve": "permission.denied", "reject": "permission.denied",
+                                  "return_for_edit": "permission.denied"}
 
     corr = cid()
     body = (await act(client, draft, "submit", correlation=corr)).json()
@@ -79,7 +80,7 @@ async def test_the_whole_life_of_a_request(client, idp, engine):  # noqa: F811
     await sign_in(client, idp, BOSS)
     boss = (await client.get("/api/v1/app-config")).json()["actor"]["id"]
     seen = (await client.get(f"{RT}/{draft['id']}")).json()
-    assert seen["_allowed"] == {"update": False, "submit": False, "approve": True, "reject": True}
+    assert seen["_allowed"] == {"update": False, "submit": False, "approve": True, "reject": True, "return_for_edit": True}
     done = (await act(client, seen, "approve", "Fine")).json()["record"]
     assert {k: done[k] for k in ("status", "version", "decidedBy", "decidedByName", "decisionNote")} == {
         "status": "approved", "version": 3, "decidedBy": boss, "decidedByName": f"N {BOSS}", "decisionNote": "Fine"}
@@ -115,7 +116,7 @@ async def test_a_submitted_request_is_frozen(client, idp, engine):  # noqa: F811
 async def test_nobody_decides_their_own_request(client, idp, engine):  # noqa: F811
     sent = await submitted(client, idp, engine, BOSS)  # BOSS holds the approve key
     assert sent["_allowed"]["approve"] is False and sent["_refusals"]["approve"] == "sod.same_actor"
-    for action, reason in (("approve", None), ("reject", "no")):
+    for action, reason in (("approve", None), ("reject", "no"), ("return_for_edit", "fix it")):
         assert_problem(await act(client, sent, action, reason), 422, "sod.same_actor")
     assert await state(engine, sent) == ("submitted", 2, True)
     with pytest.raises(IntegrityError, match="ck_requests_request_decided_by_other"):  # the table holds it too
@@ -157,6 +158,52 @@ async def test_a_rejection_needs_a_reason(client, idp, engine):  # noqa: F811
     done = (await act(client, sent, "reject", " Too much ")).json()["record"]
     assert (done["status"], done["decisionNote"]) == ("rejected", "Too much")
     assert_problem(await act(client, done, "approve"), 409, "workflow.edge_not_allowed")  # a decision is final
+
+
+async def test_returned_for_edit_the_writer_corrects_and_submits_again(client, idp, engine):  # noqa: F811
+    sent = await submitted(client, idp, engine)
+    await sign_in(client, idp, BOSS)
+    boss = (await client.get("/api/v1/app-config")).json()["actor"]["id"]
+    for reason in (None, "  "):
+        assert_problem(await act(client, sent, "return_for_edit", reason), 422, "field.required",
+                       [(["_reason"], "field.required")])
+    back = (await act(client, sent, "return_for_edit", " Quantity is wrong ")).json()["record"]
+    assert {k: back[k] for k in ("status", "version", "submittedAt", "returnedBy", "returnedByName", "returnNote")} == {
+        "status": "draft", "version": 3, "submittedAt": None, "returnedBy": boss, "returnedByName": f"N {BOSS}",
+        "returnNote": "Quantity is wrong"}
+    assert back["returnedAt"] is not None and back["decidedAt"] is None
+    assert not any(back["_allowed"].values())  # the approver does not edit it: it is the writer's draft again
+    assert_problem(await act(client, back, "approve"), 409, "workflow.edge_not_allowed")
+
+    await sign_in(client, idp, ANA)
+    mine = (await client.get(f"{RT}/{sent['id']}")).json()
+    assert mine["_allowed"]["update"] is True and mine["_allowed"]["submit"] is True
+    path = f"{RT}/{sent['id']}"
+    line_id = mine["lines"][0]["id"]
+    fixed = await client.patch(path, json={"version": 3, "lines": {"update": [{"id": line_id, "quantity": "3"}]}},
+                               headers=write_headers(client))
+    assert fixed.status_code == 200, fixed.text
+    again = (await act(client, fixed.json(), "submit")).json()["record"]
+    assert (again["status"], again["version"], again["returnNote"]) == ("submitted", 5, "Quantity is wrong")
+    await sign_in(client, idp, BOSS)
+    assert (await act(client, again, "approve")).json()["record"]["status"] == "approved"
+
+
+async def test_a_return_and_a_decision_at_once_have_one_effect(client, idp, engine):  # noqa: F811
+    sent = await submitted(client, idp, engine)
+    await sign_in(client, idp, BOSS)
+    answers = await asyncio.gather(*(act(client, sent, a, "r") for a in ("return_for_edit", "approve")))
+    assert sorted(r.status_code for r in answers) == [200, 409]
+    assert (await state(engine, sent))[1] == 3
+
+
+async def test_the_table_refuses_a_return_by_the_writer(client, idp, engine):  # noqa: F811
+    sent = await submitted(client, idp, engine)
+    writer = (await rows(engine, "SELECT created_by FROM requests.requests_request WHERE id = :i", i=sent["id"]))[0][0]
+    with pytest.raises(IntegrityError, match="returned_by_other"):
+        async with engine.begin() as conn:
+            await conn.execute(text("UPDATE requests.requests_request SET returned_by = :w, returned_by_kind = 'user', "
+                                    "returned_at = now(), return_note = 'x' WHERE id = :i"), {"w": writer, "i": sent["id"]})
 
 
 async def test_two_decisions_at_once_have_one_effect(client, idp, engine):  # noqa: F811

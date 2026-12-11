@@ -218,6 +218,10 @@ export type RequestDto = {
   readonly details?: string | null
   readonly id: string
   readonly lines?: readonly (RequestLineDto)[] | null
+  readonly returnNote?: string | null
+  readonly returnedAt?: string | null
+  readonly returnedBy?: string | null
+  readonly returnedByName?: string | null
   readonly status: RequestStatus
   readonly submittedAt?: string | null
   readonly title: string

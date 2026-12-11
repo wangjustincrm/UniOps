@@ -2367,6 +2367,54 @@
             "default": null,
             "title": "Lines"
           },
+          "returnNote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Returnnote"
+          },
+          "returnedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Returnedat"
+          },
+          "returnedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Returnedby"
+          },
+          "returnedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Returnedbyname"
+          },
           "status": {
             "$ref": "#/components/schemas/RequestStatus"
           },
@@ -2871,6 +2919,170 @@
             "system": true,
             "unitField": null,
             "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "returnNote": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.return_note",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 2000,
+            "name": "returnNote",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "returnedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INSTANT",
+            "labelKey": "requests.request.returned_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "returnedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "returnedBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.returned_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "returnedBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "returnedByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request.returned_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "returnedByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
             "writable": {
               "create": false,
               "update": false
@@ -3770,7 +3982,7 @@
       },
       "UpdateRequestIn": {
         "additionalProperties": false,
-        "description": "The status is not a member: it changes through submit, approve and reject only.",
+        "description": "The status is not a member: it changes through submit, approve, reject and return_for_edit only.",
         "properties": {
           "_acks": {
             "items": {
@@ -5841,6 +6053,150 @@
           "feature": null,
           "idempotent": false,
           "name": "action__reject",
+          "op": "action",
+          "permission": "requests.request.approve",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "requests.request"
+      }
+    },
+    "/api/v1/requests.request/{id}/actions/return_for_edit": {
+      "post": {
+        "operationId": "requests__request__action__return_for_edit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResultDto_RequestDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "requests.request"
+        ],
+        "x-platform-action": {
+          "bulk": null,
+          "confirmCode": null,
+          "edge": null,
+          "id": "return_for_edit",
+          "inlineMax": 1,
+          "input": null,
+          "kind": "custom",
+          "labelKey": "requests.request.action.return_for_edit",
+          "longRunning": false,
+          "permission": "requests.request.approve",
+          "requiresReason": true,
+          "scopeAction": "return_for_edit",
+          "target": "record"
+        },
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": "return_for_edit",
+          "background": false,
+          "body": {
+            "acks": "list",
+            "reason": "required",
+            "version": "required"
+          },
+          "feature": null,
+          "idempotent": false,
+          "name": "action__return_for_edit",
           "op": "action",
           "permission": "requests.request.approve",
           "routeClass": "authenticated",

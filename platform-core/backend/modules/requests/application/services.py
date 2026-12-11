@@ -50,6 +50,10 @@ class RequestAppService(CrudAppService[Request, RequestDto, RequestDto, UUID, Qu
     async def on_reject(self, entity: Request, reason: str) -> None:
         entity.reject(self.uow, reason)
 
+    @record_action("return_for_edit", permission=APPROVE, reason="required")
+    async def on_return_for_edit(self, entity: Request, reason: str) -> None:
+        entity.return_for_edit(self.uow, reason)
+
     async def ref_labels(self, rows: Sequence[Request]) -> Mapping[str, Mapping[Any, str]]:
         found = await self.integration(CategoryLookup).get_many([r.category_id for r in rows])
         return {"category_id": {key: category.name for key, category in found.items()}}

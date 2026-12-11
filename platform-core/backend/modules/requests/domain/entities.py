@@ -1,10 +1,12 @@
-"""Request: draft → submitted → approved or rejected. Every rule of the document is here, in one place:
+"""Request: draft → submitted → approved or rejected, or returned to the writer as a draft to correct. Every rule of the document is here, in one place:
 ``refusal`` answers both the enforcement below and what the client is told it may do, so the two cannot differ.
 
 1. Only the person who created a request changes and submits it, lines included, and only while it is a draft.
 2. Only a submitted request is decided, and never by the person who created it. Rule 1 makes that enough: nobody
    else can have written any part of it. A CHECK in the table holds the same line.
 3. A request without lines is not submitted.
+4. Returning for edit is a decision like the others: only a submitted request, never by its writer, and with a
+   reason the writer reads. The request is a draft again; the last return stays on it until history exists.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ Base = make_base(SCHEMA)
 
 NOT_REQUESTER = "requests.request.not_requester"
 NO_LINES = "requests.request.no_lines"
+RETURN = "return_for_edit"
 REFUSALS: dict[str, type[PlatformError]] = {
     "record.locked": Conflict, "workflow.edge_not_allowed": Conflict, "sod.same_actor": BusinessError,
     NOT_REQUESTER: PermissionDenied}
@@ -42,6 +45,8 @@ class Request(AuditedAggregateRoot[UUID], Base, record_type="requests.request", 
         CheckConstraint("status = 'draft' OR submitted_at IS NOT NULL", name="submitted"),
         CheckConstraint("(status IN ('approved', 'rejected')) = (decided_at IS NOT NULL)", name="decided"),
         CheckConstraint("decided_by IS NULL OR created_by IS NULL OR decided_by <> created_by", name="decided_by_other"),
+        CheckConstraint("returned_by IS NULL OR created_by IS NULL OR returned_by <> created_by", name="returned_by_other"),
+        CheckConstraint("(returned_at IS NULL) = (return_note IS NULL)", name="returned"),
     )
     title: Mapped[str] = text_column(200, nullable=False)
     category_id: Mapped[UUID] = external_ref_column(CATEGORY, UUID)
@@ -52,6 +57,10 @@ class Request(AuditedAggregateRoot[UUID], Base, record_type="requests.request", 
     decided_by: Mapped[str | None] = actor_id_column()
     decided_by_kind: Mapped[str | None] = actor_kind_column(nullable=True, check="decided_by_kind")
     decision_note: Mapped[str | None] = text_column(2000)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    returned_by: Mapped[str | None] = actor_id_column()
+    returned_by_kind: Mapped[str | None] = actor_kind_column(nullable=True, check="returned_by_kind")
+    return_note: Mapped[str | None] = text_column(2000)
     lines: Mapped[list["RequestLine"]] = lines_of("RequestLine")
 
     # ── rules ─────────────────────────────────────────────────────────────────────────────────────
@@ -64,7 +73,7 @@ class Request(AuditedAggregateRoot[UUID], Base, record_type="requests.request", 
             if self.status != RequestStatus.DRAFT:
                 return "record.locked" if op == "update" else "workflow.edge_not_allowed"
             return None
-        if op in ("approve", "reject"):
+        if op in ("approve", "reject", RETURN):
             if self.status != RequestStatus.SUBMITTED:
                 return "workflow.edge_not_allowed"
             return "sod.same_actor" if mine else None
@@ -87,6 +96,12 @@ class Request(AuditedAggregateRoot[UUID], Base, record_type="requests.request", 
 
     def reject(self, uow: UnitOfWork, note: str) -> None:
         self._decide("reject", RequestStatus.REJECTED, uow, note)
+
+    def return_for_edit(self, uow: UnitOfWork, note: str) -> None:
+        self.require(RETURN, uow.ctx.actor)
+        self.status, self.submitted_at = RequestStatus.DRAFT, None
+        self.returned_at, self.return_note = uow.now, note
+        self.returned_by, self.returned_by_kind = stamp_actor(uow.ctx.actor)
 
     def _decide(self, op: str, status: RequestStatus, uow: UnitOfWork, note: str | None) -> None:
         self.require(op, uow.ctx.actor)

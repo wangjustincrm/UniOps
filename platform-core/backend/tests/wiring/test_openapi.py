@@ -37,7 +37,7 @@ def test_catalog_category_carries_the_platform_extensions():
                         ("list", "get", "create", "update", "deactivate", "reactivate")} \
         | {f"notes__category_note__{n}" for n in ("list", "get", "create", "update")} \
         | {f"requests__request__{n}" for n in ("list", "get", "create", "update", "action__submit", "action__approve",
-                                               "action__reject")} | {"platform__app_config__get"}
+                                               "action__reject", "action__return_for_edit")} | {"platform__app_config__get"}
     path, method, update = ops["catalog__category__update"]
     assert (path, method) == ("/api/v1/catalog.category/{id}", "patch")
     assert update["x-platform-resource"] == "catalog.category"

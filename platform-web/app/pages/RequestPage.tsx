@@ -20,6 +20,7 @@ export function RequestPage({ form }: { form: FormDef<RequestDto> }) {
     <>
       <h1>{r.title}</h1>
       {saved === r.version ? <Notice tone="success">{t('platform.form.saved')}</Notice> : null}
+      {draft && r.returnNote ? <Notice tone="info">{t('requests.returned', { who: r.returnedByName ?? '–', note: r.returnNote })}</Notice> : null}
       <RecordDetails resource={requestsRequest} record={r} fields={draft ? ['status', 'createdByName']
         : ['status', 'categoryId', 'details', 'createdByName', 'submittedAt', 'decidedByName', 'decidedAt', 'decisionNote']} />
       {r._allowed?.update ? (

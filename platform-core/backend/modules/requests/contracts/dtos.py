@@ -55,6 +55,10 @@ class RequestDto(AuditedEntityDto[UUID], HasVersionDto):
     decided_by: str | None = None
     decided_by_name: str | None = None
     decision_note: str | None = None
+    returned_at: Instant | None = None
+    returned_by: str | None = None
+    returned_by_name: str | None = None
+    return_note: str | None = None
     lines: list[RequestLineDto] | None = None  # null in a list answer: not read there
 
 
@@ -66,7 +70,7 @@ class CreateRequestIn(WireIn):
 
 
 class UpdateRequestIn(WireIn):
-    """The status is not a member: it changes through submit, approve and reject only."""
+    """The status is not a member: it changes through submit, approve, reject and return_for_edit only."""
 
     title: str | None = None
     category_id: UUID | None = None

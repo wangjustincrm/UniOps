@@ -86,6 +86,21 @@ const OPERATIONS = {
     },
     "background": false
   },
+  "actionReturnForEdit": {
+    "operationId": "requests__request__action__return_for_edit",
+    "kind": "action",
+    "method": "POST",
+    "path": "/api/v1/requests.request/{id}/actions/return_for_edit",
+    "permission": "requests.request.approve",
+    "routeClass": "authenticated",
+    "allowedKey": "return_for_edit",
+    "body": {
+      "acks": "list",
+      "reason": "required",
+      "version": "required"
+    },
+    "background": false
+  },
   "actionSubmit": {
     "operationId": "requests__request__action__submit",
     "kind": "action",
@@ -374,6 +389,102 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "update": false
       },
       "system": true
+    },
+    "returnNote": {
+      "name": "returnNote",
+      "kind": "TEXT",
+      "role": null,
+      "labelKey": "requests.request.return_note",
+      "required": false,
+      "nullable": true,
+      "maxLength": 2000,
+      "ref": null,
+      "enum": null,
+      "list": {
+        "sort": false,
+        "filter": false,
+        "search": false,
+        "visible": true
+      },
+      "ops": [],
+      "form": null,
+      "writable": {
+        "create": false,
+        "update": false
+      },
+      "system": false
+    },
+    "returnedAt": {
+      "name": "returnedAt",
+      "kind": "INSTANT",
+      "role": null,
+      "labelKey": "requests.request.returned_at",
+      "required": false,
+      "nullable": true,
+      "maxLength": null,
+      "ref": null,
+      "enum": null,
+      "list": {
+        "sort": false,
+        "filter": false,
+        "search": false,
+        "visible": true
+      },
+      "ops": [],
+      "form": null,
+      "writable": {
+        "create": false,
+        "update": false
+      },
+      "system": false
+    },
+    "returnedBy": {
+      "name": "returnedBy",
+      "kind": "TEXT",
+      "role": null,
+      "labelKey": "requests.request.returned_by",
+      "required": false,
+      "nullable": true,
+      "maxLength": 64,
+      "ref": null,
+      "enum": null,
+      "list": {
+        "sort": false,
+        "filter": false,
+        "search": false,
+        "visible": true
+      },
+      "ops": [],
+      "form": null,
+      "writable": {
+        "create": false,
+        "update": false
+      },
+      "system": false
+    },
+    "returnedByName": {
+      "name": "returnedByName",
+      "kind": "TEXT",
+      "role": null,
+      "labelKey": "requests.request.returned_by_name",
+      "required": false,
+      "nullable": true,
+      "maxLength": null,
+      "ref": null,
+      "enum": null,
+      "list": {
+        "sort": false,
+        "filter": false,
+        "search": false,
+        "visible": true
+      },
+      "ops": [],
+      "form": null,
+      "writable": {
+        "create": false,
+        "update": false
+      },
+      "system": false
     },
     "status": {
       "name": "status",
@@ -867,6 +978,13 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "reason": "required"
     },
     {
+      "id": "return_for_edit",
+      "call": "actionReturnForEdit",
+      "label": "requests.request.action.return_for_edit",
+      "permission": "requests.request.approve",
+      "reason": "required"
+    },
+    {
       "id": "submit",
       "call": "actionSubmit",
       "label": "requests.request.action.submit",
@@ -921,6 +1039,8 @@ export const requestsRequestApi = {
     send<ActionResultDto_RequestDto_>(OPERATIONS.actionApprove, { path: { id }, body, ...options }),
   actionReject: (id: string, body: LifecycleIn, options?: SendOptions): Promise<ActionResultDto_RequestDto_> =>
     send<ActionResultDto_RequestDto_>(OPERATIONS.actionReject, { path: { id }, body, ...options }),
+  actionReturnForEdit: (id: string, body: LifecycleIn, options?: SendOptions): Promise<ActionResultDto_RequestDto_> =>
+    send<ActionResultDto_RequestDto_>(OPERATIONS.actionReturnForEdit, { path: { id }, body, ...options }),
   actionSubmit: (id: string, body: ActionIn, options?: SendOptions): Promise<ActionResultDto_RequestDto_> =>
     send<ActionResultDto_RequestDto_>(OPERATIONS.actionSubmit, { path: { id }, body, ...options }),
 }

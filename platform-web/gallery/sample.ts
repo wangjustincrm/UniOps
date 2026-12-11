@@ -131,6 +131,8 @@ export const requestApi = {
   actionSubmit: step(() => ({ status: 'submitted', submittedAt: day(22), _allowed: {}, _refusals: { approve: 'sod.same_actor' } })),
   actionApprove: decided('approved'),
   actionReject: decided('rejected'),
+  actionReturnForEdit: step((note) => ({ status: 'draft', submittedAt: null, returnedByName: 'You', returnNote: note ?? null,
+    returnedAt: day(23), _allowed: {} })),
 }
 export const sampleRequestForm = defineForm(requestsRequest, requestApi, { fields: ['title', 'categoryId', 'details'], lines: { fields: ['description', 'quantity', 'unit'] },
   pickers: { categoryId: { placement: pickerPlacement, fixed: { active: true } } } })
