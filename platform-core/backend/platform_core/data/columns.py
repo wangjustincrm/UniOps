@@ -1,4 +1,4 @@
-"""Column helpers and generated CHECKs (M1 §2.5; DSC §1.8–§1.13). Built: TEXT, CODE, ENUM, REF, live unique.
+"""Column helpers and generated CHECKs (M1 §2.5; DSC §1.8–§1.13). Built: TEXT, CODE, DECIMAL, ENUM, REF, live unique.
 
 A helper returns ``mapped_column(...)`` with ``info={"kind": ..., "checks": ((name, sql), ...)}``. The data Base
 turns each check into ``CheckConstraint`` after mapping; ``{c}`` in name and SQL is the column name, and the
@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import String, TypeDecorator, text
+from sqlalchemy import Numeric, String, TypeDecorator, text
 from sqlalchemy.orm import mapped_column
 
-from platform_core.records import FieldKind
+from platform_core.records import FieldKind, canonical_decimal
 
 CODE_PATTERN = r"^[A-Za-z0-9_.:-]+$"
 MAX_CODE_LENGTH = 64
@@ -29,6 +30,17 @@ class NfcString(TypeDecorator[str]):
 
     def process_bind_param(self, value: Any, dialect: Any) -> Any:
         return None if value is None else unicodedata.normalize("NFC", value)
+
+
+class ExactDecimal(TypeDecorator[Decimal]):
+    """numeric without a type modifier, written in minimal scale (DSC §1.9): PostgreSQL refuses a value that does not
+    fit (the column's CHECKs) instead of rounding it."""
+
+    impl = Numeric
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        return None if value is None else Decimal(canonical_decimal(value))
 
 
 def _sql_string(value: str) -> str:
@@ -51,6 +63,19 @@ def code_column(n: int = MAX_CODE_LENGTH, *, pattern: str | None = None, nullabl
               ("{c}_nfc", "{c} IS NFC NORMALIZED"))
     return mapped_column(NfcString(n, collation="C"), nullable=nullable,
                          info={"kind": FieldKind.CODE, "pattern": pattern, "checks": checks})
+
+
+def decimal_column(precision: int, scale: int, *, positive: bool = False, nullable: bool = False) -> Any:
+    """DECIMAL(p, s): the scale, range and canonical CHECKs of DSC §1.9; ``positive`` also refuses zero and less."""
+    if not (isinstance(precision, int) and isinstance(scale, int) and 0 <= scale < precision <= 30):
+        raise TypeError("field.precision_missing: decimal_column(p, s) needs 0 <= s < p <= 30")
+    limit = "1" + "0" * (precision - scale)
+    checks = (("{c}_scale", f"{{c}} = round({{c}}, {scale})"),
+              ("{c}_range", f"{{c}} <> 'NaN'::numeric AND abs({{c}}) < {limit}::numeric"),
+              ("{c}_canonical", "scale({c}) = scale(trim_scale({c}))"),
+              *((("{c}_positive", "{c} > 0"),) if positive else ()))
+    return mapped_column(ExactDecimal(), nullable=nullable, info={
+        "kind": FieldKind.DECIMAL, "decimal": (precision, scale), "positive": positive, "checks": checks})
 
 
 def enum_column(enum: type[StrEnum], *, default: StrEnum | None = None, nullable: bool = False) -> Any:
@@ -76,6 +101,11 @@ def column_constraints(column: Any) -> dict[str, Any]:
         out["maxLength"] = length
     if column.info.get("pattern"):
         out["pattern"] = column.info["pattern"]
+    if column.info.get("decimal"):
+        precision, scale = column.info["decimal"]
+        fraction = rf"(\.[0-9]{{1,{scale}}})?" if scale else ""
+        sign = "" if column.info.get("positive") else "-?"
+        out["pattern"] = rf"^{sign}[0-9]{{1,{precision - scale}}}{fraction}$"
     return out
 
 
@@ -86,6 +116,7 @@ class RefColumn:
 
     target: str
     nullable: bool
+    root: bool = False  # a line's reference to its document: removed with it
 
 
 def ref_column(target: str, *, nullable: bool = False) -> Any:
@@ -93,6 +124,12 @@ def ref_column(target: str, *, nullable: bool = False) -> Any:
     if "." not in target:
         raise TypeError("ref.target_invalid: ref_column takes a record type key '<module>.<name>'")
     return RefColumn(target, nullable)
+
+
+def root_column(target: str) -> Any:
+    """A PART's reference to its root, ON DELETE CASCADE (DSC §1.16). It has no index of its own: the class declares
+    ``UniqueConstraint("<root>_id", "line_no")``, which leads with it."""
+    return RefColumn(ref_column(target).target, nullable=False, root=True)
 
 
 @dataclass(frozen=True)

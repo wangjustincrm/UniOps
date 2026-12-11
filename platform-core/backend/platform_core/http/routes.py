@@ -26,7 +26,7 @@ from platform_core.data import UnitOfWorkFactory, commit_shielded
 from platform_core.kernel import BusinessError, ExecutionContext, InvalidInput, NotFound, PlatformError
 from platform_core.query import QuerySpecIn, from_query_string, pydantic_errors
 from platform_core.records import key_text, parse_key_text
-from platform_core.services import CrudAppService, ReadOnlyAppService, ServiceDeps, check_reason
+from platform_core.services import CrudAppService, ReadOnlyAppService, ServiceDeps, check_reason, line_errors
 
 from .auth import Principal
 from .problems import json_bytes
@@ -158,7 +158,7 @@ def parse_dto(model: type, data: dict[str, Any]) -> Any:
     try:
         return model.model_validate(data)
     except ValidationError as exc:
-        raise pydantic_errors(exc) from None
+        raise line_errors(pydantic_errors(exc), data) from None
 
 
 def parse_key(service: type, segment: str) -> Any:

@@ -151,8 +151,8 @@ def _resolve_ref(cls: type, base: Any, name: str, ref: RefColumn, own_key: Any, 
             return None
         key_type, pk, fullname = _key_type(target), pks[0].name, target.__table__.fullname
     checks = ((("{c}_range", f"{{c}} BETWEEN 1 AND {JS_MAX}"),) if key_type is int else ())
-    return mapped_column(ref_type_for(key_type), ForeignKey(f"{fullname}.{pk}", ondelete="RESTRICT"),
-                         nullable=ref.nullable, index=True,
+    return mapped_column(ref_type_for(key_type), ForeignKey(f"{fullname}.{pk}", ondelete="CASCADE" if ref.root else "RESTRICT"),
+                         nullable=ref.nullable, index=not ref.root,
                          info={"kind": FieldKind.REF, "ref": ref.target, "checks": checks})
 
 

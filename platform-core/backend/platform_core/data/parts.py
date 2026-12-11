@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from sqlalchemy import Integer
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from .versioned import Versioned
+
+
+class HasLineNo:
+    """A line's place in its document: given by the service, in the sequence the lines were added; a removed line
+    leaves a gap, so a number a person has read never moves to another line while the document is edited."""
+
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False, info={"checks": (("line_no_positive", "{c} >= 1"),)})
 
 
 class PartOf:
@@ -15,3 +27,8 @@ class PartOf:
             raise ValueError("PartOf needs the foreign key attribute name")
         self.root = root
         self.fk = fk
+
+
+def lines_of(line: str) -> Any:
+    """The root's ``lines``: loaded only when asked for, in line sequence, and removed with the root."""
+    return relationship(line, lazy="raise", order_by=f"{line}.line_no", cascade="all, delete-orphan", passive_deletes=True)

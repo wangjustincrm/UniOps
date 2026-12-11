@@ -189,3 +189,23 @@ def test_a_record_action_publishes_its_route_body_and_answer():
     status = schemas["RequestDto"]["x-platform-fields"]["status"]
     assert status["kind"] == "ENUM" and status["writable"] == {"create": False, "update": False}
     assert status["enum"][0] == {"value": "draft", "labelKey": "requests.request.status.draft"}
+
+
+def test_lines_are_described_with_their_root():
+    schemas = json.loads(export())["components"]["schemas"]
+    root, part = schemas["RequestDto"], schemas["RequestLineDto"]
+    assert root["x-platform-record"]["parts"] == [{"field": "lines", "resource": "requests.request_line"}]
+    assert "lines" not in root["x-platform-fields"]
+    assert part["x-platform-record"]["kind"] == "PART"
+    assert part["x-platform-record"]["parent"] == {"resource": "requests.request", "field": "requestId"}
+    quantity = part["x-platform-fields"]["quantity"]
+    assert (quantity["kind"], quantity["precision"], quantity["writable"]) == (
+        "DECIMAL", [13, 3], {"create": True, "update": True})
+    new, changed = schemas["CreateRequestLineIn"], schemas["UpdateRequestLineIn"]
+    assert sorted(new["required"]) == ["_key", "description", "quantity", "unit"] and changed["required"] == ["id"]
+    assert new["properties"]["quantity"]["pattern"] == r"^[0-9]{1,10}(\.[0-9]{1,3})?$"
+    assert changed["properties"]["description"] == {"type": "string", "maxLength": 200, "title": "Description"}
+    assert set(schemas["RequestLinesCreate"]["properties"]) == {"add"}
+    assert set(schemas["RequestLinesPatch"]["properties"]) == {"add", "update", "remove"}
+    for body in ("CreateRequestIn", "UpdateRequestIn"):  # absent or an object, never null
+        assert "$ref" in schemas[body]["properties"]["lines"] and "lines" not in schemas[body]["required"]

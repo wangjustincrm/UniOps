@@ -27,7 +27,11 @@ def request_users(users):  # noqa: F811
     create_user(BOSS, "requests.requester")  # both roles: the rule, not the missing key, must stop self-approval
 
 
+LINE = {"_key": "n1", "description": "Pallet", "quantity": "2", "unit": "EA"}
+
+
 async def new(c, category_id, title: str = "Two pallets", **more):
+    more = {"lines": {"add": [LINE]}, **more}
     return await c.post(RT, json={"title": title, "categoryId": str(category_id), **more}, headers=write_headers(c))
 
 

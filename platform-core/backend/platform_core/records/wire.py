@@ -6,15 +6,32 @@ spelling is an unknown member), unknown members refused. ``Instant`` serialises 
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
-from typing import Annotated
+from decimal import Decimal
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer, WithJsonSchema
 from pydantic.alias_generators import to_camel
 
-from .formats import format_instant
+from .formats import canonical_decimal, format_instant
 
 Instant = Annotated[datetime, PlainSerializer(format_instant, return_type=str, when_used="json")]
+
+DECIMAL_TEXT = r"^-?[0-9]{1,30}(\.[0-9]{1,30})?$"
+
+
+def _decimal(value: Any) -> Decimal:
+    """Wire text only: a JSON number has already been rounded by some parsers (contract §3.2)."""
+    if isinstance(value, Decimal):  # from an entity
+        return value
+    if not isinstance(value, str) or not re.fullmatch(DECIMAL_TEXT[1:-1], value):
+        raise ValueError("a decimal string is expected")
+    return Decimal(value)
+
+
+DecimalText = Annotated[Decimal, BeforeValidator(_decimal), PlainSerializer(canonical_decimal, return_type=str, when_used="json"),
+                        WithJsonSchema({"type": "string", "pattern": DECIMAL_TEXT})]
 
 
 def wire_name(attribute: str) -> str:

@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar, Generic, TypeVar, final
 
 from sqlalchemy import Select, func, select
+from sqlalchemy.orm import selectinload
 
 from platform_core.data import Entity, UnitOfWork, Versioned
 from platform_core.kernel import BusinessError, NotFound, PlatformError, bound_args
@@ -78,6 +79,11 @@ class ReadOnlyRepository(Generic[TEntity, TKey]):
         if found is None:
             raise NotFound("record.not_found")
         return found
+
+    async def load(self, entity: TEntity, *relations: str) -> None:
+        """Loads the named relationships of an entity this session holds (details are never loaded by themselves)."""
+        stmt = self.query().where(*self._key_clause(entity.get_keys()))  # type: ignore[attr-defined]
+        (await self.session.scalars(stmt.options(*(selectinload(getattr(self.entity, r)) for r in relations)))).one()
 
     async def get_page(self, stmt: Select, *, offset: int, limit: int) -> list[TEntity]:
         """Rows of an already filtered and sorted statement; the key columns are the last tie-breaker."""

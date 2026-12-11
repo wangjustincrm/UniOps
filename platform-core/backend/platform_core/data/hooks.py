@@ -130,6 +130,9 @@ class PartVersionHook(HookBase):
                 bumped.add((part.root, root_id))
                 if "version" not in changed_columns(root):
                     root.version = root.version + 1
+                if isinstance(root, Audited):  # a changed line is a change of the document
+                    root.updated_at = uow.now
+                    root.updated_by, root.updated_by_kind = stamp_actor(uow.ctx.actor)
 
 
 def default_data_hooks() -> list[HookBase]:

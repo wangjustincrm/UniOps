@@ -6,7 +6,7 @@ written: a refusal leaves no row and exactly one ``denied`` AuditLog row (AuditS
 successful write appends one ``AuditEntry`` that ``AuditWriter`` stores in the same transaction as the change.
 
 Built: list, get, create, update, deactivate, reactivate, record actions (``@record_action``), ``_refs`` labels from
-``ref_labels``. Not yet: delete, bulk and list actions, action inputs, export, reveal, history, idempotency, acks and
+``ref_labels``, lines of a document (``lines.py``). Not yet: delete, bulk and list actions, action inputs, export, reveal, history, idempotency, acks and
 findings, masking, the S3 class checks beyond the DTO ones below.
 """
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, ClassVar, Generic, Literal, TypeVar, final
 
 from sqlalchemy import Select, and_, inspect, or_
@@ -27,6 +28,7 @@ from platform_core.kernel import Actor, Clock, InvalidInput, PlatformError, boun
 from platform_core.query import COUNT_CAP, ListFields, QuerySpec, QuerySpecIn, validate_spec
 from platform_core.records import AuditEntry, RecordRef, WireIn, key_text, wire_name
 
+from .lines import LINES, LineModel, check_operations, line_model
 from .dtos import ENVELOPE, REFUSAL_CODES, ActionResultDto, OutcomeOut, PagedResultDto, RefOut
 
 TEntity = TypeVar("TEntity")
@@ -107,13 +109,15 @@ class ApplicationService:
             await self.deps.checker.authorize(self.uow.ctx, key, ref_type=ref_type, ref_id=ref_id)
 
 
-def _check_dto(service: str, dto: Any, entity: type, role: str) -> None:
+def _check_dto(service: str, dto: Any, entity: type, role: str, *, skip: tuple[str, ...] = ()) -> None:
     if not (isinstance(dto, type) and issubclass(dto, WireIn)):
         raise TypeError(f"{service}: dto.not_write_dto ({role})")
     columns = set(inspect(entity).columns.keys()) if hasattr(entity, "__table__") else set()
     for name in dto.model_fields:
         if name.startswith("_"):
             raise TypeError(f"{service}: dto.reserved_name ({role}.{name})")
+        if name == LINES or name in skip:
+            continue  # `lines` is checked by line_model
         if name not in columns:
             raise TypeError(f"{service}: field.dto_not_subset ({role}.{name})")
         if name in SYSTEM_FIELDS:
@@ -140,6 +144,7 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
     key_type: ClassVar[type]
     resource: ClassVar[str]
     list_fields: ClassVar[ListFields]
+    line_model: ClassVar[LineModel | None] = None  # of a document with lines (CrudAppService)
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
@@ -176,6 +181,7 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
     async def get(self, id: TKey) -> TGetOutputDto:
         await self.check_get_policy()
         entity = await self.get_entity_by_id(id)
+        await self._load_lines(entity)
         return (await self._envelopes([entity], self.get_output_dto))[0]
 
     @final
@@ -221,6 +227,17 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
         return self.get_output_dto.model_validate(values)
 
     # ── internals ─────────────────────────────────────────────────────────────────────────────────
+    async def _load_lines(self, entity: TEntity) -> None:
+        if self.line_model is not None:
+            await self.repository.load(entity, LINES)
+
+    def _line_dtos(self, row: TEntity) -> list[Any] | None:
+        """Null where the lines were not read (a list answer), which is not the same as a document without lines."""
+        if LINES in inspect(row).unloaded:  # type: ignore[union-attr]
+            return None
+        dto = self.line_model.output_dto  # type: ignore[union-attr]
+        return [dto.model_validate(line) for line in sorted(row.lines, key=lambda line: line.line_no)]  # type: ignore[attr-defined]
+
     def _apply_spec(self, query: Select, spec: QuerySpec) -> Select:
         conditions = []
         for attr, op, value in spec.filters:
@@ -250,7 +267,9 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
             for name in dto.model_fields:
                 if name in ENVELOPE:
                     continue
-                if name in name_fields:
+                if name == LINES and self.line_model is not None:
+                    values[name] = self._line_dtos(row)
+                elif name in name_fields:
                     values[name] = names.get(getattr(row, name[: -len("_name")], None) or "")
                 else:
                     values[name] = getattr(row, name)
@@ -261,6 +280,42 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
                                for name, found in labels.items() if (key := getattr(row, name)) is not None}
             out.append(await self.map_to_get_output_dto(row, values))
         return out
+
+
+def _limit_errors(entity: type, input: Any, at: tuple[str, ...] = ()) -> list[Any]:
+    """Every sent value against its column's limits: the same source as the published request schema."""
+    columns, errors = inspect(entity).columns, []
+    for name in sorted(input.model_fields_set):
+        value, col = getattr(input, name), columns.get(name)
+        if col is None:
+            continue
+        limits, loc = column_constraints(col), (*at, wire_name(name))
+        if isinstance(value, Decimal) and "decimal" in col.info:
+            precision, scale = col.info["decimal"]
+            if value != round(value, scale):
+                errors.append((loc, "field.invalid", {"scale": scale}))
+            elif abs(value) >= 10 ** (precision - scale) or (col.info["positive"] and value <= 0):
+                errors.append((loc, "field.out_of_range", {}))
+        elif isinstance(value, str):
+            if "maxLength" in limits and len(value) > limits["maxLength"]:
+                errors.append((loc, "field.too_long", {"max": limits["maxLength"]}))
+            elif "pattern" in limits and not re.search(_python_pattern(limits["pattern"]), value):
+                errors.append((loc, "field.invalid", {}))
+    return errors
+
+
+def _set_members(entity: Any, input: Any, at: tuple[str, ...] = ()) -> tuple[list[str], list[Any]]:
+    """Sets the members the client sent; returns the attributes that changed and the refused members."""
+    columns = inspect(type(entity)).columns
+    changed, errors = [], []
+    for name in sorted(input.model_fields_set - {LINES} - ({"id"} if at else set())):
+        value = getattr(input, name)
+        if value is None and not columns[name].nullable:
+            errors.append(((*at, wire_name(name)), "field.required", {}))
+        elif getattr(entity, name) != value:
+            setattr(entity, name, value)
+            changed.append(name)
+    return changed, errors
 
 
 def _python_pattern(pattern: str) -> str:
@@ -323,6 +378,11 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
         cls.create_input, cls.update_input = args[5], args[6]
         _check_dto(cls.__name__, cls.create_input, cls.entity, "create")
         _check_dto(cls.__name__, cls.update_input, cls.entity, "update")
+        cls.line_model = line_model(cls.__name__, cls.entity, cls.create_input, cls.update_input, cls.get_output_dto)
+        if cls.line_model is not None:
+            for role in ("create", "update"):
+                _check_dto(cls.__name__, getattr(cls.line_model, f"{role}_input"), cls.line_model.entity, f"line {role}",
+                           skip=("key", "id"))
 
     # ── templates ─────────────────────────────────────────────────────────────────────────────────
     @final
@@ -330,6 +390,9 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
         await self.check_create_policy()
         self.check_input(input)
         entity = await self.map_to_entity(input)
+        if self.line_model is not None:
+            entity.lines = []  # type: ignore[attr-defined]  # known to be empty, not "not read"
+        self._write_lines(entity, input)
         await self.on_creating(entity, input)
         await self._save(self.repository.insert(entity))
         self._audit("create", entity, {"version": getattr(entity, "version", None)})
@@ -340,8 +403,10 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     async def update(self, id: TKey, input: TUpdateInput, *, version: int | None) -> TGetOutputDto:
         await self.check_update_policy()
         self.check_input(input)
-        entity = await self.repository.get_for(id, "write", version=version)
+        entity = await self._get_for(id, "write", version)
         changed = await self.map_to_existing_entity(input, entity)
+        if self._write_lines(entity, input):
+            changed.append(LINES)
         await self.on_updating(entity, input)
         await self._save(self.repository.update(entity))
         self._audit("update", entity, {"version": getattr(entity, "version", None),
@@ -364,7 +429,7 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
         await self.authorize(spec.permission, ref_type=self.resource, ref_id=str(id))
         if reason is not None or spec.reason == "required":
             reason = check_reason(reason)
-        entity = await self.repository.get_for(id, action, version=version)
+        entity = await self._get_for(id, action, version)
         await getattr(self, spec.method)(entity, reason)
         await self._save(self.repository.update(entity))
         self._audit(action, entity, {"version": getattr(entity, "version", None), "reason": reason})
@@ -382,35 +447,26 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     def check_input(self, input: Any) -> None:
         """Every sent text member against its column's limits (``column_constraints``, the same source as the
         published request schema): too long → ``field.too_long``, pattern → ``field.invalid``; all at once."""
-        columns = inspect(self.entity).columns
-        errors = []
-        for name in sorted(input.model_fields_set):
-            value, col = getattr(input, name), columns.get(name)
-            if not isinstance(value, str) or col is None:
-                continue
-            limits = column_constraints(col)
-            if "maxLength" in limits and len(value) > limits["maxLength"]:
-                errors.append(((wire_name(name),), "field.too_long", {"max": limits["maxLength"]}))
-            elif "pattern" in limits and not re.search(_python_pattern(limits["pattern"]), value):
-                errors.append(((wire_name(name),), "field.invalid", {}))
+        errors = _limit_errors(self.entity, input)
+        lines = getattr(input, LINES, None) if self.line_model else None
+        if lines is not None:
+            check_operations(lines)
+            for line in lines.add:
+                errors += _limit_errors(self.line_model.entity, line, (LINES, line.key))  # type: ignore[union-attr]
+            for line in getattr(lines, "update", ()):
+                errors += _limit_errors(self.line_model.entity, line, (LINES, str(line.id)))  # type: ignore[union-attr]
+        elif self.line_model and LINES in input.model_fields_set:
+            errors.append(((LINES,), "field.required", {}))  # absent means unchanged; null means nothing
         if errors:
             raise InvalidInput(errors)
 
     async def map_to_entity(self, input: TCreateInput) -> TEntity:
-        return self.entity(**input.model_dump(exclude_unset=True))  # type: ignore[attr-defined]
+        return self.entity(**input.model_dump(exclude_unset=True, exclude={LINES}))  # type: ignore[attr-defined]
 
     async def map_to_existing_entity(self, input: TUpdateInput, entity: TEntity) -> list[str]:
         """Sets the members the client sent (PATCH); ``null`` on a NOT NULL column → 422 ``field.required``.
         Returns the attributes whose value changed."""
-        columns = inspect(self.entity).columns
-        errors, changed = [], []
-        for name in sorted(input.model_fields_set):  # type: ignore[attr-defined]
-            value = getattr(input, name)
-            if value is None and not columns[name].nullable:
-                errors.append(((wire_name(name),), "field.required", {}))
-            elif getattr(entity, name) != value:
-                setattr(entity, name, value)
-                changed.append(name)
+        changed, errors = _set_members(entity, input)
         if errors:
             raise InvalidInput(errors)
         return changed
@@ -437,10 +493,44 @@ class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDt
     async def on_updated(self, entity: TEntity) -> None: ...
 
     # ── internals ─────────────────────────────────────────────────────────────────────────────────
+    async def _get_for(self, id: TKey, action: str, version: int | None) -> TEntity:
+        """The locked root with its lines: the lock of the root is the lock of its lines."""
+        entity = await self.repository.get_for(id, action, version=version)
+        await self._load_lines(entity)
+        return entity
+
+    def _write_lines(self, entity: TEntity, input: Any) -> bool:
+        """Applies ``input.lines`` to the root's lines; True when anything changed. An id that is not a line of this
+        root answers the same whatever it belongs to."""
+        lines = getattr(input, LINES, None) if self.line_model else None
+        if lines is None:
+            return False
+        model: LineModel = self.line_model  # type: ignore[assignment]
+        own = {line.id: line for line in entity.lines}  # type: ignore[attr-defined]
+        last = max((line.line_no for line in own.values()), default=0)
+        remove, errors, changed = list(getattr(lines, "remove", ())), [], bool(lines.add)
+        for patch in getattr(lines, "update", ()):
+            if patch.id not in own or patch.id in remove:
+                errors.append(((LINES, str(patch.id)), "field.ref_invalid", {}))
+                continue
+            done, refused = _set_members(own[patch.id], patch, (LINES, str(patch.id)))
+            changed, errors = changed or bool(done), errors + refused
+        errors += [((LINES, str(id)), "field.ref_invalid", {}) for id in remove if id not in own]
+        if errors:
+            raise InvalidInput(errors)
+        for id in remove:
+            entity.lines.remove(own[id])  # type: ignore[attr-defined]
+            self.uow.session.sync_session.delete(own[id])  # now, so the version hook sees it before the flush
+            changed = True
+        for number, line in enumerate(lines.add, last + 1):
+            values = line.model_dump(exclude_unset=True, exclude={"key"})
+            entity.lines.append(model.entity(line_no=number, **{model.root_key: entity.id}, **values))  # type: ignore[attr-defined]
+        return changed
+
     async def _lifecycle(self, op: str, id: TKey, *, version: int | None, reason: str) -> TGetOutputDto:
         await self.check_update_policy()
         reason = check_reason(reason)
-        entity = await self.repository.get_for(id, "write", version=version)
+        entity = await self._get_for(id, "write", version)
         if not isinstance(entity, Deactivatable):
             raise PlatformError("record.lifecycle_unsupported", status=404)
         getattr(entity, op)(self.uow)  # 409 record.not_active / record.already_active

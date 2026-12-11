@@ -20,17 +20,19 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 from pydantic.json_schema import models_json_schema
-from sqlalchemy import Boolean, DateTime, Integer, String, TypeDecorator, Uuid, inspect
+from sqlalchemy import Boolean, DateTime, Integer, Numeric, String, TypeDecorator, Uuid, inspect
 
 from platform_core.data import column_constraints
 from platform_core.kernel import Severity
 from platform_core.query import (COUNT_CAP, DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_IN, MAX_OFFSET, MAX_PAGE_SIZE, MAX_Q,
                                  MAX_SORT)
 from platform_core.records import OPS, FieldKind, RecordKind, Sensitivity, wire_name
-from platform_core.services import REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, PagedResultDto
+from platform_core.services import LINES, REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, PagedResultDto
 
 from .problems import ERRORS
 from .routes import RouteMeta
@@ -85,7 +87,7 @@ FINDING_SCHEMA = {"type": "object", "required": ["code", "severity", "params", "
                                  "key": {"type": ["string", "null"]}, "ack": {"type": ["string", "null"]}}}
 
 _BY_TYPE = ((Boolean, FieldKind.BOOL), (DateTime, FieldKind.INSTANT), (Integer, FieldKind.INT),
-            (String, FieldKind.TEXT), (Uuid, FieldKind.TEXT))
+            (Numeric, FieldKind.DECIMAL), (String, FieldKind.TEXT), (Uuid, FieldKind.TEXT))
 
 
 def field_kind(column: Any) -> FieldKind:
@@ -107,6 +109,18 @@ def _wire(column: Any) -> str:
     return "number" if isinstance(t, Integer) else "string"
 
 
+def _line_source(service: Any) -> Any:
+    """A root's lines in the shape the helpers below read. A PART has no list, so nothing sorts or filters."""
+    m = service.line_model
+    return SimpleNamespace(entity=m.entity, resource=m.resource, create_input=m.create_input, update_input=m.update_input,
+                           key_type=UUID, line_model=None, sortable=(), filterable={}, searchable=())
+
+
+def _line_models(service: Any) -> Iterable[Any]:
+    if getattr(service, "line_model", None) is not None:
+        yield service.line_model
+
+
 def _fields(service: Any, dto: type) -> dict[str, Any]:
     """``x-platform-fields`` of an output DTO (contract §12.4), from the entity's columns and the service."""
     columns = inspect(service.entity).columns
@@ -114,16 +128,17 @@ def _fields(service: Any, dto: type) -> dict[str, Any]:
     update = getattr(service, "update_input", None)
     out: dict[str, Any] = {}
     for name in dto.model_fields:
-        if name in ENVELOPE_ATTRS:
-            continue
+        if name in ENVELOPE_ATTRS or (name == LINES and service.line_model is not None):
+            continue  # `parts` describes the lines (contract §12.4)
         col = columns.get(name)
         kind = field_kind(col) if col is not None else FieldKind.TEXT
         is_key = name == "id"
         role = "key" if is_key or kind is FieldKind.REF else \
             "version" if name == "version" else "audit" if name in AUDIT else None
         filter_ops = service.filterable.get(name)
-        writable = {"create": bool(create and name in create.model_fields),
-                    "update": bool(update and name in update.model_fields)}
+        # a line's `id` in an update names the line; it is never a value the user writes
+        writable = {"create": bool(create and name in create.model_fields and not is_key),
+                    "update": bool(update and name in update.model_fields and not is_key)}
         on = [w for w in ("create", "update") if writable[w]]
         out[wire_name(name)] = {
             "name": wire_name(name),
@@ -135,7 +150,7 @@ def _fields(service: Any, dto: type) -> dict[str, Any]:
             "nullable": bool(col.nullable) if col is not None else True,
             "maskable": False,
             "maxLength": column_constraints(col).get("maxLength") if col is not None else None,
-            "precision": None,
+            "precision": list(col.info["decimal"]) if col is not None and "decimal" in col.info else None,
             "enum": [{"value": v, "labelKey": f"{service.resource}.{name}.{v}"} for v in col.info["enum"]]
             if col is not None and "enum" in col.info else None,
             "ref": col.info.get("ref") if col is not None else None,
@@ -163,12 +178,14 @@ def _record(service: Any) -> dict[str, Any]:
     spec = service.entity.__record_spec__
     key_type = {"uuid": "uuid", "int": "int", "str": "str"}[service.key_type.__name__.lower()]
     title = spec.get("title_field")
+    parent = {"resource": spec["parent"], "field": wire_name(spec["parent_key"])} if spec.get("parent") else None
     return {"resource": spec["key"], "kind": RecordKind(spec["kind"]).value,
             "key": {"type": key_type, "wire": "string" if key_type in ("uuid", "str") else "number"},
             "labelKey": spec["label"], "labelPluralKey": f"{spec['key']}.label_plural",
             "titleField": wire_name(title) if title else None, "numberField": None, "statusFields": [],
             "permissions": {"read": spec["read"], "write": spec.get("write"), "delete": spec.get("delete")},
-            "feature": None, "capabilities": [], "parent": None, "parts": [], "machines": [], "gates": [],
+            "feature": None, "capabilities": [], "parent": parent,
+            "parts": [{"field": LINES, "resource": m.resource} for m in _line_models(service)], "machines": [], "gates": [],
             "attachable": None}
 
 
@@ -200,27 +217,34 @@ def _string_branch(prop: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def limited_schema(entity: Any, model: type | None, base: Mapping[str, Any]) -> dict[str, Any]:
+    """An input DTO's schema with its columns' limits; a member that does not take null is published without it."""
+    schema = copy.deepcopy(dict(base))
+    props: dict[str, Any] = schema.setdefault("properties", {})
+    columns = inspect(entity).columns
+    for name, info in (model.model_fields.items() if model else ()):  # type: ignore[attr-defined]
+        wire = info.alias or wire_name(name)
+        col, prop = columns.get(name), props.get(wire)
+        if prop is None or (col is None and name != LINES):
+            continue
+        if "anyOf" in prop and (col is None or not col.nullable):
+            branch = _string_branch(prop) or prop["anyOf"][0]
+            prop = {k: v for k, v in prop.items() if k not in ("anyOf", "default")} | branch
+            props[wire] = prop
+        target = _string_branch(prop)
+        if target is not None and col is not None:
+            target.update(column_constraints(col))
+    return schema
+
+
 def body_schema(service: Any, model: type | None, base: Mapping[str, Any] | None,
                 body: Mapping[str, str]) -> dict[str, Any]:
     """The whole wire body of a write (contract §7): the DTO's members with their columns' limits, a member of a
     NOT NULL column published without ``null`` (``null`` there is 422 ``field.required``), and the reserved
     members ``x-platform-op.body`` names. ``additionalProperties: false`` as the server refuses unknown members."""
-    schema = copy.deepcopy(dict(base)) if base else {"type": "object", "properties": {}}
-    props: dict[str, Any] = schema.setdefault("properties", {})
+    schema = limited_schema(service.entity, model, base) if base else {"type": "object", "properties": {}}
+    props: dict[str, Any] = schema["properties"]
     required = list(schema.get("required", []))
-    columns = inspect(service.entity).columns
-    for name, info in (model.model_fields.items() if model else ()):
-        wire = info.alias or wire_name(name)
-        col, prop = columns.get(name), props.get(wire)
-        if col is None or prop is None:
-            continue
-        if not col.nullable and "anyOf" in prop:
-            branch = _string_branch(prop) or prop["anyOf"][0]
-            prop = {k: v for k, v in prop.items() if k not in ("anyOf", "default")} | branch
-            props[wire] = prop
-        target = _string_branch(prop)
-        if target is not None:
-            target.update(column_constraints(col))
     if body.get("version", "none") != "none":
         props["version"] = {"type": "integer", "minimum": 1, "maximum": JS_MAX}
         if body["version"] == "required":
@@ -307,8 +331,16 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
             name = "LifecycleIn" if m.body["reason"] == "required" else "ActionIn"
             schemas[name] = body_schema(s, None, None, m.body)
         body_names[(s, m.name)] = name
+        if m.op == "create":
+            for line in _line_models(s):
+                for part_input in (line.create_input, line.update_input):
+                    part = part_input.__name__
+                    schemas[part] = limited_schema(line.entity, part_input, schemas[part])
 
     for s in services:
+        for line in _line_models(s):
+            schemas[line.output_dto.__name__].update(
+                {"x-platform-record": _record(_line_source(s)), "x-platform-fields": _fields(_line_source(s), line.output_dto)})
         name = name_of(s.get_output_dto, "serialization")
         schemas[name]["x-platform-record"] = _record(s)
         schemas[name]["x-platform-fields"] = _fields(s, s.get_output_dto)
