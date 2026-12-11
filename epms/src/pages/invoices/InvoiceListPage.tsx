@@ -14,6 +14,9 @@ import { Pagination } from '@/components/ui/Pagination'
 import { AiBadge } from '@/components/ui/AiBadge'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
+import { withinOneCent } from '@/lib/money'
+import { sameCurrency } from '@/lib/currencies'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
 import { computeSla, type InvoiceStatus } from '@/stores/invoice.store'
 import { useInvoices, useInvoiceStatusCounts, useCreateInvoice, useMatchInvoice, useDeleteInvoice, useMarkInvoiceDirect } from '@/hooks/useInvoices'
@@ -53,20 +56,8 @@ const MATCHABLE_PO_STATUSES = ['issued', 'approved', 'partially_received', 'full
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-// partially_paid comes from NC payment sync (EPMS.md INV-009); any other unknown
-// status shows its own words instead of breaking the list (ISS-0313).
-const STATUS_CFG: Record<string, { label: string; variant: BadgeTone }> = {
-  unmatched:    { label: 'Unmatched',       variant: 'warning'  },
-  matched:      { label: 'Matched',         variant: 'success'  },
-  exception:    { label: 'Exception',       variant: 'danger'   },
-  match_review: { label: 'Pending Review',  variant: 'info'  },
-  approved:     { label: 'Approved',        variant: 'success'  },
-  partially_paid: { label: 'Partially Paid', variant: 'warning' },
-  paid:         { label: 'Paid',            variant: 'dark'  },
-}
-
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus | string }) {
-  const c = STATUS_CFG[status] ?? { label: String(status).replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()), variant: 'neutral' as BadgeTone }
+  const c = invoiceStatusCfg(status)
   return (
     <Badge variant={c.variant} dot>
       {c.label}
@@ -519,12 +510,15 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
   const showCreditNoteBanner = docTypeAutoDetected && docType === 'credit_note'
 
   // Live PO lookup by PO number
-  const matchedPo: ApiPo | undefined = poNumber.trim()
+  const foundPo: ApiPo | undefined = poNumber.trim()
     ? pos.find((p) =>
         p.number.toLowerCase() === poNumber.trim().toLowerCase() &&
         MATCHABLE_PO_STATUSES.includes(p.status)
       )
     : undefined
+  // An invoice is matched only to a PO in its own currency (PA-002, ISS-0376);
+  // the server refuses any other.
+  const matchedPo = foundPo && sameCurrency(foundPo.currency, currency) ? foundPo : undefined
 
   // Duplicate check (PRD INV-004): asked of the server, which compares against
   // EVERY invoice. It used to compare against this user's own invoice list —
@@ -568,7 +562,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       allocs.push({ invoice_line_id: l.id, po_id: po.id, po_line_id: target.id, allocated_amount: amt, allocated_tax: 0 })
     }
     const sum = allocs.reduce((s, a) => s + a.allocated_amount, 0)
-    if (Math.abs(sum - Number(inv.amount)) > 0.01) return null
+    if (!withinOneCent(sum, Number(inv.amount))) return null
     return allocs
   }
 
@@ -747,6 +741,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       ...pos.filter((p) =>
         p.id !== matchedPo?.id &&
         p.vendor_id === createdInv.vendor_id &&
+        sameCurrency(p.currency, createdInv.currency) &&
         MATCHABLE_PO_STATUSES.includes(p.status)),
     ]
 
@@ -1126,9 +1121,11 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   </span>
                 </div>
               ) : (
-                <p className="text-xs text-warning-fg flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" />
-                  PO not found or not in an issued/approved state — invoice will be queued as unmatched
+                <p className="text-xs text-warning-fg flex items-start gap-1">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                  {foundPo
+                    ? `${foundPo.number} is in ${foundPo.currency}, this invoice is in ${currency}. An invoice can only be matched to a PO in its own currency, so it will be queued as unmatched. Check the currency.`
+                    : 'PO not found or not in an issued/approved state — invoice will be queued as unmatched'}
                 </p>
               )
             )}
@@ -1791,9 +1788,9 @@ function AllInvoicesTab() {
         <div className="flex flex-wrap gap-1.5">
           <ChipGroup
             label="Status"
-            items={(['all', 'unmatched', 'matched', 'match_review', 'exception', 'approved', 'paid'] as const).map((st) => ({
+            items={(['all', 'unmatched', 'matched', 'match_review', 'exception', 'approved', 'partially_paid', 'paid'] as const).map((st) => ({
               key: st,
-              label: st === 'all' ? 'All' : st === 'match_review' ? 'Pending Review' : st.charAt(0).toUpperCase() + st.slice(1),
+              label: st === 'all' ? 'All' : invoiceStatusCfg(st).label,
             }))}
             value={statusFilter}
             onChange={(k) => { setStatusFilter(k); setPage(1) }}

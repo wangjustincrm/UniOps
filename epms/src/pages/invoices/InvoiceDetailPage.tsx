@@ -29,21 +29,13 @@ import { MatchPanel } from './MatchPanel'
 import { CourierInvoiceView } from './CourierInvoiceView'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 
-import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
+import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-const STATUS_CFG: Record<InvoiceStatus, { label: string; variant: BadgeTone }> = {
-  unmatched:    { label: 'Unmatched',       variant: 'warning'  },
-  matched:      { label: 'Matched',         variant: 'success'  },
-  exception:    { label: 'Exception',       variant: 'danger'   },
-  match_review: { label: 'Pending Review',  variant: 'info'  },
-  approved:     { label: 'Approved',        variant: 'success'  },
-  paid:         { label: 'Paid',            variant: 'dark'  },
-}
-
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  const c = STATUS_CFG[status]
+  const c = invoiceStatusCfg(status)
   return (
     <Badge variant={c.variant} dot>
       {c.label}

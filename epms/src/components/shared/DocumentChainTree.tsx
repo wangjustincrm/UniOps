@@ -68,6 +68,7 @@ const INV_STATUS_LABELS: Record<InvoiceStatus, string> = {
   exception:    'Exception',
   match_review: 'Pending Review',
   approved:     'Approved',
+  partially_paid: 'Partially Paid',
   paid:         'Paid',
 }
 
@@ -106,7 +107,7 @@ function grStatusToDoc(s: GrStatus): DocumentStatus {
 }
 
 function invStatusToDoc(s: InvoiceStatus): DocumentStatus {
-  return ({ unmatched: 'submitted', matched: 'matched', exception: 'returned', match_review: 'in_review', approved: 'approved', paid: 'paid' } as Record<InvoiceStatus, DocumentStatus>)[s]
+  return ({ unmatched: 'submitted', matched: 'matched', exception: 'returned', match_review: 'in_review', approved: 'approved', partially_paid: 'matched', paid: 'paid' } as Record<InvoiceStatus, DocumentStatus>)[s]
 }
 
 function paStatusToDoc(s: PaStatus): DocumentStatus {

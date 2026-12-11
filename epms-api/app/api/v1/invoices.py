@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
+from app.core.currency import same_currency
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep, require_permission
 from app.core.access_scope import build_scope, is_agreement_visible, scope_is_requester
 from uniops_authz import has_permission
@@ -1214,6 +1215,7 @@ async def update_invoice(
             sent.line_total = Decimal(str(stored.get("line_total") or 0))
 
     prev_status = inv.status
+    currency_changed = body.currency is not None and not same_currency(body.currency, inv.currency)
     caller_id = uuid.UUID(user["sub"])
     # Snapshot BEFORE the edit lands: crud.update mutates this same row, so
     # rematch_from_existing cannot tell "the figures moved" from "only a note
@@ -1254,6 +1256,12 @@ async def update_invoice(
             await _audit_invoice(db, result, user, "rematch_on_edit",
                                  {**_match_target(result), "status": result.status},
                                  before={"status": prev_status})
+
+    if currency_changed and (po := await invoice_crud.matched_po_in_other_currency(db, result)):
+        raise HTTPException(status_code=422, detail=(
+            f"This invoice is matched to {po.number}, which is in {po.currency or 'CAD'}. An invoice can only be "
+            f"matched to purchase orders in its own currency. To change the currency to {result.currency}, "
+            "unmatch it from the purchase order first."))
 
     # An edit can MATCH the invoice: rematch_from_existing calls crud.match()
     # directly, and match() is where the status is set — every piece of
@@ -1536,7 +1544,9 @@ async def list_match_candidates(
     po_cond = await _match_po_condition(db, user, inv)
     if po_cond is not None:
         stmt = stmt.where(po_cond)
-    pos = list((await db.execute(stmt)).scalars().all())
+    # The server refuses a PO in another currency (ISS-0376), so none is offered.
+    pos = [p for p in (await db.execute(stmt)).scalars().all()
+           if same_currency(p.currency, inv.currency)]
 
     # 每条 PO line 被【其他发票】累计分摊的税前额 —— 前端据此显示真实 Remaining。
     # 排除当前发票自身(重匹配时它的旧分摊会整体重建,不应占额度)。

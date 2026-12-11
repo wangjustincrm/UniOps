@@ -31,8 +31,9 @@ WriteDep = Annotated[dict, Depends(require_permission("vendor_master"))]
 # (vendor_master matrix permission) then forwards writes to mdm /partners —
 # the single writer of business_partners. Reads stay local (shared DB).
 def _partner_payload(body) -> dict:
-    """Map a Vendor create/CSV row to an mdm PartnerCreate payload (supplier)."""
-    data = body.model_dump(exclude_none=True)
+    """Map a Vendor create/CSV row to an mdm PartnerCreate payload (supplier).
+    mode="json": the payload is posted as JSON, which a Decimal is not (ISS-0362)."""
+    data = body.model_dump(mode="json", exclude_none=True)
     data["is_supplier"] = True
     return data
 
@@ -109,13 +110,26 @@ async def export_vendors(db: SessionDep, _: CurrentUserPayload):
 
 # ── CSV import ─────────────────────────────────────────────────────────────────
 
+# CSV column → VendorCsvRow field.
+_CSV_FIELDS = {
+    "code": "code", "erpId": "erp_id", "name": "name", "category": "category",
+    "contactName": "contact_name", "contactEmail": "contact_email",
+    "remittanceEmail": "remittance_email", "phone": "phone", "address": "address",
+    "paymentTerms": "payment_terms", "currency": "currency", "notes": "notes",
+    "isActive": "is_active",
+}
+
+
 @router.post("/import", response_model=VendorImportResult)
 async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: BearerToken):
     """
     Upload a CSV to upsert vendors. Updates existing by code, creates new ones.
 
     Required columns: code, name, category
-    Optional columns: contactName, contactEmail, remittanceEmail, phone, address, paymentTerms, currency, notes, isActive
+    Optional columns: erpId, contactName, contactEmail, remittanceEmail, phone, address, paymentTerms, currency, notes, isActive
+
+    On an existing vendor only the columns in the file with a filled-in cell are
+    changed; the defaults (net30, CAD, active) are for new vendors (ISS-0378).
     """
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="File must be a .csv")
@@ -138,22 +152,13 @@ async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: B
     parse_errors: list[str] = []
     for i, raw in enumerate(reader, start=2):
         try:
-            is_active_raw = raw.get("isActive", "true").strip().lower()
-            rows.append(VendorCsvRow(
-                code=raw["code"].strip(),
-                erp_id=raw.get("erpId", "").strip() or None,
-                name=raw["name"].strip(),
-                category=raw["category"].strip(),
-                contact_name=raw.get("contactName", "").strip(),
-                contact_email=raw.get("contactEmail", "").strip(),
-                remittance_email=raw.get("remittanceEmail", "").strip(),
-                phone=raw.get("phone", "").strip() or None,
-                address=raw.get("address", "").strip() or None,
-                payment_terms=raw.get("paymentTerms", "net30").strip() or "net30",
-                currency=raw.get("currency", "CAD").strip() or "CAD",
-                notes=raw.get("notes", "").strip() or None,
-                is_active=is_active_raw not in ("false", "0", "no", "inactive"),
-            ))
+            # Only what the row says: a field left out stays unset, so an
+            # update sends nothing for it and a create takes the schema default.
+            cells = {field: (raw.get(col) or "").strip() for col, field in _CSV_FIELDS.items()}
+            given: dict = {f: v for f, v in cells.items() if v or f in ("code", "name", "category")}
+            if "is_active" in given:
+                given["is_active"] = given["is_active"].lower() not in ("false", "0", "no", "inactive")
+            rows.append(VendorCsvRow(**given))
         except Exception as e:
             parse_errors.append(f"Row {i}: {e}")
 
@@ -165,7 +170,7 @@ async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: B
             try:
                 existing = await mdm.find_partner_by_code(row.code)
                 if existing:
-                    await mdm.update_partner(existing["id"], row.model_dump(exclude_none=True))
+                    await mdm.update_partner(existing["id"], row.model_dump(mode="json", exclude_unset=True))
                     updated += 1
                 else:
                     await mdm.create_partner(_partner_payload(row))
@@ -216,9 +221,14 @@ async def update_vendor(vendor_id: uuid.UUID, body: VendorUpdate, db: SessionDep
                         _: WriteDep, token: BearerToken):
     if await vendor_crud.get_by_id(db, vendor_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found")
+    data = body.model_dump(mode="json", exclude_none=True)
+    # The form sends null for an emptied Max Prepayment %: back to the
+    # system-wide cap (VND-006), not "unchanged".
+    if "max_prepayment_pct" in body.model_fields_set:
+        data["max_prepayment_pct"] = data.get("max_prepayment_pct")
     async with MdmClient(bearer_token=token) as mdm:
         try:
-            await mdm.update_partner(str(vendor_id), body.model_dump(exclude_none=True))
+            await mdm.update_partner(str(vendor_id), data)
         except MdmError as e:
             raise _mdm_http(e)
     return await vendor_crud.get_by_id(db, vendor_id)

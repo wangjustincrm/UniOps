@@ -506,7 +506,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
             </p>
           ) : matchablePOs.length === 0 ? (
             <p className={cn(cardClass({ inset: true }), 'px-3 py-4 text-center text-xs text-fg-muted')}>
-              No open purchase orders found for this vendor.
+              No open purchase orders in {inv.currency} found for this vendor. An invoice can only be matched to purchase orders in its own currency.
             </p>
           ) : (
             <InvoiceAllocationPanel

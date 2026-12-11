@@ -31,6 +31,7 @@ import {
   planApplications, plannedTotal, suggestCredits,
   type CreditSuggestResponse,
 } from '@/services/vendorCredits'
+import { OverInvoiceNotice } from './OverInvoiceNotice'
 import { InvoiceMatchVariancePanel } from '@/components/invoices/InvoiceMatchVariancePanel'
 import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
@@ -925,6 +926,15 @@ export default function PaDetailPage() {
                     <span className="font-semibold text-fg">Total Payment</span>
                     <span className="font-mono font-semibold text-lg text-fg">{formatAmount(Number(pa.payment_amount), pa.currency)}</span>
                   </div>
+                  {/* Until it is paid, and only once every linked invoice has loaded. */}
+                  {pa.pa_type !== 'prepayment' && !['processed', 'cancelled', 'rejected'].includes(pa.status)
+                    && linkedInvoices.length === pa.invoice_ids.length && (
+                    <OverInvoiceNotice
+                      total={Number(pa.subtotal) + Number(pa.tax_amount) + Number(pa.shipping_amount ?? 0) + Number(pa.other_charges ?? 0)}
+                      invoices={linkedInvoices}
+                      currency={pa.currency}
+                    />
+                  )}
                 </div>
               </Card>
 

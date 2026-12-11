@@ -76,6 +76,7 @@ STATUS_LABELS: dict[str, dict[str, str]] = {
         "exception": "Exception",
         "match_review": "Pending Review",
         "approved": "Approved",
+        "partially_paid": "Partially Paid",
         "paid": "Paid",
     },
     "pa": {

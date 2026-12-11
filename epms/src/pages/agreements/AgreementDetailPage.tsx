@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { CheckCircle2, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, type BadgeTone, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -28,8 +28,8 @@ import type { AgreementStatus, AgreementType } from '@/services/agreement'
 import type { ApiEvent } from '@/services/pr'
 import { historyLine } from '@/lib/approvalHistory'
 import { buildApprovalNodes } from '@/lib/approvalTimeline'
-import type { InvoiceStatus } from '@/services/invoices'
 import { isAgreementAdmissible } from '@/lib/agreements'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
 import { useConfirmDialog } from '@uniops/shell'
@@ -59,15 +59,6 @@ const DEFAULT_AGR_WORKFLOW: { id: string; label: string }[] = [
   { id: 'procurement_manager', label: 'Procurement Manager' },
   { id: 'finance_manager', label: 'Finance Manager' },
 ]
-
-const INVOICE_STATUS_CFG: Record<InvoiceStatus, { label: string; variant: BadgeTone }> = {
-  unmatched: { label: 'Unmatched', variant: 'warning' },
-  matched: { label: 'Matched', variant: 'success' },
-  exception: { label: 'Exception', variant: 'danger' },
-  match_review: { label: 'Pending Review', variant: 'info' },
-  approved: { label: 'Approved', variant: 'success' },
-  paid: { label: 'Paid', variant: 'dark' },
-}
 
 // Approval-step timeline, adapted from PoDetailPage::buildWorkflowSteps. It
 // draws the workflow's steps and, from the events below, who acted on each.
@@ -287,7 +278,7 @@ export default function AgreementDetailPage() {
     vendor_invoice_number: (inv) => inv.vendor_invoice_number,
     total_amount: (inv) => Number(inv.total_amount),
     invoice_date: (inv) => inv.invoice_date,
-    status: (inv) => (INVOICE_STATUS_CFG[inv.status]?.label ?? inv.status),
+    status: (inv) => (invoiceStatusCfg(inv.status).label),
     receipt: (inv) => (inv.legacy_settlement ? 'Settled without receipt' : null),
   })
   const legacySettlementCount = invoices.filter((inv) => inv.legacy_settlement).length
@@ -803,7 +794,7 @@ export default function AgreementDetailPage() {
                     </THead>
                     <TBody>
                       {sortedInvoices.map((inv) => {
-                        const invStatusCfg = INVOICE_STATUS_CFG[inv.status] ?? { label: inv.status, variant: 'neutral' as const }
+                        const invStatusCfg = invoiceStatusCfg(inv.status)
                         return (
                           <Tr key={inv.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
                             <Td>

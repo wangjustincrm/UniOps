@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate, formatQty } from '@/lib/utils'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { usePa, usePas, usePasForPos, useUpdatePa } from '@/hooks/usePas'
 import { usePaAttachments, useUploadPaAttachment, useDeletePaAttachment } from '@/hooks/usePaAttachments'
 import { paAttachmentService } from '@/services/paAttachments'
@@ -22,12 +23,13 @@ import type { ApiPo } from '@/services/po'
 import { DueWindowNotice } from './DueWindowNotice'
 import { UnmatchedInvoiceNotice } from './UnmatchedInvoiceNotice'
 import { DerivedPaLinesTable } from './DerivedPaLinesTable'
+import { OverInvoiceNotice } from './OverInvoiceNotice'
 import { FreightPaEditForm } from './FreightPaEditForm'
 import { DirectPaEditForm } from './DirectPaEditForm'
 import { DepositPaEditForm } from './DepositPaEditForm'
 import { isDepositPa } from '@/components/agreements/DepositPanel'
 import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLinesFromInvoices'
-import { paEditAutoAmounts } from './paEditAmounts'
+import { afterPoRemoved, paEditAutoAmounts } from './paEditAmounts'
 import { dueWindowViolation } from './invoiceDueWindow'
 import { invoiceClaims, poLinesSubtotal } from './invoiceClaims'
 import { receivedQtyByPoLine } from './receivedQty'
@@ -240,27 +242,20 @@ function PoPaEditPage() {
     const remaining = poIds.filter((p) => p !== poId)
     setEditPoIds(remaining)
     const dropped = pos.find((p) => p.id === poId)
-    if (dropped) {
-      const droppedLineIds = new Set(dropped.line_items.map((l) => l.id))
-      setSelectedLineIds((prev) => new Set([...prev].filter((lid) => !droppedLineIds.has(lid))))
-      const droppedGrIds = new Set(poGrs.filter((g) => g.po_id === poId).map((g) => g.id))
-      setSelectedGrIds((prev) => new Set([...prev].filter((gid) => !droppedGrIds.has(gid))))
-    }
-    // Untick any invoice that no longer has a home on this payment. An invoice
-    // belongs to a PO by header link OR by line allocation (a single invoice can
-    // be split across POs), so both are consulted before dropping one — an
-    // invoice header-linked to the removed PO but allocated to one that stays is
-    // still payable here and must survive. The backend rejects the stragglers
-    // this cannot see (epms-api pa.py::_assert_invoices_belong_to_pos); doing it
-    // here keeps the operator from meeting that 422 for something the screen
-    // already knew.
-    const stillCovered = (inv: (typeof poInvoices)[number]) =>
-      (inv.po_id != null && remaining.includes(inv.po_id)) ||
-      (inv.allocations ?? []).some((a) => remaining.includes(a.po_id))
-    const droppedInvoiceIds = new Set(
-      poInvoices.filter((inv) => !stillCovered(inv)).map((inv) => inv.id)
-    )
-    setSelectedInvoiceIds((prev) => new Set([...prev].filter((iid) => !droppedInvoiceIds.has(iid))))
+    const next = afterPoRemoved({
+      remainingPoIds: remaining,
+      removedLineIds: dropped?.line_items.map((l) => l.id) ?? [],
+      removedGrIds: poGrs.filter((g) => g.po_id === poId).map((g) => g.id),
+      invoices: poInvoices,
+      selectedInvoiceIds, selectedLineIds, selectedGrIds,
+    })
+    setSelectedLineIds(next.lineIds)
+    setSelectedGrIds(next.grIds)
+    setSelectedInvoiceIds(next.invoiceIds)
+    // The saved amounts were for the old set of POs (ISS-0374).
+    if (next.amountsFollow === 'invoices') setInvoicesTouched(true)
+    else setLinesTouched(true)
+    setTaxManuallyEdited(false)
   }
 
   // Summed as numbers: the API sends "4.0000", which was joined into "04.0000" (ISS-0272).
@@ -420,6 +415,8 @@ function PoPaEditPage() {
           // clearing a charge back to 0 would silently keep the old amount.
           shipping_amount: shippingNum,
           other_charges: otherNum,
+          // null clears it; a left-out field keeps the old text (PA-EDIT-004, ISS-0383).
+          other_charges_note: otherNum > 0 ? otherChargesNote.trim() || null : null,
           invoice_ids: Array.from(selectedInvoiceIds),
           // Omitted entirely on the agreement route rather than sent empty:
           // there is no PO line and no goods receipt to carry, and `[]` is a
@@ -428,7 +425,7 @@ function PoPaEditPage() {
           prepayment_pct: paType === 'prepayment' ? parseFloat(prepaymentPct) : undefined,
           expected_settlement_date: paType === 'prepayment' ? expectedSettlement : undefined,
           line_items: isAgreementMode ? undefined : paLineItems,
-          notes: notes.trim() || undefined,
+          notes: notes.trim() || null,
         },
       })
 
@@ -648,7 +645,7 @@ function PoPaEditPage() {
                           <span className="font-mono text-xs font-semibold text-fg">{formatAmount(inv.total_amount, inv.currency)}</span>
                         </div>
                         <div className="text-xs text-fg-muted mt-0.5">
-                          #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span className="capitalize">{inv.status}</span>
+                          #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span>{invoiceStatusCfg(inv.status).label}</span>
                         </div>
                         <div className="flex items-center gap-3 mt-1 text-2xs text-fg-muted">
                           <span>Pre-tax <span className="font-mono text-fg-secondary">{formatAmount(inv.amount, inv.currency)}</span></span>
@@ -1003,6 +1000,9 @@ function PoPaEditPage() {
                   {paymentTotal > 0 ? formatAmount(paymentTotal, paCurrency) : '—'}
                 </span>
               </div>
+              {!isPrepayment && (
+                <OverInvoiceNotice total={paymentTotal} invoices={selectedInvoices} currency={paCurrency} />
+              )}
             </div>
 
             {/* Notes */}

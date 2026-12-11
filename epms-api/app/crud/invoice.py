@@ -10,6 +10,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
+from app.core.currency import same_currency
 from app.core.plant_time import fmt_date, plant_now
 from app.crud._list_order import lower_text, sort_clauses
 from app.crud import agreement as agreement_crud
@@ -329,6 +330,7 @@ _INVOICE_STATUS_LABEL = case(
     (Invoice.status == "exception", "Exception"),
     (Invoice.status == "match_review", "Pending Review"),
     (Invoice.status == "approved", "Approved"),
+    (Invoice.status == "partially_paid", "Partially Paid"),
     (Invoice.status == "paid", "Paid"),
     else_=Invoice.status,
 )
@@ -1236,6 +1238,30 @@ async def settle_without_receipt(
     return invoice
 
 
+def other_currency_reason(invoice: Invoice, po: PurchaseOrder) -> str | None:
+    """Why this invoice cannot go on this PO: their currencies differ (PA-002,
+    ISS-0376). The PA takes the PO's currency, so a USD invoice on a CAD PO
+    would be paid as the same number in CAD."""
+    if same_currency(invoice.currency, po.currency):
+        return None
+    return (f"{po.number} is in {po.currency or 'CAD'}, but this invoice is in "
+            f"{invoice.currency or 'CAD'}. An invoice can only be matched to purchase orders in "
+            "its own currency. If the invoice's currency was entered wrongly, correct it first.")
+
+
+async def matched_po_in_other_currency(db: AsyncSession, invoice: Invoice) -> PurchaseOrder | None:
+    """The same test for an invoice that is already matched, after an edit."""
+    po_ids = set((await db.execute(select(InvoicePoAllocation.po_id).where(
+        InvoicePoAllocation.invoice_id == invoice.id))).scalars().all())
+    if invoice.po_id is not None:
+        po_ids.add(invoice.po_id)
+    for po in (await db.execute(select(PurchaseOrder).where(PurchaseOrder.id.in_(po_ids))
+                                .order_by(PurchaseOrder.number))).scalars().all():
+        if not same_currency(invoice.currency, po.currency):
+            return po
+    return None
+
+
 async def match(
     db: AsyncSession,
     invoice: Invoice,
@@ -1243,6 +1269,7 @@ async def match(
     matched_by: uuid.UUID,
     require_review: bool = False,
     auto_link_grs: bool = False,
+    check_currency: bool = True,
 ) -> Invoice:
     # Agreement route short-circuits: it shares none of the PO allocation
     # machinery (no lines, no GRs, no balance check), and running that first
@@ -1334,6 +1361,8 @@ async def match(
                     f"{po.number} is a purchase order of {po.vendor_name}, not of "
                     f"{invoice.vendor_name}. An invoice can only be matched to its own "
                     "vendor's purchase orders.")
+            if check_currency and (reason := other_currency_reason(invoice, po)):
+                raise AllocationImbalance(reason)
             po_cache[a.po_id] = po
         if a.po_line_id is not None:
             exists = (await db.execute(
@@ -1431,6 +1460,8 @@ async def match(
             raise ValueError(f"Purchase order {req.reference_po_id} not found")
         if ref_po.vendor_id != invoice.vendor_id:
             raise FeeOnlyLinkRequired("Linked PO must belong to the same vendor as the invoice")
+        if check_currency and (reason := other_currency_reason(invoice, ref_po)):
+            raise FeeOnlyLinkRequired(reason)
         invoice.po_id = ref_po.id
         invoice.po_number = ref_po.number
         invoice.po_total = Decimal("0")
@@ -1909,7 +1940,9 @@ async def rematch_from_existing(
         ) for r in rows
     ], gr_ids=[uuid.UUID(g) for g in invoice.gr_ids] if invoice.gr_ids else None)
 
-    result = await match(db, invoice, req, matched_by)
+    # An invoice matched before currencies were checked must stay editable; the
+    # caller refuses an edit that itself changes the currency (ISS-0376).
+    result = await match(db, invoice, req, matched_by, check_currency=False)
 
     if accepted_before and result.status != "matched":
         unchanged = (result.status == "exception"

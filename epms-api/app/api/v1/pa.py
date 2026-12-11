@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 
 from sqlalchemy import func, select
 
+from app.core.currency import same_currency
 from app.core.plant_time import fmt_date
 from app.core.authz import require_permission
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
@@ -266,6 +267,33 @@ async def _assert_invoices_belong_to_pos(
             detail=f"Invoice(s) do not belong to {', '.join(p.number for p in pos)}: "
                    f"{', '.join(refs)}",
         )
+
+
+async def _invoices_in_other_currency(
+    db: SessionDep, invoice_ids: list, currency: str | None,
+) -> str | None:
+    """A PO-based PA pays in one currency, so every invoice on it must be in
+    that currency (PA-002, ISS-0376). Matching checks it too; this also catches
+    invoices matched before it did. Run on create, on edit and on submit."""
+    if not invoice_ids:
+        return None
+    rows = (await db.execute(
+        select(Invoice.internal_ref, Invoice.vendor_invoice_number, Invoice.currency)
+        .where(Invoice.id.in_([uuid.UUID(str(i)) for i in invoice_ids]))
+        .order_by(Invoice.internal_ref)
+    )).all()
+    other = [f"{r.internal_ref} ({r.vendor_invoice_number}) is in {r.currency or 'CAD'}"
+             for r in rows if not same_currency(r.currency, currency)]
+    if not other:
+        return None
+    return (f"This payment application pays in {currency or 'CAD'}, but {', '.join(other)}. "
+            "Take the invoice off this payment application. If its currency was entered "
+            "wrongly, correct it on the invoice first.")
+
+
+async def _assert_invoice_currency(db: SessionDep, invoice_ids: list, currency: str | None) -> None:
+    if reason := await _invoices_in_other_currency(db, invoice_ids, currency):
+        raise HTTPException(status_code=422, detail=reason)
 
 
 # The latest due date on one PO-based PA may be at most this many days after the
@@ -987,6 +1015,7 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
 
     # ── Invoice validation ─────────────────────────────────────────────────────
     await _assert_invoices_belong_to_pos(db, pos, body.invoice_ids)
+    await _assert_invoice_currency(db, body.invoice_ids, po.currency)
     await _assert_invoice_due_dates_within_window(db, body.invoice_ids)
     await _assert_invoices_not_on_other_live_pa(
         db, body.invoice_ids, settled_po_id=_settled_po_id(body.pa_type, po.id))
@@ -997,9 +1026,13 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
     # 具体是哪几张 PO 没有凭证。
     scope = await build_scope(db, user)
     if body.pa_type != "prepayment":
+        # A settlement or balance PA pays the rest of an invoice its prepayment
+        # already paid part of (PA-012), so that invoice's receipt counts (ISS-0383).
+        statuses = (("matched", "partially_paid") if body.pa_type in ("settlement", "balance")
+                    else ("matched",))
         ungated = [
             p for p in pos
-            if not await po_crud.po_has_three_way_matched_invoice(db, p.id)
+            if not await po_crud.po_has_three_way_matched_invoice(db, p.id, statuses)
         ]
         # Admin → Collection Config "Collection Confirmation Required" (ISS-0146):
         # a physical PO's goods must also have been collected. Same override.
@@ -1195,6 +1228,8 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
         await _validate_agreement_pa_invoices(db, agr, body.invoice_ids)
     if pa.agreement_id is None and body.invoice_ids is not None:
         await _assert_invoice_due_dates_within_window(db, body.invoice_ids)
+        if pa.po_id is not None:
+            await _assert_invoice_currency(db, body.invoice_ids, pa.currency)
     if body.invoice_ids is not None and pa.source not in ("direct", "freight"):
         await _assert_invoices_not_on_other_live_pa(
             db, body.invoice_ids, pa.id, _settled_po_id(pa.pa_type, pa.po_id))
@@ -1403,6 +1438,9 @@ async def pa_action(
                     detail="An invoice on this payment application has been deleted. Edit "
                            "the payment application, link the invoice(s) it really pays, "
                            "and submit again.")
+        if pa.po_id is not None and (
+                reason := await _invoices_in_other_currency(db, pa.invoice_ids, pa.currency)):
+            raise HTTPException(status_code=409, detail=reason)
     try:
         if body.action == "process":
             # Payment is not a workflow action (Phase 0-B1.5): forward to

@@ -9,6 +9,7 @@ import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDo
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { cn, formatAmount, formatBytes, formatDate, formatQty } from '@/lib/utils'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { useCreatePa, usePas, usePasForPos, usePa } from '@/hooks/usePas'
 import { paService } from '@/services/pa'
 import { paAttachmentService } from '@/services/paAttachments'
@@ -26,6 +27,7 @@ import type { ApiInvoice } from '@/services/invoices'
 import type { DocumentStatus } from '@/types'
 import { DueWindowNotice } from './DueWindowNotice'
 import { UnmatchedInvoiceNotice } from './UnmatchedInvoiceNotice'
+import { OverInvoiceNotice } from './OverInvoiceNotice'
 import { DerivedPaLinesTable } from './DerivedPaLinesTable'
 import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLinesFromInvoices'
 import { dueWindowViolation, earliestDueGroup, PA_INVOICE_DUE_WINDOW_DAYS } from './invoiceDueWindow'
@@ -129,7 +131,7 @@ function InvoiceSelectList({
                 <span className="font-mono text-xs font-semibold text-fg">{formatAmount(inv.total_amount, inv.currency)}</span>
               </div>
               <div className="text-xs text-fg-muted mt-0.5">
-                #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span className="capitalize">{inv.status}</span>
+                #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span>{invoiceStatusCfg(inv.status).label}</span>
               </div>
               <div className="flex items-center gap-3 mt-1 text-2xs text-fg-muted">
                 <span>Pre-tax <span className="font-mono text-fg-secondary">{formatAmount(inv.amount, inv.currency)}</span></span>
@@ -344,8 +346,11 @@ function PoPaCreate() {
   // The agreement route has no goods receipt, ever (Phase 1A has no pickup
   // receipts) — the matched invoice(s) required below are the only evidence, so
   // this gate and its override never apply there.
+  // A settlement pays the rest of an invoice its prepayment already paid part
+  // of, so a partially paid one counts there (PA-012, ISS-0383; same as epms-api pa.py).
   const hasThreeWay = docInvoices.some(
-    (inv) => inv.status === 'matched' && (!!inv.gr_id || (inv.gr_ids?.length ?? 0) > 0),
+    (inv) => (inv.status === 'matched' || (paType === 'settlement' && inv.status === 'partially_paid'))
+      && (!!inv.gr_id || (inv.gr_ids?.length ?? 0) > 0),
   )
   const isPrepayment = paType === 'prepayment'
   const canOverride = user?.role === 'system_admin' || !!perms?.pa_override_receipt
@@ -1781,6 +1786,13 @@ function PoPaCreate() {
                     </p>
                   )}
                 </div>
+                {!isPrepayment && (
+                  <OverInvoiceNotice
+                    total={grossTotal}
+                    invoices={docInvoices.filter((inv) => selectedInvoiceIds.has(inv.id))}
+                    currency={formCurrency}
+                  />
+                )}
               </div>
 
               {/* Notes */}

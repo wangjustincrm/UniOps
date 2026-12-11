@@ -224,6 +224,8 @@ export interface UpdatePaBody {
   tax_rate?: number | null
   shipping_amount?: number
   other_charges?: number
+  // null clears the text; leaving the field out keeps it (PA-EDIT-004).
+  other_charges_note?: string | null
   payment_amount?: number
   vendor_id?: string
   vendor_name?: string
@@ -238,7 +240,7 @@ export interface UpdatePaBody {
   expected_settlement_date?: string
   // Posted lines omit line_total — the backend recomputes it as qty × unit_price.
   line_items?: Omit<ApiPaLineItem, 'id' | 'line_total'>[]
-  notes?: string
+  notes?: string | null
 }
 
 export interface PaActionBody {

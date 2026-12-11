@@ -856,7 +856,9 @@ async def pr_department_id(db: AsyncSession, pr_id: uuid.UUID | None) -> uuid.UU
     )).scalar_one_or_none()
 
 
-async def po_has_three_way_matched_invoice(db: AsyncSession, po_id: uuid.UUID) -> bool:
+async def po_has_three_way_matched_invoice(
+    db: AsyncSession, po_id: uuid.UUID, statuses: tuple[str, ...] = ("matched",),
+) -> bool:
     """True 当 PO 有任一张 3-way matched 发票:status=='matched' 且已收货。
 
     这是 PA 收货闸门 / create_pa 触发 / confirm_receipt 停发 的统一真相源。
@@ -882,7 +884,7 @@ async def po_has_three_way_matched_invoice(db: AsyncSession, po_id: uuid.UUID) -
     # One definition, shared with the Assistant's purchase_order.three_way_matched
     # (core.po_facts) — it used to be three queries here and a guess there.
     from app.core.po_facts import three_way_matched
-    return bool((await db.execute(select(three_way_matched(po_id)))).scalar())
+    return bool((await db.execute(select(three_way_matched(po_id, statuses)))).scalar())
 
 
 async def collection_gate_on(db: AsyncSession) -> bool:

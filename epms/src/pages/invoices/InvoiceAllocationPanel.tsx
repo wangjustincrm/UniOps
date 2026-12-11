@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/utils'
+import { withinOneCent } from '@/lib/money'
 import type { ApiInvoice, InvoiceLineItem, AllocationInput, NonPoLineInput } from '@/services/invoices'
 import type { ApiPo } from '@/services/po'
 import { InvoiceTotalMatchPanel } from './InvoiceTotalMatchPanel'
@@ -78,7 +79,7 @@ export function InvoiceAllocationPanel({ invoice, pos, onSubmit, submitting, def
     setNonPo((p) => ({ ...p, [lineId]: note }))
 
   const unallocated = total - assignedTotal - excludedTotal
-  const balanced = Math.abs(unallocated) < 0.01
+  const balanced = withinOneCent(unallocated, 0)
   const hasAllocations = Object.keys(assign).length > 0
   // Fee-only invoice (nothing allocated to a PO): must link a PO to confirm.
   const needsReferencePo = balanced && !hasAllocations

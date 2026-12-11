@@ -7,6 +7,7 @@ export type InvoiceStatus =
   | 'exception'     // linked to PO but variance exceeds threshold
   | 'match_review'  // matched with variance, awaiting AP/Finance review
   | 'approved'      // approved for payment application
+  | 'partially_paid' // a prepayment carrying it was paid (INV-009)
   | 'paid'          // paid
 
 export interface InvoiceRecord {
