@@ -71,6 +71,17 @@ export interface ListLimits {
   readonly maxOffset: number
 }
 
+/** A collection of lines of a document (`x-platform-record.parts`): written only inside the document's own form. */
+export interface PartDef {
+  readonly field: 'lines'
+  readonly resource: string
+  readonly label: string
+  readonly labelPlural: string
+  readonly titleField: string | null
+  readonly fields: Readonly<Record<string, FieldMeta>>
+  readonly inputs: { readonly create?: Readonly<Record<string, InputLimits>>; readonly update?: Readonly<Record<string, InputLimits>> }
+}
+
 export interface ResourceDef<TRecord = unknown> {
   readonly key: string
   readonly kind: string
@@ -81,6 +92,7 @@ export interface ResourceDef<TRecord = unknown> {
   readonly permissions: { readonly read: string; readonly write: string | null; readonly delete: string | null }
   readonly fields: Readonly<Record<string, FieldMeta>>
   readonly inputs: { readonly create?: Readonly<Record<string, InputLimits>>; readonly update?: Readonly<Record<string, InputLimits>> }
+  readonly parts: readonly PartDef[]
   readonly operations: Readonly<Partial<Record<string, OperationRef>>>
   readonly actions: readonly ActionDef[]
   readonly source: {

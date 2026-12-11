@@ -95,7 +95,15 @@ export type CreateRequestIn = {
   readonly _reason?: string
   readonly categoryId: string
   readonly details?: string | null
+  readonly lines?: RequestLinesCreate
   readonly title: string
+}
+
+export type CreateRequestLineIn = {
+  readonly _key: string
+  readonly description: string
+  readonly quantity: string
+  readonly unit: string
 }
 
 export type CurrencyOut = {
@@ -209,6 +217,7 @@ export type RequestDto = {
   readonly decisionNote?: string | null
   readonly details?: string | null
   readonly id: string
+  readonly lines?: readonly (RequestLineDto)[] | null
   readonly status: RequestStatus
   readonly submittedAt?: string | null
   readonly title: string
@@ -217,6 +226,30 @@ export type RequestDto = {
   readonly updatedByName?: string | null
   readonly version: number
   readonly warnings?: readonly (Readonly<Record<string, unknown>>)[]
+}
+
+export type RequestLineDto = {
+  readonly _allowed?: Readonly<Record<string, boolean>>
+  readonly _masked?: readonly (string)[]
+  readonly _refs?: Readonly<Record<string, RefOut | null>>
+  readonly _refusals?: Readonly<Record<string, string>>
+  readonly description: string
+  readonly id: string
+  readonly lineNo: number
+  readonly quantity: string
+  readonly requestId: string
+  readonly unit: string
+  readonly warnings?: readonly (Readonly<Record<string, unknown>>)[]
+}
+
+export type RequestLinesCreate = {
+  readonly add?: readonly (CreateRequestLineIn)[]
+}
+
+export type RequestLinesPatch = {
+  readonly add?: readonly (CreateRequestLineIn)[]
+  readonly remove?: readonly (string)[]
+  readonly update?: readonly (UpdateRequestLineIn)[]
 }
 
 export type RequestStatus = "draft" | "submitted" | "approved" | "rejected"
@@ -247,6 +280,14 @@ export type UpdateRequestIn = {
   readonly _reason?: string
   readonly categoryId?: string
   readonly details?: string | null
+  readonly lines?: RequestLinesPatch
   readonly title?: string
   readonly version: number
+}
+
+export type UpdateRequestLineIn = {
+  readonly description?: string
+  readonly id: string
+  readonly quantity?: string
+  readonly unit?: string
 }

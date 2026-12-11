@@ -23,7 +23,7 @@ const field = (name: string, over: Partial<FieldMeta> = {}): FieldMeta => ({ nam
   writable: { create: false, update: false }, system: false, ...over })
 const resource = <T,>(key: string, fields: Record<string, FieldMeta>, filter: string[], pageSizes: number[]): ResourceDef<T> => ({
   key, kind: 'MASTER', keySpec: { type: 'uuid', wire: 'string' }, label: 'l', labelPlural: 'ls', titleField: null,
-  permissions: { read: `${key}.read`, write: `${key}.manage`, delete: null }, operations: {}, actions: [], fields,
+  permissions: { read: `${key}.read`, write: `${key}.manage`, delete: null }, operations: {}, actions: [], parts: [], fields,
   inputs: { create: { itemId: { required: true }, text: { required: false } }, update: { text: { required: false } } },
   source: { sort: [], filter, search: false, defaultSort: [], limits: { pageSizes, defaultPageSize: pageSizes[0], maxPageSize: pageSizes.at(-1)!, maxOffset: 9999 } } })
 

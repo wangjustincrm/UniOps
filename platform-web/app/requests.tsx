@@ -12,4 +12,7 @@ export const requestList = defineList(requestsRequest, requestsRequestApi.getLis
 export const requestPagePlacement = definePlacement(requestList, { id: 'requests.request.list.page' })
 
 export const defineRequestForm = (category: FormPicker) =>
-  defineForm(requestsRequest, requestsRequestApi, { fields: ['title', 'categoryId', 'details'], pickers: { categoryId: category } })
+  defineForm(requestsRequest, requestsRequestApi, {
+    fields: ['title', 'categoryId', 'details'], pickers: { categoryId: category },
+    lines: { fields: ['description', 'quantity', 'unit'] },
+  })

@@ -1,4 +1,4 @@
-import { Notice, RecordActions, RecordDetails, RecordForm, useRecord, useT, type FormDef } from '@platform/web'
+import { Notice, RecordActions, RecordDetails, RecordForm, RecordLines, useRecord, useT, type FormDef } from '@platform/web'
 import { useState } from 'react'
 import { useParams } from 'react-router'
 
@@ -26,6 +26,7 @@ export function RequestPage({ form }: { form: FormDef<RequestDto> }) {
         <RecordForm key={r.version} form={form} mode="update" record={r} onDirtyChange={setUnsaved}
           onSaved={(next) => setSaved(next.version)} />
       ) : draft ? <RecordDetails resource={requestsRequest} record={r} fields={['categoryId', 'details']} /> : null}
+      {r._allowed?.update ? null : <RecordLines resource={requestsRequest} record={r} fields={['description', 'quantity', 'unit']} />}
       <RecordActions resource={requestsRequest} api={requestsRequestApi} record={r} unsaved={unsaved} />
     </>
   )

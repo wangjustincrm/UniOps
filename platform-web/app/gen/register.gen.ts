@@ -24,11 +24,14 @@ export type ErrorCode =
   | "field.mask_token"
   | "field.not_normalized"
   | "field.out_of_range"
+  | "field.ref_invalid"
   | "field.required"
   | "field.too_long"
   | "field.unknown"
   | "field.value_unknown"
   | "internal.error"
+  | "lines.create_add_only"
+  | "lines.too_many"
   | "needs_decision"
   | "permission.denied"
   | "query.field_not_queryable"
@@ -60,11 +63,14 @@ export const ERROR_TITLES: Readonly<Record<ErrorCode, string>> = {
   "field.mask_token": "A masked value cannot be sent back",
   "field.not_normalized": "A value is not in normal form",
   "field.out_of_range": "A value is out of range",
+  "field.ref_invalid": "The chosen record is not available",
   "field.required": "A required value is missing",
   "field.too_long": "A value is too long",
   "field.unknown": "Unknown member",
   "field.value_unknown": "A value is not one of the allowed values",
   "internal.error": "The request could not be completed",
+  "lines.create_add_only": "A new record can only add lines",
+  "lines.too_many": "Too many lines in one request",
   "needs_decision": "Confirmation needed",
   "permission.denied": "You do not have permission for this",
   "query.field_not_queryable": "This field cannot be used here",

@@ -127,7 +127,7 @@ function inputLimits(bodySchema) {
   const required = new Set(bodySchema.required ?? [])
   const out = {}
   for (const name of Object.keys(bodySchema.properties).sort()) {
-    if (name.startsWith('_') || name === 'version') continue
+    if (name.startsWith('_') || name === 'version' || name === 'id' || name === 'lines') continue
     const s = bodySchema.properties[name]
     const branch = s.type === 'string' ? s : (s.anyOf ?? []).find((b) => b.type === 'string') ?? {}
     out[name] = { required: required.has(name), ...(branch.maxLength !== undefined ? { maxLength: branch.maxLength } : {}),
@@ -136,12 +136,7 @@ function inputLimits(bodySchema) {
   return out
 }
 
-function writeResource(schemaName, record) {
-  const rt = record.resource
-  const ops = operations.filter((o) => o.resource === rt)
-  for (const need of ['list', 'get']) {
-    if (ops.filter((o) => o.meta.op === need).length !== 1) fail('codegen.resource_incomplete', `${rt} needs one ${need}`)
-  }
+function fieldsOf(schemaName) {
   const fieldsSrc = schemas[schemaName]['x-platform-fields']
   if (!fieldsSrc) fail('codegen.member_unsourced', `${schemaName} has no x-platform-fields`)
   const fields = {}
@@ -154,6 +149,41 @@ function writeResource(schemaName, record) {
       list: f.list && { sort: f.list.sort, filter: f.list.filter, search: f.list.search, visible: f.list.visible },
       ops: f.ops, form: f.form && { on: f.form.on }, writable: f.writable, system: f.system }
   }
+  return fields
+}
+
+/** The line schema inside a root's write body: `lines` → `LinesCreate`/`LinesPatch` → `add` or `update` items. */
+function lineInput(op, member) {
+  const lines = op?.bodySchema?.properties?.lines
+  if (!lines) return undefined
+  const box = schemas[refName(lines.$ref ?? fail('codegen.member_unsourced', `${op.op.operationId} lines`))]
+  const items = box.properties?.[member]?.items
+  return items?.$ref ? schemas[refName(items.$ref)] : undefined
+}
+
+/** A root's PART collections (contract §12.3 `parts`): what a line is, and what may be written in it. */
+function partsOf(record, create, update) {
+  return (record.parts ?? []).map(({ field, resource }) => {
+    const found = Object.entries(schemas).filter(([, s]) => s['x-platform-record']?.resource === resource)
+    if (found.length !== 1) fail('codegen.member_unsourced', `${record.resource}.${field}: no schema of ${resource}`)
+    const [name, schema] = found[0]
+    const meta = schema['x-platform-record']
+    if (meta.kind !== 'PART' || meta.parent?.resource !== record.resource) fail('codegen.part_invalid', resource)
+    if (field !== 'lines') fail('codegen.part_invalid', `${record.resource}.${field}: only "lines" is supported`)
+    const created = lineInput(create, 'add')
+    const updated = lineInput(update, 'update')
+    return { field, resource, label: meta.labelKey, labelPlural: meta.labelPluralKey, titleField: meta.titleField,
+      fields: fieldsOf(name), inputs: { ...(created ? { create: inputLimits(created) } : {}), ...(updated ? { update: inputLimits(updated) } : {}) } }
+  })
+}
+
+function writeResource(schemaName, record) {
+  const rt = record.resource
+  const ops = operations.filter((o) => o.resource === rt)
+  for (const need of ['list', 'get']) {
+    if (ops.filter((o) => o.meta.op === need).length !== 1) fail('codegen.resource_incomplete', `${rt} needs one ${need}`)
+  }
+  const fields = fieldsOf(schemaName)
   const names = new Set()
   const operationsOut = {}
   const actions = []
@@ -182,6 +212,7 @@ function writeResource(schemaName, record) {
     key: rt, kind: record.kind, keySpec: record.key, label: record.labelKey, labelPlural: record.labelPluralKey,
     titleField: record.titleField, permissions: record.permissions, fields,
     inputs: { ...(create ? { create: inputLimits(create.bodySchema) } : {}), ...(update ? { update: inputLimits(update.bodySchema) } : {}) },
+    parts: partsOf(record, create, update),
     operations: Object.fromEntries(Object.entries(operationsOut).filter(([, ref]) => ref.kind !== 'action')), actions,
     source: { sort: src.sort, filter: src.filter, search: src.search, defaultSort: src.defaultSort,
       limits: { pageSizes: src.limits.pageSizes, defaultPageSize: src.limits.defaultPageSize,

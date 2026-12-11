@@ -36,6 +36,14 @@ h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .field-help { color: var(--c-muted); font-size: 0.9rem; }
 .form-actions { display: flex; gap: var(--space); margin-block-start: var(--space); }
 .record-form { display: block; }
+.lines { border: 1px solid var(--c-border); border-radius: var(--radius); padding: var(--space); margin-block: var(--space); }
+.lines legend { font-weight: 600; padding-inline: 0.25rem; }
+.lines-list { list-style: none; margin: 0 0 var(--space); padding: 0; display: grid; gap: var(--space); }
+.line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem var(--space); }
+.line > .field { flex: 1 1 10rem; min-width: 0; }
+.line-no { min-width: 1.5rem; padding-block-start: 1.9rem; font-variant-numeric: tabular-nums; }
+.line > button { margin-block-start: 1.6rem; }
+.lines-empty { margin-block: 0 var(--space); }
 .notice { padding: var(--space); border-radius: var(--radius); margin-block-end: var(--space); border: 1px solid; }
 .notice.error { color: var(--c-danger); border-color: var(--c-danger); }
 .notice.success { color: var(--c-success); border-color: var(--c-success); }

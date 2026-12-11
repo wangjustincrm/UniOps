@@ -5,7 +5,7 @@ import { ApiProblem, defineForm, defineList, definePlacement, defineRelation, ty
 import { catalogCategory } from '../app/gen/catalog.category.gen'
 import { notesCategoryNote } from '../app/gen/notes.category_note.gen'
 import { requestsRequest } from '../app/gen/requests.request.gen'
-import type { ActionIn, CategoryDto, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
+import type { ActionIn, CategoryDto, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, RequestLineDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
 
 const NAMES = ['Beverages', 'Cleaning supplies', 'Cold storage', 'Electrical parts', 'Filters', 'Forklift service', 'Furniture',
   'Gloves and masks', 'Hand tools', 'Labels', 'Laboratory', 'Lubricants', 'Office paper', 'Packaging film', 'Pallets',
@@ -96,7 +96,10 @@ export const sampleNoteForm = defineForm(notesCategoryNote, {
 }, { fields: ['text'] })
 
 // Sample requests with the backend's rules: a draft is submitted, a submitted one is decided by somebody else.
+const line = (request: string, lineNo: number, description: string, quantity: string, unit: string): RequestLineDto =>
+  ({ id: `${request}-line-${lineNo}`, requestId: request, lineNo, description, quantity, unit })
 const request = (id: string, over: Partial<RequestDto>): RequestDto => ({ id, title: 'Two pallets of filters', categoryId: 'sample-5',
+  lines: [line(id, 1, 'Filter cartridge 10 in', '48', 'each'), line(id, 2, 'Filter housing', '2.5', 'box')],
   details: 'For the trial in January', status: 'submitted', version: 2, createdAt: day(20), createdByName: 'Sam Carter', submittedAt: day(21),
   _refs: { categoryId: { id: 'sample-5', label: 'Filters', masked: false } }, _allowed: {}, ...over })
 const requests: Record<string, RequestDto> = {
@@ -112,10 +115,16 @@ const step = (change: (note: string | undefined) => Partial<RequestDto>) => asyn
 const decided = (status: 'approved' | 'rejected') => step((note) => ({ status, decidedByName: 'You', decisionNote: note ?? null, _allowed: {} }))
 export const requestApi = {
   get: async (id: string) => requests[id],
-  update: async (id: string, { version: _, _reason: __, _acks: ___, categoryId, title, ...body }: UpdateRequestIn) => {
+  update: async (id: string, { version: _, _reason: __, _acks: ___, categoryId, title, lines, ...body }: UpdateRequestIn) => {
     await pause(400)
+    // the sample applies a lines patch the way the server does: remove, change, then add at the end
+    let kept = (requests[id].lines ?? []).filter((l) => !lines?.remove?.includes(l.id))
+      .map((l) => ({ ...l, ...lines?.update?.find((u) => u.id === l.id) }) as RequestLineDto)
+    for (const { _key: key, ...added } of lines?.add ?? []) {
+      kept = [...kept, { ...added, id: `${id}-line-${key}`, requestId: id, lineNo: Math.max(0, ...kept.map((l) => l.lineNo)) + 1 } as RequestLineDto]
+    }
     const name = rows.find((r) => r.id === categoryId)?.name
-    requests[id] = { ...requests[id], ...body, ...(title ? { title } : {}), version: requests[id].version + 1,
+    requests[id] = { ...requests[id], ...body, lines: kept, ...(title ? { title } : {}), version: requests[id].version + 1,
       ...(categoryId && name ? { categoryId, _refs: { categoryId: { id: categoryId, label: name, masked: false } } } : {}) }
     return requests[id]
   },
@@ -123,5 +132,5 @@ export const requestApi = {
   actionApprove: decided('approved'),
   actionReject: decided('rejected'),
 }
-export const sampleRequestForm = defineForm(requestsRequest, requestApi, { fields: ['title', 'categoryId', 'details'],
+export const sampleRequestForm = defineForm(requestsRequest, requestApi, { fields: ['title', 'categoryId', 'details'], lines: { fields: ['description', 'quantity', 'unit'] },
   pickers: { categoryId: { placement: pickerPlacement, fixed: { active: true } } } })

@@ -345,6 +345,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       }
     }
   },
+  "parts": [],
   "operations": {
     "list": {
       "operationId": "notes__category_note__list",

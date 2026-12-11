@@ -8,7 +8,7 @@
 // - Update sends `version` (the one the form read) and only the fields the user changed (contract §7.2).
 // - One request per submit: the button is disabled while the request runs.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type Attributes } from 'react'
+import { useEffect, useRef, useState, type Attributes } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 
 import type { FieldKind, RefLabel, ResourceDef } from '../defs/types'
@@ -19,6 +19,8 @@ import { Button, Notice, TextField } from '../ui'
 import { recordKeys } from '../list/keys'
 import type { ListPlacement } from '../list/placement'
 import { RefPicker, type RefPickerProps } from '../list/RefPicker'
+import { checkLines, countErrors, defineLines, LINES, linesBody, linesChanged, savedLines, type LineDraft, type LineErrors, type LinesDef } from './lines'
+import { LinesEditor } from './LinesEditor'
 
 const TEXT_KINDS: readonly FieldKind[] = ['TEXT', 'CODE']
 
@@ -38,11 +40,14 @@ export interface FormDef<TRecord> {
   readonly api: FormApi<TRecord>
   readonly fields: readonly string[]
   readonly pickers: Readonly<Record<string, FormPicker>>
+  /** The document's lines, written in the same form and saved with it (contract §7.5). */
+  readonly lines: LinesDef | null
 }
 
 /** The form's differences from the resource's defaults: which fields, in which order, and a picker per reference. */
 export function defineForm<TRecord>(resource: ResourceDef<TRecord>, api: FormApi<TRecord>,
-  options: { fields?: readonly string[]; pickers?: Readonly<Record<string, FormPicker>> } = {}): FormDef<TRecord> {
+  options: { fields?: readonly string[]; pickers?: Readonly<Record<string, FormPicker>>
+    lines?: { readonly fields: readonly string[] } } = {}): FormDef<TRecord> {
   const fields = options.fields ?? Object.values(resource.fields).filter((f) => f.form).map((f) => f.name)
   for (const name of fields) {
     const f = resource.fields[name]
@@ -55,7 +60,8 @@ export function defineForm<TRecord>(resource: ResourceDef<TRecord>, api: FormApi
       }
     } else if (!TEXT_KINDS.includes(f.kind)) throw new Error(`form.kind_unsupported: ${resource.key}.${name} (${f.kind})`)
   }
-  return { resource, api, fields, pickers: options.pickers ?? {} }
+  const lines = options.lines ? defineLines(resource.key, resource.parts, options.lines.fields) : null
+  return { resource, api, fields, pickers: options.pickers ?? {}, lines }
 }
 
 type Values = Record<string, string>
@@ -88,10 +94,21 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
   const { control, handleSubmit, setError, setFocus, formState: { isDirty } } = useForm<Values>({
     defaultValues: initial, mode: 'onSubmit', reValidateMode: 'onChange', shouldFocusError: true,
   })
+  const lineDef = form.lines
+  const [linesBefore] = useState<readonly LineDraft[]>(() => (lineDef ? savedLines(lineDef, current?.[LINES]) : []))
+  const [lines, setLines] = useState<LineDraft[]>(() => [...linesBefore])
+  const [lineErrors, setLineErrors] = useState<LineErrors>({})
+  const focusLine = useRef<((key: string, field: string) => void) | null>(null)
+  const dirty = isDirty || (lineDef !== null && linesChanged(lineDef, lines, linesBefore))
   useEffect(() => {
-    onDirtyChange?.(isDirty)
+    onDirtyChange?.(dirty)
     return () => onDirtyChange?.(false)
-  }, [isDirty, onDirtyChange])
+  }, [dirty, onDirtyChange])
+  const focusFirstLineError = (errors: LineErrors) => {
+    const line = lines.find((l) => Object.keys(errors[l.key] ?? {}).length)
+    const field = line && lineDef?.fields.find((f) => errors[line.key][f])
+    if (line && field) focusLine.current?.(line.key, field)
+  }
   const [formError, setFormError] = useState<string | null>(null)
   // the value of a reference field is the key; its label is only for the eye
   const [labels, setLabels] = useState<Readonly<Record<string, string | null>>>(
@@ -101,10 +118,13 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
   const save = useMutation({
     mutationFn: async (values: Values): Promise<TRecord | null> => {
       if (mode === 'create') {
-        const body = { ...Object.fromEntries(fields.map((n) => [n, wire(n, values[n])])), ...fixed }
+        const body = { ...Object.fromEntries(fields.map((n) => [n, wire(n, values[n])])), ...fixed,
+          ...(lineDef ? { [LINES]: linesBody(lineDef, mode, lines, linesBefore) } : {}) }
         return form.api.create!(body as never)
       }
-      const changed = Object.fromEntries(fields.filter((n) => values[n] !== initial[n]).map((n) => [n, wire(n, values[n])]))
+      const changed: Record<string, unknown> = Object.fromEntries(fields.filter((n) => values[n] !== initial[n]).map((n) => [n, wire(n, values[n])]))
+      const linesPatch = lineDef ? linesBody(lineDef, mode, lines, linesBefore) : undefined
+      if (linesPatch) changed[LINES] = linesPatch
       if (Object.keys(changed).length === 0) return null
       return form.api.update!(String(current!.id) as never, { version: current!.version, ...changed } as never)
     },
@@ -120,12 +140,27 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
     },
     onError: (e) => {
       if (e instanceof ApiProblem) {
+        // a line's error: loc ["lines", <id or _key>, <field>] lands on that line's field
+        const onLine = e.errors.filter((er) => er.loc[0] === LINES && lines.some((l) => l.key === String(er.loc[1]))
+          && lineDef?.fields.includes(String(er.loc[2])))
+        const nextLineErrors: Record<string, Record<string, string>> = {}
+        for (const er of onLine) {
+          (nextLineErrors[String(er.loc[1])] ??= {})[String(er.loc[2])] = t(`error.${er.code}`, stringParams(er.params))
+        }
+        setLineErrors(nextLineErrors)
         const fieldErrors = e.errors.filter((er) => typeof er.loc[0] === 'string' && fields.includes(String(er.loc[0])))
         for (const er of fieldErrors) {
           setError(String(er.loc[0]), { type: 'server', message: t(`error.${er.code}`, stringParams(er.params)) })
         }
         if (fieldErrors.length) setFocus(String(fieldErrors[0].loc[0]))
-        else setFormError(problemText(t, e))
+        else if (onLine.length) focusFirstLineError(nextLineErrors)
+        // what has no field on this form is said above it, each in its own words, with the reference to quote
+        const placed = new Set([...fieldErrors, ...onLine])
+        const rest = e.errors.filter((er) => !placed.has(er))
+        if (rest.length) {
+          const ref = e.correlationId ? ` (${t('platform.reference')}: ${e.correlationId})` : ''
+          setFormError(`${rest.map((er) => t(`error.${er.code}`, stringParams(er.params))).join(' ')}${ref}`)
+        } else if (e.errors.length === 0) setFormError(problemText(t, e))
       } else setFormError(problemText(t, e))
     },
   })
@@ -147,7 +182,12 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
   return (
     <form noValidate className="record-form" onSubmit={(ev) => {
       setFormError(null)
-      void handleSubmit((values) => save.mutate(values))(ev)
+      const checked = lineDef ? checkLines(lineDef, mode, lines, t) : {}
+      setLineErrors(checked)
+      void handleSubmit((values) => {
+        if (countErrors(checked)) focusFirstLineError(checked)
+        else save.mutate(values)
+      })(ev)
     }}>
       {formError ? <Notice tone="error">{formError}</Notice> : null}
       {fields.map((name, i) => (
@@ -164,6 +204,8 @@ export function RecordForm<TRecord>({ form, mode, record, fixed, onSaved, onCanc
             maxLength={limits[name]?.maxLength} autoFocus={autoFocus && i === 0} />
         )} />
       ))}
+      {lineDef ? <LinesEditor def={lineDef} mode={mode} lines={lines} errors={lineErrors} focusRef={focusLine}
+        onChange={(next, errors) => { setLines(next); setLineErrors(errors) }} /> : null}
       <div className="form-actions">
         <Button type="submit" isDisabled={save.isPending}>{t(mode === 'create' ? 'platform.form.create' : 'platform.form.save')}</Button>
         {onCancel ? <Button variant="secondary" onPress={onCancel}>{t('platform.form.cancel')}</Button> : null}

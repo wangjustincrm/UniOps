@@ -1605,6 +1605,9 @@
             "default": null,
             "title": "Details"
           },
+          "lines": {
+            "$ref": "#/components/schemas/RequestLinesCreate"
+          },
           "title": {
             "maxLength": 200,
             "title": "Title",
@@ -1616,6 +1619,39 @@
           "categoryId"
         ],
         "title": "CreateRequestIn",
+        "type": "object"
+      },
+      "CreateRequestLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "_key": {
+            "pattern": "^[A-Za-z0-9_-]{1,32}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 200,
+            "title": "Description",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,3})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 20,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "_key",
+          "description",
+          "quantity",
+          "unit"
+        ],
+        "title": "CreateRequestLineIn",
         "type": "object"
       },
       "CurrencyOut": {
@@ -2315,6 +2351,21 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RequestLineDto"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lines"
           },
           "status": {
             "$ref": "#/components/schemas/RequestStatus"
@@ -3157,7 +3208,12 @@
           "machines": [],
           "numberField": null,
           "parent": null,
-          "parts": [],
+          "parts": [
+            {
+              "field": "lines",
+              "resource": "requests.request_line"
+            }
+          ],
           "permissions": {
             "delete": null,
             "read": "requests.request.read",
@@ -3167,6 +3223,436 @@
           "statusFields": [],
           "titleField": "title"
         }
+      },
+      "RequestLineDto": {
+        "properties": {
+          "_allowed": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Allowed",
+            "type": "object"
+          },
+          "_masked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked",
+            "type": "array"
+          },
+          "_refs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RefOut"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "object"
+          },
+          "_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lineNo": {
+            "title": "Lineno",
+            "type": "integer"
+          },
+          "quantity": {
+            "pattern": "^-?[0-9]{1,30}(\\.[0-9]{1,30})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "lineNo",
+          "description",
+          "quantity",
+          "unit"
+        ],
+        "title": "RequestLineDto",
+        "type": "object",
+        "x-platform-fields": {
+          "description": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request_line.description",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 200,
+            "name": "description",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": true,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "id": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "requests.request_line.id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "id",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "lineNo": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INT",
+            "labelKey": "requests.request_line.line_no",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "lineNo",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": "number",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "quantity": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "DECIMAL",
+            "labelKey": "requests.request_line.quantity",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "quantity",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": [
+              13,
+              3
+            ],
+            "ref": null,
+            "required": true,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          },
+          "requestId": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "REF",
+            "labelKey": "requests.request_line.request_id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "requestId",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": "requests.request",
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "unit": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": {
+              "editableWhen": null,
+              "on": [
+                "create",
+                "update"
+              ],
+              "section": null,
+              "widget": null
+            },
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "requests.request_line.unit",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 20,
+            "name": "unit",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": true,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": true,
+              "update": true
+            },
+            "zoneField": null
+          }
+        },
+        "x-platform-record": {
+          "attachable": null,
+          "capabilities": [],
+          "feature": null,
+          "gates": [],
+          "key": {
+            "type": "uuid",
+            "wire": "string"
+          },
+          "kind": "PART",
+          "labelKey": "requests.request_line.label",
+          "labelPluralKey": "requests.request_line.label_plural",
+          "machines": [],
+          "numberField": null,
+          "parent": {
+            "field": "requestId",
+            "resource": "requests.request"
+          },
+          "parts": [],
+          "permissions": {
+            "delete": null,
+            "read": "requests.request.read",
+            "write": "requests.request.write"
+          },
+          "resource": "requests.request_line",
+          "statusFields": [],
+          "titleField": "description"
+        }
+      },
+      "RequestLinesCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/CreateRequestLineIn"
+            },
+            "title": "Add",
+            "type": "array"
+          }
+        },
+        "title": "RequestLinesCreate",
+        "type": "object"
+      },
+      "RequestLinesPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/CreateRequestLineIn"
+            },
+            "title": "Add",
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Remove",
+            "type": "array"
+          },
+          "update": {
+            "items": {
+              "$ref": "#/components/schemas/UpdateRequestLineIn"
+            },
+            "title": "Update",
+            "type": "array"
+          }
+        },
+        "title": "RequestLinesPatch",
+        "type": "object"
       },
       "RequestStatus": {
         "enum": [
@@ -3315,6 +3801,9 @@
             "default": null,
             "title": "Details"
           },
+          "lines": {
+            "$ref": "#/components/schemas/RequestLinesPatch"
+          },
           "title": {
             "maxLength": 200,
             "title": "Title",
@@ -3330,6 +3819,36 @@
           "version"
         ],
         "title": "UpdateRequestIn",
+        "type": "object"
+      },
+      "UpdateRequestLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 200,
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,3})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 20,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "UpdateRequestLineIn",
         "type": "object"
       }
     }
@@ -5508,6 +6027,10 @@
       "status": 422,
       "title": "A value is out of range"
     },
+    "field.ref_invalid": {
+      "status": 422,
+      "title": "The chosen record is not available"
+    },
     "field.required": {
       "status": 422,
       "title": "A required value is missing"
@@ -5527,6 +6050,14 @@
     "internal.error": {
       "status": 500,
       "title": "The request could not be completed"
+    },
+    "lines.create_add_only": {
+      "status": 422,
+      "title": "A new record can only add lines"
+    },
+    "lines.too_many": {
+      "status": 422,
+      "title": "Too many lines in one request"
     },
     "needs_decision": {
       "status": 409,

@@ -42,10 +42,43 @@ try {
   const url = writer.url()
   const submit = writer.getByRole('button', { name: 'Submit', exact: true })
   check('draft: the writer can change it and submit it', await submit.isEnabled() && await writer.getByLabel('Title').isVisible())
+  // a draft without lines is not submitted: the server says why, in the question
+  await submit.click()
+  await writer.getByRole('dialog').getByRole('button', { name: 'Submit' }).click()
+  const refusal = writer.getByRole('dialog').getByRole('alert')
+  await refusal.waitFor()
+  check('lines: a draft without a line is not submitted, and the reason is said', (await refusal.innerText()).includes('Add at least one line'))
+  await writer.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await writer.getByRole('dialog').waitFor({ state: 'detached' })
   await writer.getByLabel('Details').fill('For the trial')
   check('draft: submitting waits until the change is saved', await submit.isDisabled() && await writer.getByText('Save your changes first.').isVisible())
+  // lines are written in the same form and saved with the request
+  const lines = writer.getByRole('group', { name: 'Lines' })
+  await lines.getByRole('button', { name: 'Add line' }).click()
+  const first = lines.getByRole('listitem', { name: 'Line 1' })
+  check('lines: a new line takes the focus', await first.getByLabel('Description').evaluate((e) => e === document.activeElement))
+  await first.getByLabel('Description').fill('Pallet, oak')
+  await first.getByLabel('Quantity').fill('2.5555')
+  await writer.getByRole('button', { name: 'Save' }).click()
+  await first.getByText('Enter a number with at most 3 decimals').waitFor()
+  check('lines: a wrong line is refused on the page, on its own field', await first.getByLabel('Unit').evaluate((e) => e.getAttribute('aria-invalid') === 'true')
+    && await first.getByLabel('Quantity').evaluate((e) => e === document.activeElement))
+  await axe(writer, 'draft with a wrong line')
+  await first.getByLabel('Quantity').fill('2.5')
+  await first.getByLabel('Unit').fill('each')
+  await lines.getByRole('button', { name: 'Add line' }).click()
+  const second = lines.getByRole('listitem', { name: 'Line 2' })
+  await second.getByLabel('Description').fill('Strap')
+  await second.getByLabel('Quantity').fill('10')
+  await second.getByLabel('Unit').fill('m')
   await writer.getByRole('button', { name: 'Save' }).click()
   await writer.getByText('Saved.').waitFor()
+  await lines.getByRole('button', { name: 'Remove Line 2' }).click()
+  const removed = writer.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/requests.request/'))
+  await writer.getByRole('button', { name: 'Save' }).click()
+  check('lines: removing a line is saved', (await removed).status() === 200 && (await (await removed).request().postDataJSON()).lines.remove.length === 1)
+  check('lines: saved lines come back from the server, a removed one is gone',
+    (await lines.getByRole('listitem').count()) === 1 && await first.getByLabel('Quantity').inputValue() === '2.5')
   check('draft: after saving it can be submitted', await submit.isEnabled())
   await axe(writer, 'draft page')
   await submit.click()
@@ -55,6 +88,8 @@ try {
   check('submitted: it is read only, with its category by name',
     (await writer.getByLabel('Title').count()) === 0 && (await facts.innerText()).includes(CATEGORY) && (await facts.innerText()).includes('Waiting for a decision'))
   check('submitted: without the approve key there is no button', (await writer.getByRole('button', { name: /Approve|Reject/ }).count()) === 0)
+  const table = writer.getByRole('grid', { name: 'Lines' })
+  check('submitted: the lines are a table to read', (await table.innerText()).includes('Pallet, oak') && (await writer.getByRole('group', { name: 'Lines' }).count()) === 0)
   check('submitted: focus stays at the result', await writer.evaluate(() => document.activeElement?.classList.contains('record-actions')))
 
   // ── the one who decides ───────────────────────────────────────────────────────────────────────────────────
@@ -97,7 +132,8 @@ try {
   check('conflict: the page behind already shows the first decision', (await other.getByRole('button', { name: /Approve|Reject/ }).count()) === 0)
 
   // ── nobody decides their own ──────────────────────────────────────────────────────────────────────────────
-  const own = (await post(admin, 'requests.request', { title: `Own ${stamp}`, categoryId: category.id })).body
+  const own = (await post(admin, 'requests.request', { title: `Own ${stamp}`, categoryId: category.id,
+    lines: { add: [{ _key: 'a', description: 'Pallet', quantity: '1', unit: 'each' }] } })).body
   await post(admin, `requests.request/${own.id}/actions/submit`, { version: 1 })
   await admin.goto(`${API}/requests/${own.id}`)
   await admin.getByText('You wrote this request, so someone else must decide it.').waitFor()

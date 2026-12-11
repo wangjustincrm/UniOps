@@ -1,7 +1,7 @@
 // The component gallery: every shared component, live, in the states a reviewer needs to see. It imports the
 // library's public entry only, so what is shown here is what an app gets.
 import {
-  Button, DataTable, defineListExtension, Dialog, extendPlacement, Link, ListPage, ListView, MessagesProvider, Notice, PickerDialog, RecordActions, RecordDetails, RecordForm, RefPicker, RouterProvider,
+  Button, DataTable, defineListExtension, Dialog, extendPlacement, Link, ListPage, ListView, MessagesProvider, Notice, PickerDialog, RecordActions, RecordDetails, RecordForm, RecordLines, RefPicker, RouterProvider,
   Search, TextField, useRecord, useRelated, type RefValue, type RowActionProps, type SortDescriptor,
 } from '@platform/web'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -154,7 +154,8 @@ function RequestDemo({ id }: { id: 'draft' | 'waiting' | 'mine' }) {
     <>
       <RecordDetails resource={requestsRequest} record={r} fields={r.status === 'draft' ? ['status', 'createdByName']
         : ['status', 'categoryId', 'details', 'createdByName', 'submittedAt', 'decidedByName', 'decisionNote']} />
-      {r._allowed?.update ? <RecordForm key={r.version} form={sampleRequestForm} mode="update" record={r} onDirtyChange={setUnsaved} onSaved={() => {}} /> : null}
+      {r._allowed?.update ? <RecordForm key={r.version} form={sampleRequestForm} mode="update" record={r} onDirtyChange={setUnsaved} onSaved={() => {}} />
+        : <RecordLines resource={requestsRequest} record={r} fields={['description', 'quantity', 'unit']} />}
       <RecordActions resource={requestsRequest} api={requestApi} record={r} unsaved={unsaved} />
     </>
   )
@@ -213,7 +214,7 @@ export const SECTIONS: readonly Section[] = [
       <Demo name="Edit on a page" note="Only the fields you changed are sent."><EditFormDemo /></Demo>
       <Demo name="Create in a dialog"><FormDialogDemo /></Demo>
     </> },
-  { id: 'record', title: 'A record and its steps', about: 'The server says for each record what this person may do now. Every step asks first, because it cannot be taken back.', shows: ['RecordDetails', 'RecordActions'],
+  { id: 'record', title: 'A record and its steps', about: 'The server says for each record what this person may do now. Every step asks first, because it cannot be taken back. A draft\'s lines are written in its form and saved with it; later they are a table.', shows: ['RecordDetails', 'RecordActions', 'RecordLines'],
     body: () => <>
       <Demo name="A draft" note="The writer can still change it. Submitting waits until changes are saved."><RequestDemo id="draft" /></Demo>
       <Demo name="Waiting for a decision" note="Rejecting needs a reason; approving may have one."><RequestDemo id="waiting" /></Demo>

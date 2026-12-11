@@ -438,6 +438,7 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
       }
     }
   },
+  "parts": [],
   "operations": {
     "list": {
       "operationId": "catalog__category__list",

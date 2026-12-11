@@ -597,6 +597,206 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       }
     }
   },
+  "parts": [
+    {
+      "field": "lines",
+      "resource": "requests.request_line",
+      "label": "requests.request_line.label",
+      "labelPlural": "requests.request_line.label_plural",
+      "titleField": "description",
+      "fields": {
+        "description": {
+          "name": "description",
+          "kind": "TEXT",
+          "role": null,
+          "labelKey": "requests.request_line.description",
+          "required": true,
+          "nullable": false,
+          "maxLength": 200,
+          "ref": null,
+          "enum": null,
+          "list": {
+            "sort": false,
+            "filter": false,
+            "search": false,
+            "visible": true
+          },
+          "ops": [],
+          "form": {
+            "on": [
+              "create",
+              "update"
+            ]
+          },
+          "writable": {
+            "create": true,
+            "update": true
+          },
+          "system": false
+        },
+        "id": {
+          "name": "id",
+          "kind": "TEXT",
+          "role": "key",
+          "labelKey": "requests.request_line.id",
+          "required": false,
+          "nullable": false,
+          "maxLength": null,
+          "ref": null,
+          "enum": null,
+          "list": {
+            "sort": false,
+            "filter": false,
+            "search": false,
+            "visible": true
+          },
+          "ops": [],
+          "form": null,
+          "writable": {
+            "create": false,
+            "update": false
+          },
+          "system": true
+        },
+        "lineNo": {
+          "name": "lineNo",
+          "kind": "INT",
+          "role": null,
+          "labelKey": "requests.request_line.line_no",
+          "required": false,
+          "nullable": false,
+          "maxLength": null,
+          "ref": null,
+          "enum": null,
+          "list": {
+            "sort": false,
+            "filter": false,
+            "search": false,
+            "visible": true
+          },
+          "ops": [],
+          "form": null,
+          "writable": {
+            "create": false,
+            "update": false
+          },
+          "system": false
+        },
+        "quantity": {
+          "name": "quantity",
+          "kind": "DECIMAL",
+          "role": null,
+          "labelKey": "requests.request_line.quantity",
+          "required": true,
+          "nullable": false,
+          "maxLength": null,
+          "ref": null,
+          "enum": null,
+          "list": {
+            "sort": false,
+            "filter": false,
+            "search": false,
+            "visible": true
+          },
+          "ops": [],
+          "form": {
+            "on": [
+              "create",
+              "update"
+            ]
+          },
+          "writable": {
+            "create": true,
+            "update": true
+          },
+          "system": false
+        },
+        "requestId": {
+          "name": "requestId",
+          "kind": "REF",
+          "role": "key",
+          "labelKey": "requests.request_line.request_id",
+          "required": false,
+          "nullable": false,
+          "maxLength": null,
+          "ref": "requests.request",
+          "enum": null,
+          "list": {
+            "sort": false,
+            "filter": false,
+            "search": false,
+            "visible": true
+          },
+          "ops": [],
+          "form": null,
+          "writable": {
+            "create": false,
+            "update": false
+          },
+          "system": false
+        },
+        "unit": {
+          "name": "unit",
+          "kind": "TEXT",
+          "role": null,
+          "labelKey": "requests.request_line.unit",
+          "required": true,
+          "nullable": false,
+          "maxLength": 20,
+          "ref": null,
+          "enum": null,
+          "list": {
+            "sort": false,
+            "filter": false,
+            "search": false,
+            "visible": true
+          },
+          "ops": [],
+          "form": {
+            "on": [
+              "create",
+              "update"
+            ]
+          },
+          "writable": {
+            "create": true,
+            "update": true
+          },
+          "system": false
+        }
+      },
+      "inputs": {
+        "create": {
+          "description": {
+            "required": true,
+            "maxLength": 200
+          },
+          "quantity": {
+            "required": true,
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,3})?$"
+          },
+          "unit": {
+            "required": true,
+            "maxLength": 20
+          }
+        },
+        "update": {
+          "description": {
+            "required": false,
+            "maxLength": 200
+          },
+          "quantity": {
+            "required": false,
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,3})?$"
+          },
+          "unit": {
+            "required": false,
+            "maxLength": 20
+          }
+        }
+      }
+    }
+  ],
   "operations": {
     "list": {
       "operationId": "requests__request__list",
