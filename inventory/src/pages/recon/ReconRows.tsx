@@ -259,9 +259,17 @@ export function ReconRowView({ r, showAmt, tol, date, open, onToggle, onShowBatc
             <span className="flex flex-wrap gap-1">
               {!r.in_nc && <Badge variant="warning" size="sm">Not in NC</Badge>}
               {r.no_batch_since && <Badge size="sm">NC stopped {formatDate(r.no_batch_since)}</Badge>}
-              {r.unit_check === 'mismatch' && (
-                <Badge size="sm" title="Information only — quantities are still compared as recorded">
-                  units differ: NC {r.uom ?? '—'} / WMS {r.wms_uom ?? '—'}
+              {/* INV-061: every row says match, mismatch or unknown. */}
+              {r.unit_check === 'match' ? (
+                <span className="text-2xs text-fg-muted" title={`NC ${r.uom ?? '—'} / WMS ${r.wms_uom ?? '—'}`}>
+                  units match
+                </span>
+              ) : (
+                <Badge size="sm" variant={r.unit_check === 'unknown' ? 'outline' : undefined}
+                  title={r.unit_check === 'unknown'
+                    ? 'The units of NC and WMS could not be compared — one is missing or not known here'
+                    : 'Information only — quantities are still compared as recorded'}>
+                  {r.unit_check === 'unknown' ? 'unit check unknown' : 'units differ'}: NC {r.uom ?? '—'} / WMS {r.wms_uom ?? '—'}
                 </Badge>
               )}
             </span>

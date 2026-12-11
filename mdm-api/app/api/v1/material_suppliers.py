@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authz import require_any_permission
 from app.core.deps import CurrentUser
 from app.db.base import get_db
+from app.models.business_partner import BusinessPartner
+from app.models.material import Material
 from app.models.material_supplier import MaterialSupplier
 
 router = APIRouter(prefix="/material-suppliers", tags=["material-suppliers"])
@@ -75,11 +77,33 @@ class MaterialSupplierListResponse(BaseModel):
     page_size: int
 
 
-def _conflict_detail(material_code: str, partner_code: str) -> str:
-    return (
+# What the plant buys: raw materials and packaging (FR-SUP-01). The MRP page
+# offers the same two prefixes (mrp/src/lib/materials.ts).
+PURCHASED_CODE_PREFIXES = ("CR", "CP")
+
+
+async def _conflict(
+    db: AsyncSession, exc: IntegrityError, material_code: str, partner_code: str,
+) -> HTTPException:
+    """The 409 for a refused insert or update, with the reason that applies:
+    a second primary supplier is not a duplicate row (ISS-0408, FR-SUP-03)."""
+    await db.rollback()
+    detail = (
         f"material_suppliers row for material_code={material_code!r} "
         f"partner_code={partner_code!r} already exists"
     )
+    if "uq_material_suppliers_one_primary" in str(exc.orig):
+        primary = (await db.execute(
+            select(MaterialSupplier.partner_code).where(
+                MaterialSupplier.material_code == material_code,
+                MaterialSupplier.is_primary.is_(True),
+            )
+        )).scalars().first()
+        detail = (
+            f"{material_code} already has a primary supplier ({primary}). A material can "
+            f"have only one: clear Primary on {primary} first."
+        )
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 @router.get("", response_model=MaterialSupplierListResponse)
@@ -117,11 +141,8 @@ async def create_material_supplier(
     db.add(row)
     try:
         await db.flush()
-    except IntegrityError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=_conflict_detail(body.material_code, body.partner_code),
-        )
+    except IntegrityError as exc:
+        raise await _conflict(db, exc, body.material_code, body.partner_code)
     await db.commit()
     return row
 
@@ -135,7 +156,7 @@ class MaterialSupplierBulkRow(BaseModel):
     lead_time_days: int | None = None
     moq: Decimal | None = None
     order_multiple: Decimal | None = None
-    is_primary: bool = False
+    is_primary: bool | None = None
     price_ref: Decimal | None = None
     notes: str | None = None
 
@@ -179,6 +200,17 @@ async def bulk_upsert_material_suppliers(
     created = updated = 0
     errors: list[MaterialSupplierBulkError] = []
 
+    # The table has no foreign keys, so a mistyped code would be stored and
+    # never match anything (ISS-0396).
+    known_materials = set((await db.execute(
+        select(Material.code).where(
+            Material.code.in_({(r.material_code or "").strip() for r in body.rows}))
+    )).scalars().all())
+    partner_is_supplier = dict((await db.execute(
+        select(BusinessPartner.code, BusinessPartner.is_supplier).where(
+            BusinessPartner.code.in_({(r.partner_code or "").strip() for r in body.rows}))
+    )).all())
+
     for index, row in enumerate(body.rows, start=1):
         material_code = (row.material_code or "").strip()
         partner_code = (row.partner_code or "").strip()
@@ -191,6 +223,19 @@ async def bulk_upsert_material_suppliers(
 
         if not material_code or not partner_code:
             _fail("material code and supplier code are both required")
+            continue
+        if material_code not in known_materials:
+            _fail(f"material {material_code} does not exist")
+            continue
+        if not material_code.upper().startswith(PURCHASED_CODE_PREFIXES):
+            _fail(f"{material_code} is not a purchased material "
+                  f"(only CR and CP codes are bought)")
+            continue
+        if partner_code not in partner_is_supplier:
+            _fail(f"supplier {partner_code} does not exist")
+            continue
+        if not partner_is_supplier[partner_code]:
+            _fail(f"{partner_code} is not a supplier")
             continue
         if row.lead_time_days is not None and row.lead_time_days < 0:
             _fail("lead time cannot be negative")
@@ -209,7 +254,9 @@ async def bulk_upsert_material_suppliers(
             )
         )).scalars().first()
 
-        values = row.model_dump(exclude={"material_code", "partner_code"})
+        # A blank cell means "leave it alone", not "clear it" -- Primary
+        # included (ISS-0396). On a new row a blank takes the column default.
+        values = row.model_dump(exclude={"material_code", "partner_code"}, exclude_none=True)
         try:
             if existing is None:
                 db.add(MaterialSupplier(
@@ -217,13 +264,8 @@ async def bulk_upsert_material_suppliers(
                 await db.commit()
                 created += 1
             else:
-                # Only what the row actually carries: a blank cell means
-                # "leave it alone", not "clear it". `is_primary` is the
-                # exception -- it is a checkbox with no blank state, so a
-                # False in the paste really does mean not primary.
                 for field, value in values.items():
-                    if value is not None or field == "is_primary":
-                        setattr(existing, field, value)
+                    setattr(existing, field, value)
                 await db.commit()
                 updated += 1
         except IntegrityError:
@@ -278,11 +320,8 @@ async def update_material_supplier(
     material_code, partner_code = row.material_code, row.partner_code
     try:
         await db.flush()
-    except IntegrityError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=_conflict_detail(material_code, partner_code),
-        )
+    except IntegrityError as exc:
+        raise await _conflict(db, exc, material_code, partner_code)
     await db.commit()
     return row
 

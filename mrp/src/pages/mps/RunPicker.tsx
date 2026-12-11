@@ -123,7 +123,6 @@ export function SetActiveButton({
   activeGroup,
   onActivate,
   pending,
-  disabled,
 }: {
   run: MpsRunSummary | null
   /** `horizon_start_month` of the plan currently in force, or null when
@@ -131,7 +130,6 @@ export function SetActiveButton({
   activeGroup: string | null
   onActivate: () => void
   pending: boolean
-  disabled?: boolean
 }) {
   if (!run || run.is_default || run.status === 'draft') return null
 
@@ -144,7 +142,7 @@ export function SetActiveButton({
       // Rendered disabled rather than hidden when the group is wrong: a
       // button that vanishes reads as a broken page, and the planner needs
       // to know the rule, not just be blocked by it.
-      disabled={disabled || pending || wrongGroup}
+      disabled={pending || wrongGroup}
       title={wrongGroup
         ? 'The plan group only moves forward — versions can be switched within a group, never across one.'
         : 'Make this the plan purchasing works from'}

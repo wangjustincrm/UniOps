@@ -107,6 +107,9 @@ export interface MpsLine {
   // one means. Decimals arrive as strings; wrap in Number().
   surplus_qty: string
   carry_in_qty: string
+  /** The whole earlier surplus on hand for this month, the part it does not
+   *  use included: Available = opening_stock + this (FR-PLN-01). */
+  carry_in_available_qty: string
   covered_by_carry: boolean
   late_production: boolean
   surplus_expiry_risk: boolean

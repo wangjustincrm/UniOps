@@ -180,6 +180,8 @@ console.log('selectionToTsv')
   check('produces 2x2 TSV with blanks for missing cells', tsv === '100\t200\n300\t')
   const reparsed = parseClipboardText(tsv)
   check('re-parses to the same 2x2 shape', eq(reparsed, [['100', '200'], ['300', '']]))
+  const tonnes = selectionToTsv(rows, cols, cells, { startRow: 0, startCol: 0, endRow: 1, endCol: 1 }, 1000)
+  check('is in the unit on screen', tonnes === '0.1\t0.2\n0.3\t')
 }
 
 // ── full-table (row-creating) paste ───────────────────────────────────────

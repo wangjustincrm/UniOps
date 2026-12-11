@@ -19,6 +19,7 @@ import { formatDate } from '@/lib/utils'
 import { usePermissions } from '@/hooks/usePermissions'
 import { capacityApi, SCOPE_TYPE_LABEL, CONSTRAINT_TYPE_LABEL, type CapacityRule } from './capacityApi'
 import { RuleDrawer } from './RuleDrawer'
+import { ruleStatus } from './ruleScope'
 import { PlanningCalendarSection } from './PlanningCalendarSection'
 import { LossRatesSection } from './LossRatesSection'
 import { WeekExceptionsSection } from './WeekExceptionsSection'
@@ -189,7 +190,7 @@ function RulesTable({
     limit: (r) => Number(r.limit_value),
     uom: (r) => r.uom,
     effective: (r) => r.effective_from,
-    status: (r) => (r.is_active ? 'Active' : 'Inactive'),
+    status: ruleStatus,
   })
   if (rules.length === 0) {
     return (
@@ -224,9 +225,13 @@ function RulesTable({
                 {formatDate(rule.effective_from)} – {rule.effective_to ? formatDate(rule.effective_to) : 'open-ended'}
               </Td>
               <Td>
-                <Badge variant={rule.is_active ? 'success' : 'neutral'}>
-                  {rule.is_active ? 'Active' : 'Inactive'}
-                </Badge>
+                {ruleStatus(rule) === 'Not used' ? (
+                  <span title="The plan does not read rules for a product family or a line.">
+                    <Badge variant="warning">Not used</Badge>
+                  </span>
+                ) : (
+                  <Badge variant={rule.is_active ? 'success' : 'neutral'}>{ruleStatus(rule)}</Badge>
+                )}
               </Td>
               {canWrite && (
                 <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">

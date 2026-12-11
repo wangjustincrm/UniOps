@@ -385,3 +385,36 @@ async def test_a_failed_bom_fetch_is_not_reported_as_a_missing_bom(
     run = (await client.post("/api/v1/purchase/runs", headers=headers)).json()
     assert run["stats"]["bom_fetch_failed"] == 1
     assert run["lines"] == []
+
+
+# ── Which supplier is used (ISS-0396 point 2, FR-PUR-05) ──────────────────
+
+
+@pytest.mark.anyio
+async def test_without_a_primary_the_first_supplier_by_code_is_used(monkeypatch):
+    import httpx
+
+    def row(material, partner, days, primary=False):
+        return {"material_code": material, "partner_code": partner, "lead_time_days": days,
+                "moq": None, "order_multiple": None, "is_primary": primary}
+
+    # As mdm-api sends them: by material, then supplier; two pages.
+    pages = {
+        "1": [row("CR1", "S1", 5), row("CR1", "S2", 40), row("CR1", "S3", 60)],
+        "2": [row("CR1", "S4", 70), row("CR2", "S1", 5), row("CR2", "S2", 9, primary=True),
+              row("CR2", "S3", 50)],
+    }
+
+    class _Client:
+        def __init__(self, **kw): ...
+        async def __aenter__(self): return self
+        async def __aexit__(self, *exc): return False
+
+        async def get(self, path, params):
+            items = pages.get(str(params["page"]), [])
+            return httpx.Response(200, json={"items": items, "page_size": 3 if params["page"] == 1 else 500})
+
+    monkeypatch.setattr(purchase_service.httpx, "AsyncClient", _Client)
+    got = await purchase_service.fetch_supply_params("token")
+    assert {code: (p.partner_code, p.lead_time_days) for code, p in got.items()} == {
+        "CR1": ("S1", 5), "CR2": ("S2", 9)}

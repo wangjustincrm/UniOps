@@ -1343,6 +1343,7 @@ def generate_mps(
     start_dow: int,
     locked: list[WeeklyLine] | None = None,
     min_lots: dict[str, Decimal] | None = None,
+    last_month: str | None = None,
 ) -> list[WeeklyLine]:
     """The weekly master production schedule, per design §2.0's six steps.
 
@@ -1442,7 +1443,9 @@ def generate_mps(
     of its own bucket can host it, the batch is not produced there -- it goes
     to the same backward walk pre-builds use, and if that fails, forward
     (`late_production`). Only when the entire horizon has no room for it does
-    it become a `capacity_gap`.
+    it become a `capacity_gap`. The horizon runs to the end of `last_month`,
+    months without any demand included; a caller must be able to resolve
+    `limits_for_week` up to there.
 
     Products with no entry fall back to the factory-wide `min_output_qty` of
     their bucket, and a product with neither has no floor at all.
@@ -1557,10 +1560,14 @@ def generate_mps(
             []).append(item)
 
     # The last week production may be scheduled into at all: the final week
-    # of the latest bucket month. The forward walk (below) stops here rather
-    # than running off into weeks no capacity was ever resolved for.
-    horizon_end = max(weeks_of_month(bm, mode, start_dow=start_dow)[-1]
-                      for bm in buckets)
+    # of the plan's last month (`last_month`), whether or not anything is
+    # demanded there -- an empty month can still take late production
+    # (ISS-0396, FR-MPS-05). Without `last_month` it is the latest bucket
+    # month. The forward walk (below) stops here rather than running off
+    # into weeks no capacity was ever resolved for.
+    end_months = set(buckets) | ({last_month} if last_month else set())
+    horizon_end = max(weeks_of_month(month, mode, start_dow=start_dow)[-1]
+                      for month in end_months)
 
     # (bucket_month, canvas, material_code, demand_month, qty, bucket_reason,
     #  whole_only)

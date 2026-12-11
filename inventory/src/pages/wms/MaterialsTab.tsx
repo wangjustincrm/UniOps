@@ -7,7 +7,7 @@
 // The on-order figure expands into the PO lines behind it. A number nobody can
 // take apart is a number nobody trusts, and "600 kg on order" raises exactly one
 // question: from whom, and when.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle, ChevronDown, ChevronUp, Search, X,
@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { formatDateOnly, inventoryApi, isPositiveQty, qty, type MaterialSortKey } from './inventoryApi'
 import { isZero } from '@/lib/number'
 import { ScrollTable } from '@/components/ScrollTable'
+import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
 
 const PAGE_SIZE = 25
 
@@ -105,21 +106,16 @@ export function MaterialsTab({
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [onlyWithStock, setOnlyWithStock] = useState(false)
+  const { input: searchInput, setInput: setSearchInput, search } = useUrlSearch()
+  const [searchParams, setParams] = useUrlParams()
+  const onlyWithStock = searchParams.get('stock') === '1'
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [sort, onSort] = useSort<MaterialSortKey>()
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
-
   // Back to page 1 when the filters change — adjusted during render (React's
   // "storing information from previous renders"), not in an effect.
-  const resetKey = JSON.stringify([erpClassCode, onlyWithStock, includeByproducts, sort])
+  const resetKey = JSON.stringify([search, erpClassCode, onlyWithStock, includeByproducts, sort])
   const [prevResetKey, setPrevResetKey] = useState(resetKey)
   if (prevResetKey !== resetKey) {
     setPrevResetKey(resetKey)
@@ -166,7 +162,7 @@ export function MaterialsTab({
 
         <label className="flex items-center gap-2 text-xs text-fg-secondary">
           <Checkbox checked={onlyWithStock}
-            onChange={(e) => setOnlyWithStock(e.target.checked)}
+            onChange={(e) => setParams({ stock: e.target.checked ? '1' : '' })}
             />
           Hide materials with no stock and nothing on order
         </label>

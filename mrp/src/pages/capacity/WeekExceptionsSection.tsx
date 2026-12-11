@@ -350,7 +350,7 @@ export function WeekExceptionsSection({
                   required
                   htmlFor="exception-week-start"
                   error={errors.week_start}
-                  hint={mode === 'month_fixed' ? 'The 1st, 8th, 15th, 22nd or 29th of the month.' : 'The Monday that starts the week.'}
+                  hint={mode === 'month_fixed' ? 'The 1st, 8th, 15th, 22nd or 29th of the month.' : `The ${WEEK_START_DOW_LABEL[startDow]} that starts the week.`}
                 >
                   <Input
                     id="exception-week-start"

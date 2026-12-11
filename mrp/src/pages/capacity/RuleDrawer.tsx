@@ -36,6 +36,7 @@ import {
   type CapacityScopeType,
   type CapacityConstraintType,
 } from './capacityApi'
+import { isScopeUsed, scopeChoices } from './ruleScope'
 
 // Output-quantity capacity is KG-only, and not just as a UI default: the
 // MPS engine that consumes these rules (mrp-api's app/services/capacity.py
@@ -283,7 +284,9 @@ export function RuleDrawer({
     >
         <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <FormField label="Scope" required htmlFor="rule-scope-type">
+            <FormField label="Scope" required htmlFor="rule-scope-type"
+              error={isScopeUsed(form.scope_type) ? undefined
+                : 'Not used: the plan does not read rules for a product family or a line. Choose Factory or Product to make this rule count.'}>
               <Select
                 id="rule-scope-type"
                 value={form.scope_type}
@@ -291,8 +294,8 @@ export function RuleDrawer({
                 disabled={submitting}
                 className="flex w-full"
               >
-                {(Object.keys(SCOPE_TYPE_LABEL) as CapacityScopeType[]).map((k) => (
-                  <option key={k} value={k}>{SCOPE_TYPE_LABEL[k]}</option>
+                {scopeChoices(rule?.scope_type ?? null).map((k) => (
+                  <option key={k} value={k}>{SCOPE_TYPE_LABEL[k]}{isScopeUsed(k) ? '' : ' (not used)'}</option>
                 ))}
               </Select>
             </FormField>

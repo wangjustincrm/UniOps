@@ -562,13 +562,15 @@ export function normalizeRange(sel: RangeSelection): RangeSelection {
  * Serialize a rectangular selection to TSV text that pastes cleanly back
  * into Excel: blank cells (no entry in the sparse map) become empty
  * strings, not "0" — Excel/Sheets treat an empty cell and "0" differently
- * and the round-trip should not invent data.
+ * and the round-trip should not invent data. Numbers come out in the unit on
+ * screen (`unitScale`), because pasting reads them in that unit.
  */
 export function selectionToTsv(
   rows: GridRow[],
   cols: GridCol[],
   cells: ReadonlyMap<string, number>,
   selRaw: RangeSelection,
+  unitScale = 1,
 ): string {
   const sel = normalizeRange(selRaw)
   const lines: string[] = []
@@ -576,7 +578,7 @@ export function selectionToTsv(
     const line: string[] = []
     for (let c = sel.startCol; c <= sel.endCol && c < cols.length; c++) {
       const v = cells.get(cellKey(rows[r].id, cols[c].id))
-      line.push(v === undefined ? '' : String(v))
+      line.push(v === undefined ? '' : String(v / unitScale))
     }
     lines.push(line.join('\t'))
   }

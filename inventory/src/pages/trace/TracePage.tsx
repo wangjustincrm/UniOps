@@ -54,7 +54,7 @@ function TraceStart() {
       <header>
         <h1 className="text-xl font-semibold text-fg">Trace</h1>
         <p className="text-xs text-fg-muted">
-          NC and WMS movements of one material side by side, from the start of WMS history (2025-02-03) to a date — with running
+          NC and WMS movements of one material side by side, from the start of WMS history (2025-FEB-03) to a date — with running
           balances, pairing and the first point where the two stop agreeing.
         </p>
       </header>

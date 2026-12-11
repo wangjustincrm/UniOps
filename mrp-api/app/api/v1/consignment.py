@@ -1,10 +1,10 @@
 """Consignment (代储仓) weekly stock count API (Phase 1A Task 3).
 
 Single main consignment warehouse, finished goods only (design doc 6.3/6.4).
-The planner enters product + qty + count date + lot number by hand; expiry
-is never hand-typed — `POST .../stock` auto-fills it via `lookup_lot`
-(app/services/wms_lot_lookup.py) when the caller doesn't supply one, and
-marks `expiry_source='wms'`. If the caller does supply `expiry_date`
+The planner enters product + qty + count date + lot number by hand, and the
+expiry date when WMS does not know the lot: `POST .../stock` auto-fills it via
+`lookup_lot` (app/services/wms_lot_lookup.py) when the caller doesn't supply
+one, and marks `expiry_source='wms'`. If the caller does supply `expiry_date`
 explicitly, that value wins and is marked `expiry_source='manual'` — no WMS
 lookup is attempted in that case.
 
@@ -107,6 +107,7 @@ class ConsignmentStockResponse(BaseModel):
     material_code: str
     lot_no: str
     qty: Decimal
+    uom: str
     count_date: date
     expiry_date: date | None
     expiry_source: str | None

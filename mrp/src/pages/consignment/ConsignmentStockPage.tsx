@@ -9,6 +9,7 @@
 // ("expiry will be left blank") — the backend's own create endpoint already
 // treats a WMS miss as a normal outcome (POST .../stock never requires
 // expiry_date), so the page must never gate Save on the lookup result.
+// The planner may also type the expiry date; that one wins (FR-CON-03).
 //
 // Decimal fields (qty) arrive from the API as JSON strings — see
 // consignmentApi.ts header — converted with Number() at display/arithmetic
@@ -25,6 +26,8 @@ import { consignmentApi, type ConsignmentSortKey, type ConsignmentStock, type Lo
 import type { MaterialOption } from '@/lib/materials'
 
 const MAIN_WAREHOUSE = 'MAIN'
+// Counts are stored in KG, like the demand and the plan they are netted against.
+const QTY_UOM = 'KG'
 const STALE_AFTER_DAYS = 7
 
 function formatQty(n: number): string {
@@ -68,6 +71,7 @@ export default function ConsignmentStockPage() {
   const [materialLabel, setMaterialLabel] = useState('')
   const [lotNo, setLotNo] = useState('')
   const [qty, setQty] = useState('')
+  const [expiryDate, setExpiryDate] = useState('')
   // Persisted across submissions (not reset with the rest of the form) —
   // a weekly count session is many lots entered against the *same* date, so
   // re-picking the date for every single lot would be pure friction.
@@ -155,6 +159,7 @@ export default function ConsignmentStockPage() {
     setMaterialLabel('')
     setLotNo('')
     setQty('')
+    setExpiryDate('')
     resetLookup()
   }
 
@@ -172,8 +177,9 @@ export default function ConsignmentStockPage() {
         lot_no: lotNo.trim(),
         qty: Number(qty),
         count_date: countDate,
+        ...(expiryDate ? { expiry_date: expiryDate } : {}),
       })
-      msgs.success(`Saved ${res.material_code} · lot ${res.lot_no} · ${formatQty(Number(res.qty))}.`)
+      msgs.success(`Saved ${res.material_code} · lot ${res.lot_no} · ${formatQty(Number(res.qty))} ${res.uom}.`)
       resetEntryFields()
       await queryClient.invalidateQueries({ queryKey: ['consignment-stock'] })
     } catch (err) {
@@ -216,7 +222,7 @@ export default function ConsignmentStockPage() {
       <form onSubmit={handleSubmit} className={cn(cardClass({ inset: true }), 'flex flex-col gap-4 p-4')}>
         <h2 className="text-sm font-semibold text-fg">New Count Entry</h2>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <FormField label="Product" required error={fieldErrors.material}>
             <MaterialPicker
               value={materialLabel}
@@ -239,7 +245,7 @@ export default function ConsignmentStockPage() {
             />
           </FormField>
 
-          <FormField label="Quantity" required htmlFor="qty" error={fieldErrors.qty}>
+          <FormField label={`Quantity (${QTY_UOM})`} required htmlFor="qty" error={fieldErrors.qty}>
             <Input
               id="qty"
               type="number"
@@ -264,6 +270,16 @@ export default function ConsignmentStockPage() {
               error={!!fieldErrors.countDate}
             />
           </FormField>
+
+          <FormField label="Expiry Date" htmlFor="expiry-date" hint="Leave blank to use the date in WMS.">
+            <Input
+              id="expiry-date"
+              type="date"
+              value={expiryDate}
+              onChange={(e) => setExpiryDate(e.target.value)}
+              disabled={submitting}
+            />
+          </FormField>
         </div>
 
         {/* Lot lookup feedback — role="status" (polite, non-interrupting):
@@ -286,18 +302,23 @@ export default function ConsignmentStockPage() {
             </span>
             <span>Production date: <strong>{lookupDates.production_date ? formatDate(lookupDates.production_date) : '—'}</strong></span>
             <span>Expiry date: <strong>{lookupDates.expiry_date ? formatDate(lookupDates.expiry_date) : '—'}</strong></span>
+            {expiryDate && <span>The expiry date you entered will be saved instead.</span>}
           </div>
         )}
         {lookupState === 'not-found' && (
           <p role="status" className="flex items-center gap-1.5 rounded-md border border-line bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
             <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-            Lot not found in WMS — expiry will be left blank. You can still save this entry.
+            Lot not found in WMS — {expiryDate
+              ? 'the expiry date you entered will be saved.'
+              : 'enter the expiry date, or it will be left blank. You can still save this entry.'}
           </p>
         )}
         {lookupState === 'error' && (
           <p role="alert" className="flex items-center gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            Could not reach the WMS lot lookup — expiry will be left blank. You can still save this entry.
+            Could not reach the WMS lot lookup — {expiryDate
+              ? 'the expiry date you entered will be saved.'
+              : 'enter the expiry date, or it will be left blank. You can still save this entry.'}
           </p>
         )}
 
@@ -394,7 +415,7 @@ function ConsignmentEntriesTable({ items, sort, onSort }: {
             <Tr key={row.id} className="odd:bg-surface even:bg-surface-subtle/50">
               <Td className="whitespace-nowrap font-mono text-xs text-fg">{row.material_code}</Td>
               <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{row.lot_no}</Td>
-              <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">{formatQty(Number(row.qty))}</Td>
+              <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">{formatQty(Number(row.qty))} {row.uom}</Td>
               <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(row.count_date)}</Td>
               <Td className="whitespace-nowrap text-xs text-fg-secondary">{row.expiry_date ? formatDate(row.expiry_date) : '—'}</Td>
               <Td>{expirySourceBadge(row.expiry_source)}</Td>

@@ -262,3 +262,69 @@ async def test_an_explicit_baseline_is_reported_as_such(
                              headers=headers)).json()
     assert body["baseline_run_id"] == a["id"]
     assert body["baseline_kind"] == "explicit"
+
+
+# ── The version the active plan replaced (ISS-0396, FR-PLN-09) ────────────
+
+
+async def _release(client, headers, run):
+    r = await client.post(f"/api/v1/mps/runs/{run['id']}/confirm-release", headers=headers)
+    assert r.status_code == 200, r.text
+
+
+async def _baseline(client, headers, run):
+    body = (await client.get(f"/api/v1/mps/runs/{run['id']}/diff", headers=headers)).json()
+    return body["baseline_run_id"], body["baseline_kind"]
+
+
+@pytest.mark.anyio
+async def test_a_draft_made_in_between_is_not_the_version_that_was_replaced(
+    client, db_session, admin_token, monkeypatch,
+):
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    await _factory_rule(client, headers)
+    month = _future_month(1)
+    v1 = await _run_for(client, db_session, headers, start=month, qty="100")
+    await _release(client, headers, v1)
+    await _run_for(client, db_session, headers, start=month, qty="777")     # never released
+    v3 = await _run_for(client, db_session, headers, start=month, qty="150")
+    await _release(client, headers, v3)
+    assert await _baseline(client, headers, v3) == (v1["id"], "previous")
+
+
+@pytest.mark.anyio
+async def test_the_first_plan_in_force_replaced_nothing_even_when_a_draft_is_older(
+    client, db_session, admin_token, monkeypatch,
+):
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    await _factory_rule(client, headers)
+    month = _future_month(1)
+    await _run_for(client, db_session, headers, start=month, qty="777")
+    first = await _run_for(client, db_session, headers, start=month, qty="100")
+    await _release(client, headers, first)
+    assert await _baseline(client, headers, first) == (None, None)
+
+
+@pytest.mark.anyio
+async def test_after_switching_back_the_replaced_version_is_the_one_switched_from(
+    client, db_session, admin_token, monkeypatch,
+):
+    """Also into the next month's plans, where every older run is superseded at
+    the same moment: v1 was in force then, although v2 was released later."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    await _factory_rule(client, headers)
+    month = _future_month(1)
+    v1 = await _run_for(client, db_session, headers, start=month, qty="100")
+    v2 = await _run_for(client, db_session, headers, start=month, qty="150")
+    await _release(client, headers, v1)
+    await _release(client, headers, v2)
+    back = await client.post(f"/api/v1/mps/runs/{v1['id']}/set-default", headers=headers)
+    assert back.status_code == 200, back.text
+    assert await _baseline(client, headers, v1) == (v2["id"], "previous")
+
+    following = await _run_for(client, db_session, headers, start=_future_month(2), qty="120")
+    await _release(client, headers, following)
+    assert await _baseline(client, headers, following) == (v1["id"], "previous")

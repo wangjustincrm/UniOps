@@ -28,7 +28,7 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.plant_time import plant_tz
+from app.core.plant_time import fmt_date, plant_tz
 from app.services import asof, params
 from app.services.recon import group_batches, norm_batch, wms_history_start
 
@@ -260,7 +260,7 @@ def first_divergence(nc: list[Line], wms: list[Line], nc_opening: Decimal,
 def describe_doc(m: dict) -> str:
     side = "NC" if m["side"] == "nc" else "WMS"
     other = "WMS" if m["side"] == "nc" else "NC"
-    when = m["time"].date().isoformat() if m["time"] else "?"
+    when = fmt_date(m["time"].date()) if m["time"] else "?"
     lines = f" ({m['lines']} lines)" if m["lines"] > 1 else ""
     what = CATEGORY_LABELS.get(m["category"], m["category"]).lower()
     return f"{side} {when}: {what} {m['doc'] or ''} {_fmt(m['qty'])}{lines} — no matching {other} movement."
@@ -268,7 +268,7 @@ def describe_doc(m: dict) -> str:
 
 def describe(ln: Line, groups: list[dict]) -> str:
     """A rule-built sentence for the divergence row — no AI."""
-    when = ln.time.date().isoformat() if ln.time else "?"
+    when = fmt_date(ln.time.date()) if ln.time else "?"
     what = CATEGORY_LABELS.get(ln.category, ln.category).lower()
     side = "NC" if ln.side == "nc" else "WMS"
     other = "WMS" if ln.side == "nc" else "NC"

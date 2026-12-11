@@ -1,20 +1,19 @@
 // Inventory → NC Inventory (design §6, §7.2): NC's three ledgers — stock (IC),
 // cost (IA), general ledger (GL) — as of any date.
 //
-// Date, material class and tab live in the URL so a view is linkable and the
-// tab shell restores it. The date is a plain "YYYY-MM-DD" on the plant's clock
+// Date, material class, tab, search and the Stock tab's own filters live in the
+// URL so a view is linkable and the tab shell restores it. The date is a plain "YYYY-MM-DD" on the plant's clock
 // and is sent to inventory-api exactly as picked: it never goes through
 // new Date() (that would read it as UTC midnight — the previous day here).
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { AlertTriangle, BookOpen, Coins, Package, Search, X } from 'lucide-react'
 import { Badge, Button, Input, Select, Tabs } from '@uniops/shell'
 import { displayTimeZone, formatDate } from '@/lib/utils'
 import { formatDateTimeToronto, relativeAge, todayToronto } from '@/lib/time'
-import { MATERIAL_CLASSES, ncApi, type NcMeta } from './ncApi'
+import { MATERIAL_CLASSES, WAREHOUSE_CLASSES, ncApi, type NcMeta } from './ncApi'
 import { ErrorBox } from './NcUi'
-import { useDebounced } from './useDebounced'
+import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
 import { StockTab } from './StockTab'
 import { CostTab } from './CostTab'
 import { LedgerTab } from './LedgerTab'
@@ -78,7 +77,7 @@ function MetaStrip({ date }: { date: string }) {
 }
 
 export default function NcInventoryPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams, setParams] = useUrlParams()
   const today = todayToronto()
 
   const rawDate = searchParams.get('date')
@@ -88,16 +87,10 @@ export default function NcInventoryPage() {
   const rawClass = searchParams.get('class') ?? ''
   const classCode = MATERIAL_CLASSES.some((c) => c.code === rawClass) ? rawClass : ''
 
-  const [searchInput, setSearchInput] = useState('')
-  const search = useDebounced(searchInput.trim())
-
-  function setParam(key: string, value: string) {
-    const next = new URLSearchParams(searchParams)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    // replace, not push: filter changes should not fill the back stack.
-    setSearchParams(next, { replace: true })
-  }
+  const group = searchParams.get('group') === 'material' ? 'material' : 'batch'
+  const inUrl = (searchParams.get('wh') ?? '').split(',')
+  const warehouseClasses = WAREHOUSE_CLASSES.map((c) => c.key).filter((key) => inUrl.includes(key))
+  const { input: searchInput, setInput: setSearchInput, search } = useUrlSearch()
 
   const filters = { date, classCode, search }
 
@@ -119,13 +112,13 @@ export default function NcInventoryPage() {
               onChange={(e) => {
                 const v = e.target.value
                 // Keep the URL clean on "today" so a bookmark keeps meaning today.
-                if (v && DATE_ONLY.test(v) && v <= today) setParam('date', v === today ? '' : v)
+                if (v && DATE_ONLY.test(v) && v <= today) setParams({ date: v === today ? '' : v })
               }}
             />
           </label>
           <label className="flex items-center gap-2 text-xs text-fg-secondary">
             Material class
-            <Select value={classCode} onChange={(e) => setParam('class', e.target.value)}>
+            <Select value={classCode} onChange={(e) => setParams({ class: e.target.value })}>
               <option value="">All</option>
               {MATERIAL_CLASSES.map((c) => (
                 <option key={c.code} value={c.code}>{c.code} {c.label}</option>
@@ -160,16 +153,24 @@ export default function NcInventoryPage() {
           key, label: <span className="inline-flex items-center gap-1.5"><Icon aria-hidden className="h-4 w-4" />{label}</span>,
         }))}
         value={tab}
-        onChange={(key) => setParam('tab', key === 'stock' ? '' : key)}
+        onChange={(key) => setParams({ tab: key === 'stock' ? '' : key })}
       />
 
-      {tab === 'stock' && <StockTab {...filters} />}
+      {tab === 'stock' && (
+        <StockTab
+          {...filters}
+          group={group}
+          onGroup={(g) => setParams({ group: g === 'material' ? g : '' })}
+          classes={warehouseClasses}
+          onClasses={(keys) => setParams({ wh: keys.join(',') })}
+        />
+      )}
       {tab === 'cost' && <CostTab {...filters} />}
       {tab === 'ledger' && (
         <LedgerTab
           {...filters}
           includeUnposted={searchParams.get('unposted') !== '0'}
-          onIncludeUnposted={(v) => setParam('unposted', v ? '' : '0')}
+          onIncludeUnposted={(v) => setParams({ unposted: v ? '' : '0' })}
         />
       )}
     </div>

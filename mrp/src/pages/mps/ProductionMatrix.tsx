@@ -65,6 +65,7 @@ import {
   buildWeekColumns, buildWeekRefs, defaultExpandedMonths, sumPlannedByColumn,
   type Column, type PlannedContribution, type WeekColumn,
 } from './weekColumns'
+import { plannedCellTitle, plannedCellTone } from './plannedCellLook'
 
 // Sensible default in-container scroll cap for now — the brief notes the
 // parent may pass an explicit height later (mirroring SalesForecastPage's
@@ -185,12 +186,13 @@ function aggregateLines(lines: MpsLine[], keyFn: (line: MpsLine) => string): Map
     if (!seen.has(line.demand_month)) {
       seen.add(line.demand_month)
       cell.demand += Number(line.demand_forecast)
-      // Stock on hand PLUS whatever an earlier batch's surplus left for
-      // this month. Without the carry the matrix shows "Demand 5,
-      // Available 0, Planned 0" for a month that is fully covered — three
-      // numbers that contradict each other.
-      cell.available += Number(line.opening_stock) + Number(line.carry_in_qty)
-      cell.carriedIn += Number(line.carry_in_qty)
+      // Stock on hand PLUS whatever earlier batches' surplus left for this
+      // month, all of it and not only the part this month uses (ISS-0408).
+      // Without the carry the matrix shows "Demand 5, Available 0,
+      // Planned 0" for a month that is fully covered — three numbers that
+      // contradict each other.
+      cell.available += Number(line.opening_stock) + Number(line.carry_in_available_qty)
+      cell.carriedIn += Number(line.carry_in_available_qty)
     }
   }
   for (const cell of map.values()) cell.demandMonths.sort()
@@ -872,7 +874,7 @@ function PlannedCell({
   formatValue,
   onAdjustCell,
   readOnly,
-  isFrozen,
+  isFrozen = false,
   diff,
 }: {
   cell: MatrixCell
@@ -944,7 +946,7 @@ function PlannedCell({
   if (!showCell) {
     return (
       <Td
-        title={isFrozen ? 'Frozen — materials for this month are already purchased' : undefined}
+        title={plannedCellTitle(isFrozen)}
         className={cn('h-10 border-b border-b-line-subtle px-2 text-right font-mono text-fg-faint', borderRClass, isMaintenance || isFrozen ? 'bg-surface-strong' : 'bg-success-soft')}
       >—</Td>
     )
@@ -953,7 +955,8 @@ function PlannedCell({
   if (!hasProduction && !cell.gap && !cell.covered && diff) {
     return (
       <Td
-        title={`Was ${formatValue(diff.before)} in the compared version — nothing is planned here now`}
+        title={plannedCellTitle(isFrozen,
+          `Was ${formatValue(diff.before)} in the compared version — nothing is planned here now`)}
         className={cn(
           'h-10 border-b border-b-line-subtle px-2 text-right font-mono text-sm text-danger-fg line-through',
           borderRClass, isMaintenance || isFrozen ? 'bg-surface-strong' : 'bg-success-soft',
@@ -967,7 +970,8 @@ function PlannedCell({
   if (!hasProduction && !cell.gap && cell.covered) {
     return (
       <Td
-        title={`Covered by an earlier minimum-lot batch${title ? ` (${title})` : ''}`}
+        title={plannedCellTitle(isFrozen,
+          `Covered by an earlier minimum-lot batch${title ? ` (${title})` : ''}`)}
         className={cn(
           'h-10 border-b border-b-line-subtle px-2 text-right font-mono text-xs italic text-fg-muted',
           borderRClass, isMaintenance || isFrozen ? 'bg-surface-strong' : 'bg-success-soft',
@@ -1018,20 +1022,14 @@ function PlannedCell({
     ? `Was ${formatValue(diff.before)} → now ${formatValue(diff.after)} `
       + `(${diff.delta > 0 ? '+' : ''}${formatValue(diff.delta)})`
     : null
-  const cellTitle = [baseTitle, lotNote, diffNote].filter(Boolean).join(' · ') || undefined
+  const cellTitle = plannedCellTitle(isFrozen, baseTitle, lotNote, diffNote)
 
   return (
     <Td
       className={cn(
         'h-10 border-b border-b-line-subtle px-2 text-right font-mono text-sm font-semibold',
         borderRClass,
-        cell.gap
-          ? 'bg-danger-soft text-danger-fg'
-          : showShortfall
-            ? 'bg-warning-soft text-warning-fg'
-            : isMaintenance
-              ? 'bg-surface-strong text-fg-secondary'
-              : 'bg-success-soft text-fg',
+        plannedCellTone({ gap: cell.gap, isFrozen, shortfall: showShortfall, isMaintenance }),
       )}
     >
       {readOnly ? (

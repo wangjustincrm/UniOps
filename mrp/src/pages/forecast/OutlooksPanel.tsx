@@ -15,11 +15,11 @@
 // SalesForecastPage also calls after generating an outlook.
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Eye, Search, Trash2, X } from 'lucide-react'
-import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card, Pagination, errorText } from '@uniops/shell'
+import { AlertTriangle, Download, Eye, Search, Trash2, X } from 'lucide-react'
+import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card, Pagination, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import { forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
+import { downloadOutlook, forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
 
 const PAGE_SIZE = 10
 
@@ -96,6 +96,14 @@ export function OutlooksPanel({
     },
   })
 
+  // Anyone who sees the list may export (FR-OUT-03); its result shows here,
+  // next to the button, not at the top of the page.
+  const msgs = useActionMessages()
+  const exportMutation = useMutation({
+    mutationFn: (version: ForecastVersion) => downloadOutlook(version),
+    onSuccess: (_result, version) => { msgs.success(`Outlook ${version.version_no} exported.`) },
+    onError: (err) => { msgs.error(errorText(err, 'Could not export this outlook — please retry.', isApiError)) },
+  })
 
   return (
     <Card inset className="p-3">
@@ -126,6 +134,8 @@ export function OutlooksPanel({
           )}
         </div>
       </div>
+
+      <ActionMessages {...msgs.props} className="mb-2" />
 
       {listQuery.isLoading ? (
         <p role="status" className="py-4 text-center text-xs text-fg-muted">Loading outlooks…</p>
@@ -166,6 +176,13 @@ export function OutlooksPanel({
                       <TableActions align="end" className="gap-1">
                         <Button type="button" size="sm" variant="secondary" onClick={() => onView(v)}>
                           <Eye className="h-3.5 w-3.5" /> View
+                        </Button>
+                        <Button type="button" size="sm" variant="secondary"
+                          onClick={() => exportMutation.mutate(v)}
+                          disabled={exportMutation.isPending}
+                          loading={exportMutation.isPending && exportMutation.variables?.id === v.id}
+                          icon={<Download className="h-3.5 w-3.5" />}>
+                          Export
                         </Button>
                         {canWrite && (
                           <Button variant="danger-ghost" size="icon-sm"

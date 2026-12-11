@@ -9,16 +9,16 @@
 // numbers shown here match what the planner would see live — the underlying
 // snapshot is always stored in kg, same as the live series.
 import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Sparkles } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Download, Sparkles } from 'lucide-react'
 import { isApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
 import { cellKey } from '@/components/matrixGrid/pasteLogic'
 import type { CellValueMap } from '@/components/matrixGrid/history'
-import { forecastApi, type ForecastVersion, type GridResponse } from './forecastApi'
+import { downloadOutlook, forecastApi, type ForecastVersion, type GridResponse } from './forecastApi'
 
-import { Modal, LoadingState, errorText } from '@uniops/shell'
+import { ActionMessages, Button, Modal, LoadingState, errorText, useActionMessages } from '@uniops/shell'
 /** Same sparse-map construction as SalesForecastPage's buildBaseline — kept
  *  as an independent copy rather than importing it from that page (a page
  *  component isn't a module other components should depend on); both build
@@ -59,6 +59,13 @@ export function OutlookViewerModal({
     staleTime: 5 * 60_000, // an immutable, confirmed snapshot — it never changes once frozen
   })
 
+  const msgs = useActionMessages()
+  const exportMutation = useMutation({
+    mutationFn: () => downloadOutlook(version),
+    onSuccess: () => { msgs.success('Outlook exported.') },
+    onError: (err) => { msgs.error(errorText(err, 'Could not export this outlook — please retry.', isApiError)) },
+  })
+
   const cellMap = useMemo(() => buildCellMap(gridQuery.data), [gridQuery.data])
   const matrixCols: MatrixCol[] = useMemo(
     () => (gridQuery.data?.months ?? []).map((m) => ({ id: m, label: m })),
@@ -79,7 +86,16 @@ export function OutlookViewerModal({
       size="full"
       className="max-w-6xl"
       bodyClassName="flex min-h-0 flex-col p-0"
+      footer={
+        <Button type="button" variant="secondary" size="sm"
+          onClick={() => exportMutation.mutate()}
+          disabled={exportMutation.isPending} loading={exportMutation.isPending}
+          icon={<Download className="h-3.5 w-3.5" />}>
+          Export
+        </Button>
+      }
     >
+        <ActionMessages {...msgs.props} className="px-5 pt-4" />
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
           {gridQuery.isLoading ? (
             <LoadingState label="Loading snapshot…" className="py-12" />

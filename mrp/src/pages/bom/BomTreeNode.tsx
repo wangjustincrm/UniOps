@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { displayBomType } from './bomType'
 import { formatQty, formatNcBatchQty } from './bomQty'
 import type { ExplodeNode } from './bomApi'
+import { isMissingBom } from './bomFlags'
 
 import { Button } from '@uniops/shell'
 export function BomTreeRow({
@@ -39,6 +40,7 @@ export function BomTreeRow({
   const expanded = expandedPaths.has(path)
   const bomType = displayBomType(node.material_code, node.bom_type, node.name)
   const isRoot = path === '0'
+  const missingBom = isMissingBom(node)
   const accumScaled = node.qty_accumulated === null ? null : String(Number(node.qty_accumulated) * basis)
   // NC's own numbers for this line, so the row can be checked against the
   // NC BOM screen without re-deriving the normalized ratio (see bomQty.ts).
@@ -53,9 +55,9 @@ export function BomTreeRow({
       <div
         className={cn(
           'flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-subtle px-2 py-1.5 text-sm last:border-0',
-          node.missing_bom && 'bg-danger-50/50',
+          missingBom && 'bg-danger-50/50',
           node.cycle_detected && 'bg-warning-50/50',
-          !node.missing_bom && !node.cycle_detected && 'odd:bg-surface even:bg-surface-subtle/40',
+          !missingBom && !node.cycle_detected && 'odd:bg-surface even:bg-surface-subtle/40',
         )}
       >
         {/* Tree column: connector prefix + expand toggle + code/name */}
@@ -155,7 +157,7 @@ export function BomTreeRow({
 
       {/* Missing BOM / cycle / node-limit — warning styling PLUS readable
           text, never colour alone. */}
-      {node.missing_bom && (
+      {missingBom && (
         <RowNotice icon={<AlertTriangle className="h-3.5 w-3.5" />} tone="danger">
           Expected BOM not found in NC for <span className="font-mono">{node.material_code}</span> (e.g. a rework
           variant) — this branch cannot be explored further.

@@ -586,13 +586,16 @@ export default function ProductionPlanPage() {
             >
               Compare
             </Button>
-            <SetActiveButton
-              run={selectedSummary}
-              activeGroup={activeRun?.horizon_start_month ?? null}
-              onActivate={() => setConfirmActivate(true)}
-              pending={activating}
-              disabled={!canExecute}
-            />
+            {/* Switching the plan in force is an approval, not a plan run
+                (ISS-0396, FR-ACC-02): the key the server checks. */}
+            {canRelease && (
+              <SetActiveButton
+                run={selectedSummary}
+                activeGroup={activeRun?.horizon_start_month ?? null}
+                onActivate={() => setConfirmActivate(true)}
+                pending={activating}
+              />
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -622,7 +625,8 @@ export default function ProductionPlanPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* items-end: the buttons stand on the line of the field, not of its label (ISS-0408) */}
+        <div className="flex flex-wrap items-end gap-2">
           {canExecute && (
             <>
               <FormField label="Lead (weeks)" htmlFor="mps-lead-weeks">

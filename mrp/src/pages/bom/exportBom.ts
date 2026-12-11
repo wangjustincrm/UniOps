@@ -15,6 +15,7 @@
 // exportBom.ts), so a top-level `import * as XLSX from 'xlsx'` put the
 // whole library in the main chunk for every user on every page, not just
 // the ones who click "Export" on the BOM Explorer.
+import { isMissingBom } from './bomFlags'
 import { displayBomType } from './bomType'
 import type { ExplodeNode, WhereUsedResult } from './bomApi'
 
@@ -79,7 +80,7 @@ function flatten(node: ExplodeNode, rows: ExplodeRow[], basis: number): void {
     'NC Parent Batch Size': n(node.parent_batch_output_qty),
     'NC Own Batch Size': n(node.batch_output_qty),
     'Accumulated Qty': scaleAccum(node.qty_accumulated, basis),
-    'Missing BOM': node.missing_bom ? 'Yes' : '',
+    'Missing BOM': isMissingBom(node) ? 'Yes' : '',
     'Cycle Detected': node.cycle_detected ? 'Yes' : '',
   })
   for (const child of node.children) flatten(child, rows, basis)

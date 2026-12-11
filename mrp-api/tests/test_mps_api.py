@@ -1938,7 +1938,7 @@ def test_export_dedups_demand_across_two_straddled_month_columns():
             plan_week_start=week, plan_week_month=month,
             qty=Decimal(qty), demand_forecast=Decimal("120"),
             opening_stock=Decimal("0"), capacity_gap=gap,
-            carry_in_qty=Decimal("0"),
+            carry_in_available_qty=Decimal("0"),
         )
 
     lines = [
@@ -2033,7 +2033,7 @@ def test_week_grid_and_export_columns_are_the_same_list():
             plan_week_start=week, plan_week_month=month,
             qty=Decimal("10"), demand_forecast=Decimal("10"),
             opening_stock=Decimal("0"), capacity_gap=False,
-            carry_in_qty=Decimal("0"),
+            carry_in_available_qty=Decimal("0"),
         )
 
     # Horizon is Aug-Sep; the pre-build line drags June in, so the span must
@@ -2082,7 +2082,7 @@ def test_export_excludes_capacity_gap_qty_from_planned():
             plan_week_start=week, plan_week_month="2026-08",
             qty=Decimal(qty), demand_forecast=Decimal("100"),
             opening_stock=Decimal("0"), capacity_gap=gap,
-            carry_in_qty=Decimal("0"),
+            carry_in_available_qty=Decimal("0"),
         )
 
     lines = [line("30", gap=False), line("70", gap=True)]
@@ -2619,3 +2619,100 @@ async def test_recalculate_of_the_first_plan_still_replans_every_month(
     assert by_month == {m: Decimal("130") for m in months}
     assert {l["plan_week_month"] for l in after["lines"]} == {
         l["plan_week_month"] for l in run["lines"]}
+
+
+# ── ISS-0396 point 5: late production in months without demand ────────────
+
+
+async def _version_with(db_session, *, start, months, qty_by_month, material="S0093"):
+    """A confirmed outlook over `months` with demand only where given."""
+    version = ForecastVersion(
+        version_no=f"FCV-{start}-{uuid.uuid4().hex[:8].upper()}", status="confirmed",
+        horizon_start_month=start, horizon_months=months,
+        confirmed_at=datetime.now(timezone.utc))
+    db_session.add(version)
+    await db_session.flush()
+    db_session.add_all([
+        ForecastLine(version_id=version.id, material_code=material, month=m, qty=Decimal(q))
+        for m, q in qty_by_month.items()])
+    await db_session.commit()
+    return str(version.id)
+
+
+@pytest.mark.anyio
+async def test_the_rest_is_planned_late_in_a_month_without_demand(
+    client, db_session, admin_token, monkeypatch,
+):
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    await _factory_rule(client, headers, max_output_qty="1000")
+    start, after = _future_month(1), _future_month(2)
+    # Shelf life unknown: the month's last week is the only one it may use.
+    version_id = await _version_with(db_session, start=start, months=4,
+                                     qty_by_month={start: "1500"})
+
+    r = await client.post("/api/v1/mps/runs", json={
+        "forecast_version_id": version_id, "production_lead_weeks": 0}, headers=headers)
+    assert r.status_code == 201, r.text
+    run = r.json()
+    again = await client.post(f"/api/v1/mps/runs/{run['id']}/recalculate", headers=headers)
+    assert again.status_code == 200, again.text
+    for plan in (run, again.json()):
+        assert not [l for l in plan["lines"] if l["capacity_gap"]]
+        late = [l for l in plan["lines"] if l["late_production"]]
+        assert [(l["plan_week_month"], Decimal(l["qty"])) for l in late] == [(after, Decimal("500"))]
+
+
+# ── ISS-0408 point 6: Available = opening stock + the whole surplus carried in ─
+
+
+@pytest.mark.anyio
+async def test_available_shows_the_whole_surplus_carried_into_a_month(
+    client, db_session, admin_token, monkeypatch,
+):
+    """A lot of 500 against 100 a month: 400, then 300, is on hand. The part a
+    month uses (`carry_in_qty`) stays 100, and so does the surplus statistic."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    start = _future_month(3)
+    version, months = await _confirmed_version(db_session, start=start, months=3,
+                                               monthly_qty="100")
+    await _factory_rule(client, headers)
+    await _product_lot(client, headers, lot="500")
+    created = (await client.post("/api/v1/mps/runs", json={
+        "forecast_version_id": version["id"], "production_lead_weeks": 0}, headers=headers)).json()
+    read = (await client.get(f"/api/v1/mps/runs/{created['id']}", headers=headers)).json()
+    for run in (created, read):
+        by_month = {l["demand_month"]: l for l in run["lines"]}
+        assert [Decimal(by_month[m]["carry_in_available_qty"]) for m in months] == [0, 400, 300]
+        assert [Decimal(by_month[m]["carry_in_qty"]) for m in months] == [0, 100, 100]
+        assert Decimal(run["stats"]["unconsumed_surplus"]) == Decimal("200")
+
+    # The Excel file says the same as the screen.
+    from io import BytesIO
+    from openpyxl import load_workbook
+    xlsx = await client.get(f"/api/v1/mps/runs/{created['id']}/export?unit=kg", headers=headers)
+    assert xlsx.status_code == 200, xlsx.text
+    ws = load_workbook(BytesIO(xlsx.content)).active
+    row = next(r for r in ws.iter_rows(min_row=3, values_only=True) if r[1] == "Available")
+    assert [v for v in row[2:] if v] == [400, 300]
+
+
+def test_carried_in_rolls_per_product_and_keeps_frozen_lines_apart():
+    from types import SimpleNamespace
+
+    def line(code, month, *, qty="10", surplus="0", used="0", week_month=None):
+        return SimpleNamespace(
+            id=uuid.uuid4(), material_code=code, demand_month=month,
+            plan_week_month=week_month or month, qty=Decimal(qty), capacity_gap=False,
+            surplus_qty=Decimal(surplus), carry_in_qty=Decimal(used))
+
+    frozen = line("A", "2026-09", surplus="50")
+    jan_a, jan_b = line("A", "2026-10", surplus="4"), line("A", "2026-10")
+    feb = line("A", "2026-11", qty="0", used="2")
+    march = line("A", "2026-12", surplus="1", used="2")
+    april = line("A", "2027-01")
+    other = line("B", "2026-11")
+    got = mps_module._carried_in([april, march, feb, jan_b, jan_a, frozen, other], "2026-09")
+    assert [got[l.id] for l in (frozen, jan_a, jan_b, feb, march, april, other)] == [
+        0, 0, 0, 4, 2, 1, 0]

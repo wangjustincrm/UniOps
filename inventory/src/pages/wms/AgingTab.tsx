@@ -22,6 +22,7 @@ import {
   type AgingBucketKey, type BatchSortKey,
 } from './inventoryApi'
 import { ScrollTable } from '@/components/ScrollTable'
+import { useUrlParams } from '@/hooks/useUrlFilters'
 
 const PAGE_SIZE = 25
 
@@ -61,7 +62,9 @@ export function AgingTab({
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [selected, setSelected] = useState<AgingBucketKey>('expired')
+  const [searchParams, setParams] = useUrlParams()
+  const rawBand = searchParams.get('band')
+  const selected: AgingBucketKey = AGING_BUCKET_ORDER.find((key) => key === rawBand) ?? 'expired'
   const [page, setPage] = useState(1)
   // Earliest expiry first is the default order; shown as the active sort.
   const [sort, onSort] = useSort<BatchSortKey>({ key: 'expiry_date', dir: 'asc' })
@@ -124,7 +127,7 @@ export function AgingTab({
             <ChoiceCard
               key={key}
               selected={active}
-              onClick={() => setSelected(key)}
+              onClick={() => setParams({ band: key === 'expired' ? '' : key })}
               // Each bucket keeps its own colour; ChoiceCard supplies the tile.
               className={cn('items-stretch gap-0 rounded-lg p-3 shadow-none', active ? CARD_STYLE[key].active : CARD_STYLE[key].idle)}
             >

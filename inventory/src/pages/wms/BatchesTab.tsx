@@ -12,7 +12,7 @@
 //
 // The lot number is still searchable — somebody reading a Flux screen may paste
 // one, and finding nothing would be worse than a match they cannot see.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle, ChevronDown, ChevronUp, MapPin,
@@ -26,9 +26,13 @@ import {
   type AgingBucketKey, type BatchFilters, type BatchSortKey,
 } from './inventoryApi'
 import { InventorySummary } from './InventorySummary'
+import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
 import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
+
+const STATUSES = ['available', 'hold', 'expired']
+const EXPIRING = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/
 
 // ISS-0322: no own px — the fit table's header padding lines up with its cells
 const thL = 'py-2 text-left'
@@ -118,7 +122,7 @@ function BatchLocations({
           <Th align="right">Qty</Th>
           <Th>Produced</Th>
           <Th
-            title="Dates before 2025-02-03 were carried over by WMS's opening-stock import — WMS has no movements before that day.">
+            title="Dates before 2025-FEB-03 were carried over by WMS's opening-stock import — WMS has no movements before that day.">
             Received
           </Th>
           <Th>Expiry</Th>
@@ -158,9 +162,10 @@ export function BatchesTab({
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
+  const { input: searchInput, setInput: setSearchInput, search } = useUrlSearch()
+  const [searchParams, setParams] = useUrlParams()
+  const rawStatus = searchParams.get('status') ?? ''
+  const status = STATUSES.includes(rawStatus) ? rawStatus : ''
   const [page, setPage] = useState(1)
   // Earliest expiry first is the API's default; shown as the active sort.
   const [sort, onSort] = useSort<BatchSortKey>({ key: 'expiry_date', dir: 'asc' })
@@ -168,19 +173,11 @@ export function BatchesTab({
   // Set by clicking the "expiring soon" tile. Held as the exact window the
   // server used rather than as a flag, so the rows shown are the same set the
   // tile counted rather than a window rebuilt here.
-  const [expiringWindow, setExpiringWindow] =
-    useState<{ after: string; before: string } | null>(null)
-
-  // Debounced: the box drives a server-side query, and one request per
-  // keystroke would have the table flickering through half-typed answers.
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  const [, expiringAfter, expiringBefore] = EXPIRING.exec(searchParams.get('expiring') ?? '') ?? []
 
   // Back to page 1 when the filters change — adjusted during render (React's
   // "storing information from previous renders"), not in an effect.
-  const resetKey = JSON.stringify([erpClassCode, status, sort, expiringWindow, includeByproducts])
+  const resetKey = JSON.stringify([search, erpClassCode, status, sort, expiringAfter, expiringBefore, includeByproducts])
   const [prevResetKey, setPrevResetKey] = useState(resetKey)
   if (prevResetKey !== resetKey) {
     setPrevResetKey(resetKey)
@@ -192,10 +189,10 @@ export function BatchesTab({
     mapped_status: status || undefined,
     erp_class_code: erpClassCode || undefined,
     include_byproducts: includeByproducts,
-    expiring_after: expiringWindow?.after,
-    expiring_before: expiringWindow?.before,
+    expiring_after: expiringAfter,
+    expiring_before: expiringBefore,
     ...sortParams(sort),
-  }), [search, status, erpClassCode, sort, expiringWindow,
+  }), [search, status, erpClassCode, sort, expiringAfter, expiringBefore,
        includeByproducts])
 
   const batchQuery = useQuery({
@@ -215,8 +212,8 @@ export function BatchesTab({
         asOf={batchQuery.data?.as_of}
         warningDays={batchQuery.data?.expiry_warning_days ?? 90}
         isLoading={batchQuery.isLoading}
-        expiringFilterActive={expiringWindow !== null}
-        onToggleExpiring={setExpiringWindow}
+        expiringFilterActive={expiringAfter !== undefined}
+        onToggleExpiring={(w) => setParams({ expiring: w ? `${w.after}..${w.before}` : '' })}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -241,7 +238,7 @@ export function BatchesTab({
           Status
           <Select selectSize="sm"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => setParams({ status: e.target.value })}
             aria-label="Filter by stock status"
            
           >

@@ -3,12 +3,11 @@
 // on a past date the API sends quantities only (state_available false), and
 // those columns show "—" rather than a number that would be invented.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
 import { Badge, Button, Chip, Segmented, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Card, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isNegative } from '@/lib/number'
 import {
-  WAREHOUSE_CLASSES, ncApi,
+  WAREHOUSE_CLASSES, ncApi, type WarehouseClassKey,
   type StockBatchRow, type StockBatchSort, type StockMaterialRow, type StockMaterialSort, type StockSummaryRow,
 } from './ncApi'
 import { EmptyRow, ErrorBox, MaterialCell, Uom } from './NcUi'
@@ -174,9 +173,15 @@ function MaterialTable({ items, stateAvailable, sort, onSort, loading, emptyText
   )
 }
 
-export function StockTab({ date, classCode, search }: { date: string; classCode: string; search: string }) {
-  const [group, setGroup] = useState<'batch' | 'material'>('batch')
-  const [classes, setClasses] = useState<string[]>([])
+export function StockTab({ date, classCode, search, group, onGroup, classes, onClasses }: {
+  date: string
+  classCode: string
+  search: string
+  group: 'batch' | 'material'
+  onGroup: (group: 'batch' | 'material') => void
+  classes: WarehouseClassKey[]
+  onClasses: (classes: WarehouseClassKey[]) => void
+}) {
   // One sort per grouping: the two tables have different columns.
   const [batchSort, onBatchSort] = useSort<StockBatchSort>()
   const [materialSort, onMaterialSort] = useSort<StockMaterialSort>()
@@ -203,8 +208,8 @@ export function StockTab({ date, classCode, search }: { date: string; classCode:
   const stateAvailable = shown?.state_available ?? true
   const emptyText = search ? `Nothing matches "${search}".` : 'No stock on this date for these filters.'
 
-  function toggleClass(key: string) {
-    setClasses((cur) => (cur.includes(key) ? cur.filter((c) => c !== key) : [...cur, key]))
+  function toggleClass(key: WarehouseClassKey) {
+    onClasses(classes.includes(key) ? classes.filter((c) => c !== key) : [...classes, key])
   }
 
   return (
@@ -215,7 +220,7 @@ export function StockTab({ date, classCode, search }: { date: string; classCode:
         <Segmented<'batch' | 'material'>
           items={[{ key: 'batch', label: 'By batch' }, { key: 'material', label: 'By material' }]}
           value={group}
-          onChange={setGroup}
+          onChange={onGroup}
         />
 
         <fieldset className="flex flex-wrap items-center gap-1.5">
@@ -230,7 +235,7 @@ export function StockTab({ date, classCode, search }: { date: string; classCode:
             )
           })}
           {classes.length > 0 ? (
-            <Button variant="link" type="button" onClick={() => setClasses([])} className="text-xs">
+            <Button variant="link" type="button" onClick={() => onClasses([])} className="text-xs">
               All
             </Button>
           ) : <span className="text-2xs text-fg-muted">(all)</span>}

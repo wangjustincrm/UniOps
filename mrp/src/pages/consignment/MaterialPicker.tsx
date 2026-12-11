@@ -171,8 +171,9 @@ export function MaterialPicker({
           className={`${panelZClass} flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg`}
         >
           <div className="border-b border-line-subtle p-2">
-            {/* The input is bare, so the frame shows the focus ring (ISS-0304). */}
-            <div className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-2 transition-colors focus-within:border-accent focus-within:shadow-focus">
+            {/* The input is bare, so the frame gives the height (ISS-0408)
+                and shows the focus ring (ISS-0304). */}
+            <div className="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-subtle px-2 transition-colors focus-within:border-accent focus-within:shadow-focus">
               <Search className="h-3.5 w-3.5 text-fg-muted" />
               <Input bare
                 autoFocus
@@ -180,7 +181,7 @@ export function MaterialPicker({
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search by code or name…"
-                inputSize="sm" className="flex-1"
+                className="flex-1"
               />
             </div>
           </div>

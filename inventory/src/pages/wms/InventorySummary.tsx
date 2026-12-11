@@ -111,11 +111,12 @@ export function InventorySummary({
                       onClick={() => {
                         if (!asOf) return
                         onToggleExpiring(expiringFilterActive ? null : {
-                          // The server counted `expiry > as_of` and
+                          // The server counted `expiry >= as_of` (FR-STK-02:
+                          // expiring today is still available) and
                           // `expiry < as_of + N`, and both API bounds are
                           // exclusive — so this window is the same set the
                           // tile counted, not an approximation of it.
-                          after: asOf,
+                          after: shiftIso(asOf, -1),
                           before: shiftIso(asOf, warningDays),
                         })
                       }}

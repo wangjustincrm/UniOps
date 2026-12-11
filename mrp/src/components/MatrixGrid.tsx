@@ -205,6 +205,7 @@ export function MatrixGrid({
     setFocus((f) => pruneFocus(f, rows.length, cols.length))
     setSelEnd((s) => pruneFocus(s, rows.length, cols.length))
   }, [rows.length, cols.length])
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [invalidByKey, setInvalidByKey] = useState<Map<string, string>>(new Map())
   const [report, setReport] = useState<string | null>(null)
   // A pending >100-cell paste confirmation (see the paste handler below).
@@ -455,12 +456,25 @@ export function MatrixGrid({
   }, [readOnly, focus, rows, cols, frozen, resolveMaterial, applyRectPlan, applyFullTablePlan, locked])
 
   // ── Copy — Ctrl+C emits TSV for the current selection ───────────────────
-  const copySelection = useCallback(() => {
-    const r = currentRange()
-    if (!r) return
-    const tsv = selectionToTsv(rows, cols, cells, r)
-    navigator.clipboard?.writeText(tsv).catch(() => { /* clipboard permission denied — no-op */ })
-  }, [currentRange, rows, cols, cells])
+  // Through the browser's own `copy` event, like `paste` above, and not
+  // navigator.clipboard: that one does not exist on a plain http page, so
+  // nothing was copied there and nobody was told (ISS-0408). The event comes
+  // right after the Ctrl+C keydown; if it has not, the message says so.
+  const copyTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+  useEffect(() => {
+    const handler = (e: ClipboardEvent) => {
+      // The focused cell, not e.target: for a frozen cell that is the page body.
+      if (!scrollRef.current?.contains(document.activeElement)) return
+      const r = currentRange()
+      if (!r || !e.clipboardData) return
+      e.clipboardData.setData('text/plain', selectionToTsv(rows, cols, cells, r, unitScale))
+      e.preventDefault()
+      window.clearTimeout(copyTimer.current)
+    }
+    window.addEventListener('copy', handler)
+    return () => window.removeEventListener('copy', handler)
+  }, [currentRange, rows, cols, cells, unitScale])
 
   // ── Keyboard: undo/redo, copy, arrow/tab/enter navigation ───────────────
   useEffect(() => {
@@ -482,19 +496,22 @@ export function MatrixGrid({
         setHistory((h) => redoHistory(h))
       } else if (key === 'c') {
         // Every grid cell (editable input or frozen td) carries
-        // data-matrix-input="true" (see MatrixCell) — only intercept Ctrl+C
+        // data-matrix-input="true" (see MatrixCell) — only watch Ctrl+C
         // when focus is actually inside this grid, so Ctrl+C on some other
         // input elsewhere on the page keeps native text-selection copy.
-        // Copy is read-only, so it stays allowed even while `locked`.
+        // The copying itself is the `copy` listener above. Copy is
+        // read-only, so it stays allowed even while `locked`.
         const target = e.target as HTMLElement | null
         if (!target?.closest('[data-matrix-input="true"]')) return
-        e.preventDefault()
-        copySelection()
+        if (!scrollRef.current?.contains(target) || !currentRange()) return
+        window.clearTimeout(copyTimer.current)
+        copyTimer.current = window.setTimeout(
+          () => setReport('Nothing was copied: the browser did not allow it. Please try again.'), 300)
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [readOnly, copySelection, locked])
+  }, [readOnly, currentRange, locked])
 
   const isCellModified = useCallback((rowIdx: number, colIdx: number): boolean => {
     const key = cellKey(rows[rowIdx].id, cols[colIdx].id)
@@ -523,7 +540,6 @@ export function MatrixGrid({
   }, [cells])
 
   // ── Virtualization ───────────────────────────────────────────────────
-  const scrollRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const visibleCount = Math.ceil(height / ROW_HEIGHT) + OVERSCAN * 2
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN)
