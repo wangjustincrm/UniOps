@@ -203,7 +203,7 @@ export default function CostChainPage() {
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c) navigate(`/finance/analysis/chain/${encodeURIComponent(c)}?period=${dPeriod}`) }}>
           <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Finished good, e.g. S0104"
                  className="w-56 font-mono" />
-          <Input inputSize="sm" type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} />
+          <Input inputSize="sm" type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} className="w-40" />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Show chain</Button>
           {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>

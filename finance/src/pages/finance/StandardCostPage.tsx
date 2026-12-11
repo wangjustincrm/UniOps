@@ -147,9 +147,9 @@ export default function StandardCostPage() {
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c && dFrom <= dTo) navigate(`/finance/analysis/standard/${encodeURIComponent(c)}?from=${dFrom}&to=${dTo}`) }}>
           <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Product, e.g. S0104" className="w-56 font-mono" />
           <label className="text-xs text-fg-muted">From</label>
-          <Input inputSize="sm" type="month" value={dFrom} onChange={(e) => setDFrom(e.target.value)} />
+          <Input inputSize="sm" type="month" value={dFrom} onChange={(e) => setDFrom(e.target.value)} className="w-40" />
           <label className="text-xs text-fg-muted">To</label>
-          <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} />
+          <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} className="w-40" />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Suggest standard</Button>
           {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>

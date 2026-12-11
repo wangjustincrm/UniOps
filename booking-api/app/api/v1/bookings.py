@@ -39,7 +39,9 @@ from app.schemas.booking import (
     DaySummaryOut, DaySummaryRoom, DaySummaryBookingOut, MyBookingPageOut, SeriesUpdate,
 )
 from app.services.notifications import enqueue
-from app.services.recurrence import SeriesSpec, build_rrule_string, expand_series
+from app.services.recurrence import (
+    SeriesSpec, build_rrule_string, expand_series, keep_end_after_start,
+)
 from app.services.recommend import find_conflicts, suggest
 
 logger = logging.getLogger(__name__)
@@ -975,13 +977,13 @@ async def update_booking_series(
         if body.start_time is None:
             return (b, b.starts_at, b.ends_at)
         local_date = b.starts_at.astimezone(tz).date()
-        return (
-            b,
+        return (b, *keep_end_after_start(
             datetime(local_date.year, local_date.month, local_date.day,
                      new_start_h, new_start_m, tzinfo=tz),
             datetime(local_date.year, local_date.month, local_date.day,
                      new_end_h, new_end_m, tzinfo=tz),
-        )
+            timedelta(hours=new_end_h - new_start_h, minutes=new_end_m - new_start_m),
+        ))
 
     occurrence_windows = [_new_window(b) for b in future_bookings]
     # Cancelled occurrences are deliberately absent from the conflict check

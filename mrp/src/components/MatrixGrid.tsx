@@ -33,7 +33,7 @@ import {
   type CellValueMap,
 } from './matrixGrid/history'
 import {
-  cellKey, isMultiCellPaste, planPaste, applyPasteUpdates, formatPasteReport,
+  cellKey, isMultiCellPaste, parseTypedCell, planPaste, applyPasteUpdates, formatPasteReport,
   isFullTablePaste, planFullTablePaste, formatFullTablePasteReport,
   selectionToTsv, normalizeRange,
   type GridRow, type GridCol, type PastePlan, type FullTablePastePlan,
@@ -110,9 +110,10 @@ export interface MatrixGridProps {
   rowActions?: (row: GridRow) => ReactNode
   /**
    * Looks up a pasted product code against known materials. When supplied,
-   * a multi-cell paste whose first column resolves through this (rather
-   * than parsing as a number) is planned as a row-creating "full-table"
-   * paste instead of the rectangular numeric-block paste — see
+   * a multi-cell paste whose first column holds product codes (or whose
+   * first row holds months) is planned as a row-creating "full-table"
+   * paste instead of the rectangular numeric-block paste; codes this does
+   * not know are skipped and named — see
    * matrixGrid/pasteLogic.ts's isFullTablePaste/planFullTablePaste. Omit to
    * keep this grid purely numeric (no product-code concept), which is what
    * every other MatrixGrid caller besides ForecastPage wants.
@@ -257,6 +258,22 @@ export function MatrixGrid({
     })
   }, [rows, cols, frozen, applyUpdater, locked])
 
+  // Typed text that is not a number: the stored value is left alone and the
+  // cell is marked, the same as an invalid pasted cell (ISS-0382). Nothing is
+  // committed, so autosave has nothing to send.
+  const rejectCellText = useCallback((rowIdx: number, colIdx: number, raw: string, viaBlur: boolean) => {
+    const key = cellKey(rows[rowIdx].id, cols[colIdx].id)
+    if (frozen.has(key) || locked) return
+    setInvalidByKey((m) => new Map(m).set(key, raw))
+    const showReport = () => setReport(`"${raw}" is not a number. The cell keeps its old value.`)
+    // Leaving the cell with the mouse blurs it while the button is still
+    // down. A banner appearing right then would push the grid away from
+    // under the pointer and the click would miss its cell, so it waits for
+    // that click to finish. The cell itself is marked at once.
+    if (viaBlur) window.addEventListener('click', showReport, { once: true })
+    else showReport()
+  }, [rows, cols, frozen, locked])
+
   // ── Selection helpers ────────────────────────────────────────────────────
 
   const currentRange = useCallback((): RangeSelection | null => {
@@ -382,8 +399,8 @@ export function MatrixGrid({
   // through to the native input so default browser behaviour is kept.
   //
   // Two shapes, checked in this order:
-  //  1. Full-table (row-creating): first column resolves to a known
-  //     material via `resolveMaterial` rather than parsing as a number.
+  //  1. Full-table (row-creating): the first row holds months or the first
+  //     column holds product codes, known or not (isFullTablePaste).
   //     Needs no focused cell — it can create rows from scratch on an
   //     empty grid, which is the whole point (see pasteLogic.ts header).
   //  2. Rectangular numeric block anchored at the focused cell (today's
@@ -400,13 +417,21 @@ export function MatrixGrid({
       if (!isMultiCellPaste(text)) return
 
       if (resolveMaterial && isFullTablePaste(text, resolveMaterial)) {
-        e.preventDefault()
         const existingRowIds = new Set(rows.map((r) => r.id))
         const plan = planFullTablePaste(text, cols, resolveMaterial, existingRowIds, frozen)
-        const nothingToDo = plan.updates.length === 0 && plan.newRows.length === 0
-          && plan.skippedRows === 0 && plan.skippedFrozen === 0 && plan.invalidCells.length === 0
-        if (nothingToDo) return
-        if (plan.totalCells > CONFIRM_THRESHOLD) {
+        const noKnownProduct = plan.updates.length === 0 && plan.newRows.length === 0
+          && plan.skippedFrozen === 0 && plan.invalidCells.length === 0
+        // This listener sees every paste on the page. Text with no product of
+        // ours in it that goes into some other field (a notes box, a search
+        // box) belongs to that field.
+        const target = e.target instanceof Element ? e.target : null
+        if (noKnownProduct && target?.closest('input, textarea')
+          && !target.closest('[data-matrix-input="true"]')) return
+        e.preventDefault()
+        if (noKnownProduct && plan.skippedRows === 0) return
+        // With nothing to apply there is nothing to confirm: name the unknown
+        // codes straight away.
+        if (plan.totalCells > CONFIRM_THRESHOLD && !noKnownProduct) {
           setConfirmPlan({ kind: 'fullTable', plan })
         } else {
           applyFullTablePlan(plan)
@@ -760,6 +785,7 @@ export function MatrixGrid({
                           unitScale={unitScale}
                           onSelect={(extend) => focusCell(rowIdx, colIdx, extend)}
                           onCommit={(v) => setCellValue(rowIdx, colIdx, v)}
+                          onInvalid={(raw, viaBlur) => rejectCellText(rowIdx, colIdx, raw, viaBlur)}
                           onHistoryClick={onCellHistoryClick
                             ? (e) => { e.stopPropagation(); onCellHistoryClick(row.id, col.id, e.currentTarget) }
                             : undefined}
@@ -821,7 +847,7 @@ type NavDir = 'up' | 'down' | 'left' | 'right' | 'tab' | 'enter'
 function MatrixCell({
   cellKeyAttr, registerRef, value, hasEntry, frozen, readOnly, locked, modified, invalidRaw, selected, formatValue,
   unitScale = 1,
-  onSelect, onCommit, onNavigate, onHistoryClick,
+  onSelect, onCommit, onInvalid, onNavigate, onHistoryClick,
 }: {
   /** `${rowId}::${colId}` — exposed as data-testid for automated/manual verification, not used by the component itself. */
   cellKeyAttr: string
@@ -842,6 +868,8 @@ function MatrixCell({
   /** Mouse click only — `extend=true` on a shift-click grows the selection range from the existing anchor. Deliberately NOT driven by focus events: a focus event fires on the just-clicked cell before its click event does, so reading shiftKey there would reset the anchor to the new cell before the extend could apply. */
   onSelect: (extend: boolean) => void
   onCommit: (v: number) => void
+  /** The typed text is not a number — nothing was committed. */
+  onInvalid: (raw: string, viaBlur: boolean) => void
   onNavigate: (dir: NavDir) => void
   /** See MatrixGridProps.onCellHistoryClick — pre-bound to this cell's row/col by the caller. */
   onHistoryClick?: (e: ReactMouseEvent<HTMLButtonElement>) => void
@@ -859,18 +887,24 @@ function MatrixCell({
     setLocal(external)
   }
 
-  const commit = () => {
-    const trimmed = local.trim()
-    if (trimmed === '') {
-      onCommit(0)
+  // Enter/Tab/arrows commit and then move focus away, so the same cell
+  // commits a second time on blur. After a rejected entry that second commit
+  // carries the restored old value and would wipe the mark just set. Reset as
+  // soon as the cell is typed in or entered again.
+  const justRejected = useRef(false)
+
+  const commit = (viaBlur = false) => {
+    if (justRejected.current) return
+    // Scaled back up to the stored unit, e.g. tonnes typed by the planner ->
+    // kg stored (see MatrixGridProps.unitScale).
+    const typed = parseTypedCell(local, unitScale)
+    if (typed.kind === 'invalid') {
+      justRejected.current = true
+      setLocal(external)
+      onInvalid(typed.raw, viaBlur)
       return
     }
-    const n = parseFloat(trimmed.replace(/[,$]/g, ''))
-    // Scale back up to the canonical (stored) unit — e.g. tonnes typed by
-    // the planner -> kg stored (see MatrixGridProps.unitScale). Rounded to
-    // 3 decimals to avoid float dust landing in a Numeric(18,3) column
-    // (0.251 t * 1000 could otherwise commit as 250.99999999999997).
-    onCommit(Number.isFinite(n) ? Math.round(n * unitScale * 1000) / 1000 : 0)
+    onCommit(typed.value)
   }
 
   const nonEditable = readOnly || frozen
@@ -943,16 +977,16 @@ function MatrixCell({
         data-testid={`matrix-cell-${cellKeyAttr}`}
         data-matrix-input="true"
         ref={registerRef}
-        aria-label={invalidRaw ? `Invalid value pasted: "${invalidRaw}" is not a number` : undefined}
+        aria-label={invalidRaw ? `Invalid value: "${invalidRaw}" is not a number` : undefined}
         onClick={(e) => onSelect(e.shiftKey)}
         // Select the whole value on focus so clicking (or Tab/arrow-navigating)
         // into a cell that already holds a number lets you just type to replace
         // it — Excel behaviour. Without this, typing into a populated cell
         // appends to the existing text ("251" + "300" -> "251300"), which makes
         // direct entry feel broken and pushes users toward paste-only editing.
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(ev) => setLocal(ev.target.value)}
-        onBlur={commit}
+        onFocus={(e) => { justRejected.current = false; e.currentTarget.select() }}
+        onChange={(ev) => { justRejected.current = false; setLocal(ev.target.value) }}
+        onBlur={() => commit(true)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); commit(); onNavigate('enter') }
           else if (e.key === 'Tab') { e.preventDefault(); commit(); onNavigate(e.shiftKey ? 'left' : 'tab') }
@@ -967,7 +1001,7 @@ function MatrixCell({
           onHistoryClick && 'pr-5',
         )}
       />
-      {invalidRaw && <span className="sr-only">{`Pasted value "${invalidRaw}" was not a valid number and was not applied.`}</span>}
+      {invalidRaw && <span className="sr-only">{`"${invalidRaw}" was not a valid number and was not applied.`}</span>}
       {onHistoryClick && (
         <Button variant="subtle" size="icon-xs"
           type="button"

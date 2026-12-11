@@ -197,11 +197,9 @@ export default function CostAnomaliesPage() {
 
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <label className="text-xs text-fg-muted">From</label>
-          <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)}
-                 />
+          <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
           <label className="text-xs text-fg-muted">To</label>
-          <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)}
-                 />
+          <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-fg-muted" />
             <Input inputSize="sm" value={search} onChange={(e) => setSearch(e.target.value)}

@@ -102,6 +102,25 @@ export function parseNumericCell(raw: string): CellParseResult {
   return { kind: 'value', value }
 }
 
+export type TypedCellResult =
+  | { kind: 'value'; value: number }
+  | { kind: 'invalid'; raw: string }
+
+/**
+ * A quantity typed into one cell, returned in the stored unit. An emptied
+ * cell means 0. Text that is not a number is reported as invalid, never
+ * turned into 0, so the caller can keep the old value (ISS-0382) — the same
+ * reading of a number as for a pasted cell. Rounded to 3 decimals so float
+ * dust never reaches a Numeric(18,3) column (0.251 t * 1000 could otherwise
+ * come out as 250.99999999999997).
+ */
+export function parseTypedCell(raw: string, unitScale = 1): TypedCellResult {
+  const parsed = parseNumericCell(raw)
+  if (parsed.kind === 'blank') return { kind: 'value', value: 0 }
+  if (parsed.kind === 'invalid') return { kind: 'invalid', raw: raw.trim() }
+  return { kind: 'value', value: Math.round(parsed.value * unitScale * 1000) / 1000 }
+}
+
 /** The only fields applyPasteUpdates() actually reads — both the rectangular
  *  PasteUpdate (below) and the full-table FullTableUpdate (further down)
  *  carry extra bookkeeping fields, but structurally satisfy this so one
@@ -278,14 +297,14 @@ export function hasMonthHeaderRow(grid: string[][]): boolean {
   return grid.length > 0 && grid[0].some((cell) => MONTH_LABEL_RE.test(cell.trim()))
 }
 
-/** First data row (skipping any header row) whose leading cell isn't blank
- *  — the row planFullTablePaste and isFullTablePaste both key their shape
- *  decisions off of, so a stray blank leading line doesn't derail either. */
-function firstNonBlankCodeRow(dataRows: string[][]): string[] | null {
-  for (const row of dataRows) {
-    if ((row[0] ?? '').trim() !== '') return row
-  }
-  return null
+/** First data row whose code is a known product — the row planFullTablePaste
+ *  reads the column layout off. Skipping unknown ones matters: the first row
+ *  may be a title row ("Material Code | Jan | Feb"), and taking "Jan" for a
+ *  product name would move every value one month over. */
+function firstKnownCodeRow(
+  dataRows: string[][], resolveMaterial: MaterialResolver,
+): string[] | undefined {
+  return dataRows.find((row) => resolveMaterial((row[0] ?? '').trim()) !== undefined)
 }
 
 /** A `${code}` -> resolved-row lookup, e.g. backed by mdm-api's materials
@@ -294,36 +313,41 @@ function firstNonBlankCodeRow(dataRows: string[][]): string[] | null {
  *  agnostic; MatrixGrid/ForecastPage supply the actual resolver. */
 export type MaterialResolver = (code: string) => { id: string; label: string } | undefined
 
+/** A number, optionally with a unit behind it ("1,200", "-5", "20t", "20 kg"). */
+const QUANTITY_RE = /^[-+]?[$]?\s*[\d.,]*\d[\d.,]*\s*[a-z%]*$/i
+
+/** True if a first-column cell is text that names a product rather than a
+ *  quantity — known or not. Needs a letter: a placeholder such as "-" or
+ *  "(100)" in a block of quantities is an invalid number, not a code. */
+function isProductCodeText(cell: string, resolveMaterial: MaterialResolver): boolean {
+  const trimmed = cell.trim()
+  if (!/\p{L}/u.test(trimmed)) return false
+  return resolveMaterial(trimmed) !== undefined || !QUANTITY_RE.test(trimmed)
+}
+
 /**
  * True if `text` should be planned as a row-creating full-table paste
- * rather than the rectangular numeric-block paste above: the pasted
- * block's first column holds a value that (a) doesn't parse as a plain
- * number and (b) resolves to a known material via `resolveMaterial`.
- * A numeric block anchored at a focused cell (today's behaviour) never
- * satisfies both, so this cleanly falls through to planPaste() otherwise.
+ * rather than the rectangular numeric-block paste above: its first row
+ * holds months, or its first column holds product codes.
  *
- * Decisive check runs against the first non-blank data row only (matches
- * the design spec's "the first column... holds values that resolve"
- * literally). Known limitation: if that first row's own code is a typo
- * that fails to resolve but later rows in the same paste would have
- * resolved fine, this returns false and the whole paste falls through to
- * the numeric path instead of reporting "unknown product code" for that
- * one row — a real product-code paste with a bad first row currently reads
- * as a no-op rather than a partial success. Acceptable for now: the
- * common case (planner copies straight from the template, first row is a
- * real product) is unaffected, and misclassifying an ordinary numeric
- * paste as full-table just because its first cell happens to be
- * non-numeric text would be the worse failure mode.
+ * Whether a code is KNOWN does not decide the shape (ISS-0379). It used to:
+ * a table whose first code had a typo was read as a block of quantities and
+ * written over other products from the selected cell. planFullTablePaste()
+ * resolves each code and reports the unknown ones, whichever row they are in.
+ * Every row's first cell is checked, so a purely numeric code in the first
+ * row does not hide the text codes below it either.
+ *
+ * A block of one column carries no month values. It is a list of products to
+ * add only if one of its codes is known; otherwise it stays a column of
+ * quantities, where stray text is flagged as not a number.
  */
 export function isFullTablePaste(text: string, resolveMaterial: MaterialResolver): boolean {
   const grid = parseClipboardText(text)
-  if (grid.length === 0) return false
-  const dataRows = hasMonthHeaderRow(grid) ? grid.slice(1) : grid
-  const row = firstNonBlankCodeRow(dataRows)
-  if (!row) return false
-  const firstCell = row[0].trim()
-  if (parseNumericCell(firstCell).kind === 'value') return false
-  return resolveMaterial(firstCell) !== undefined
+  if (hasMonthHeaderRow(grid)) return true
+  const firstCells = grid.map((row) => row[0].trim())
+  if (!firstCells.some((cell) => isProductCodeText(cell, resolveMaterial))) return false
+  return grid.some((row) => row.length > 1)
+    || firstCells.some((cell) => resolveMaterial(cell) !== undefined)
 }
 
 /** True if `cell` reads like a product name rather than a month value —
@@ -424,7 +448,7 @@ export function planFullTablePaste(
       // monthColIndexes, so the update loop below skips reading it.
     }
   } else {
-    const anchorRow = firstNonBlankCodeRow(dataRows)
+    const anchorRow = firstKnownCodeRow(dataRows, resolveMaterial)
     const hasName = looksLikeNameColumn(anchorRow?.[1])
     const startIdx = hasName ? 2 : 1
     monthColIndexes = new Map(cols.map((col, i) => [startIdx + i, col.id]))

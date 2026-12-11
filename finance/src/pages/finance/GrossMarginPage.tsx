@@ -78,9 +78,9 @@ export default function GrossMarginPage() {
         <SyncBar />
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <label className="text-xs text-fg-muted">From</label>
-          <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
           <label className="text-xs text-fg-muted">To</label>
-          <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
           {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </div>
 

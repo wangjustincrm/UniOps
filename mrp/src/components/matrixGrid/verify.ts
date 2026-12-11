@@ -12,7 +12,7 @@
  * Run with:  npx tsx src/components/matrixGrid/verify.ts   (from mrp/)
  */
 import {
-  parseClipboardText, isMultiCellPaste, parseNumericCell, planPaste,
+  parseClipboardText, isMultiCellPaste, parseNumericCell, parseTypedCell, planPaste,
   applyPasteUpdates, formatPasteReport, selectionToTsv, cellKey,
   hasMonthHeaderRow, isFullTablePaste, planFullTablePaste, formatFullTablePasteReport,
   type GridRow, type GridCol, type MaterialResolver,
@@ -75,6 +75,18 @@ check('"12abc" -> value 12 (parseFloat leading-prefix behaviour, matches bluepri
 // comment for why. Pinned here so a future "helpfully" re-added `value < 0`
 // rejection shows up as a failing check, not a silent behaviour change.
 check('"-500" -> value -500 (negatives accepted, unlike the budget blueprint)', eq(parseNumericCell('-500'), { kind: 'value', value: -500 }))
+
+// ── parseTypedCell (ISS-0382) ────────────────────────────────────────────
+console.log('parseTypedCell')
+check('"abc" -> invalid, never 0', eq(parseTypedCell('abc'), { kind: 'invalid', raw: 'abc' }))
+check('" n/a " -> invalid, trimmed text reported', eq(parseTypedCell(' n/a ', 1000), { kind: 'invalid', raw: 'n/a' }))
+check('emptied cell -> 0', eq(parseTypedCell('  '), { kind: 'value', value: 0 }))
+check('"0" -> 0', eq(parseTypedCell('0', 1000), { kind: 'value', value: 0 }))
+check('"1,234.5" -> 1234.5', eq(parseTypedCell('1,234.5'), { kind: 'value', value: 1234.5 }))
+check('"$1,200" -> 1200', eq(parseTypedCell('$1,200'), { kind: 'value', value: 1200 }))
+check('tonnes scaled to kg without float dust (0.251 -> 251)', eq(parseTypedCell('0.251', 1000), { kind: 'value', value: 251 }))
+check('"-5" -> -5', eq(parseTypedCell('-5'), { kind: 'value', value: -5 }))
+check('"12abc" -> 12, as when pasting', eq(parseTypedCell('12abc'), { kind: 'value', value: 12 }))
 
 // ── planPaste: scenario 1 — 3x4 block lands correctly, "20,000" -> 20000 ──
 console.log('planPaste: 3x4 block at anchor')
@@ -191,7 +203,21 @@ check('known-code first column IS full-table (no header)', isFullTablePaste('M00
 check('known-code first column IS full-table (with header)', isFullTablePaste(
   'Material Code\tName\t2024-01\t2024-02\t2024-03\nM001\tWidget\t100\t200\t300', resolveMaterial,
 ))
-check('unresolvable first-row code is NOT full-table (documented limitation — see isFullTablePaste doc comment)', !isFullTablePaste('ZZZZ\t100\t200', resolveMaterial))
+check('unknown first-row code IS full-table (ISS-0379)', isFullTablePaste('TESTXX01\t10\t11', resolveMaterial))
+check('unknown first-row code, month header: full-table', isFullTablePaste('Product Code\t2024-01\t2024-02\nTESTXX01\t10\t11\nM002\t20\t21', resolveMaterial))
+check('month header with an empty first cell: full-table', isFullTablePaste('\t2024-01\n10821001\t10', resolveMaterial))
+check('unknown code starting with digits: full-table', isFullTablePaste('99XX01\t10\t11', resolveMaterial) && isFullTablePaste('10821001-R\t10', resolveMaterial))
+check('numeric code above a text code: full-table', isFullTablePaste('10821001\t10\nM001\t20', resolveMaterial))
+check('blank first row cell, unknown code below: full-table', isFullTablePaste('\t\t\nTESTXX01\t10\t11', resolveMaterial))
+check('one column with a known code: full-table (adds the products)', isFullTablePaste('TESTXX01\nM002', resolveMaterial))
+// Blocks of quantities keep pasting from the selected cell.
+check('one column of numbers is NOT full-table', !isFullTablePaste('10\n20\n30', resolveMaterial))
+check('one text cell copied from Excel ("abc\\r\\n") is NOT full-table', !isFullTablePaste('abc\r\n', resolveMaterial))
+check('separators, decimals, $, negatives are NOT full-table', !isFullTablePaste('1,200.5\t$30\n-5\t.5', resolveMaterial))
+check('blank first column is NOT full-table', !isFullTablePaste('\t10\n\t20', resolveMaterial))
+check('a dash for zero is NOT full-table', !isFullTablePaste('-\t10\n5\t20', resolveMaterial))
+check('quantities with a unit are NOT full-table', !isFullTablePaste('20 kg\t30 kg\n1.5t\t2t', resolveMaterial))
+check('text outside the first column is NOT full-table', !isFullTablePaste('10\tabc\n20\t30', resolveMaterial))
 check('a blank leading line is skipped when finding the decisive row', isFullTablePaste('\nM001\tWidget\t100', resolveMaterial))
 check('single-cell paste is never multi-cell, so never full-table either', !isMultiCellPaste('M001'))
 
@@ -264,6 +290,41 @@ console.log('planFullTablePaste: unknown codes reported, not silently dropped; r
   ))
   const report = formatFullTablePasteReport(plan)
   check('report matches the spec\'s example phrasing ("N rows skipped — unknown product code: ...")', report === '6 cells updated, 2 new product rows added, 2 rows skipped — unknown product code: BADCODE')
+}
+
+console.log('planFullTablePaste: unknown code in the first row (ISS-0379)')
+{
+  const one = planFullTablePaste('TESTXX01\t10\t11', ftCols, resolveMaterial, new Set(['M001']), new Set())
+  check('single unknown row: nothing written, code named', one.updates.length === 0 && one.newRows.length === 0
+    && formatFullTablePasteReport(one) === '1 row skipped — unknown product code: TESTXX01')
+
+  const header = 'Product Code\t2024-01\t2024-02\n'
+  const withHeader = planFullTablePaste(`${header}TESTXX01\t10\t11\nM002\t20\t21`, ftCols, resolveMaterial, new Set(['M001', 'M002']), new Set())
+  check('month header: only M002 written, in its own months', eq(
+    withHeader.updates.map((u) => [u.key, u.value]),
+    [[cellKey('M002', '2024-01'), 20], [cellKey('M002', '2024-02'), 21]],
+  ))
+  check('month header: unknown code named', eq(withHeader.unknownCodes, ['TESTXX01']))
+
+  const newRow = planFullTablePaste('TESTXX01\t10\t11\nM002\t20\t21', ftCols, resolveMaterial, new Set(['M001']), new Set())
+  check('a valid product that is new to the grid still gets its row (FR-FC-05)', eq(newRow.newRows, [{ id: 'M002', label: 'M002 — Gadget' }]))
+  check('... and its values', eq(newRow.updates.map((u) => u.value), [20, 21]))
+
+  const last = planFullTablePaste('M002\t20\t21\nTESTXX01\t10\t11', ftCols, resolveMaterial, new Set(['M001']), new Set())
+  check('same result with the unknown code in the last row', eq([last.updates, last.newRows, last.unknownCodes], [newRow.updates, newRow.newRows, newRow.unknownCodes]))
+}
+
+console.log('planFullTablePaste: column layout is read off a known row, not an unknown one')
+{
+  // "Jan" must not be taken for a product name: that would drop 10 and file 11 under January.
+  const title = planFullTablePaste('Material Code\tJan\tFeb\nM001\t10\t11', ftCols, resolveMaterial, new Set(), new Set())
+  check('title row: 10 lands in the first month, 11 in the second', eq(
+    title.updates.map((u) => [u.month, u.value]), [['2024-01', 10], ['2024-02', 11]],
+  ))
+  const named = planFullTablePaste('TESTXX01\t\t1\t2\nM001\tWidget\t10\t11', ftCols, resolveMaterial, new Set(), new Set())
+  check('unknown row with a blank name above a named row: M001 not shifted', eq(
+    named.updates.map((u) => [u.month, u.value]), [['2024-01', 10], ['2024-02', 11]],
+  ))
 }
 
 console.log('planFullTablePaste: existing row is not re-added to newRows, but its cells still update')

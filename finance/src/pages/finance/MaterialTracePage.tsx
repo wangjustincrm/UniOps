@@ -186,11 +186,9 @@ export default function MaterialTracePage() {
             {(picks?.materials ?? []).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}
           </datalist>
           <label className="text-xs text-fg-muted">From</label>
-          <Input inputSize="sm" type="month" value={dFrom} onChange={(e) => setDFrom(e.target.value)}
-                 />
+          <Input inputSize="sm" type="month" value={dFrom} onChange={(e) => setDFrom(e.target.value)} className="w-40" />
           <label className="text-xs text-fg-muted">To</label>
-          <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)}
-                 />
+          <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} className="w-40" />
           <Button size="xs" type="submit" disabled={!draft.trim() || dFrom > dTo}
                  >
             Trace

@@ -103,6 +103,16 @@ Two consequences this module is responsible for:
   spans several lines and keying on the pair alone would copy one line's
   flags onto another's.
 
+## Frozen months (FR-MPS-09)
+
+`create_run` copies the production of the first N months from the plan in
+force and starts planning after them. `recalculate_run` keeps the run's OWN
+copy of those months (`_frozen_until(run)`, the number stored on the run, not
+today's setting): the rows stay in the table untouched, the engine is told
+about them as `locked`, and planning starts after the zone exactly as it does
+in `create_run`. Being frozen is not a planner lock, so `locked_by_planner`
+keeps whatever value the line already had.
+
 `confirm-release` deletes EVERY prior `demand_type='mps'` row in
 `mrp_demands` — system-wide, regardless of which `forecast_version_id`
 produced it — before inserting this run's own rows. This is deliberately
@@ -534,6 +544,41 @@ def _frozen_until(run: MrpMpsRun) -> str | None:
     return _shift_month(to_plant(run.created_at).strftime("%Y-%m"), run.frozen_months - 1)
 
 
+def _in_frozen_zone(line: "MrpMpsLine | WeeklyLine", frozen_until: str | None) -> bool:
+    """Is this line frozen PRODUCTION? A gap or a zero-quantity "covered" line
+    makes nothing, so there is nothing bought against it to protect."""
+    return (frozen_until is not None and line.plan_week_month <= frozen_until
+            and not line.capacity_gap and line.qty > 0)
+
+
+def _frozen_weekly_line(l: MrpMpsLine) -> WeeklyLine:
+    """A stored frozen line as the engine's committed production. The engine
+    books its week, takes its quantity off the demand it re-plans, and places
+    nothing else in the zone (see `_first_plannable_week`)."""
+    return WeeklyLine(
+        material_code=l.material_code, demand_month=l.demand_month,
+        plan_week_start=l.plan_week_start, plan_week_month=l.plan_week_month,
+        qty=l.qty, is_prebuild=l.is_prebuild, weeks_early=l.weeks_early,
+        prebuild_reason=l.prebuild_reason, shelf_life_ok=l.shelf_life_ok,
+        capacity_gap=False, locked=True, lead_shortfall=l.lead_shortfall,
+        surplus_qty=l.surplus_qty, carry_in_qty=l.carry_in_qty,
+        covered_by_carry=l.covered_by_carry,
+        late_production=l.late_production,
+        surplus_expiry_risk=l.surplus_expiry_risk,
+        below_min_lot=l.below_min_lot,
+    )
+
+
+def _first_plannable_week(current_week: date, frozen_until: str | None,
+                          mode: str, start_dow: int) -> date:
+    """The floor `generate_mps` schedules from: the current week, or the first
+    week of the first month after the frozen zone when that is later."""
+    if frozen_until is None:
+        return current_week
+    liquid_start = weeks_of_month(_shift_month(frozen_until, 1), mode, start_dow=start_dow)[0]
+    return max(current_week, liquid_start)
+
+
 def _shift_month(month: str, delta: int) -> str:
     year, mon = (int(part) for part in month.split("-"))
     index = year * 12 + (mon - 1) + delta
@@ -676,7 +721,7 @@ async def _next_run_no(db: SessionDep, horizon_start_month: str) -> str:
     )
 
 
-def _compute_stats(lines: list[WeeklyLine]) -> dict:
+def _compute_stats(lines: "list[WeeklyLine | MrpMpsLine]") -> dict:
     return {
         "line_count": len(lines),
         # `is_prebuild` = the line crossed into an earlier MONTH than the
@@ -702,7 +747,7 @@ def _tidy_total(values) -> Decimal:
 
 
 async def _no_shelf_life_stats(
-    lines: list[WeeklyLine], shelf_life: dict, token: str,
+    lines: "list[WeeklyLine | MrpMpsLine]", shelf_life: dict, token: str,
 ) -> list[dict]:
     """design §7: name the products this run planned with no shelf life on
     record. Unknown shelf life is not an error -- the engine still plans the
@@ -923,26 +968,12 @@ async def create_run(body: MpsRunCreate, db: SessionDep, payload: RunDep, token:
         frozen_until = None
     if frozen_until is not None:
         for l in await _load_lines(db, live.id):
-            if l.plan_week_month > frozen_until or l.capacity_gap or l.qty <= 0:
+            if not _in_frozen_zone(l, frozen_until):
                 continue
-            frozen_weekly.append(WeeklyLine(
-                material_code=l.material_code, demand_month=l.demand_month,
-                plan_week_start=l.plan_week_start, plan_week_month=l.plan_week_month,
-                qty=l.qty, is_prebuild=l.is_prebuild, weeks_early=l.weeks_early,
-                prebuild_reason=l.prebuild_reason, shelf_life_ok=l.shelf_life_ok,
-                capacity_gap=False, locked=True, lead_shortfall=l.lead_shortfall,
-                surplus_qty=l.surplus_qty, carry_in_qty=l.carry_in_qty,
-                covered_by_carry=l.covered_by_carry,
-                late_production=l.late_production,
-                surplus_expiry_risk=l.surplus_expiry_risk,
-                below_min_lot=l.below_min_lot,
-            ))
+            frozen_weekly.append(_frozen_weekly_line(l))
             frozen_context[(l.material_code, l.demand_month, l.plan_week_start)] = (
                 l.locked_by_planner, l.manual_adjusted)
-        liquid_month = _shift_month(frozen_until, 1)
-        liquid_start = weeks_of_month(liquid_month, mode, start_dow=start_dow)[0]
-        if liquid_start > current_week:
-            current_week = liquid_start
+        current_week = _first_plannable_week(current_week, frozen_until, mode, start_dow)
 
     intent_lines = await _load_intent_lines(db, version)
     intent_codes = frozenset(l.material_code for l in intent_lines)
@@ -1231,11 +1262,19 @@ async def recalculate_run(run_id: uuid.UUID, db: SessionDep, payload: RunDep, to
     mode = run.week_calendar_mode
     start_dow = run.week_start_dow
     lead = run.production_lead_weeks
-    current_week = week_start_of(plant_today(), mode,
-                                 start_dow=start_dow)
+    # Frozen months stay exactly as they are and planning starts after them,
+    # the same way create_run does it (ISS-0367, FR-MPS-09). The zone is the
+    # run's own, so a changed setting or the passing of time cannot thaw it.
+    frozen_until = _frozen_until(run)
+    current_week = _first_plannable_week(
+        week_start_of(plant_today(), mode, start_dow=start_dow),
+        frozen_until, mode, start_dow)
 
     existing_lines = await _load_lines(db, run.id)
-    locked_existing = [l for l in existing_lines if l.locked_by_planner]
+    frozen_rows = [l for l in existing_lines if _in_frozen_zone(l, frozen_until)]
+    frozen_ids = {l.id for l in frozen_rows}
+    locked_existing = [l for l in existing_lines
+                       if l.locked_by_planner and l.id not in frozen_ids]
     # Rebuilt byte for byte, `weeks_early`/`is_prebuild`/`lead_shortfall`
     # included: `generate_mps` echoes a locked line unchanged, so whatever
     # is put in here is exactly what comes back out and gets re-persisted.
@@ -1293,13 +1332,17 @@ async def recalculate_run(run_id: uuid.UUID, db: SessionDep, payload: RunDep, to
     lines = generate_mps(
         demands, limits_for_week, shelf_life, run.safety_margin_fraction,
         lead_weeks=lead, current_week=current_week, mode=mode, start_dow=start_dow,
-        locked=locked_weekly, min_lots=min_lots,
+        locked=[_frozen_weekly_line(l) for l in frozen_rows] + locked_weekly,
+        min_lots=min_lots,
     )
+    # The engine echoes the frozen lines back; their rows never left the table.
+    lines = [l for l in lines if not (l.locked and _in_frozen_zone(l, frozen_until))]
     # Snapshot the demand context for the newly (re)placed, non-locked lines
     # -- same write-time contract as create_run.
     ctx = await _build_demand_context(db, version)
 
-    await db.execute(delete(MrpMpsLine).where(MrpMpsLine.run_id == run.id))
+    await db.execute(delete(MrpMpsLine).where(
+        MrpMpsLine.run_id == run.id, MrpMpsLine.id.not_in(frozen_ids)))
     for line in lines:
         key = (line.material_code, line.demand_month, line.plan_week_start)
         if line.locked:
@@ -1330,9 +1373,10 @@ async def recalculate_run(run_id: uuid.UUID, db: SessionDep, payload: RunDep, to
             surplus_expiry_risk=line.surplus_expiry_risk,
             below_min_lot=line.below_min_lot,
         ))
-    stats = _compute_stats(lines)
+    whole_plan = [*frozen_rows, *lines]
+    stats = _compute_stats(whole_plan)
     stats["skipped_intent"] = _skipped_intent_stats(intent_lines)
-    stats["no_shelf_life"] = await _no_shelf_life_stats(lines, shelf_life, token)
+    stats["no_shelf_life"] = await _no_shelf_life_stats(whole_plan, shelf_life, token)
     run.stats = stats
 
     await db.commit()
