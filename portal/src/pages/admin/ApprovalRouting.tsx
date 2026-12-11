@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { routingSavedMessage, type RoutingResync } from '@/lib/routingResync'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -34,6 +35,8 @@ interface RoutingResponse {
   // decides for all such payments. Their Department Manager and Director steps
   // are skipped (visibly, with a reason) and this post approves instead.
   cross_department_gm_or_opm: Post
+  /** PUT only: what happened to the documents already awaiting approval. */
+  routing_resync?: RoutingResync
 }
 
 interface ApiUser {
@@ -136,6 +139,8 @@ function ApprovalRoutingBody() {
   const [backupEdits, setBackupEdits] = useState<Partial<Backups>>({})
   const [crossDeptEdit, setCrossDeptEdit] = useState<Post | null>(null)
   const [error, setError] = useState('')
+  // Stays until dismissed or the next save (ISS-0364).
+  const [saved, setSaved] = useState<ReturnType<typeof routingSavedMessage> | null>(null)
 
   const save = useMutation<RoutingResponse, ApiError, RoutingResponse>({
     mutationFn: (body) => epmsApi.put<RoutingResponse>('/config/approval-routing', body),
@@ -144,6 +149,7 @@ function ApprovalRoutingBody() {
       setDeptEdits({})
       setBackupEdits({})
       setError('')
+      setSaved(routingSavedMessage(data.routing_resync))
     },
     onError: (e) => setError(e.message || 'Save failed'),
   })
@@ -227,6 +233,7 @@ function ApprovalRoutingBody() {
       backups: effectiveBackups,
       cross_department_gm_or_opm: effectiveCrossDept,
     }
+    setSaved(null)
     save.mutate(body)
   }
 
@@ -240,6 +247,7 @@ function ApprovalRoutingBody() {
   return (
     <div className="flex flex-col gap-4">
       {error && <ErrorBlock message={error} />}
+      {saved && <ActionMessage tone={saved.tone} onDismiss={() => setSaved(null)}>{saved.text}</ActionMessage>}
 
       <Card className="overflow-hidden">
         <TableScroll scroll="x" bare>

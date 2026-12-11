@@ -2432,7 +2432,10 @@ async def _resync_document(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -
         # it tracks the current holder from now on (idempotent: broadcast tasks are
         # left alone on the next run).
         pinned = any(t.assigned_user_id is not None for t in open_tasks)
-        if stray or pinned or not open_tasks:
+        # gm and opm both map to the gm_or_opm step, so `stray` cannot see that
+        # the routing now names the OTHER post (ISS-0364, ROUT-001).
+        moved = role == "gm_or_opm" and any(t.assigned_role != des_role for t in open_tasks)
+        if stray or pinned or moved or not open_tasks:
             await _complete_tasks(db, doc_type, doc.id)
             await _create_approve_task(
                 db, doc_type, doc, step=true_step, workflow=workflow, meta=meta, rm=rm,

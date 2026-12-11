@@ -93,7 +93,24 @@ const SUGGESTIONS = [
 let seq = 0
 const nextId = () => `m${++seq}`
 
-export function Assistant({
+/** Inside another module's frame? Cross-origin access can throw: then yes. */
+function isEmbedded(): boolean {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Nothing on an embedded page: the page around it has its own Assistant button,
+ * and two of them stood one above the other (ISS-0405, PORTAL.md UI-EMB-001).
+ */
+export function Assistant(props: AssistantProps) {
+  return isEmbedded() ? null : <AssistantPanel {...props} />
+}
+
+function AssistantPanel({
   ask, describeScope, exportQuery, saved, context, greeting, className,
 }: AssistantProps) {
   const [open, setOpen] = React.useState(false)

@@ -720,8 +720,13 @@ async def get_for_role(
         from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
         delegator_ids = await active_delegator_ids(db, user_id)
         deleg_roles = await delegated_broadcast_roles(db, delegator_ids)
+        # A primary-only Finance BP cannot approve as Finance BP (ISS-0391): no
+        # approval tasks of that pool. Its payment / settlement tasks stay.
+        from app.core.access_scope import approver_role_codes
+        approve_roles = await approver_role_codes(db, role, user_id, broadcast_roles)
         clauses = [
-            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles)),
+            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles),
+                 or_(Task.type.notlike("approve%"), Task.assigned_role.in_(approve_roles))),
             Task.assigned_user_id == user_id,
         ]
         if delegator_ids:

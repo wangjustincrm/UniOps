@@ -19,6 +19,7 @@ interface Missing {
 }
 interface ImportView {
   id: string; status: string; roster_date: string; file_name: string; applied_at: string | null
+  uploaded_by?: string | null
   counts: Record<string, number>; unresolved_missing: number
   groups?: Record<string, Item[] | string[]>; missing?: Missing[]; warnings?: string[]; expired?: boolean
   todos?: number; nc_checked?: boolean
@@ -235,7 +236,7 @@ export default function StaffImport() {
         <TableScroll bare maxHeight="max-h-80" className="mt-2">
           <Table fit>
             <THead><Tr>
-              <Th>Roster date</Th><Th>Applied</Th><Th>File</Th>
+              <Th>Roster date</Th><Th>Uploaded by</Th><Th>Applied</Th><Th>File</Th>
               <Th>New</Th><Th>Differs</Th><Th>Conflicts</Th><Th>Errors</Th>
               <Th>To review</Th><Th pin="end" />
             </Tr></THead>
@@ -243,6 +244,7 @@ export default function StaffImport() {
               {history?.items.map((h) => (
                 <Tr key={h.id}>
                   <Td>{formatDate(h.roster_date)}</Td>
+                  <Td><ClampText className="min-w-28">{h.uploaded_by ?? '—'}</ClampText></Td>
                   <Td>{formatDate(h.applied_at)}</Td>
                   <Td><ClampText className="min-w-40">{h.file_name}</ClampText></Td>
                   <Td>{h.counts.new ?? 0}</Td>

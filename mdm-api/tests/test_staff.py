@@ -4,6 +4,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+import pytest_asyncio
 from openpyxl import Workbook
 from sqlalchemy import select
 
@@ -970,3 +971,101 @@ async def test_a_newer_roster_replaces_or_clears_what_waits(client, db_session, 
 async def test_decision_needs_someone_to_decide_for(client, nc):
     r = await client.post("/mdm/v1/staff/adp-decisions", json={"action": "follow"})
     assert r.status_code == 422
+
+
+# ── ISS-0405: sort by what the cell shows; uploaded by / created by ──────────
+
+@pytest_asyncio.fixture
+async def anna(client, db_session):
+    """The requests come from one known person instead of a random id."""
+    from app.core.deps import get_token_payload
+    from app.main import app
+
+    u = await add_user(db_session, email="anna@example.com", code=None, full_name="Anna Admin")
+    app.dependency_overrides[get_token_payload] = lambda: {
+        "sub": str(u.id), "role": "system_admin", "type": "access"}
+    return u
+
+
+async def _sorted_numbers(client, key, dir_):
+    r = await client.get(f"/mdm/v1/staff?sort={key}&dir={dir_}")
+    assert r.status_code == 200, r.text
+    return [i["employee_number"] for i in r.json()["items"]]
+
+
+@pytest.mark.asyncio
+async def test_user_column_sorts_by_yes_inactive_and_keeps_no_user_last(client, db_session, nc):
+    """EPMS.md UI-SORT-002 / 003: the cell shows Yes, Inactive or nothing. It
+    was sorted by the user's email, so Inactive stood between the Yes rows."""
+    people = [("000052", "a@example.com", True), ("000053", "b@example.com", True),
+              ("000054", "c@example.com", False), ("000055", "d@example.com", True),
+              ("000056", "e@example.com", None)]
+    await do_import(client, roster(*(row(n, email=m) for n, m, _ in people)))
+    for number, mail, active in people:
+        if active is not None:
+            await add_user(db_session, email=mail, code=number, is_active=active)
+    up = await _sorted_numbers(client, "user", "asc")
+    assert up[0] == "000054" and sorted(up[1:4]) == ["000052", "000053", "000055"] and up[4] == "000056"
+    down = await _sorted_numbers(client, "user", "desc")
+    assert sorted(down[:3]) == ["000052", "000053", "000055"] and down[3:] == ["000054", "000056"]
+
+
+@pytest.mark.asyncio
+async def test_nc_column_sorts_by_its_label(client, db_session, nc):
+    """"Not checked" is stored as `unknown`, which sorted it after "Not in NC"."""
+    states = ["unknown", "in_step", "not_in_nc", "different_status", "different_department", "different_code"]
+    for i, state in enumerate(states):
+        db_session.add(Employee(id=uuid.uuid4(), employee_number=f"00010{i}", source="adp", payroll_name="X",
+                                display_name="X", status="active", nc_state=state))
+    await db_session.flush()
+    labels = ["different_code", "different_department", "different_status", "in_step", "unknown", "not_in_nc"]
+    expected = [f"00010{states.index(s)}" for s in labels]
+    assert await _sorted_numbers(client, "nc_state", "asc") == expected
+    assert await _sorted_numbers(client, "nc_state", "desc") == expected[::-1]
+
+
+@pytest.mark.asyncio
+async def test_import_history_says_who_uploaded_the_file(client, db_session, nc, anna):
+    """EMPLOYEES.md IMP-013."""
+    await do_import(client, roster(row()))
+    [item] = (await client.get("/mdm/v1/staff/imports")).json()["items"]
+    assert item["uploaded_by"] == "Anna Admin"
+
+
+@pytest.mark.asyncio
+async def test_todo_says_who_created_it(client, db_session, nc, anna):
+    """EMPLOYEES.md NCT-001: the import or the user; the read-back's own
+    mismatches come from neither."""
+    finance, sales = await dept(db_session), await dept(db_session, "0112", "Sales")
+    await map_dept(db_session, "Finance", finance)
+    nc[:] = [person(), person("000053"), person("000054")]
+    await do_import(client, roster(row(), row("000053", email="b@example.com"), row("000054", email="c@example.com")))
+    e = await employee(db_session)
+    assert (await client.post(f"/mdm/v1/staff/{e.id}/leave", json={"left_on": "2026-11-02"})).status_code == 200
+    await staff.raise_todo(db_session, await employee(db_session, "000053"), "change_department",
+                           {"nc_department_code": sales.code}, by=anna.id, import_id=uuid.uuid4())
+    nc[2] = person("000054", dept="0199")
+    await client.post("/mdm/v1/staff/nc/check")
+
+    rows = (await client.get("/mdm/v1/staff/nc-todos?status=open&sort=created_by&dir=asc")).json()["items"]
+    assert [(r["employee_number"], r["created_by"]) for r in rows] == [
+        ("000053", "ADP import"), ("000052", "Anna Admin"), ("000054", "NC check")]
+
+    from openpyxl import load_workbook
+    book = load_workbook(io.BytesIO((await client.get("/mdm/v1/staff/nc-todos/export")).content))
+    header, *body = list(book.active.values)
+    assert header[-1] == "Created By"
+    assert {r[0]: r[-1] for r in body}["000052"] == "Anna Admin"
+
+
+@pytest.mark.asyncio
+async def test_history_names_the_department(client, db_session, nc):
+    """The stored value is the department's id; the page needs its name."""
+    finance, sales = await dept(db_session), await dept(db_session, "0112", "Sales")
+    await map_dept(db_session, "Finance", finance)
+    await do_import(client, roster(row()))
+    e = await employee(db_session)
+    await client.patch(f"/mdm/v1/staff/{e.id}", json={"department_id": str(sales.id)})
+    history = (await client.get(f"/mdm/v1/staff/{e.id}")).json()["history"]
+    [change] = [h for h in history if h["field"] == "department_id"]
+    assert (change["old_value"], change["new_value"]) == ("Finance", "Sales")

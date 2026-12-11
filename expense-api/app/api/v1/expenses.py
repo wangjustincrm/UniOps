@@ -103,6 +103,20 @@ async def _user_role_codes(db, user_id: uuid.UUID, base_role: str) -> set[str]:
     return await user_role_codes(db, user_id, base_role)
 
 
+async def _approver_role_codes(db, user_id: uuid.UUID, base_role: str) -> set[str]:
+    """The roles whose role-pool APPROVAL tasks are this user's.
+
+    Only users granted Finance BP as an additional role approve as Finance BP
+    (PORTAL.md 4.2); the engine refuses a primary-only one, so they get no
+    approval task and no Approve button (ISS-0391). Payment work, which the
+    primary role does carry, does not come through here.
+    """
+    codes = await _user_role_codes(db, user_id, base_role)
+    if base_role == "finance_bp" and "finance_bp" not in await _user_role_codes(db, user_id, ""):
+        codes = codes - {"finance_bp"}
+    return codes
+
+
 # `tasks` is shared by every service in the platform, keyed by document_type.
 # These are the ones OA owns: the expense claim types, plus the per-form custom
 # ones, which approval-api names `cfm_<code>`.
@@ -144,7 +158,7 @@ async def approvable_document_ids(
     from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
     from app.models.task_mirror import TaskMirror as TM
 
-    roles = await _user_role_codes(db, user_id, role)
+    roles = await _approver_role_codes(db, user_id, role)
     assigned_roles = {r.lower() for r in roles}
     if "gm" in assigned_roles or "opm" in assigned_roles:
         assigned_roles.add("gm_or_opm")
@@ -239,9 +253,10 @@ async def _can_act_on_claim(db, claim, user_id: uuid.UUID, role: str | None = No
         return False
 
     codes: set[str] | None = None
+    approver_codes: set[str] = set()
 
     async def _codes() -> set[str]:
-        nonlocal codes
+        nonlocal codes, approver_codes
         if codes is None:
             base_role = role
             if base_role is None:
@@ -257,6 +272,7 @@ async def _can_act_on_claim(db, claim, user_id: uuid.UUID, role: str | None = No
                 except Exception:
                     base_role = ""
             codes = await _user_role_codes(db, user_id, base_role)
+            approver_codes = await _approver_role_codes(db, user_id, base_role)
         return codes
 
     for t in open_tasks:
@@ -265,6 +281,8 @@ async def _can_act_on_claim(db, claim, user_id: uuid.UUID, role: str | None = No
         if t.assigned_user_id is None and t.assigned_role:
             assigned = t.assigned_role.lower()
             held = await _codes()
+            if (t.type or "").startswith("approve"):
+                held = approver_codes
             if assigned == "gm_or_opm":
                 if "gm" in held or "opm" in held:
                     return True

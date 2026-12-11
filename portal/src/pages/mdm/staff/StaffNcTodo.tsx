@@ -9,7 +9,7 @@ import {
   NC_STATE_LABEL, STATUS_LABEL, StaffShell, TODO_LABEL, targetText, useStaffPerm, type NcTodoRow,
 } from './shared'
 
-type SortKey = 'employee_number' | 'display_name' | 'type' | 'status' | 'created_at' | 'closed_at'
+type SortKey = 'employee_number' | 'display_name' | 'type' | 'status' | 'created_at' | 'created_by' | 'closed_at'
 
 interface Report {
   ran_at: string | null
@@ -137,6 +137,7 @@ export default function StaffNcTodo() {
                   <SortTh label="To-do" sortKey="type" sort={sort} onSort={onSort} />
                   <Th>What to do in NC</Th>
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} />
+                  <SortTh label="Created by" sortKey="created_by" sort={sort} onSort={onSort} />
                   <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
                   <SortTh label="Closed" sortKey="closed_at" sort={sort} onSort={onSort} />
                 </Tr></THead>
@@ -151,6 +152,7 @@ export default function StaffNcTodo() {
                       <Td className="whitespace-nowrap">{TODO_LABEL[t.type] ?? t.type}</Td>
                       <Td><ClampText className="min-w-40">{targetText(t)}</ClampText></Td>
                       <Td className="whitespace-nowrap">{formatDate(t.created_at)}{t.overdue && <span className="ml-1 text-xs font-medium text-warning-fg">overdue</span>}</Td>
+                      <Td><ClampText className="min-w-28">{t.created_by ?? '—'}</ClampText></Td>
                       <Td>{t.status === 'open' ? 'Open' : `Closed (${t.closed_how})`}</Td>
                       <Td title={t.close_reason ?? undefined}><ClampText className="min-w-28">{t.closed_at ? formatDate(t.closed_at) : '—'}{t.close_reason ? ` · ${t.close_reason}` : ''}</ClampText></Td>
                     </Tr>

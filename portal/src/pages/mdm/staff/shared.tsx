@@ -46,6 +46,8 @@ export interface NcTodoRow {
   }
   from_import: boolean
   created_at: string
+  /** The import, the user's name, or "NC check" for what the read-back found (NCT-001). */
+  created_by: string | null
   closed_at: string | null
   closed_how: string | null
   close_reason: string | null
@@ -60,6 +62,9 @@ export const PAY_TYPE_LABEL: Record<string, string> = { hourly: 'Hourly', salari
 export const FIELD_LABEL: Record<string, string> = {
   payroll_name: 'Payroll name', display_name: 'Name', work_email: 'Email', job_title: 'Job title',
   adp_department: 'ADP department', status: 'Status', hire_date: 'Hire date', pay_type: 'Pay type',
+  // History only:
+  created: 'Created', employee_number: 'Employee number', left_on: 'Left on', department_id: 'Department',
+  is_manager: 'Manager', notes: 'Notes', source: 'Source', reports_to: 'Reports to',
 }
 
 /** A field value as people read it: labels for codes, the site's date format for dates. */
@@ -67,7 +72,9 @@ export function fieldValue(field: string, value: string | null): string {
   if (value === null || value === '') return '—'
   if (field === 'status') return STATUS_LABEL[value] ?? value
   if (field === 'pay_type') return PAY_TYPE_LABEL[value] ?? value
-  if (field === 'hire_date') return formatDate(value)
+  if (field === 'source') return SOURCE_LABEL[value] ?? value
+  if (field === 'is_manager') return value === 'True' ? 'Yes' : value === 'False' ? 'No' : value
+  if (field === 'hire_date' || field === 'left_on') return formatDate(value)
   return value
 }
 export const NC_STATE_LABEL: Record<string, string> = {

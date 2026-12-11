@@ -75,7 +75,11 @@ class Visit(UUIDPrimaryKey, Base):
 
 Visit.zone_name = column_property(
     select(VmsZone.name).where(VmsZone.code == Visit.access_area)
-    .correlate_except(VmsZone).scalar_subquery()
+    .correlate_except(VmsZone).scalar_subquery(),
+    # Keep the loaded value when the engine writes the visit: the lookup of a
+    # Department Manager flushes before the task title is built, and reading the
+    # name again there fails outside the async call (ISS-0356).
+    expire_on_flush=False,
 )
 
 

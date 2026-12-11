@@ -378,7 +378,7 @@ async def submit_visit(
         if error:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Could not send the visit for approval: {error}. Please try again.",
+                detail=f"Could not send the visit for approval. {error.rstrip('.')}. Please try again.",
             )
 
     await audit_crud.log_event(
@@ -596,7 +596,7 @@ async def visit_action(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"approval-api action failed: {e}",
+            detail=f"This action could not be completed. {approval_svc.plain_error(e)}",
         ) from e
 
     # approval-api wrote the new approval_status (and possibly user-facing

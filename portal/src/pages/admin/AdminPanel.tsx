@@ -10,6 +10,7 @@ import { TopHeader } from '@/components/layout/TopHeader'
 import { usePortalBrand } from '@/hooks/useBranding'
 import { encodeSession, epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
 import { cn, formatDateTime, setDisplayTimeZone } from '@/lib/utils'
+import { parseEmailList } from '@/lib/emailList'
 import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { UnitsOfMeasure } from './UnitsOfMeasure'
 import { NcSyncSection } from './nc-sync/NcSyncSection'
@@ -454,11 +455,11 @@ export function DepartmentManagement() {
   }
 
   // Asked in-page; a refusal shows above the table (both were browser pop-ups).
-  const handleDelete = async (id: string) => {
-    if (!(await dlg.confirm({ title: 'Delete department', message: 'Delete this department?', confirmLabel: 'Delete' }))) return
+  const handleDelete = async (d: ApiDepartment) => {
+    if (!(await dlg.confirm({ title: 'Delete department', message: `Delete department ${d.code} — ${d.name}?`, confirmLabel: 'Delete' }))) return
     setListError('')
     try {
-      await mdmApi.delete(`/departments/${id}`)
+      await mdmApi.delete(`/departments/${d.id}`)
       qc.invalidateQueries({ queryKey: ['portal-departments'] })
     } catch (err: any) { setListError(err.message) }
   }
@@ -503,7 +504,7 @@ export function DepartmentManagement() {
                   <Td pin="end">
                     <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(d)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(d.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(d)}><Trash2 className="h-3.5 w-3.5" /></Button>
                     </TableActions>
                   </Td>
                 </Tr>
@@ -634,10 +635,10 @@ export function UserManagement() {
 
   // Asked in-page; refusals of deactivate / export / import show above the
   // table (all were browser pop-ups).
-  const handleDelete = async (id: string) => {
-    if (!(await dlg.confirm({ title: 'Deactivate user', message: 'Deactivate this user?', confirmLabel: 'Deactivate' }))) return
+  const handleDelete = async (u: ApiUser) => {
+    if (!(await dlg.confirm({ title: 'Deactivate user', message: `Deactivate ${u.full_name} (${u.email})?`, confirmLabel: 'Deactivate' }))) return
     setListError('')
-    try { await epmsApi.delete(`/users/${id}`); qc.invalidateQueries({ queryKey: ['portal-users'] }) }
+    try { await epmsApi.delete(`/users/${u.id}`); qc.invalidateQueries({ queryKey: ['portal-users'] }) }
     catch (err: any) { setListError(err.message) }
   }
 
@@ -800,7 +801,7 @@ export function UserManagement() {
                   <Td pin="end">
                     <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(u)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u)}><Trash2 className="h-3.5 w-3.5" /></Button>
                     </TableActions>
                   </Td>
                 </Tr>
@@ -1334,13 +1335,18 @@ function RemittanceSettings() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const cc = parseEmailList(ccEmailVal)
+    if (cc.invalid.length) {
+      setToast({ ok: false, msg: `CC Email: "${cc.invalid[0]}" is not a valid email address. Separate several addresses with commas or semicolons.` })
+      return
+    }
     // Whole-object JSONB replace: always send `enabled` (the toggle the admin
     // just set), and only send optional fields that are actually filled, so an
     // untouched blank never overwrites with "".
     const body: NonNullable<CompanyConfig['remittance_config']> = { enabled: enabledVal }
     if (fromEmailVal.trim()) body.from_email = fromEmailVal.trim()
     if (fromNameVal.trim()) body.from_name = fromNameVal.trim()
-    if (ccEmailVal.trim()) body.cc_email = ccEmailVal.trim()
+    if (cc.normalized) body.cc_email = cc.normalized
     if (smtpUserVal.trim()) body.smtp_user = smtpUserVal.trim()
     if (smtpPasswordVal.trim()) body.smtp_password = smtpPasswordVal.trim()
     // Persistence values: state (this session) ?? previously-saved ?? undefined.
@@ -1398,8 +1404,8 @@ function RemittanceSettings() {
           <Input value={fromNameVal} onChange={(e) => setFromName(e.target.value)} placeholder="Accounts Payable" />
         </FormField>
         <div className="col-span-2">
-          <FormField label="CC Email" hint="Optional — copied on every remittance email.">
-            <Input type="email" value={ccEmailVal} onChange={(e) => setCcEmail(e.target.value)} />
+          <FormField label="CC Email" hint="Optional — copied on every remittance email. Separate several addresses with commas or semicolons.">
+            <Input value={ccEmailVal} onChange={(e) => setCcEmail(e.target.value)} />
           </FormField>
         </div>
       </div>

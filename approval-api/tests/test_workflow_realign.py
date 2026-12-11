@@ -467,3 +467,31 @@ async def test_po_signoff_moves_too_and_leaves_the_pos_own_workflow_alone(engine
         Task.document_id == po.id, Task.type == "sign_po",
         Task.is_completed.is_(False)))).scalars().all()
     assert t.assigned_role == "opm"
+
+
+@pytest.mark.parametrize("exc,shown", [
+    (RuntimeError("greenlet_spawn has not been called"), None),
+    (ValueError("No active Department Manager for Quality"), "No active Department Manager for Quality"),
+])
+async def test_errors_are_reported_in_plain_words(engine_db_session, monkeypatch, caplog, exc, shown):
+    """ISS-0356: the workflow editor shows this text to the administrator. It
+    used to read "MissingGreenlet: greenlet_spawn has not been called; …"."""
+    db = engine_db_session
+    cfg, people = await _world(db, OLD)
+    await _direct_pa(db, people, ["procurement_manager"])
+    cfg.workflow_defs = {"pa_dir": copy.deepcopy(SWAPPED)}
+    await db.commit()
+
+    import app.crud.workflow_realign as wr
+
+    async def _boom(*_a, **_k):
+        raise exc
+    monkeypatch.setattr(wr, "realign_document", _boom)
+    out = await realign_after_workflow_change(db, people["admin"].id)
+    (err,) = out["errors"]
+    if shown:
+        assert err["error"] == shown          # already written for people
+    else:
+        assert "greenlet" not in err["error"] and "RuntimeError" not in err["error"]
+        assert "could not be moved" in err["error"]
+        assert "greenlet_spawn" in caplog.text   # the detail stays in the log

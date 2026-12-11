@@ -383,12 +383,12 @@ async def resolve_task_recipients(
         text("SELECT user_id FROM user_roles WHERE role_code = :rc"),
         {"rc": task.assigned_role},
     )).scalars().all()
-    result = await db.execute(
-        select(User).where(
-            User.is_active.is_(True),
-            or_(User.role == task.assigned_role, User.id.in_(secondary_ids)),
-        )
-    )
+    holds = User.id.in_(secondary_ids)
+    # ...except that a primary-only Finance BP cannot approve, sees no approval
+    # task, and so gets no mail about one (PORTAL.md 4.2, ISS-0391).
+    if not (task.assigned_role == "finance_bp" and (task.type or "").startswith("approve")):
+        holds = or_(User.role == task.assigned_role, holds)
+    result = await db.execute(select(User).where(User.is_active.is_(True), holds))
     return TaskRecipients(users=tuple(result.scalars().all()))
 
 

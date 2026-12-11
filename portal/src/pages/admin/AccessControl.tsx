@@ -90,6 +90,8 @@ function useAuthzMatrix() {
   })
 }
 
+const FINANCE_BP = 'finance_bp'
+
 /** user_id (string UUID) → additional role codes. From GET /config/user-roles. */
 function useUserRoles() {
   return useQuery<{ user_roles: Record<string, string[]> }>({
@@ -205,15 +207,12 @@ function PermissionMatrixTab() {
     [defsQ.data],
   )
 
-  // Group permissions by module, preserving the backend-defined sort order.
+  // One group per module (PORTAL.md 4.1): modules in the order of their first
+  // permission, permissions in the backend-defined sort order (ISS-0405).
   const groups = useMemo(() => {
-    const out: { module: string; perms: AuthzPermission[] }[] = []
-    for (const p of permissions) {
-      const last = out[out.length - 1]
-      if (last && last.module === p.module) last.perms.push(p)
-      else out.push({ module: p.module, perms: [p] })
-    }
-    return out
+    const byModule = new Map<string, AuthzPermission[]>()
+    for (const p of permissions) byModule.set(p.module, [...(byModule.get(p.module) ?? []), p])
+    return [...byModule].map(([module, perms]) => ({ module, perms }))
   }, [permissions])
 
   if (defsQ.isLoading || matrixQ.isLoading) return <LoadingState />
@@ -482,6 +481,9 @@ function UserRolesTab() {
           onChange={(e) => setFilter(e.target.value)}
         />
       </Card>
+      <p className="text-xs text-fg-muted">
+        Finance BP approves documents only when it is given as an additional role.
+      </p>
 
       <Card className="overflow-x-auto">
         {filtered.length === 0 ? (
@@ -545,6 +547,13 @@ function UserRolesTab() {
                           )
                         })}
                       </div>
+                      {/* PORTAL.md 4.2: Finance BP approves only as an additional role (ISS-0391). */}
+                      {row.primary === FINANCE_BP && (
+                        <p className="mt-1.5 max-w-sm text-xs text-warning-fg">
+                          With Finance BP as the primary role this user gets no approval tasks.
+                          To let them approve, choose another primary role and add Finance BP here.
+                        </p>
+                      )}
                     </Td>
                     <Td>
                       <div className="flex items-center gap-2">

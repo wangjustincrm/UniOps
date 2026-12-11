@@ -10,6 +10,20 @@ import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
 } from './shared'
 
+/** A history entry in words (ISS-0405). The server stores the field's own name,
+ *  " (kept)" behind it for a Keep Current decision, and the declined ADP value
+ *  inside that decision's reason. */
+function historyText(h: { field: string; old_value: string | null; new_value: string | null; reason: string | null }) {
+  const name = h.field.replace(/ \(kept\)$/, '')
+  const kept = /^(Keep Current; ADP has )(.+)$/.exec(h.reason ?? '')
+  const reason = kept && kept[2] !== 'empty' ? kept[1] + fieldValue(name, kept[2]) : h.reason
+  return {
+    field: (FIELD_LABEL[name] ?? name) + (name === h.field ? '' : ' (kept)') + (reason ? ` (${reason})` : ''),
+    from: fieldValue(name, h.old_value),
+    to: fieldValue(name, h.new_value),
+  }
+}
+
 interface Difference { field: string; label: string; employee: string | null; user: string | null; value: unknown }
 interface HistoryRow {
   field: string; old_value: string | null; new_value: string | null; reason: string | null
@@ -340,15 +354,18 @@ export default function StaffDetail() {
           <Table fit>
             <THead><Tr><Th>When</Th><Th>Field</Th><Th>Old</Th><Th>New</Th><Th>By</Th></Tr></THead>
             <TBody>
-              {e.history.map((h, i) => (
-                <Tr key={i}>
-                  <Td>{formatDate(h.at)}</Td>
-                  <Td><ClampText>{`${h.field}${h.reason ? ` (${h.reason})` : ''}`}</ClampText></Td>
-                  <Td><ClampText>{h.old_value ?? '—'}</ClampText></Td>
-                  <Td><ClampText>{h.new_value ?? '—'}</ClampText></Td>
-                  <Td><ClampText>{h.from_import ? 'ADP import' : h.by ?? '—'}</ClampText></Td>
-                </Tr>
-              ))}
+              {e.history.map((h, i) => {
+                const text = historyText(h)
+                return (
+                  <Tr key={i}>
+                    <Td>{formatDate(h.at)}</Td>
+                    <Td><ClampText>{text.field}</ClampText></Td>
+                    <Td><ClampText>{text.from}</ClampText></Td>
+                    <Td><ClampText>{text.to}</ClampText></Td>
+                    <Td><ClampText>{h.from_import ? 'ADP import' : h.by ?? '—'}</ClampText></Td>
+                  </Tr>
+                )
+              })}
             </TBody>
           </Table>
         </TableScroll>

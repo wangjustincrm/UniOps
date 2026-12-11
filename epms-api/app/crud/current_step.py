@@ -180,7 +180,9 @@ async def task_waiting_on(db: AsyncSession, task: Task | None) -> str | None:
         ids = {task.assigned_user_id}
     elif task.assigned_role in POOL_ROLES:
         from app.core.access_scope import role_holder_ids
-        ids = set((await role_holder_ids(db, (task.assigned_role,))).get(task.assigned_role, ()))
+        ids = set((await role_holder_ids(
+            db, (task.assigned_role,), approvers=(task.type or "").startswith("approve"),
+        )).get(task.assigned_role, ()))
     else:
         return None
     if not ids:
@@ -240,7 +242,8 @@ async def enrich_current_step(db: AsyncSession, doc_type: str, items: list,
     holders_by_role: dict = {}
     if pool_roles:
         from app.core.access_scope import role_holder_ids
-        holders_by_role = await role_holder_ids(db, tuple(sorted(pool_roles)))
+        # Approval tasks only: name the people the engine accepts (ISS-0391).
+        holders_by_role = await role_holder_ids(db, tuple(sorted(pool_roles)), approvers=True)
 
     user_ids = {t.assigned_user_id for t in task_by_doc.values() if t.assigned_user_id}
     for holders in holders_by_role.values():

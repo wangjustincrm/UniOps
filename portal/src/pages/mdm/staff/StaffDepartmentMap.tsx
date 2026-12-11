@@ -8,8 +8,10 @@ interface MapRow {
   adp_department: string; employees: number; department_id: string | null
   choose_per_employee: boolean; mapped: boolean
 }
-type Key = 'adp_department' | 'employees' | 'mapped'
+type Key = 'adp_department' | 'employees' | 'department'
 const CHOOSE = '__choose__'
+const CHOOSE_LABEL = 'Choose per employee'
+const UNMAPPED_LABEL = 'Unmapped'
 
 export default function StaffDepartmentMap() {
   const qc = useQueryClient()
@@ -23,10 +25,13 @@ export default function StaffDepartmentMap() {
   const { data: depts } = useQuery<{ items: Department[] }>({
     queryKey: ['portal-departments'], queryFn: () => mdmApi.get('/departments'),
   })
+  // The text the row's select shows: what the column sorts by (EPMS.md UI-SORT-002).
+  const departmentText = (r: MapRow) => (r.choose_per_employee ? CHOOSE_LABEL
+    : depts?.items.find((d) => d.id === r.department_id)?.name ?? UNMAPPED_LABEL)
   const { rows, sort, onSort } = useSortableRows<MapRow, Key>(data?.items ?? [], {
     adp_department: (r) => r.adp_department,
     employees: (r) => r.employees,
-    mapped: (r) => (r.mapped ? 1 : 0),
+    department: departmentText,
   })
 
   const save = async (row: MapRow, value: string) => {
@@ -58,7 +63,7 @@ export default function StaffDepartmentMap() {
             <THead><Tr>
               <SortTh label="ADP Department" sortKey="adp_department" sort={sort} onSort={onSort} />
               <SortTh label="Employees" sortKey="employees" sort={sort} onSort={onSort} />
-              <SortTh label="UniOps Department" sortKey="mapped" sort={sort} onSort={onSort} />
+              <SortTh label="UniOps Department" sortKey="department" sort={sort} onSort={onSort} />
             </Tr></THead>
             <TBody>
               {rows.map((r) => (
@@ -70,8 +75,8 @@ export default function StaffDepartmentMap() {
                       aria-label={`UniOps department for ${r.adp_department || 'empty'}`}
                       value={r.choose_per_employee ? CHOOSE : r.department_id ?? ''}
                       onChange={(e) => save(r, e.target.value)}>
-                      <option value="">Unmapped</option>
-                      <option value={CHOOSE}>Choose per employee</option>
+                      <option value="">{UNMAPPED_LABEL}</option>
+                      <option value={CHOOSE}>{CHOOSE_LABEL}</option>
                       {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </Select>
                   </Td>

@@ -300,7 +300,9 @@ async def _pending_approvals(
     always agree — a document only appears here if the user has an open
     approve_* task for it (via personal assignment or role broadcast).
     """
-    eff_roles = await _effective_roles(db, role, user_id)
+    from app.core.access_scope import approver_role_codes
+    eff_roles = await approver_role_codes(
+        db, role, user_id, await _effective_roles(db, role, user_id))
     # Resolved once per request, then reused across the PR/PO/PA subqueries below.
     delegator_ids = await active_delegator_ids(db, user_id)
     delegated_roles = await delegated_broadcast_roles(db, delegator_ids)
