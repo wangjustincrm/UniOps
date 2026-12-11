@@ -47,8 +47,10 @@ try {
   await page.goto(`${API}/catalog/categories`)
   const main = place(page, 'page')
   await search(main, OFF)
+  // the code may already be on the unsearched first page: wait for the searched answer, not only for the link
+  await main.getByRole('rowheader').nth(1).waitFor({ state: 'detached' }).catch(() => {})
   await main.getByRole('link', { name: OFF }).waitFor()
-  check('page: the main list finds the inactive category too, as a link', (await codes(main)).join() === OFF)
+  check('page: the main list finds the inactive category too, as a link', (await codes(main)).join() === OFF, (await codes(main)).join())
 
   // ── the panel beside a record: active only, two columns, its own search and page ──────────────────────────
   await page.goto(`${API}/catalog/categories/${seeded.ids[0]}`)
