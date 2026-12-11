@@ -21,12 +21,13 @@ KIND_VALUES = "('user', 'service', 'system', 'anonymous')"
 
 
 def actor_id_column(nullable: bool = True) -> Any:
-    return mapped_column(String(64, collation="C"), nullable=nullable)
+    """A ``*_by`` stamp: always the actor of the change that sets it, which its history row already names."""
+    return mapped_column(String(64, collation="C"), nullable=nullable, info={"history": False})
 
 
 def actor_kind_column(*, nullable: bool, check: str) -> Any:
     sql = f"{{c}} IN {KIND_VALUES}" if not nullable else f"{{c}} IS NULL OR {{c}} IN {KIND_VALUES}"
-    return mapped_column(String(16, collation="C"), nullable=nullable, info={"checks": ((check, sql),)})
+    return mapped_column(String(16, collation="C"), nullable=nullable, info={"checks": ((check, sql),), "history": False})
 
 
 def stamp_actor(actor: Any) -> tuple[str | None, str]:

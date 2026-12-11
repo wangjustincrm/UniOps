@@ -28,6 +28,7 @@ from platform_core.kernel import Actor, Clock, InvalidInput, PlatformError, boun
 from platform_core.query import COUNT_CAP, ListFields, QuerySpec, QuerySpecIn, validate_spec
 from platform_core.records import AuditEntry, RecordRef, WireIn, key_text, wire_name
 
+from .history import ChangeSetOut, read_history
 from .lines import LINES, LineModel, check_operations, line_model
 from .dtos import ENVELOPE, REFUSAL_CODES, ActionResultDto, OutcomeOut, PagedResultDto, RefOut
 
@@ -183,6 +184,15 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
         entity = await self.get_entity_by_id(id)
         await self._load_lines(entity)
         return (await self._envelopes([entity], self.get_output_dto))[0]
+
+    @final
+    async def history(self, id: TKey, *, after: int | None, size: int) -> PagedResultDto:
+        """The record's changes, newest first; read by whoever may read the record (contract §11 ``history``)."""
+        await self.check_get_policy()
+        entity = await self.get_entity_by_id(id)  # 404 when this actor may not see it
+        items, next_after = await read_history(self.uow.session, self.deps.user_names, self.resource,
+                                               key_text(entity), after, size)
+        return PagedResultDto[ChangeSetOut](items=items, total_count=None, next_after=next_after)
 
     @final
     async def get_list(self, input: TGetListInput) -> PagedResultDto:
@@ -567,4 +577,4 @@ def check_reason(reason: str | None) -> str:
     return text
 
 
-_TEMPLATES = frozenset({"get", "get_list", "create", "update", "deactivate", "reactivate", "run_action"})
+_TEMPLATES = frozenset({"get", "get_list", "history", "create", "update", "deactivate", "reactivate", "run_action"})

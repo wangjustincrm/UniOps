@@ -26,13 +26,13 @@ from platform_core.data import UnitOfWorkFactory, commit_shielded
 from platform_core.kernel import BusinessError, ExecutionContext, InvalidInput, NotFound, PlatformError
 from platform_core.query import QuerySpecIn, from_query_string, pydantic_errors
 from platform_core.records import key_text, parse_key_text
-from platform_core.services import (IDEMPOTENCY_HEADER, ActionResultDto, CrudAppService, Keyed, ReadOnlyAppService,
+from platform_core.services import (IDEMPOTENCY_HEADER, page_args, ActionResultDto, CrudAppService, Keyed, ReadOnlyAppService,
                                     ServiceDeps, Stored, check_key, check_reason, line_errors, request_hash)
 
 from .auth import Principal
 from .problems import json_bytes
 
-OPS = ("list", "get", "create", "update", "deactivate", "reactivate")
+OPS = ("list", "get", "history", "create", "update", "deactivate", "reactivate")
 JSON = "application/json"
 
 
@@ -269,6 +269,20 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
             return await owned_uow(runtime.modules[module], ctx, service, lambda s: s.get(key), commit=False)
         add("get", "GET", f"/{rt}/{{id}}", get_endpoint, status=200, permission=read_perm, allowed_key=None,
             body=None)
+
+    if "history" in ops:
+        async def history_endpoint(request: Request) -> Response:
+            runtime, ctx = await context(request)
+            no_key(request)
+            key = parse_key(service, request.path_params["id"])
+            unknown = set(request.query_params) - {"after", "size"}
+            if unknown:
+                raise InvalidInput([((k,), "field.unknown", {}) for k in sorted(unknown)])
+            after, size = page_args(request.query_params.get("after"), request.query_params.get("size"))
+            return await owned_uow(runtime.modules[module], ctx, service,
+                                   lambda s: s.history(key, after=after, size=size), commit=False)
+        add("history", "GET", f"/{rt}/{{id}}/history", history_endpoint, status=200, permission=read_perm,
+            allowed_key=None, body=None)
 
     if "create" in ops:
         async def create_endpoint(request: Request) -> Response:

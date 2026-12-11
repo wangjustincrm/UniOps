@@ -18,7 +18,7 @@ from platform_core.records import Record, RecordKind
 PlatformBase = make_library_base("platform")
 
 PARTITION_BY = "RANGE (created_at)"
-EVIDENCE_TABLES = ("audit_log", "security_event")
+EVIDENCE_TABLES = ("audit_log", "security_event", "change_set")  # change_set: auditing/history.py
 SAFE_META_MAX_BYTES = 4096
 
 

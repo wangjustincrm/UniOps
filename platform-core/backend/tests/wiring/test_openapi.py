@@ -34,9 +34,9 @@ def test_catalog_category_carries_the_platform_extensions():
     assert doc["x-platform-errors"]["record.stale_version"]["status"] == 409
     ops = {op["operationId"]: (path, method, op) for path, item in doc["paths"].items() for method, op in item.items()}
     assert set(ops) == {f"catalog__category__{n}" for n in
-                        ("list", "get", "create", "update", "deactivate", "reactivate")} \
+                        ("list", "get", "history", "create", "update", "deactivate", "reactivate")} \
         | {f"notes__category_note__{n}" for n in ("list", "get", "create", "update")} \
-        | {f"requests__request__{n}" for n in ("list", "get", "create", "update", "action__submit", "action__approve",
+        | {f"requests__request__{n}" for n in ("list", "get", "history", "create", "update", "action__submit", "action__approve",
                                                "action__reject", "action__return_for_edit")} | {"platform__app_config__get"}
     path, method, update = ops["catalog__category__update"]
     assert (path, method) == ("/api/v1/catalog.category/{id}", "patch")
@@ -215,3 +215,20 @@ def test_lines_are_described_with_their_root():
     assert set(schemas["RequestLinesPatch"]["properties"]) == {"add", "update", "remove"}
     for body in ("CreateRequestIn", "UpdateRequestIn"):  # absent or an object, never null
         assert "$ref" in schemas[body]["properties"]["lines"] and "lines" not in schemas[body]["required"]
+
+
+def test_every_documented_operation_is_a_served_route():
+    """The document and the router agree on each path and method: a client generated from it never sends the wrong one."""
+    from starlette.routing import Match
+
+    from apps import modules
+    from platform_core.wiring import AppSettings, create_app
+    app = create_app(AppSettings(database_url=BAD_URL, base_url="https://export.invalid"), modules())
+
+    def served(path: str, method: str) -> bool:
+        scope = {"type": "http", "path": path.replace("{id}", "x"), "method": method.upper(), "root_path": ""}
+        return any(route.matches(scope)[0] is Match.FULL for route in app.routes)
+
+    documented = [(path, method) for path, item in json.loads(export())["paths"].items() for method in item]
+    assert [d for d in documented if not served(*d)] == []
+    assert not served("/api/v1/requests.request/{id}/history", "post")  # the admission: a wrong method is seen

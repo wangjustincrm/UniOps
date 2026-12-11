@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from platform_core.access import EffectivePermissions, PermissionChecker, PermissionDef
-from platform_core.auditing import AuditSink, AuditWriter
+from platform_core.auditing import AuditSink, AuditWriter, HistoryHook, HistoryWriter
 from platform_core.data import (ConstraintCode, ConstraintCodes, UnitOfWorkFactory, default_data_hooks, make_engine,
                                 make_sessionmaker)
 from platform_core.http import (ActorTags, AuthSettings, CorrelationMiddleware, HttpRuntime, ModuleRuntime,
@@ -128,7 +128,8 @@ def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
     connections: dict[str, dict[type, Connection]] = {m.name: {} for m in modules}
     for m in modules:
         engine = engine_for(m.name, settings.module_database_urls.get(m.name, settings.database_url))
-        uows = UnitOfWorkFactory(make_sessionmaker(engine), [*default_data_hooks(), AuditWriter()])
+        uows = UnitOfWorkFactory(make_sessionmaker(engine), [*default_data_hooks(), HistoryHook(), HistoryWriter(),
+                                                                AuditWriter()])
         runtimes[m.name] = ModuleRuntime(m.name, uows, ServiceDeps(
             checker, names, ConstraintCodes(m.constraint_codes), connections[m.name]))
     connect_modules(modules, runtimes, connections)

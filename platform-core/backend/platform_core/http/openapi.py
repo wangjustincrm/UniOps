@@ -32,7 +32,7 @@ from platform_core.kernel import Severity
 from platform_core.query import (COUNT_CAP, DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_IN, MAX_OFFSET, MAX_PAGE_SIZE, MAX_Q,
                                  MAX_SORT)
 from platform_core.records import OPS, FieldKind, RecordKind, Sensitivity, wire_name
-from platform_core.services import LINES, REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, PagedResultDto
+from platform_core.services import LINES, REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, ChangeSetOut, PagedResultDto
 
 from .problems import ERRORS
 from .routes import RouteMeta
@@ -43,7 +43,7 @@ MAX_REASON = 2000
 PROBLEM_STATUSES = {"list": (401, 403, 422), "get": (401, 403, 404), "create": (401, 403, 409, 413, 415, 422),
                     "update": (401, 403, 404, 409, 413, 415, 422), "deactivate": (401, 403, 404, 409, 413, 415, 422),
                     "reactivate": (401, 403, 404, 409, 413, 415, 422),
-                    "action": (401, 403, 404, 409, 413, 415, 422)}
+                    "action": (401, 403, 404, 409, 413, 415, 422), "history": (401, 403, 404, 422)}
 AUDIT = {"created_at", "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name"}
 ENVELOPE_ATTRS = ("allowed", "refusals", "masked", "refs", "warnings")
 
@@ -264,6 +264,11 @@ def body_schema(service: Any, model: type | None, base: Mapping[str, Any] | None
 IDEMPOTENCY_PARAM = {"name": "Idempotency-Key", "in": "header", "required": False,
                      "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}}
 
+HISTORY_PARAMS = [
+    {"name": "after", "in": "query", "required": False, "schema": {"type": "string", "pattern": "^[1-9][0-9]*$"}},
+    {"name": "size", "in": "query", "required": False, "schema": {"type": "integer", "minimum": 1, "maximum": 100}},
+]
+
 LIST_PARAMS = [
     {"name": "q", "in": "query", "required": False, "schema": {"type": "string", "maxLength": MAX_Q}},
     {"name": "filter", "in": "query", "required": False, "style": "form", "explode": True,
@@ -309,6 +314,8 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
         for attr in ("create_input", "update_input"):
             if hasattr(s, attr):
                 models.append((getattr(s, attr), "validation"))
+    if any(m.op == "history" for m in metas):
+        models.append((PagedResultDto[ChangeSetOut], "serialization"))
     models.extend((m.answer, "serialization") for m in metas if m.service is None and m.answer is not None)
     keys_map, defs = models_json_schema(models, ref_template=REF, by_alias=True)
     schemas: dict[str, Any] = dict(defs.get("$defs", {}))
@@ -361,9 +368,9 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
             paths.setdefault(f"{api_prefix}{m.path}", {})[m.method or "get"] = op
             continue
         path = f"{api_prefix}/{m.resource}" + ("" if m.op in ("list", "create") else "/{id}") + \
-            (f"/{m.op}" if m.op in ("deactivate", "reactivate") else "") + \
+            (f"/{m.op}" if m.op in ("deactivate", "reactivate", "history") else "") + \
             (f"/actions/{m.allowed_key}" if m.op == "action" else "")
-        method = {"list": "get", "get": "get", "create": "post", "update": "patch"}.get(m.op, "post")
+        method = {"list": "get", "get": "get", "create": "post", "update": "patch", "history": "get"}.get(m.op, "post")
         dto_ref = ref_of(s.get_output_dto, "serialization")
         op = {"operationId": f"{m.resource.replace('.', '__')}__{m.name}", "tags": [m.resource],
               "x-platform-resource": m.resource, "x-platform-op": _op_meta(m), "parameters": [], "responses": {}}
@@ -371,7 +378,11 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
             op["parameters"].append({"name": "id", "in": "path", "required": True, "schema": _key_schema(s)})
         if m.uow == "write":
             op["parameters"].append(IDEMPOTENCY_PARAM)
-        if m.op == "list":
+        if m.op == "history":
+            op["parameters"].extend(HISTORY_PARAMS)
+            op["responses"]["200"] = {"description": "OK", "content": {"application/json": {
+                "schema": ref_of(PagedResultDto[ChangeSetOut], "serialization")}}}
+        elif m.op == "list":
             op["parameters"].extend(LIST_PARAMS)
             paged = ref_of(PagedResultDto[s.get_list_output_dto], "serialization")
             op["x-platform-source"] = _source(s, dto_ref["$ref"].rsplit("/", 1)[1])

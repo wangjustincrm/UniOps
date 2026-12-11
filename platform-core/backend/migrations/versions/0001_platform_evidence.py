@@ -11,8 +11,8 @@ from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-from platform_core.auditing import (CREATE_FUNCTION, DROP_FUNCTION, EVIDENCE_TABLES, create_trigger,
-                                    create_truncate_trigger, ensure_partitions)
+from platform_core.auditing import (CREATE_FUNCTION, DROP_FUNCTION, create_trigger, create_truncate_trigger,
+                                    ensure_partitions)
 
 revision = "0001_platform_evidence"
 down_revision = None
@@ -20,6 +20,8 @@ branch_labels = None
 depends_on = None
 
 SCHEMA = "platform"
+# frozen: the tables THIS revision creates (change_set comes in 0005 and is in auditing.EVIDENCE_TABLES too)
+EVIDENCE_TABLES = ("audit_log", "security_event")
 PARTITION_BY = "RANGE (created_at)"
 KINDS = "('user', 'service', 'system', 'anonymous')"
 

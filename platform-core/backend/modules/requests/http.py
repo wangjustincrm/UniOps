@@ -5,4 +5,4 @@ from platform_core.http import PlatformRouter, crud_routes
 from .application.services import RequestAppService
 
 router = PlatformRouter()
-crud_routes(router, RequestAppService, ops=("list", "get", "create", "update"))
+crud_routes(router, RequestAppService, ops=("list", "get", "history", "create", "update"))
