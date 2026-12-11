@@ -76,6 +76,26 @@ export type CategoryNoteDto = {
   readonly warnings?: readonly (Readonly<Record<string, unknown>>)[]
 }
 
+export type ChangeOut = {
+  readonly field: string
+  readonly masked?: boolean
+  readonly new?: unknown
+  readonly old?: unknown
+  readonly sha256?: string | null
+  readonly truncated?: boolean
+}
+
+export type ChangeSetOut = {
+  readonly action?: string | null
+  readonly actorName?: string | null
+  readonly changes: readonly (ChangeOut)[]
+  readonly createdAt: string
+  readonly id: string
+  readonly op: string
+  readonly part?: PartRefOut | null
+  readonly reason?: string | null
+}
+
 export type CreateCategoryIn = {
   readonly _acks?: readonly (string)[]
   readonly _reason?: string
@@ -171,6 +191,15 @@ export type PagedResultDto_CategoryNoteDto_ = {
   readonly totals?: Readonly<Record<string, unknown>>
 }
 
+export type PagedResultDto_ChangeSetOut_ = {
+  readonly groups?: readonly (unknown)[] | null
+  readonly items: readonly (ChangeSetOut)[]
+  readonly nextAfter?: string | null
+  readonly totalCapped?: boolean
+  readonly totalCount: number | null
+  readonly totals?: Readonly<Record<string, unknown>>
+}
+
 export type PagedResultDto_RequestDto_ = {
   readonly groups?: readonly (unknown)[] | null
   readonly items: readonly (RequestDto)[]
@@ -178,6 +207,12 @@ export type PagedResultDto_RequestDto_ = {
   readonly totalCapped?: boolean
   readonly totalCount: number | null
   readonly totals?: Readonly<Record<string, unknown>>
+}
+
+export type PartRefOut = {
+  readonly id: string
+  readonly lineNo?: number | null
+  readonly resource: string
 }
 
 export type Problem = {

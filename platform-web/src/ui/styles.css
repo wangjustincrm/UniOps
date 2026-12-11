@@ -44,6 +44,14 @@ h1 { font-size: 1.5rem; margin-block: 0 calc(var(--space) * 2); }
 .line-no { min-width: 1.5rem; padding-block-start: 1.9rem; font-variant-numeric: tabular-nums; }
 .line > button { margin-block-start: 1.6rem; }
 .lines-empty { margin-block: 0 var(--space); }
+.record-history { margin-block-start: calc(var(--space) * 3); }
+.history-list { list-style: none; margin: 0 0 var(--space); padding: 0; display: grid; gap: var(--space); }
+.history-entry { border-inline-start: 3px solid var(--c-border); padding-inline-start: var(--space); }
+.history-head { display: flex; flex-wrap: wrap; gap: 0.25rem var(--space); margin: 0; }
+.history-reason { margin: 0.25rem 0 0; }
+.history-changes { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.history-field { font-weight: 600; }
+.history-head span, .history-head time { color: var(--c-muted); }
 .notice { padding: var(--space); border-radius: var(--radius); margin-block-end: var(--space); border: 1px solid; }
 .notice.error { color: var(--c-danger); border-color: var(--c-danger); }
 .notice.success { color: var(--c-success); border-color: var(--c-success); }

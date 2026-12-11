@@ -1,4 +1,4 @@
-import { ListView, Notice, RecordDetails, RecordForm, useRecord, useT } from '@platform/web'
+import { ListView, Notice, RecordDetails, RecordForm, RecordHistory, useRecord, useT } from '@platform/web'
 import { useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 
@@ -26,6 +26,7 @@ export function CategoryPage() {
       ) : (
         <RecordDetails resource={catalogCategory} record={r} fields={['code', 'name', 'active']} />
       )}
+      <RecordHistory resource={catalogCategory} api={catalogCategoryApi} record={r} />
       <aside className="panel">
         <h2>{t('catalog.category.active_panel')}</h2>
         <ListView placement={categoryPanelPlacement} fixed={{ active: true }} label={t('catalog.category.active_panel')} />

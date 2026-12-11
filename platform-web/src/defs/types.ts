@@ -120,4 +120,6 @@ export interface Paged<T> {
   readonly items: readonly T[]
   readonly totalCount: number | null
   readonly totalCapped?: boolean
+  /** A keyset read: the cursor of the next page, or null on the last one. */
+  readonly nextAfter?: string | null
 }

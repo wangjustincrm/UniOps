@@ -20,6 +20,8 @@ export interface ListQuery {
   readonly sort?: string
   readonly page?: number
   readonly size?: number
+  /** A keyset read (``history``): the ``nextAfter`` of the page before. */
+  readonly after?: string
 }
 
 export interface SendOptions {
@@ -100,6 +102,7 @@ export function buildUrl(op: OperationLike, args: SendArgs): string {
   if (query.sort) q.append('sort', query.sort)
   if (query.page) q.append('page', String(query.page))
   if (query.size) q.append('size', String(query.size))
+  if (query.after) q.append('after', query.after)
   const s = q.toString()
   return s ? `${path}?${s}` : path
 }

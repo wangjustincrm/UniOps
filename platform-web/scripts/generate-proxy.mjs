@@ -76,7 +76,7 @@ function writeTypes() {
 
 // ── operations ───────────────────────────────────────────────────────────────────────────────────────────
 const FUNCTION_NAMES = { list: 'getList', get: 'get', create: 'create', update: 'update', deactivate: 'deactivate',
-  reactivate: 'reactivate', delete: 'delete', app_config: 'get' }
+  reactivate: 'reactivate', delete: 'delete', history: 'history', app_config: 'get' }
 let operations = []
 function collectOperations() {
 for (const [path, item] of Object.entries(doc.paths ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
@@ -116,7 +116,7 @@ function proxyFunction(o, fname, keyTs) {
     args.push(...pathParams.map((p) => `${p}: ${keyTs}`))
     sendArgs.push(`path: { ${pathParams.join(', ')} }`)
   }
-  if (o.meta.op === 'list') { args.push('query?: ListQuery'); sendArgs.push('query') }
+  if (o.meta.op === 'list' || o.meta.op === 'history') { args.push('query?: ListQuery'); sendArgs.push('query') }
   if (o.body) { args.push(`body: ${o.body}`); sendArgs.push('body') }
   args.push('options?: SendOptions')
   return `  ${fname}: (${args.join(', ')}): Promise<${o.answer}> =>\n` +

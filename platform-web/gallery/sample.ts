@@ -5,7 +5,7 @@ import { ApiProblem, defineForm, defineList, definePlacement, defineRelation, ty
 import { catalogCategory } from '../app/gen/catalog.category.gen'
 import { notesCategoryNote } from '../app/gen/notes.category_note.gen'
 import { requestsRequest } from '../app/gen/requests.request.gen'
-import type { ActionIn, CategoryDto, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, RequestLineDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
+import type { ActionIn, CategoryDto, ChangeSetOut, PagedResultDto_ChangeSetOut_, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, RequestLineDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
 
 const NAMES = ['Beverages', 'Cleaning supplies', 'Cold storage', 'Electrical parts', 'Filters', 'Forklift service', 'Furniture',
   'Gloves and masks', 'Hand tools', 'Labels', 'Laboratory', 'Lubricants', 'Office paper', 'Packaging film', 'Pallets',
@@ -107,6 +107,27 @@ const requests: Record<string, RequestDto> = {
   waiting: request('waiting', { _allowed: { approve: true, reject: true } }),
   mine: request('mine', { createdByName: 'You', _allowed: { approve: false, reject: false }, _refusals: { approve: 'sod.same_actor', reject: 'sod.same_actor' } }),
 }
+// The sample history the server would give for each request: newest first; a line's change is its own entry.
+const created = (id: string, who: string): ChangeSetOut[] => [
+  { id: `${id}-h1`, op: 'create', action: 'requests.request.create', actorName: who, createdAt: day(20),
+    changes: [{ field: 'title', new: 'Two pallets of filters' }, { field: 'status', new: 'draft' }, { field: 'details', new: 'For the trial' }] },
+  { id: `${id}-h2`, op: 'create', action: 'requests.request.create', actorName: who, createdAt: day(20),
+    part: { resource: 'requests.request_line', id: `${id}-line-1`, lineNo: 1 },
+    changes: [{ field: 'description', new: 'Filter cartridge 10 in' }, { field: 'quantity', new: '40' }, { field: 'unit', new: 'each' }] },
+]
+const histories: Record<string, ChangeSetOut[]> = {
+  draft: created('draft', 'You'),
+  waiting: [
+    { id: 'waiting-h4', op: 'update', action: 'requests.request.submit', actorName: 'Sam Carter', createdAt: day(21),
+      changes: [{ field: 'status', old: 'draft', new: 'submitted' }, { field: 'submittedAt', new: day(21) }] },
+    { id: 'waiting-h3', op: 'update', action: 'requests.request.update', actorName: 'Sam Carter', createdAt: day(20),
+      part: { resource: 'requests.request_line', id: 'waiting-line-1', lineNo: 1 }, changes: [{ field: 'quantity', old: '40', new: '48' }] },
+    { id: 'waiting-h0', op: 'update', action: 'requests.request.update', actorName: 'Sam Carter', createdAt: day(20),
+      changes: [{ field: 'details', old: 'For the trial', new: 'For the trial in January' }] },
+    ...created('waiting', 'Sam Carter'),
+  ],
+  mine: created('mine', 'You'),
+}
 const step = (change: (note: string | undefined) => Partial<RequestDto>) => async (id: string, body: ActionIn | LifecycleIn) => {
   await pause(400)
   requests[id] = { ...requests[id], ...change(body._reason), version: requests[id].version + 1 }
@@ -115,6 +136,7 @@ const step = (change: (note: string | undefined) => Partial<RequestDto>) => asyn
 const decided = (status: 'approved' | 'rejected') => step((note) => ({ status, decidedByName: 'You', decisionNote: note ?? null, _allowed: {} }))
 export const requestApi = {
   get: async (id: string) => requests[id],
+  history: async (id: string): Promise<PagedResultDto_ChangeSetOut_> => ({ items: histories[id] ?? [], totalCount: null, nextAfter: null }),
   update: async (id: string, { version: _, _reason: __, _acks: ___, categoryId, title, lines, ...body }: UpdateRequestIn) => {
     await pause(400)
     // the sample applies a lines patch the way the server does: remove, change, then add at the end
