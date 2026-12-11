@@ -1,5 +1,6 @@
 """Expense claim endpoints — EXP / MIL / TRV / CFM (OA module)."""
 import logging
+import re
 import uuid
 from typing import Annotated, Literal
 
@@ -1205,6 +1206,37 @@ async def delete_travel_application(
     await db.commit()
 
 
+def _numbers(nums: list[int]) -> str:
+    """[1, 3, 4] -> "1, 3 and 4"."""
+    said = [str(n) for n in nums]
+    return f"{', '.join(said[:-1])} and {said[-1]}" if len(said) > 1 else said[0]
+
+
+def empty_line_problem(claim) -> str | None:
+    """Why this claim's lines cannot be submitted yet, or None (ISS-0404).
+
+    A draft may be saved with a 0 km trip or an empty travel line; an approver
+    must not get one. Empty = no description (besides the "[Category]" the form
+    puts in front) and no amount — a line with either of them is let through."""
+    if claim.claim_type == "MIL":
+        zero = [t.trip_number for t in claim.trip_items if t.distance_km <= 0]
+        if len(zero) == 1:
+            return f"Trip {zero[0]} has 0 km. Enter its distance or remove the trip before submitting."
+        if zero:
+            return (f"Trips {_numbers(zero)} have 0 km. "
+                    "Enter their distance or remove the trips before submitting.")
+    if claim.claim_type == "TRV":
+        empty = [li.line_number for li in claim.line_items
+                 if li.total_amount == 0 and not re.sub(r"^\[[^\]]*\]", "", li.description).strip()]
+        if len(empty) == 1:
+            return (f"Line {empty[0]} has no description and no amount. "
+                    "Fill it in or remove it before submitting.")
+        if empty:
+            return (f"Lines {_numbers(empty)} have no description and no amount. "
+                    "Fill them in or remove them before submitting.")
+    return None
+
+
 @router.post("/{claim_id}/action", response_model=ExpenseClaimResponse)
 async def expense_action(
     claim_id: uuid.UUID,
@@ -1242,6 +1274,9 @@ async def expense_action(
                 status_code=403,
                 detail="Only the claimant can submit this expense claim",
             )
+        problem = empty_line_problem(claim)
+        if problem:
+            raise HTTPException(status_code=409, detail=problem)
 
     # EXP-007 / TRV-008: receipt-based claims require ≥1 attachment before submission.
     # A TRV made only of date-range lines is exempt: those are claimed at a

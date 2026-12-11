@@ -12,6 +12,7 @@ Three blocks:
     code that does what the card says (expense-api, approval-api, the OA
     pages) and skips when that tree is not mounted.
 """
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -387,18 +388,28 @@ def test_only_an_unapproved_travel_application_can_be_deleted():
     assert 'if claim.claim_type != "TRA":\n        return False' in src
 
 
-def test_oa_pages_offer_no_recall_or_cancel():
-    """OA.md OI-08: the engine supports recall and cancel, OA offers neither.
-    Only the retired Direct PA pages ever did."""
+def test_oa_pages_offer_withdraw_but_no_recall():
+    """OA.md OI-08: the engine supports recall, OA has no button for it. A
+    draft or returned claim other than a Travel Application can be withdrawn
+    (= cancelled) since ISS-0327. "Recalled" may be named in the Approval
+    Timeline, so only sending the action counts."""
+    src = _src("expense-api/app/api/v1/expenses.py")
+    body = src.split("def can_cancel_claim", 1)[1].split("\ndef ", 1)[0]
+    assert '_CANCELLABLE_STATUSES = ("draft", "returned")' in src
+    assert '"TRA"' in body and "_CANCELLABLE_STATUSES" in body
     pages = REPO / "oa" / "src"
     if not pages.exists():
         pytest.skip("oa is not mounted in this container")
+    detail = (pages / "pages/expenses/ExpenseDetailPage.tsx").read_text(encoding="utf-8")
+    assert "{canCancel && (" in detail and '<DocAction action="withdraw"' in detail
+    listed = (pages / "pages/expenses/ExpenseListPage.tsx").read_text(encoding="utf-8")
+    assert "{c.can_cancel && (" in listed and "Withdraw this claim" in listed
     for path in pages.rglob("*.tsx"):
         if "_retired" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        assert "ACTION.RECALL" not in text and "'recall'" not in text, path
-        assert "ACTION.CANCEL" not in text and "action: 'cancel'" not in text, path
+        assert not re.search(r"""action: *(ACTION\.RECALL|['"]recall['"])|action="recall"|"""
+                             r"""setActiveAction\(ACTION\.RECALL""", text), path
 
 
 def test_meal_limits_flag_single_day_lines_and_refuse_date_range_lines():

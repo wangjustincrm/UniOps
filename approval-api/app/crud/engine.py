@@ -725,14 +725,17 @@ async def _acting_on_behalf_of(
 
 # ── Task helpers ──────────────────────────────────────────────────────────────
 
-async def _complete_tasks(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -> None:
-    result = await db.execute(
-        select(Task).where(
-            Task.document_type == doc_type,
-            Task.document_id == doc_id,
-            Task.is_completed.is_(False),
-        )
+async def _complete_tasks(db: AsyncSession, doc_type: str, doc_id: uuid.UUID,
+                          task_type: str | None = None) -> None:
+    """Close the document's open tasks — all of them, or only `task_type`."""
+    q = select(Task).where(
+        Task.document_type == doc_type,
+        Task.document_id == doc_id,
+        Task.is_completed.is_(False),
     )
+    if task_type:
+        q = q.where(Task.type == task_type)
+    result = await db.execute(q)
     now = datetime.now(timezone.utc)
     for task in result.scalars().all():
         task.is_completed = True
@@ -1913,6 +1916,9 @@ async def execute_action(
         if claimant_skipped and start >= len(workflow):
             raise ValueError(MSG_CLAIMANT_HOLDS_EVERY_STEP)
         await check_chain_routable(db, doc_type, ctx, workflow, start)
+        # Sending a returned document in again is what its revise task asked
+        # for; it stayed open until the next approval (ISS-0404).
+        await _complete_tasks(db, doc_type, doc.id, meta["task_revise"])
         _set_status(meta, doc, "submitted")
         if hasattr(doc, "submitted_at"):
             doc.submitted_at = now

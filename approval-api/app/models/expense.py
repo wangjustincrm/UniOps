@@ -21,6 +21,9 @@ class ExpenseClaim(UUIDPrimaryKey, Base):
     employee_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     purpose: Mapped[str | None] = mapped_column(String(500), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stamped by the engine's hasattr(doc, "approved_at") hook on approval. Not
+    # mapped before, so no claim had an approval date (FIN-CF-09, ISS-0390).
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # employee_id column aliased as created_by so the engine can resolve dept_manager
     # (engine always uses doc.created_by for department/role lookups)

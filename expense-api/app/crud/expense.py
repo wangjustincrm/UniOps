@@ -300,6 +300,12 @@ async def scans_of_lines(db: AsyncSession, claim_id: uuid.UUID,
     return list(res.scalars())
 
 
+# Fields a form may empty again: it sends them as null. For every other field
+# null still means "not changed" — currency, dates and the like have no empty
+# value (ISS-0257).
+_CLEARABLE_FIELDS = frozenset({"notes", "leave_from_date", "leave_to_date"})
+
+
 async def update_claim(
     db: AsyncSession,
     claim: ExpenseClaim,
@@ -329,7 +335,7 @@ async def update_claim(
                   "travel_country", "transport_modes", "leave_from_date", "leave_to_date",
                   "travel_application_id"):
         val = getattr(data, field, None)
-        if val is not None:
+        if val is not None or (field in _CLEARABLE_FIELDS and field in data.model_fields_set):
             setattr(claim, field, val)
 
     # Traveller roster (TRA). Replace wholesale, like the line/trip collections:

@@ -279,18 +279,19 @@ rules:
       Admin, while it is draft, returned, submitted or in review, from the
       Travel Applications list or its page; an approved one cannot be.
       General Expense, Mileage, Travel Expense and custom-form claims cannot
-      be deleted, and OA has no Cancel button for them: a draft you no longer
-      need simply stays in your list as Draft.
+      be deleted. A draft or returned one you no longer need can be withdrawn
+      by its creator or a System Admin with Withdraw, in the list or on its
+      page: the claim stays in the list as Cancelled, and that is final.
     answer_zh: >
       只有出差申请可以删除：申请人本人或系统管理员，在它是草稿（Draft）、已退回（Returned）、已提交（Submitted）
       或审批中（In Review）时，可以在 Travel Applications 列表或它的页面上删除；已批准的不能删除。一般费用、
-      里程、差旅报销单和自定义表单都不能删除，OA 也没有给它们的 Cancel 按钮：不再需要的草稿就以 Draft 状态
-      留在你的列表里。
+      里程、差旅报销单和自定义表单都不能删除。不再需要的草稿（Draft）或已退回（Returned）的报销单，创建人或
+      系统管理员可以在列表或它的页面上点 Withdraw 作废：报销单以 Cancelled 状态留在列表里，不能再恢复。
     provenance: pinned
-    enforced_in: "expense-api app/api/v1/expenses.py can_delete_claim / delete_travel_application (TRA only, _DELETABLE_STATUSES); oa/src/pages (no cancel action); PRD OA TRA-005, TRA-006, OI-08"
+    enforced_in: "expense-api app/api/v1/expenses.py can_delete_claim / delete_travel_application (TRA only, _DELETABLE_STATUSES), can_cancel_claim (draft / returned, not TRA); oa/src/pages ExpenseListPage, ExpenseDetailPage (Withdraw); PRD OA TRA-005, TRA-006"
     test:
       - "tests/test_oa_rules.py::test_only_an_unapproved_travel_application_can_be_deleted"
-      - "tests/test_oa_rules.py::test_oa_pages_offer_no_recall_or_cancel"
+      - "tests/test_oa_rules.py::test_oa_pages_offer_withdraw_but_no_recall"
 
   - id: oa_meal_limits
     title: Meals over the limit
@@ -627,23 +628,28 @@ rules:
       - 'take (it |my claim |the claim )?back|pull (it )?back'
       - '撤回|收回|撤销'
     answer: >
-      OA has no Recall or Cancel button: once a claim or Travel
-      Application is submitted, its claimant cannot take it back. The
-      approver it is waiting on can Return it, which sends it back to you to
-      Edit and Submit again; approval then resumes at that step. A Travel
-      Application that is not yet approved can instead be deleted by its
-      applicant.
+      OA has no Recall button: once a claim or Travel Application is
+      submitted, its claimant cannot take it back. The approver it is waiting
+      on can Return it, which sends it back to you to Edit and Submit again;
+      approval then resumes at that step. A Travel Application that is not yet
+      approved can instead be deleted by its applicant. Any other claim that
+      is still a draft, or was returned, has a Withdraw button for its
+      creator: it ends the claim as Cancelled, for good.
     answer_zh: >
-      OA 没有 Recall 或 Cancel 按钮：报销单或出差申请一旦提交，报销人自己不能撤回。正在等待审批的那位审批人可以
+      OA 没有 Recall 按钮：报销单或出差申请一旦提交，报销人自己不能撤回。正在等待审批的那位审批人可以
       点 Return 退回给你，你 Edit 以后再 Submit，审批从那一步继续。还没批准的出差申请，也可以由申请人直接删除。
+      其他报销单还是草稿（Draft）或已退回（Returned）时，创建人可以点 Withdraw：报销单变成 Cancelled，不能再恢复。
     opens:
-      - when: '^(can|may|could|is it possible)\b.*\b(recall|withdraw|undo|unsubmit|take|pull)\b|(能|可以|能不能|可不可以|是否).{0,12}(撤回|收回|撤销)'
+      # A draft or returned claim can be withdrawn, so "No" is only for a
+      # submitted one.
+      - when: '^(can|may|could|is it possible)\b.*(\b(recall|undo|unsubmit|take|pull)\b|\bwithdraw\b.*submi|submi.*\bwithdraw\b)|^(?=.*提交).*(能|可以|能不能|可不可以|是否).{0,12}(撤回|收回|撤销)'
+        unless: '\b(draft|returned|not (yet )?submitted|before)\b|草稿|退回|未提交|没提交|还没有?提交|提交(之)?前'
         en: "No."
         zh: "不能。"
     provenance: pinned
-    enforced_in: "oa/src/pages (no recall or cancel action; only the retired Direct PA had one); approval-api supports recall but OA does not offer it; PRD OA §7.3, OI-08"
+    enforced_in: "oa/src/pages (no recall action; Withdraw where expense-api can_cancel_claim allows it); approval-api supports recall but OA does not offer it; PRD OA §7.3, OI-08"
     test:
-      - "tests/test_oa_rules.py::test_oa_pages_offer_no_recall_or_cancel"
+      - "tests/test_oa_rules.py::test_oa_pages_offer_withdraw_but_no_recall"
 
   - id: oa_edit_only_draft_or_returned
     title: Editing after Submit

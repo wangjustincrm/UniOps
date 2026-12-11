@@ -10,6 +10,7 @@ that name (row and file-api blob) — never piles up.
 import asyncio
 import logging
 import uuid
+from datetime import date
 
 from sqlalchemy import select
 
@@ -103,6 +104,15 @@ async def _company_name(db) -> str | None:
     return getattr(cfg, "name", None) if cfg else None
 
 
+def _cfm_date(val) -> str:
+    """A date answer (stored 2026-11-12) as dates are shown, 2026-NOV-12
+    (UI-DATE-002). Anything else in the field stays as it was typed."""
+    try:
+        return fmt_date(date.fromisoformat(val))
+    except (TypeError, ValueError):
+        return val
+
+
 async def cfm_form(db, claim: ExpenseClaim) -> tuple[str | None, list[tuple[str, str]]]:
     """(form name, [(label, answer)]) for a custom-form claim, in field_schema
     order. Answers whose field is gone from the schema are kept, under their key.
@@ -122,6 +132,8 @@ async def cfm_form(db, claim: ExpenseClaim) -> tuple[str | None, list[tuple[str,
             val = ", ".join(str(v) for v in val)
         elif isinstance(val, bool):
             val = "Yes" if val else "No"
+        elif f.get("field_type") == "date":
+            val = _cfm_date(val)
         out.append((f.get("label") or name, "" if val is None else str(val)))
     for k, v in answers.items():
         out.append((k, "" if v is None else str(v)))

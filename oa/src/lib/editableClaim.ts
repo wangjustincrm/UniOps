@@ -14,7 +14,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNoticeDialog } from '@uniops/shell'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 export interface EditableLineItem {
   id: string
@@ -120,7 +120,7 @@ export interface PendingReceipt {
   source?: 'scan' | 'manual'
 }
 
-/** Upload receipts to a claim; returns the names of the ones that failed. */
+/** Upload receipts to a claim; returns the ones that failed, each with the reason. */
 async function uploadReceipts(
   claimId: string,
   receipts: PendingReceipt[],
@@ -137,8 +137,8 @@ async function uploadReceipts(
       if (lineId) form.append('line_item_id', lineId)
       if (r.source) form.append('source', r.source)
       await api.postForm(`/api/v1/expenses/${claimId}/attachments`, form)
-    } catch {
-      failed.push(name)
+    } catch (err) {
+      failed.push(err instanceof ApiError ? `${name} — ${err.message}` : name)
     }
   }
   return failed

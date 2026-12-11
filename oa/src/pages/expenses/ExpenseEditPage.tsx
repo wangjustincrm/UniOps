@@ -1,5 +1,6 @@
 import { LoadingState } from '@uniops/shell'
 import { useParams } from 'react-router-dom'
+import { useDocTabTitle } from '@/components/BackLink'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { EDITABLE_STATUSES, useEditableClaim } from '@/lib/editableClaim'
 import ExpenseCreatePage from '@/pages/expenses/ExpenseCreatePage'
@@ -26,6 +27,8 @@ import TraCreatePage from '@/pages/travel/TraCreatePage'
 export default function ExpenseEditPage() {
   const { id } = useParams<{ id: string }>()
   const { claim, isLoading, error } = useEditableClaim(id)
+  // As on the EPMS edit pages; the route alone only knows the id (ISS-0404).
+  useDocTabTitle(claim?.claim_number && `Edit ${claim.claim_number}`)
 
   if (isLoading) {
     return (

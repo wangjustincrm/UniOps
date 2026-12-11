@@ -14,6 +14,10 @@ _TOTALS_TOLERANCE = Decimal("0.01")
 
 # ── Line item (EXP) ───────────────────────────────────────────────────────────
 
+# OA.md 2.2, and the size of expense_line_items.description.
+MAX_LINE_DESCRIPTION = 200
+
+
 class LineItemCreate(BaseModel):
     # Edit only: the id of the saved line this one is, so the line keeps its id
     # (and its scanned receipt) across the delete-and-reinsert in update_claim.
@@ -42,6 +46,16 @@ class LineItemCreate(BaseModel):
     @property
     def is_period(self) -> bool:
         return self.period_from is not None
+
+    @model_validator(mode="after")
+    def _description_fits(self):
+        """Say so here: the column refuses it as a 500, which the browser shows
+        only as "Failed to fetch" (ISS-0404)."""
+        if len(self.description) > MAX_LINE_DESCRIPTION:
+            raise ValueError(
+                f"line {self.line_number}: the description is {len(self.description)} characters "
+                f"long, at most {MAX_LINE_DESCRIPTION} are allowed")
+        return self
 
     @model_validator(mode="after")
     def _period_line_is_whole(self):

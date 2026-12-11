@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from 'react-router-dom'
-import { useDocTabTitle } from '@/components/BackLink'
+import { useBack, useDocTabTitle } from '@/components/BackLink'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, useRef } from 'react'
 import { CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText, Ban } from 'lucide-react'
@@ -7,6 +7,9 @@ import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
 import { STATUS, ACTION, isEditable, isInApproval } from '@/lib/status'
 import ProcessPaymentModal from '@/components/ProcessPaymentModal'
+import { ATTACHMENT_ACCEPT } from '@/lib/attachments'
+import { travelModeLabel } from '@/lib/travelModes'
+import { categoryTotals, splitCategory } from '@/lib/trvCategories'
 import { StatusBadge } from '@/components/ui/badge'
 import { ActionModal } from '@/components/ui/ActionModal'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
@@ -130,6 +133,7 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
   [ACTION.RETURN]:  <RotateCcw className="h-4 w-4 text-warning-fg" />,
   [ACTION.PAY]:     <Banknote className="h-4 w-4 text-success-fg" />,
   [ACTION.CANCEL]:  <Ban className="h-4 w-4 text-fg-muted" />,
+  [ACTION.RECALL]:  <RotateCcw className="h-4 w-4 text-fg-muted" />,
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -139,6 +143,7 @@ const ACTION_LABELS: Record<string, string> = {
   [ACTION.RETURN]:  'Returned',
   [ACTION.PAY]:     'Paid',
   [ACTION.CANCEL]:  'Cancelled',
+  [ACTION.RECALL]:  'Recalled',
 }
 
 // ── Attachments card ──────────────────────────────────────────────────────────
@@ -212,7 +217,7 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
       await api.postForm(`/api/v1/expenses/${claimId}/attachments`, form)
       qc.invalidateQueries({ queryKey: ['expense-attachments', claimId] })
     } catch (err: any) {
-      setUploadError(err.message || 'Upload failed')
+      setUploadError(`"${file.name}" was not attached. ${err.message || 'Please try again.'}`)
     } finally {
       setUploading(false)
     }
@@ -277,7 +282,7 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
         )}
         </div>
         <FileInput ref={fileRef} className="hidden" onChange={handleFileChange}
-          accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv,.doc,.docx" />
+          accept={ATTACHMENT_ACCEPT} />
       </div>
 
       {uploadError && (
@@ -409,14 +414,10 @@ function ApprovalStatusCard({ claimId }: { claimId: string }) {
                   {stateLabel[s.state]}
                 </Badge>
               </div>
-              {s.state === 'approved' && s.actor_name && (
-                <p className="mt-0.5 text-xs text-fg-muted">
-                  by {s.actor_name}{s.acted_at ? ` · ${formatDate(s.acted_at)}` : ''}
-                </p>
-              )}
-              {/* The step that sent the claim back (or rejected it): who, when
-                  and why, so the claimant sees where it stopped (ISS-0194). */}
-              {(s.state === 'returned' || s.state === 'rejected') && s.actor_name && (
+              {/* Who decided the step, when, and their comment (OA.md §7.6): an
+                  approval (ISS-0404), or the step that sent the claim back or
+                  rejected it (ISS-0194). A skipped step has no actor. */}
+              {(s.state === 'approved' || s.state === 'returned' || s.state === 'rejected') && s.actor_name && (
                 <>
                   <p className="mt-0.5 text-xs text-fg-muted">
                     by {s.actor_name}{s.acted_at ? ` · ${formatDate(s.acted_at)}` : ''}
@@ -446,7 +447,6 @@ function ApprovalStatusCard({ claimId }: { claimId: string }) {
                   )}
                 </>
               )}
-              {/* Approval comments are shown once, in the Approval Timeline below. */}
             </div>
             <span className="shrink-0 text-2xs font-mono text-fg-faint">Step {s.step_idx + 1}</span>
           </li>
@@ -461,6 +461,7 @@ function ApprovalStatusCard({ claimId }: { claimId: string }) {
 export default function ExpenseDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const back = useBack()
   const qc = useQueryClient()
   const [activeAction, setActiveAction] = useState<string | null>(null)
 
@@ -592,7 +593,7 @@ export default function ExpenseDetailPage() {
       {/* Back + header. On a narrow (phone) screen the buttons drop below the
           title instead of running off the right edge (ISS-0330). */}
       <DetailHeader
-        back={<DetailBackButton onClick={() => navigate(backHref)}>Back to {backLabel}</DetailBackButton>}
+        back={<DetailBackButton onClick={() => back(backHref)}>Back to {backLabel}</DetailBackButton>}
         title={claim.claim_number}
         status={<>
           <StatusBadge status={claim.status} />
@@ -710,7 +711,7 @@ export default function ExpenseDetailPage() {
             <span className="text-fg-muted">Subtotal (pre-tax)</span>
             <span className="font-mono">{formatAmount(claim.net_amount, claim.currency)}</span>
           </div>
-          {Number(claim.tax_amount) > 0 && (
+          {Number(claim.tax_amount) !== 0 && (
             <div className="flex justify-between text-sm mt-1">
               <span className="text-fg-muted">Tax (HST)</span>
               <span className="font-mono text-fg-secondary">{formatAmount(claim.tax_amount, claim.currency)}</span>
@@ -761,7 +762,7 @@ export default function ExpenseDetailPage() {
               <dd>{formatDate(claim.travel_from_date)} → {formatDate(claim.travel_to_date)}</dd></div>
             <div className="sm:col-span-2"><dt className="text-fg-muted">Reasons</dt><dd>{claim.purpose || '—'}</dd></div>
             <div className="sm:col-span-2"><dt className="text-fg-muted">Transportation & Accommodation</dt>
-              <dd>{(claim.transport_modes ?? []).join(', ') || '—'}</dd></div>
+              <dd>{(claim.transport_modes ?? []).map(travelModeLabel).join(', ') || '—'}</dd></div>
             <div><dt className="text-fg-muted">Leave</dt>
               <dd>{claim.leave_from_date ? `${formatDate(claim.leave_from_date)} → ${formatDate(claim.leave_to_date)}` : '—'}</dd></div>
             <div className="sm:col-span-2"><dt className="text-fg-muted">Remarks</dt><dd>{claim.notes || '—'}</dd></div>
@@ -821,6 +822,20 @@ export default function ExpenseDetailPage() {
             </TBody>
           </Table>
           </TableScroll>
+          {/* TRV-007; the claim total is in the summary above. */}
+          {claim.claim_type === 'TRV' && (
+            <div className="space-y-1.5 border-t border-line-subtle px-5 py-3 text-sm">
+              <p className="text-xs font-medium text-fg-muted">Total per category (tax included)</p>
+              {categoryTotals(claim.line_items.map((li) => ({
+                category: splitCategory(li.description).category, total_amount: li.total_amount,
+              }))).map((c) => (
+                <div key={c.key} className="flex justify-between text-fg-secondary">
+                  <span>{c.label}</span>
+                  <span className="font-mono">{formatAmount(c.total, claim.currency)}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
 

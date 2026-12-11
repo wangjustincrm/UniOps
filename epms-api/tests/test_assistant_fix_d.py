@@ -292,9 +292,9 @@ def test_every_oa_card_is_written_in_chinese():
       "Submit 会被拒绝"], ["仍需要批准", "申请人名字"]),
     ("oa_same_approver_next_step", ["只批一次", "并不是每一步都一定会走"], []),
     ("oa_send_reminder", ["不管这类任务的邮件设置是什么", "总会"], ["取决于", "根据"]),
-    ("oa_no_recall", ["OA 没有 Recall 或 Cancel 按钮", "不能撤回"], []),
+    ("oa_no_recall", ["OA 没有 Recall 按钮", "不能撤回", "点 Withdraw"], ["没有 Cancel"]),
     ("oa_approval_status", ["Pending 的那一步就是现在在等的"], []),
-    ("oa_only_travel_applications_are_deleted", ["已批准的不能删除"], []),
+    ("oa_only_travel_applications_are_deleted", ["已批准的不能删除", "点 Withdraw"], ["Cancel 按钮"]),
 ])
 def test_the_chinese_cards_say_all_of_it(card, must, never):
     text = rule_registry.RULES.by_id[card]["answer_zh"].replace("\n", "").replace(" ", "")
@@ -379,8 +379,12 @@ def test_no_card_begins_with_yes_or_no():
     ("Can I submit a mileage claim without a receipt?", "Yes. A Mileage Claim needs no receipt", "No."),
     ("Can I approve my own claim?", "No. Nobody approves their own claim", "Yes."),
     ("Why can't I approve my own claim?", "Nobody approves their own claim", "No."),
-    ("How do I recall my claim?", "OA has no Recall or Cancel button", "No."),
+    ("How do I recall my claim?", "OA has no Recall button", "No."),
     ("Can I take back a claim I have submitted?", "No. OA has no Recall", "Yes."),
+    ("Can I withdraw a claim after I submitted it?", "No. OA has no Recall", "Yes."),
+    # Draft and returned claims have Withdraw (ISS-0327, ISS-0404).
+    ("Can I withdraw a draft claim?", "OA has no Recall button", "No."),
+    ("Can I withdraw my expense claim?", "OA has no Recall button", "No."),
     ("What happens to a claim over the budget?", "On a General Expense claim the budget-account picker", "Yes."),
 ])
 async def test_yes_or_no_only_for_a_question_of_that_shape(admin_client, monkeypatch, q, starts, not_in):
@@ -435,7 +439,7 @@ async def test_a_rule_is_added_when_the_chain_question_asks_for_it(admin_client,
                              "2. 总监（Director）（部门设了总监（Director）才走）。")
     assert "任何人都不能审批自己的报销单" in answer and "仍需要批准" not in answer and "Recall" not in answer
     answer = (await _ask(admin_client, "What is the approval chain of a Travel Application, and can I recall it?"))["answer"]
-    assert "OA has no Recall or Cancel button" in answer and "Nobody approves" not in answer
+    assert "OA has no Recall button" in answer and "Nobody approves" not in answer
     answer = (await _ask(admin_client, "Which steps does a Travel Application need?"))["answer"]
     assert "must be raised against" not in answer
 
