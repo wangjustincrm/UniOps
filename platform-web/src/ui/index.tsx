@@ -289,9 +289,12 @@ export function PageHeader({ title, description, actions }: {
 
 /** A link that opens something here (a list's record sheet) on a plain click or Enter, and is still a link for a new
  *  tab or a copied address. */
-export function OpenLink({ href, onOpen, children }: { readonly href: string; readonly onOpen: () => void; readonly children: ReactNode }) {
+export function OpenLink({ href, onOpen, openKey, children }: {
+  readonly href: string; readonly onOpen: () => void; readonly children: ReactNode
+  /** Names the record, so focus can come back to this link when what it opened closes. */
+  readonly openKey?: string }) {
   return (
-    <a href={href} className="link" onClick={(e) => {
+    <a href={href} className="link" data-open-key={openKey} onClick={(e) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       e.preventDefault()
       onOpen()

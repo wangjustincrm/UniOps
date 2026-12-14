@@ -5,7 +5,7 @@
 // row's first column opens the record in a sheet beside the list (the Sales rule of 2026-11-03): previous / next go
 // through the page's rows, the chosen tab is kept, and a page list keeps the open record in its URL (`open`).
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { FieldKind, ResourceDef } from '../defs/types'
 import type { ListQuery } from '../transport/send'
@@ -97,7 +97,7 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
     render: (row) => {
       const text = fieldText(res.fields[name], row, t)
       if (i !== 0 || selects) return text
-      if (record) return <OpenLink href={openHref(row)} onOpen={() => openRecord(rowKey(row))}>{text}</OpenLink>
+      if (record) return <OpenLink href={openHref(row)} openKey={rowKey(row)} onOpen={() => openRecord(rowKey(row))}>{text}</OpenLink>
       return list.rowHref ? <Link href={list.rowHref(row)}>{text}</Link> : text
     },
   })
@@ -107,6 +107,24 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
     : list.rowHref?.(row) ?? '#'
   const openRecord = (key: string) => setState({ ...state, open: key })
   const closeRecord = () => { const { open: _closed, ...rest } = state; setState(rest) }
+  // A sheet opened by a link or a reload has no opener: when it closes, focus goes to the record's row (its link; React
+  // Aria's grid may keep it on the row itself), not to the page
+  const box = useRef<HTMLElement>(null)
+  const shown = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    const closed = shown.current
+    shown.current = state.open
+    if (closed === undefined || state.open !== undefined) return
+    // after the dialog has gone and given focus back where it could (a few tries: it may still be closing)
+    const timers = [0, 50, 200].map((ms) => setTimeout(() => {
+      const at = document.activeElement
+      if (at?.closest('[role="dialog"]')) return
+      timers.forEach(clearTimeout)
+      const link = box.current?.querySelector<HTMLElement>(`[data-open-key="${CSS.escape(closed)}"]`)
+      if (link && (!at || at === document.body || link.closest('[role="row"]')?.contains(at))) link.focus()
+    }, ms))
+    return () => timers.forEach(clearTimeout)
+  }, [state.open])
   const [tab, setTab] = useState<string | undefined>(undefined)
   const at = state.open === undefined ? -1 : ids.indexOf(state.open)
   const host: RecordSheetHost = {
@@ -139,7 +157,7 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
   const total = result.data?.totalCount ?? 0
   const pages = Math.max(1, Math.ceil(total / size))
   return (
-    <section className="list-view" data-placement={placement.id} aria-label={label} aria-busy={result.isFetching}>
+    <section ref={box} className="list-view" data-placement={placement.id} aria-label={label} aria-busy={result.isFetching}>
       <div className="list-toolbar">
         {res.source.search ? (
           <Search label={t('platform.list.search')} value={q} autoFocus={autoFocusSearch} onSubmit={(v) => change({ q: v })} />

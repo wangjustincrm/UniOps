@@ -83,9 +83,11 @@ try {
   await axe(admin, 'customer sheet with a revealed value')
   await admin.keyboard.press('Escape')
   await sheet.waitFor({ state: 'hidden' })
+  // the record's row, or its link in it (React Aria's grid keeps focus on the row; the arrow keys go on from there)
+  const focus = await admin.evaluate(() => { const a = document.activeElement
+    const row = a?.closest('[role="row"]'); return row && row.querySelector('a')?.textContent === 'Ben Martin' ? 'row' : `${a?.tagName} ${a?.textContent?.slice(0, 30)}` })
   check('record: Escape closes the sheet, the URL forgets it, focus is back on the row',
-    !new URL(admin.url()).searchParams.has('open')
-    && await table.getByRole('link', { name: 'Ben Martin' }).evaluate((el) => el === document.activeElement))
+    !new URL(admin.url()).searchParams.has('open') && focus === 'row', `${admin.url()} | ${focus}`)
   // the record's own page: the same view, its name as the page heading
   await admin.goto(new URL(`/sales/customers/${openId}`, admin.url()).href)
   await admin.getByRole('heading', { name: 'Ben Martin', level: 1 }).waitFor()

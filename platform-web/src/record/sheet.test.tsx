@@ -109,6 +109,12 @@ it('a link with open= opens the record on load; a local list keeps it out of the
   await renderList('url')
   expect(dialog()?.textContent).toContain('Customer 1')
   expect(button('Previous record').disabled).toBe(true)
+  // no opener to give focus back to: it goes to the record's row
+  await act(async () => { button('Close').click() })
+  // the record's row (React Aria's grid keeps focus on the row, or on the link in it)
+  const onRow = () => document.activeElement?.closest('[role="row"]')?.contains(link('Customer 1')) ?? false
+  for (let i = 0; i < 40 && !onRow(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)) })
+  expect(onRow()).toBe(true)
   await act(async () => root.unmount())
   root = createRoot(host)
   window.history.replaceState(null, '', '/x')
