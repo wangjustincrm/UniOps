@@ -70,6 +70,11 @@
  *   UI-HDR-001  A detail page (…Detail.tsx / …DetailPage.tsx) draws its header
  *               with DetailHeader / DocAction from @uniops/shell, not its own
  *               <h1>. (ISS-0340)
+ *   UI-TAB-002  A create / edit form tab asks before it is closed with
+ *               unsaved changes: every route in a module's src/app/routes.tsx
+ *               whose path has a new / edit / create / book segment (or
+ *               edit-…) sets `guardUnsaved: true` in its tab spec. (PORTAL.md
+ *               UI-TAB-002, ISS-0392)
  *   NUM-001     A backend service issues document numbers only through
  *               uniops_numbering.next_number (packages/numbering): no own
  *               numbering module, every next-number function calls it, and
@@ -657,6 +662,21 @@ export function backendHits(src, file) {
   return out
 }
 
+// UI-TAB-002 (ISS-0392): a form route without guardUnsaved loses what was
+// typed when its tab is closed. One route per line, as every routes.tsx has it.
+const FORM_SEGMENT = /\/(?:new|create|book|edit(?:-[\w-]+)?)(?:\/|$)/
+export function routeGuardHits(src) {
+  const out = []
+  src.split('\n').forEach((l, i) => {
+    const m = l.match(/\bpath:\s*['"]([^'"]+)['"]/)
+    if (!m || !/\btab:\s*\{/.test(l) || !FORM_SEGMENT.test(m[1])) return
+    if (!/\bguardUnsaved:\s*true\b/.test(l)) {
+      out.push({ rule: 'UI-TAB-002', line: i + 1, text: `form route ${m[1]} has no guardUnsaved: true (closing its tab would lose unsaved changes)` })
+    }
+  })
+  return out
+}
+
 export function check() {
   const hits = []
   const front = [...apps().map((a) => join(ROOT, a, 'src')), join(ROOT, 'packages/shell/src')]
@@ -695,6 +715,11 @@ export function check() {
       }
     }
   }
+  for (const app of apps()) {
+    const f = join(ROOT, app, 'src/app/routes.tsx')
+    if (!existsSync(f)) continue
+    for (const h of routeGuardHits(readFileSync(f, 'utf8'))) hits.push({ file: rel(f), ...h })
+  }
   for (const file of Object.keys(ESCAPE_OFF)) {
     if (![...sources.keys()].some((f) => rel(f) === file)) hits.push({ rule: 'UI-DLG-002', file, line: 0, text: 'file is gone: remove it from ESCAPE_OFF' })
   }
@@ -722,7 +747,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-MSG-001, UI-TBL-003, UI-HDR-001, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TAB-002, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

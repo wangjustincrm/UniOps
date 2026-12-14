@@ -21,7 +21,7 @@ import { SuggestionPanel } from '@/components/SuggestionPanel'
 import type { RoomWithStatusOut } from '@/lib/types'
 import { useBookingAuth } from '@/store/auth'
 
-import { Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass } from '@uniops/shell'
+import { Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
 // ── Time options (15-min steps, 06:00–23:00) ──────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -55,6 +55,10 @@ interface ToastState { message: string; type: 'success' | 'error' }
 export default function BookingCreatePage() {
   const { id: roomId } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // This tab stays open when the page moves on: drop its unsaved mark
+  // (UI-TAB-002, ISS-0392) once the booking is made, handed to another room
+  // or given up.
+  const markSaved = useTabSaved()
   const [searchParams] = useSearchParams()
 
   // Current user id — used to exclude organizer from the attendee picker
@@ -217,6 +221,7 @@ export default function BookingCreatePage() {
         onSuccess: (data) => {
           if (data.series_truncated) setTruncatedNotice(true)
           setToast({ message: `Booked! ${data.bookings.length} booking${data.bookings.length !== 1 ? 's' : ''} created.`, type: 'success' })
+          markSaved()
           setTimeout(() => navigate('/my'), 1500)
         },
         onError: (err) => {
@@ -251,6 +256,7 @@ export default function BookingCreatePage() {
     carryDraft(altRoom.id, {
       title, description, date, startTime, endTime, attendees, needsVideoConf: needsVideo, series,
     })
+    markSaved()
     navigate(`/rooms/${altRoom.id}/book`)
   }
 
@@ -460,7 +466,7 @@ export default function BookingCreatePage() {
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" size="md"
               type="button"
-              onClick={() => navigate(`/rooms/${roomId}`)}
+              onClick={() => { markSaved(); navigate(`/rooms/${roomId}`) }}
              
             >
               Cancel

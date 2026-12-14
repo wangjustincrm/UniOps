@@ -40,7 +40,7 @@ import { AttendeePicker } from '@/components/AttendeePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import { useBookingAuth } from '@/store/auth'
 
-import { Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass } from '@uniops/shell'
+import { Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // ── Time helpers ──────────────────────────────────────────────────────────────
 
@@ -104,6 +104,9 @@ interface LocationState {
 export default function BookingEditPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // Leaving for My Bookings keeps this tab open: drop its unsaved mark
+  // (UI-TAB-002, ISS-0392) once the change is saved or given up.
+  const markSaved = useTabSaved()
   const location = useLocation()
 
   const currentUserId = useBookingAuth((s) => s.user?.id)
@@ -282,6 +285,7 @@ export default function BookingEditPage() {
 
       updateSeries.mutate(payload, {
         onSuccess: () => {
+          markSaved()
           navigate('/my', { state: { successNote: 'Series updated.' } })
         },
         onError: (err) => {
@@ -312,6 +316,7 @@ export default function BookingEditPage() {
         },
         {
           onSuccess: () => {
+            markSaved()
             navigate('/my', { state: { successNote: 'Booking updated.' } })
           },
           onError: (err) => {
@@ -571,7 +576,7 @@ export default function BookingEditPage() {
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" size="md"
               type="button"
-              onClick={() => navigate('/my')}
+              onClick={() => { markSaved(); navigate('/my') }}
              
             >
               Cancel
