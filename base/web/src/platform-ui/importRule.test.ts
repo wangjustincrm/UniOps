@@ -6,6 +6,7 @@
 //   resource   → resource, lib                  (no @uniops/shell)
 //   patterns   → patterns, primitives, resource, lib (no @uniops/shell)
 //   lib        → lib
+//   shell      → every layer, @uniops/shell, react-router-dom (the app's frame; nothing imports it but the barrel)
 // ESLint gives the same answers; this test resolves every relative import.
 // Files are read through Vite's import.meta.glob, so the check needs no Node
 // types in the app tsconfig.
@@ -45,21 +46,24 @@ export function businessImports(file: string, source: string): string[] {
   return bad
 }
 
-type Layer = 'primitives' | 'patterns' | 'resource' | 'lib' | 'help' | 'root'
-const LAYERS = ['primitives', 'patterns', 'resource', 'lib', 'help'] as const
+type Layer = 'primitives' | 'patterns' | 'resource' | 'lib' | 'help' | 'shell' | 'root'
+const LAYERS = ['primitives', 'patterns', 'resource', 'lib', 'help', 'shell'] as const
 const MAY_IMPORT: Record<Exclude<Layer, 'root'>, Layer[]> = {
   primitives: ['primitives', 'lib', 'help'],
   resource: ['resource', 'lib'],
   patterns: ['patterns', 'primitives', 'resource', 'lib', 'help'],
   lib: ['lib'],
   help: ['help'],
+  shell: ['shell', 'patterns', 'primitives', 'resource', 'lib', 'help'],
 }
+// The router belongs to the frame (shell/): a page part gets navigation handed in (OpenRecordProvider).
 const BANNED_PACKAGES: Record<Exclude<Layer, 'root'>, RegExp | null> = {
-  primitives: /^@tanstack\/react-query$/,
-  resource: /^@uniops\/shell(\/|$)/,
-  patterns: /^@uniops\/shell(\/|$)/,
-  lib: /^@uniops\/shell(\/|$)/,
+  primitives: /^(@tanstack\/react-query|react-router(-dom)?)$/,
+  resource: /^(@uniops\/shell(\/.*)?|react-router(-dom)?)$/,
+  patterns: /^(@uniops\/shell(\/.*)?|react-router(-dom)?)$/,
+  lib: /^(@uniops\/shell(\/.*)?|react-router(-dom)?)$/,
   help: /^@uniops\/shell(\/|$)/,
+  shell: null,
 }
 
 // The help module is self-contained (help/README.md): it can be taken to another project as its
@@ -144,7 +148,7 @@ describe('platform-ui import rule', () => {
     )
     expect(offenders).toEqual({})
     // The walk really covers all three layers.
-    for (const layer of ['primitives', 'patterns', 'resource']) {
+    for (const layer of ['primitives', 'patterns', 'resource', 'shell']) {
       expect(libraryFiles.filter((f) => f.startsWith(`./${layer}/`)).length).toBeGreaterThan(2)
     }
   })
@@ -179,6 +183,13 @@ describe('platform-ui import rule', () => {
     expect(layerViolations(pat, "import { Button } from '../primitives/shell'")).toEqual([])
     expect(layerViolations(pat, "import { errorText } from '../resource/businessError'")).toEqual([])
     expect(layerViolations(pat, "import { x } from '..'")).toEqual(['..'])
+    expect(layerViolations(pat, "import { AppShell } from '../shell/AppShell'")).toEqual(['../shell/AppShell'])
+    expect(layerViolations(pat, "import { useNavigate } from 'react-router-dom'")).toEqual(['react-router-dom'])
+    expect(layerViolations(prim, "import { NavLink } from 'react-router-dom'")).toEqual(['react-router-dom'])
+    const sh = './shell/X.tsx'
+    expect(layerViolations(sh, "import { TabHost } from '@uniops/shell'")).toEqual([])
+    expect(layerViolations(sh, "import { NavLink } from 'react-router-dom'")).toEqual([])
+    expect(layerViolations(sh, "import { PermissionProvider } from '../patterns/PermissionGate'")).toEqual([])
   })
 
   it('no module (Sales / Order Bridge) names inside the library', () => {

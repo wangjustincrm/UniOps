@@ -1,0 +1,212 @@
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { AskHost } from '../patterns/AskHost'
+import { useCan } from '../patterns/permissions'
+import { AppShell, type AppShellProps, type ShellAccess } from './AppShell'
+import { routesOf, type ShellPage } from './pages'
+import { tabSession } from './tabSession'
+
+// The app's frame, made generic from the first module's AppLayout: a module declares its pages once; the shell builds
+// the menu (filtered by permission), the tabs (keep-alive), the header with the person's menu, and the providers.
+
+function Counter({ name }: { name: string }) {
+  const [n, setN] = useState(0)
+  return <><h1>{name}</h1><button type="button" onClick={() => setN(n + 1)}>{name} clicked {n}</button></>
+}
+function WriteButton() {
+  return useCan('people.manage') ? <button type="button">New person</button> : <p>read only</p>
+}
+function Where() { return <p data-testid="where">{useLocation().pathname}</p> }
+
+const PAGES: ShellPage[] = [
+  { path: '/home', label: 'Home', icon: 'Home', permission: 'people.read', element: <Counter name="Home" />, section: 'Start' },
+  { path: '/people', label: 'People', icon: 'Users', permission: 'people.read', element: <><Counter name="People" /><WriteButton /></>, section: 'Records' },
+  { path: '/settings', label: 'Settings', icon: 'Settings', permission: 'people.manage', element: <h1>Settings</h1>, section: 'Admin' },
+  { path: '/people/:id', label: 'Person', nav: false, key: 'param', param: 'id', title: (p) => `Person ${p.id}`, permission: 'people.read',
+    element: <h1>One person</h1> },
+]
+const READER = new Set(['people.read'])
+const ADMIN = new Set(['people.read', 'people.manage'])
+const ready = (held: Set<string>): ShellAccess => ({ status: 'ready', can: (k) => held.has(k) })
+
+function app(access: ShellAccess, at = '/', extra: Partial<AppShellProps> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[at]}>
+        <AskHost />
+        <AppShell appName="People" appId="test" pages={PAGES} access={access} embedded={false}
+          user={{ id: 'u1', name: 'Ava Admin', detail: 'Administrator' }} {...extra} />
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>)
+}
+const menu = () => screen.getByRole('navigation', { name: 'People menu' })
+const menuLinks = () => within(menu()).getAllByRole('link').map((a) => a.textContent)
+const tabs = () => screen.getAllByRole('tab').map((t) => t.textContent)
+
+afterEach(() => tabSession.reset())
+
+describe('the menu', () => {
+  it('lists only the pages the person may open, under their sections; a record page never', () => {
+    app(ready(READER))
+    expect(menuLinks()).toEqual(['Home', 'People'])
+    expect(within(menu()).getByText('Start')).toBeInTheDocument()
+    expect(within(menu()).queryByText('Admin')).toBeNull()
+  })
+
+  it('admission: with the permission the page is listed too', () => {
+    app(ready(ADMIN))
+    expect(menuLinks()).toEqual(['Home', 'People', 'Settings'])
+    expect(within(menu()).getByText('Admin')).toBeInTheDocument()
+  })
+
+  it('"/" lands on the first page the person may see, as the pinned first tab', async () => {
+    app(ready(READER))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/home'))
+    expect(tabs()).toEqual(['Home'])
+    expect(screen.getByRole('tab', { name: 'Home' })).not.toHaveAttribute('aria-keyshortcuts', 'Delete Shift+F10')  // pinned: no Delete
+  })
+})
+
+describe('a page the person may not open', () => {
+  it('opened by its address: "no access" in its place, not the page', async () => {
+    app(ready(READER), '/settings')
+    expect(await screen.findByText("You don't have access to Settings.")).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull()
+  })
+
+  it('admission: with the permission the same address shows the page', async () => {
+    app(ready(ADMIN), '/settings')
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+  })
+
+  it('the permission reaches every page (useCan): a reader gets no write button', async () => {
+    app(ready(READER), '/people')
+    expect(await screen.findByText('read only')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New person' })).toBeNull()
+  })
+})
+
+describe('tabs', () => {
+  it('a menu entry opens its tab; a tab kept alive keeps its state when shown again', async () => {
+    app(ready(READER))
+    fireEvent.click(await screen.findByRole('button', { name: 'Home clicked 0' }))
+    fireEvent.click(within(menu()).getByRole('link', { name: 'People' }))
+    await waitFor(() => expect(tabs()).toEqual(['Home', 'People']))
+    fireEvent.click(screen.getByRole('tab', { name: 'Home' }))
+    expect(await screen.findByRole('button', { name: 'Home clicked 1' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'People clicked 0', hidden: true })).not.toBeVisible()  // hidden, not unmounted
+  })
+
+  it('a record page gets one tab per record, titled from its address', async () => {
+    app(ready(READER), '/people/7')
+    await waitFor(() => expect(tabs()).toEqual(['Home', 'Person 7']))
+  })
+})
+
+describe('before the page: loading, an error, no access, blocked', () => {
+  it('loading: no page, no "no access"', () => {
+    app({ status: 'loading' })
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).toBeNull()
+  })
+
+  it('a permission list that could not be read is said as such, with Try again: never as "no access"', () => {
+    const retry = vi.fn()
+    app({ status: 'error', unreachable: true, retry }, '/', { backLink: { href: '/portal', label: 'Back to the portal' } })
+    expect(screen.getByText("Couldn't load your People permissions.")).toBeInTheDocument()
+    expect(screen.getByText(/couldn't reach the server/)).toBeInTheDocument()
+    expect(screen.queryByText(/You don't have access/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('link', { name: 'Back to the portal' })).toHaveAttribute('href', '/portal')
+  })
+
+  it('a server error says what the server said', () => {
+    app({ status: 'error', message: 'HTTP 500' })
+    expect(screen.getByText('The server returned an error: HTTP 500')).toBeInTheDocument()
+  })
+
+  it('a person with none of the pages: "no access" to the app, with the hint', () => {
+    app(ready(new Set()), '/', { noAccessHint: 'Ask for people.read.' })
+    expect(screen.getByText("You don't have access to People.")).toBeInTheDocument()
+    expect(screen.getByText('Ask for people.read.')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).toBeNull()
+  })
+
+  it('blocked: the app\'s own words and action, nothing else', () => {
+    const go = vi.fn()
+    app({ status: 'blocked', title: 'This account is not active.', detail: 'Ask an administrator.', action: { label: 'Sign out', onClick: go } })
+    expect(screen.getByText('This account is not active.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(go).toHaveBeenCalled()
+    expect(screen.queryByRole('navigation')).toBeNull()
+  })
+})
+
+describe('the header and the frame', () => {
+  it('the person\'s menu: name, detail and the app\'s actions; Esc closes it', async () => {
+    const signOut = vi.fn()
+    app(ready(READER), '/', { userActions: [{ label: 'Sign out', onSelect: signOut, danger: true }], headerSlot: <span>slot here</span> })
+    expect(screen.getByText('slot here')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Ava Admin/ }))
+    const m = screen.getByRole('menu', { name: 'Ava Admin' })
+    expect(m).toHaveTextContent('Administrator')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: /Ava Admin/ }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Sign out' }))
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('the sidebar collapses to icons; the labels stay for a screen reader', () => {
+    app(ready(READER))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(within(menu()).getByRole('link', { name: 'People' })).toHaveAttribute('title', 'People')
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
+  })
+
+  it('embedded (in another app\'s frame): only the page, no menu and no tabs', async () => {
+    app(ready(READER), '/people', { embedded: true })
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(screen.queryByRole('tablist')).toBeNull()
+  })
+
+  it('an address the app sends elsewhere: its element instead of the frame', () => {
+    app(ready(READER), '/old', { redirect: (p) => (p === '/old' ? <p>moved</p> : null) })
+    expect(screen.getByText('moved')).toBeInTheDocument()
+  })
+
+  it('the record-tab cap is kept per app', () => {
+    localStorage.setItem('test.recordTabCap', '6')
+    app(ready(READER))
+    expect(tabSession.get().cap).toBe(6)
+    localStorage.removeItem('test.recordTabCap')
+  })
+
+  it('what the person may do changes: the menu follows', () => {
+    const { rerender } = app(ready(READER))
+    expect(menuLinks()).toEqual(['Home', 'People'])
+    const qc = new QueryClient()
+    act(() => rerender(
+      <QueryClientProvider client={qc}><MemoryRouter initialEntries={['/home']}>
+        <AppShell appName="People" appId="test" pages={PAGES} access={ready(ADMIN)} embedded={false} />
+      </MemoryRouter></QueryClientProvider>))
+    expect(menuLinks()).toEqual(['Home', 'People', 'Settings'])
+  })
+})
+
+describe('routesOf', () => {
+  it('one tab spec per page: static by default, param with its name, the title function kept', () => {
+    const r = routesOf(PAGES)
+    expect(r[0].tab).toEqual({ title: 'Home', icon: 'Home', keyStrategy: 'static' })
+    expect(r[3].tab?.keyStrategy).toBe('param')
+    expect(r[3].tab?.paramName).toBe('id')
+    expect(typeof r[3].tab?.title).toBe('function')
+  })
+})

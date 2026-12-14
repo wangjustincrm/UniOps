@@ -1,16 +1,24 @@
 import { useQuery, MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AskHost, PermissionProvider, ToastProvider } from '@uniops/base-ui'
+import { AppShell, AskHost, ToastProvider, refetchOnWindowFocus, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { api, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
+import HomePage from './HomePage'
 import { currentPerson, PEOPLE, pickPerson, type Login } from './devIdentity'
 
 const queryClient: QueryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1 } },
+  // Window focus refetches only failed queries (base-ui shell/recoverFailedQueries).
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus } },
   // A write that worked: everything on screen is read again (as in Sales).
   mutationCache: new MutationCache({ onSuccess: () => queryClient.invalidateQueries() }),
 })
+
+/** The demo's pages, declared once: the shell builds the menu, the routes and the tabs from them. */
+const PAGES: ShellPage[] = [
+  { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
+  { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records' },
+]
 
 function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Login) => void }) {
   return (
@@ -25,16 +33,18 @@ function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Logi
   )
 }
 
-function Body({ person }: { person: Login }) {
-  const me = useQuery({ queryKey: ['me', person], queryFn: () => api.get<Me>('/me') })
-  if (me.isPending) return <p className="p-6 text-sm text-neutral-600">Loading…</p>
-  if (me.isError) return <p role="alert" className="p-6 text-sm text-danger-700">{me.error.message}</p>
-  const held = new Set(me.data.permissions)
-  if (!held.has('contacts.read')) return <p className="p-6 text-sm text-neutral-700">{me.data.name} has no access to Contacts.</p>
+function Shell({ person, onPick }: { person: Login | null; onPick: (l: Login) => void }) {
+  const me = useQuery({ queryKey: ['me', person], queryFn: () => api.get<Me>('/me'), enabled: person !== null })
+  const picker = <PersonPicker value={person} onPick={onPick} />
+  const access: ShellAccess = person === null
+    ? { status: 'blocked', title: 'Pick a person to start.', detail: picker }
+    : me.isPending ? { status: 'loading' }
+      : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
+        : { status: 'ready', can: (k) => me.data.permissions.includes(k) }
   return (
-    <PermissionProvider can={(k) => held.has(k)}>
-      <ContactsPage />
-    </PermissionProvider>
+    <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={picker}
+      user={me.data ? { id: me.data.user_id, name: me.data.name, detail: me.data.permissions.join(', ') } : undefined}
+      noAccessHint={<>Pick another person: {picker}</>} />
   )
 }
 
@@ -45,15 +55,8 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
-          <div className="min-h-screen bg-neutral-50">
-            <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-3">
-              <h1 className="text-base font-semibold">UniOps Base Demo</h1>
-              <PersonPicker value={person} onPick={pick} />
-            </header>
-            <main className="p-4">
-              {person ? <Body key={person} person={person} /> : <p className="p-6 text-sm text-neutral-700">Pick a person to start.</p>}
-            </main>
-          </div>
+          {/* A new person: a new frame (tabs, kept-alive pages and their state belong to who opened them). */}
+          <Shell key={person ?? ''} person={person} onPick={pick} />
         </BrowserRouter>
         <AskHost />
       </ToastProvider>

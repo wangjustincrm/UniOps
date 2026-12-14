@@ -1,0 +1,58 @@
+import type { ReactNode } from 'react'
+import type { RouteDef, TabSpec } from '@uniops/shell'
+import type { Can } from '../patterns/permissions'
+
+/** One page of a module, declared once: the shell builds its menu entry, its route and its tab from it.
+ *
+ *  - `permission` gates both the menu entry and the page itself: a person without it does not see the entry, and an
+ *    address typed or bookmarked by hand shows "no access" instead of the page.
+ *  - `nav: false` keeps a page out of the menu (a record's own page, reached from its references).
+ *  - `key: 'param'` gives one tab per value of `param` (a record page: `/contacts/:id`); the default is one tab for the
+ *    route. `title` may be a function of the route's params for such a page. */
+export interface ShellPage {
+  path: string
+  label: string
+  /** A lucide icon name ('Users'), for the menu and the tab. */
+  icon?: string
+  permission?: string
+  element: ReactNode
+  /** The menu's group heading; consecutive pages with the same section are listed under it. */
+  section?: string
+  nav?: boolean
+  key?: 'static' | 'param'
+  param?: string
+  title?: TabSpec['title']
+  /** The page initialises itself from its query string (see TabSpec.reloadOnQuery). */
+  reloadOnQuery?: boolean
+}
+
+/** A menu entry: what the side nav lists. */
+export interface NavEntry { label: string; href: string; icon?: string; section?: string }
+
+/** The pages as the shell's route table (one tab spec per page). */
+export function routesOf(pages: ShellPage[]): RouteDef[] {
+  return pages.map((p) => ({
+    path: p.path,
+    element: p.element,
+    tab: {
+      title: p.title ?? p.label,
+      icon: p.icon,
+      keyStrategy: p.key ?? 'static',
+      ...(p.key === 'param' ? { paramName: p.param } : {}),
+      ...(p.reloadOnQuery ? { reloadOnQuery: true } : {}),
+    },
+  }))
+}
+
+/** The menu this person sees: the pages in the menu whose permission they hold, in declared order. */
+export function navOf(pages: ShellPage[], can: Can): NavEntry[] {
+  return pages
+    .filter((p) => p.nav !== false && (!p.permission || can(p.permission)))
+    .map((p) => ({ label: p.label, href: p.path, icon: p.icon, section: p.section }))
+}
+
+/** Every page whose permission is not held renders `denied` in its place (the menu already hides it; this covers an
+ *  address opened directly). */
+export function gatePages(pages: ShellPage[], can: Can, denied: (page: ShellPage) => ReactNode): ShellPage[] {
+  return pages.map((p) => (!p.permission || can(p.permission) ? p : { ...p, element: denied(p) }))
+}
