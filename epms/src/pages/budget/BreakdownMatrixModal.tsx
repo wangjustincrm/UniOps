@@ -21,6 +21,7 @@ import { cn, formatAmount } from '@/lib/utils'
 import { useFactors, useReplaceBreakdowns, useBaseline } from '@/hooks/useBudget'
 import type { ApiBreakdown, ApiFactor, ApiFactorValue } from '@/services/budget'
 import { spreadEvenly, spreadProportional, spreadFill } from './spreadUtils'
+import { isMatrixMove, nextMatrixCell } from './matrixNav'
 
 import { Checkbox, DropdownPortal, Input, Modal, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect } from '@uniops/shell'
 const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -846,7 +847,7 @@ function MatrixTable(props: MatrixTableProps) {
       </THead>
 
       <TBody>
-        {rowValues.map((rv) => (
+        {rowValues.map((rv, ri) => (
           <Tr key={rv.id} className={cn(!rv.is_active && 'opacity-50')}>
             <Td className={cn(
               'sticky left-0 bg-surface border-b border-r border-line px-3 py-1.5 text-left font-medium text-fg',
@@ -867,6 +868,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -882,6 +884,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active && lc.col.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -897,6 +900,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active && lc.col.is_active && lc.sub.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -970,7 +974,7 @@ function MatrixTable(props: MatrixTableProps) {
 // ── Editable cell ────────────────────────────────────────────────────────────
 
 function EditableCell({
-  value, modified, hasNote, editable, onChange, onFocus,
+  value, modified, hasNote, editable, onChange, onFocus, nav,
 }: {
   combo: Record<string, string> | null
   value: number
@@ -979,6 +983,8 @@ function EditableCell({
   editable: boolean
   onChange: (v: number) => void
   onFocus: () => void
+  /** Where the cell sits, for arrow-key moves (BPLAN-004, ISS-0389). */
+  nav: { row: number; col: number; rows: number; cols: number }
 }) {
   const [local, setLocal] = useState(value === 0 ? '' : String(value))
 
@@ -1013,13 +1019,29 @@ function EditableCell({
       )}
     >
       {noteIndicator}
+      {/* A text field, not a number field: there the up / down arrows stepped
+          the amount by 0.01 and that was saved (ISS-0389). */}
       <Input bare
-        type="number"
-        step="0.01"
-        min="0"
+        type="text"
+        inputMode="decimal"
         value={local}
+        data-mx-r={nav.row}
+        data-mx-c={nav.col}
         onFocus={onFocus}
         onChange={(e) => setLocal(e.target.value)}
+        onKeyDown={(e) => {
+          const el = e.currentTarget
+          const caret = { start: el.selectionStart, end: el.selectionEnd, length: el.value.length }
+          if (!isMatrixMove(e.key, caret)) return
+          e.preventDefault()
+          const table = el.closest('table')
+          const cell = (r: number, c: number) =>
+            table?.querySelector<HTMLInputElement>(`input[data-mx-r="${r}"][data-mx-c="${c}"]`) ?? null
+          const to = nextMatrixCell(e.key, nav, nav.rows, nav.cols, (r, c) => cell(r, c) !== null)
+          const target = to ? cell(to.row, to.col) : null
+          target?.focus()
+          target?.select()
+        }}
         onBlur={() => {
           const n = parseFloat(local || '0')
           onChange(Number.isFinite(n) && n >= 0 ? n : 0)

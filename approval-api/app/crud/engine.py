@@ -822,7 +822,8 @@ async def _resolve_supervisor(
     return await _active_user_id(db, supervisor_id)
 
 
-async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any) -> uuid.UUID:
+async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any,
+                           submitter_id: uuid.UUID | None = None) -> uuid.UUID:
     """Return the user whose department drives department-based approval routing
     (the `dept_manager` and `gm_or_opm` steps).
 
@@ -856,6 +857,22 @@ async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any) -> uuid.UU
                 )).scalar_one_or_none()
                 if uid:
                     return uid
+    elif doc_type == "budget_plan":
+        # BUDGET.md BPAPR-002 (ISS-0389): a plan is routed by the SUBMITTING
+        # user's department, not its creator's — Finance BP often submits plans
+        # someone else drafted. At submit the actor is the submitter; on every
+        # later action it is whoever sent it in last (the submit event).
+        if submitter_id is not None:
+            return submitter_id
+        uid = (await db.execute(
+            select(ApprovalEvent.actor_id)
+            .where(ApprovalEvent.document_type == doc_type,
+                   ApprovalEvent.document_id == doc.id,
+                   ApprovalEvent.action == "submit")
+            .order_by(ApprovalEvent.created_at.desc()).limit(1)
+        )).scalar_one_or_none()
+        if uid:
+            return uid
     return doc.created_by
 
 
@@ -1216,8 +1233,13 @@ async def _create_approve_task(
     doc_number = getattr(doc, meta["number_attr"])
     amount = getattr(doc, meta["amount_attr"], None) if meta.get("amount_attr") else None
     vendor = getattr(doc, meta["vendor_attr"], None) if meta.get("vendor_attr") else None
+    # BPAPR-004 (ISS-0403): a plan's task names its cost center ("CODE — Name"),
+    # or two plans of one manager read the same line.
+    subject = doc.title
     if doc_type == "budget_plan":
-        vendor = await _cc_label_for_plan(db, doc, vendor)
+        cc_label = await _cc_label_for_plan(db, doc, None)
+        vendor = cc_label or vendor
+        subject = cc_label or subject
 
     labels = await _doc_labels(db, doc_type, doc, meta)
     doc_label = labels.get("doc", doc_type.upper())
@@ -1248,7 +1270,7 @@ async def _create_approve_task(
             document_number=doc_number,
             assigned_role=assigned_role,
             assigned_user_id=uid,
-            title=f"{labels.get('approve_verb', 'Approve')} {doc_label}: {doc_number} — {doc.title}",
+            title=f"{labels.get('approve_verb', 'Approve')} {doc_label}: {doc_number} — {subject}",
             description=description,
             amount=amount,
             vendor=vendor,
@@ -1259,8 +1281,13 @@ async def _create_revise_task(db: AsyncSession, doc_type: str, doc: Any, meta: d
     doc_number = getattr(doc, meta["number_attr"])
     amount = getattr(doc, meta["amount_attr"], None) if meta.get("amount_attr") else None
     vendor = getattr(doc, meta["vendor_attr"], None) if meta.get("vendor_attr") else None
+    # BPAPR-004 (ISS-0403): a plan's task names its cost center ("CODE — Name"),
+    # or two plans of one manager read the same line.
+    subject = doc.title
     if doc_type == "budget_plan":
-        vendor = await _cc_label_for_plan(db, doc, vendor)
+        cc_label = await _cc_label_for_plan(db, doc, None)
+        vendor = cc_label or vendor
+        subject = cc_label or subject
     # Who gets the document back. Default is its creator, which is right for
     # every doc_type a person raised themselves. A doc_type whose _DOC_META
     # names `revise_assignee_attr` sends it elsewhere: an NC-imported PO's
@@ -1279,7 +1306,7 @@ async def _create_revise_task(db: AsyncSession, doc_type: str, doc: Any, meta: d
         document_number=doc_number,
         assigned_role="requester",
         assigned_user_id=assignee,
-        title=f"Revise {revise_label}: {doc_number} — {doc.title}",
+        title=f"Revise {revise_label}: {doc_number} — {subject}",
         description=f"Your {revise_label} has been returned for revision.",
         amount=amount,
         vendor=vendor,
@@ -1697,7 +1724,8 @@ class ActionContext:
 
 async def load_action_context(db: AsyncSession, doc_type: str,
                               doc_id: uuid.UUID, *,
-                              for_update: bool = False) -> ActionContext:
+                              for_update: bool = False,
+                              submitter_id: uuid.UUID | None = None) -> ActionContext:
     """Read-only. Raises LookupError when the document does not exist.
 
     `for_update` locks the document row until the caller's transaction ends.
@@ -1727,7 +1755,7 @@ async def load_action_context(db: AsyncSession, doc_type: str,
     # PO/PA). See _routing_user_id / _routing_department_id. The personal
     # supervisor stays keyed to the routing user (creator), never the selected
     # department — see _resolve_supervisor.
-    routing_uid = await _routing_user_id(db, doc_type, doc)
+    routing_uid = await _routing_user_id(db, doc_type, doc, submitter_id)
     routing_dept_id = await _routing_department_id(db, doc_type, doc, routing_uid)
     cross_dept_pa = await _is_cross_department_pa(db, doc_type, doc)
 
@@ -1784,7 +1812,8 @@ class Check:
 
 
 async def preflight_submit(db: AsyncSession, doc_type: str,
-                           doc_id: uuid.UUID) -> list[Check]:
+                           doc_id: uuid.UUID,
+                           submitter_id: uuid.UUID | None = None) -> list[Check]:
     """Every gate `submit` would hit, evaluated without writing anything.
 
     Execution stops at the first failure — that is right for execution, wrong
@@ -1795,7 +1824,7 @@ async def preflight_submit(db: AsyncSession, doc_type: str,
     Each gate calls the same helper execution calls, and reports the same
     string, so the two cannot drift apart.
     """
-    ctx = await load_action_context(db, doc_type, doc_id)
+    ctx = await load_action_context(db, doc_type, doc_id, submitter_id=submitter_id)
     checks: list[Check] = []
 
     status = _status_of(ctx.meta, ctx.doc)
@@ -1857,7 +1886,10 @@ async def execute_action(
     today: date | None = None,
     expected_step: int | None = None,
 ) -> ActionResult:
-    ctx = await load_action_context(db, doc_type, doc_id, for_update=True)
+    # BPAPR-002: a budget plan's submit routes by the submitter (_routing_user_id).
+    ctx = await load_action_context(
+        db, doc_type, doc_id, for_update=True,
+        submitter_id=actor_id if action.lower() == "submit" else None)
     meta = ctx.meta
     doc = ctx.doc
     step = ctx.step

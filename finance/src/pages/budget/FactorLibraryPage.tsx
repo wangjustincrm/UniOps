@@ -18,8 +18,7 @@ import { useAuthStore } from '@/store/auth'
 import { budgetApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-
-const MANAGE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp'])
+import { canOpenFactorLibrary } from '@/lib/budgetConfigAccess'
 
 interface FactorTemplateValue {
   id: string
@@ -50,7 +49,7 @@ const BLANK_TEMPLATE: TemplateFormData = { factor_code: '', factor_name: '', des
 export default function FactorLibraryPage() {
   const { user } = useAuthStore()
   if (!user) return <Navigate to="/login" replace />
-  if (!MANAGE_ROLES.has(user.role)) return <Navigate to="/" replace />
+  if (!canOpenFactorLibrary(user.role)) return <Navigate to="/" replace />
 
   return (
     <PortalChromeLayout

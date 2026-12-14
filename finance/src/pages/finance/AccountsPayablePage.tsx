@@ -242,6 +242,12 @@ export default function AccountsPayablePage() {
   // embedded EPMS/OA page hides its own chrome), instead of a full-page jump.
   const tabApi = useTabStoreApi()
   const openInvoiceTab = (inv: ApInvoice) => {
+    // ISS-0402: OA has no invoice page that opens here (the tab came up empty).
+    // Say so plainly instead of opening an empty tab.
+    if (inv.source === 'oa') {
+      setBanner({ kind: 'warn', text: `The OA invoice page is not available here (${inv.vendor_invoice_number ?? inv.ap_invoice_number}).` })
+      return
+    }
     tabApi.getState().openTab({
       key: `ext:invoice:${inv.source}:${inv.source_invoice_id}`,
       title: inv.vendor_invoice_number ?? inv.ap_invoice_number,
@@ -262,6 +268,23 @@ export default function AccountsPayablePage() {
     if (!el) return
     const ro = new ResizeObserver(() => setBarH(el.offsetHeight))
     ro.observe(el)
+    return () => ro.disconnect()
+  }, [tab])
+
+  // ISS-0388: at 1366 px or less the table is wider than its box and the
+  // overflow-clip wrapper cut the right columns off. Only then the wrapper
+  // scrolls sideways (the header then sticks inside it, top 0); while the table
+  // fits it stays overflow-clip so the header keeps sticking under the toolbar.
+  const tableWrapRef = useRef<HTMLDivElement>(null)
+  const [tableWide, setTableWide] = useState(false)
+  useLayoutEffect(() => {
+    const w = tableWrapRef.current
+    const t = w?.querySelector('table')
+    if (!w || !t) return
+    const check = () => setTableWide(t.offsetWidth > w.clientWidth + 1)
+    const ro = new ResizeObserver(check)
+    ro.observe(w); ro.observe(t)
+    check()
     return () => ro.disconnect()
   }, [tab])
 
@@ -329,24 +352,25 @@ export default function AccountsPayablePage() {
             </div>
 
             {/* ISS-0322: fit table. The wrapper stays overflow-clip (not a sideways
-                scroll box) so the header keeps sticking below the filter bar. */}
-            <div className="overflow-clip rounded-lg border border-line">
+                scroll box) so the header keeps sticking below the filter bar —
+                unless the table is too wide for it (ISS-0388, see tableWide). */}
+            <div ref={tableWrapRef} className={cn('rounded-lg border border-line', tableWide ? 'overflow-x-auto' : 'overflow-clip')}>
               <Table density="compact" fit>
                 <THead
-                       style={{ top: barH }}>
+                       style={{ top: tableWide ? 0 : barH }}>
                   <Tr>
                     <Th className="w-9" />
-                    <SortTh label="AP No." sortKey="ap_invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-40" />
-                    <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="px-3 py-2 w-16" />
-                    <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-3 py-2" />
-                    <SortTh label="Vendor Inv #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-32" />
-                    <SortTh label="Issue" sortKey="invoice_date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
-                    <SortTh label="Due" sortKey="due_date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
-                    <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
-                    <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
+                    <SortTh label="AP No." sortKey="ap_invoice_number" sort={sort} onSort={onSort} className="w-40" />
+                    <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="w-16" />
+                    <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                    <SortTh label="Vendor Inv #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className="w-32" />
+                    <SortTh label="Issue" sortKey="invoice_date" sort={sort} onSort={onSort} className="w-24" />
+                    <SortTh label="Due" sortKey="due_date" sort={sort} onSort={onSort} className="w-24" />
+                    <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="w-32" />
+                    <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="w-32" />
                     <Th className="w-28" title="Budget account code — from the PO; for courier / Direct / agreement invoices, the one the NC push uses">GL Code</Th>
-                    <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
-                    <SortTh label="NC AP Doc" sortKey="nc_bill_no" sort={sort} onSort={onSort} className="px-3 py-2 w-48" />
+                    <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="w-28" />
+                    <SortTh label="NC AP Doc" sortKey="nc_bill_no" sort={sort} onSort={onSort} className="w-48" />
                   </Tr>
                 </THead>
                 <TBody>
@@ -363,7 +387,7 @@ export default function AccountsPayablePage() {
                     return (
                       <Tr key={inv.id}
                           onClick={() => openInvoiceTab(inv)}
-                          title="Open invoice detail in a tab"
+                          title={inv.source === 'oa' ? 'OA invoice — the detail page is not available here' : 'Open invoice detail in a tab'}
                           className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-sunken', i % 2 && 'bg-surface-subtle/40')}>
                         <Td onClick={(e) => e.stopPropagation()}>
                           {pushable(inv) && (
@@ -373,8 +397,8 @@ export default function AccountsPayablePage() {
                         </Td>
                         <Td className="whitespace-nowrap font-mono text-xs text-primary-700 underline-offset-2 hover:underline">{inv.ap_invoice_number}</Td>
                         <Td className="whitespace-nowrap text-xs uppercase text-fg-muted">{inv.source}</Td>
-                        <Td><ClampText className="min-w-40">{inv.vendor_name ?? '—'}</ClampText></Td>
-                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{inv.vendor_invoice_number ?? '—'}</Td>
+                        <Td><ClampText className="min-w-32">{inv.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="text-xs text-fg-secondary"><ClampText className="break-all">{inv.vendor_invoice_number ?? '—'}</ClampText></Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>

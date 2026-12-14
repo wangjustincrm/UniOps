@@ -306,12 +306,15 @@ async def get_actuals_summary(
         if nc_actual is not None:
             actual = nc_actual.get(str(acct.id), Decimal("0"))
         available = annual - committed - actual
-        utilisation = float((committed + actual) / annual * 100) if annual > 0 else 0.0
+        # BBVA-002 (ISS-0314): with a zero budget the percentage is blank, not
+        # 0% — 0% read as "nothing spent" on an account with spending.
+        utilisation = (round(float((committed + actual) / annual * 100), 2)
+                       if annual > 0 else None)
         summaries.append(AccountSummary(
             account_id=acct.id, account_code=acct.code, account_name=acct.name,
             l1_id=l1.id, l1_code=l1.code,
             annual_budget=annual, committed=committed, actual_spent=actual,
-            available=available, utilisation_pct=round(utilisation, 2),
+            available=available, utilisation_pct=utilisation,
         ))
 
     return ActualsSummaryResponse(
@@ -343,7 +346,20 @@ async def get_monthly_actuals_summary(
 
     if cc_ids is not None and len(cc_ids) == 0:
         return MonthlyActualsSummaryResponse(
-            cost_center_id=cost_center_id, fiscal_year=fiscal_year, accounts=[])
+            cost_center_id=cost_center_id, fiscal_year=fiscal_year, accounts=[],
+            has_approved_plan=False)
+
+    # BDASH-007: is there any current approved plan for the year in this scope?
+    has_plan_q = select(BudgetPlan.id).where(
+        BudgetPlan.fiscal_year == fiscal_year,
+        BudgetPlan.status == "approved",
+        BudgetPlan.is_current.is_(True),
+    )
+    if cost_center_id is not None:
+        has_plan_q = has_plan_q.where(BudgetPlan.cost_center_id == cost_center_id)
+    elif cc_ids:
+        has_plan_q = has_plan_q.where(BudgetPlan.cost_center_id.in_(cc_ids))
+    has_approved_plan = (await db.execute(has_plan_q.limit(1))).first() is not None
 
     # ── Plan amounts by (account, month) for current approved plans ──────────
     plan_q = (
@@ -407,4 +423,5 @@ async def get_monthly_actuals_summary(
 
     return MonthlyActualsSummaryResponse(
         cost_center_id=cost_center_id, fiscal_year=fiscal_year, accounts=summaries,
+        has_approved_plan=has_approved_plan,
     )

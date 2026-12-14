@@ -251,14 +251,15 @@ export default function ApCashFlowPage() {
       <div className="mx-auto max-w-7xl">
         {summary?.mirror && (
           <div className={cn(
-            'mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2.5 text-sm',
+            // Icon stays beside the text: no wrap, the text column shrinks instead.
+            'mb-4 flex items-start gap-2 rounded-lg border px-4 py-2.5 text-sm',
             summary.mirror.tie_out_ok === false
               ? 'border-danger-line bg-danger-soft text-danger-fg'
               : 'border-line bg-surface-subtle text-fg-secondary')}>
             {summary.mirror.tie_out_ok === false
-              ? <AlertTriangle className="h-4 w-4 shrink-0" />
-              : <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-700" />}
-            <span>
+              ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary-700" />}
+            <span className="min-w-0 flex-1">
               Only NC bills whose invoice is on an <strong>approved EPMS PA</strong> are counted;
               a reversal and the bill it reverses (same supplier and invoice number, netting
               to zero) are left out. Invoice and due dates are the <strong>EPMS invoice&rsquo;s</strong>,

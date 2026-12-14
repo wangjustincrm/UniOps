@@ -172,7 +172,8 @@ export default function BudgetDashboard() {
   const totalNcSpent = Object.values(ncByAccount).reduce(
     (s, months) => s + Object.values(months).reduce((t, v) => t + Number(v), 0), 0)
   const totalAvailable = totalBudget - totalCommitted - totalNcSpent
-  const totalPct = totalBudget > 0 ? Math.round(((totalCommitted + totalNcSpent) / totalBudget) * 100) : 0
+  // BBVA-002 (ISS-0314): with a zero budget the percentage is blank, not 0%.
+  const totalPct = totalBudget > 0 ? Math.round(((totalCommitted + totalNcSpent) / totalBudget) * 100) : null
 
   // over-budget alerts judged on NC posted (the final actual): per account,
   // NC year total vs annual budget.
@@ -188,10 +189,17 @@ export default function BudgetDashboard() {
     const budget = Number(a.annual_budget)
     const nc_util = budget > 0 ? Math.round((ncYear / budget) * 100) : (ncYear > 0 ? 999 : 0)
     return { account_id: a.account_id, account_code: a.account_code, account_name: a.account_name,
-             nc_util, nc_over: ncYear - budget }
+             nc_util, nc_over: ncYear - budget, has_budget: budget > 0 }
   }), [accounts, ncYearByAccount])
   const overBudget = accountsNc.filter((a) => a.nc_util >= redThreshold)
   const nearBudget = accountsNc.filter((a) => a.nc_util >= yellowThreshold && a.nc_util < redThreshold)
+
+  const noPlanMessage = (
+    <>
+      No approved plan for FY {fiscalYear} in this scope yet.{' '}
+      <Link to="/budget/plans" className="text-primary-600 hover:underline">Create a plan →</Link>
+    </>
+  )
 
   // A Director can be responsible for several departments, so the chip must not
   // hard-code the singular.
@@ -261,7 +269,7 @@ export default function BudgetDashboard() {
             { label: 'Total Annual Budget', value: totalBudget, sub: 'Approved plan' },
             { label: 'Total Committed',     value: totalCommitted, sub: 'PA in-flight' },
             { label: 'Total Actual Spent',  value: totalNcSpent, sub: ncLabel },
-            { label: 'Total Available',     value: totalAvailable, sub: `${totalPct}% utilised`, alert: totalAvailable < 0 },
+            { label: 'Total Available',     value: totalAvailable, sub: totalPct === null ? '—' : `${totalPct}% utilised`, alert: totalAvailable < 0 },
           ].map((s) => (
             <Card key={s.label} className={cn('p-4', s.alert && 'ring-1 ring-danger-line')}>
               <p className="text-xs text-fg-muted">{s.label}</p>
@@ -289,7 +297,8 @@ export default function BudgetDashboard() {
                 <span className="font-mono font-semibold text-danger-fg">{a.account_code}</span>
                 <span className="text-fg-muted mx-1">·</span>
                 <span className="text-fg-secondary">{a.account_name}</span>
-                <span className="ml-2 font-semibold text-danger-fg">{a.nc_util}%</span>
+                {/* No budget: no percentage (BBVA-002, ISS-0314); "Over by" still shows. */}
+                {a.has_budget && <span className="ml-2 font-semibold text-danger-fg">{a.nc_util}%</span>}
                 <div className="text-2xs text-danger-fg mt-0.5">
                   Over by {formatAmount(a.nc_over, 'CAD')}
                 </div>
@@ -357,11 +366,14 @@ export default function BudgetDashboard() {
         {monthlyLoading ? (
           <div className="py-12 text-center text-sm text-fg-muted">Loading monthly data…</div>
         ) : monthlyAccounts.length === 0 ? (
-          <div className="py-12 text-center text-sm text-fg-muted">
-            No approved plan for FY {fiscalYear} in this scope yet.{' '}
-            <Link to="/budget/plans" className="text-primary-600 hover:underline">Create a plan →</Link>
-          </div>
+          <div className="py-12 text-center text-sm text-fg-muted">{noPlanMessage}</div>
         ) : (
+          <>
+          {/* BDASH-007 (ISS-0403): the account list is there even without a
+              plan, so say why every plan figure is "–". NC actuals still show. */}
+          {monthlyData?.has_approved_plan === false && (
+            <div className="border-b border-line px-4 py-3 text-center text-sm text-fg-muted">{noPlanMessage}</div>
+          )}
           <div className="max-h-[70vh] overflow-auto">
           <Table density="compact" className="table-fixed">
             <colgroup>
@@ -409,6 +421,7 @@ export default function BudgetDashboard() {
             </TFoot>
           </Table>
           </div>
+          </>
         )}
       </Card>
     </div>
@@ -500,14 +513,16 @@ function MonthlyL1Group({ l1Code, accounts, ncByAccount, fiscalYear, costCenterI
                 className={cn('border-b border-line-subtle transition-colors hover:bg-primary-50/60',
                   highlightId === a.account_id ? 'bg-warning-soft' : 'bg-surface')}>
               <Td>
+                {/* A long name wraps inside the column instead of running over
+                    January (ISS-0403): the link button is one line by default. */}
                 <Button variant="link" type="button"
                   onClick={() => setExpandedAcct((id) => (id === a.account_id ? null : a.account_id))}
-                  className="text-left"
+                  className="max-w-full items-start whitespace-normal text-left"
                   title="Break down NC actual by vendor/customer">
                   <span className="mt-0.5 w-3 shrink-0 text-2xs text-fg-muted">{isOpen ? '▾' : '▸'}</span>
-                  <span>
+                  <span className="min-w-0">
                     <span className="font-mono text-xs text-fg-muted mr-2">{a.account_code}</span>
-                    <span className="text-xs text-primary-700 break-words">{a.account_name}</span>
+                    <span className="text-xs text-primary-700 wrap-anywhere">{a.account_name}</span>
                   </span>
                 </Button>
               </Td>

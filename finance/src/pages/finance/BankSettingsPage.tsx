@@ -142,7 +142,7 @@ export default function BankSettingsPage() {
                   </Td>
                   <Td>
                     <Badge variant={a.is_active ? 'success' : 'neutral'}>
-                      {a.is_active ? 'active' : 'inactive'}
+                      {a.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
                   <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>

@@ -98,7 +98,8 @@ export interface ApiAccountSummary {
   committed: number
   actual_spent: number
   available: number
-  utilisation_pct: number
+  /** null when the annual budget is 0 (BBVA-002: blank, not 0%). */
+  utilisation_pct: number | null
 }
 
 export interface ApiActualsSummary {
@@ -125,6 +126,8 @@ export interface ApiMonthlyActualsSummary {
   cost_center_id: string | null
   fiscal_year: number
   accounts: ApiMonthlyAccountSummary[]
+  /** False when no current approved plan exists for the year in scope (BDASH-007). */
+  has_approved_plan?: boolean
 }
 
 export interface ApiActualsScope {

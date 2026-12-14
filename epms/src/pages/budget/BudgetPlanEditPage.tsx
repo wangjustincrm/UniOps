@@ -26,6 +26,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { budgetService, type ApiAccountPlanRow, type PlanImportResult } from '@/services/budget'
 import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
+import { planCsvFileName } from './planFiles'
 import { ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
@@ -199,7 +200,7 @@ export default function BudgetPlanEditPage() {
   const handleExport = async () => {
     setExportError(null)
     try {
-      await budgetService.exportPlan(plan.id)
+      await budgetService.exportPlan(plan.id, planCsvFileName(plan))
     } catch (e) {
       setExportError(e instanceof Error ? e.message : 'Export failed')
     }

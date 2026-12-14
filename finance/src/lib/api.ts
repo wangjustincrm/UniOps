@@ -202,6 +202,21 @@ export const budgetApi = {
 
 const FINANCE_API = (import.meta.env.VITE_FINANCE_API_URL as string | undefined) || 'http://localhost:8004'
 
+/** An HTTP error that keeps its status, so a page can tell "not allowed"
+ *  (403) from "nothing there" (F1: the CFO saw "No payments…" on a 403). */
+export class ApiError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** True when a request failed because the user may not see the data. */
+export function isForbidden(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 403
+}
+
 async function financeRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${FINANCE_API}/finance/v1${path}`, {
     method,
@@ -214,7 +229,7 @@ async function financeRequest<T>(method: string, path: string, body?: unknown): 
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(errBody.detail, res.status))
+    throw new ApiError(extractDetail(errBody.detail, res.status), res.status)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()

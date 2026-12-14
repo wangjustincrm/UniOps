@@ -18,7 +18,7 @@ import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { ActionMessage, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll, LoadingState, Alert } from '@uniops/shell'
 
 interface TBRow {
   account_code: string; account_name: string; account_type: string | null
@@ -34,10 +34,25 @@ interface BalanceSheet {
   assets: StatementRow[]; liabilities: StatementRow[]; equity: StatementRow[]
   assets_total: string; liabilities_total: string; equity_total: string
   liabilities_and_equity_total: string; balanced: boolean
+  unmapped?: UnmappedRow[]; unmapped_total?: string
+}
+/** FIN-RL-02 (ISS-0402): posted accounts the chart of accounts does not know,
+ *  left out of the statement — listed instead of dropped silently. */
+interface UnmappedRow { account_code: string; amount: string }
+
+function UnmappedNote({ rows, total }: { rows?: UnmappedRow[]; total?: string }) {
+  if (!rows || rows.length === 0) return null
+  return (
+    <Alert tone="warning" className="mb-3" title="Accounts not in the chart of accounts — left out of this statement">
+      {rows.map((r) => `${r.account_code}: ${money(r.amount)}`).join('\n')}
+      {total !== undefined && `\nTotal left out: ${money(total)}`}
+    </Alert>
+  )
 }
 interface IncomeStatement {
   revenue: StatementRow[]; expense: StatementRow[]
   revenue_total: string; expense_total: string; net_income: string; basis: string
+  unmapped?: UnmappedRow[]; unmapped_total?: string
 }
 interface Account { code: string; name: string; is_postable: boolean }
 
@@ -256,6 +271,7 @@ function BalanceSheetTab({ q }: { q: any }) {
   return (
     <>
       <div className="mb-2 flex justify-end"><Balanced ok={bs.balanced} /></div>
+      <UnmappedNote rows={bs.unmapped} total={bs.unmapped_total} />
       <StatementTable title="Assets" rows={bs.assets} total={bs.assets_total} />
       <StatementTable title="Liabilities" rows={bs.liabilities} total={bs.liabilities_total} />
       <StatementTable title="Equity" rows={bs.equity} total={bs.equity_total} />
@@ -278,6 +294,7 @@ function IncomeStatementTab({ q, ytd, setYtd }: { q: any; ytd: boolean; setYtd: 
       </div>
       {q.isFetching && !s ? <LoadingState className="py-10" /> : s && (
         <>
+          <UnmappedNote rows={s.unmapped} total={s.unmapped_total} />
           <StatementTable title="Revenue" rows={s.revenue} total={s.revenue_total} />
           <StatementTable title="Expenses" rows={s.expense} total={s.expense_total} />
           <div className="flex justify-end rounded-lg bg-surface-subtle px-4 py-3 text-base font-semibold">

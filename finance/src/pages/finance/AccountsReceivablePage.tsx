@@ -15,9 +15,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check, FileText, HandCoins, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, createStatusBadge, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
+import { paymentMethodLabel } from '@/lib/codeLabels'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
@@ -46,15 +47,15 @@ const STATUSES = ['draft', 'posted', 'partially_paid', 'paid', 'void'] as const
 function fmtMoney(v: string, ccy?: string | null): string {
   return formatAmount(Number(v), ccy || 'CAD')
 }
-function StatusPill({ status }: { status: string }) {
-  // void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill
-  const tone: Record<string, BadgeTone> = {
-    draft: 'neutral', posted: 'blue',
-    partially_paid: 'warning', paid: 'dark',
-    void: 'outline',
-  }
-  return <Badge variant={tone[status] ?? 'neutral'}>{status.replace('_', ' ')}</Badge>
-}
+// void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill.
+// Capitalised words on screen, not codes.
+const { StatusBadge: StatusPill, statusLabel } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  posted: { label: 'Posted', tone: 'blue' },
+  partially_paid: { label: 'Partially Paid', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  void: { label: 'Void', tone: 'outline' },
+})
 
 export default function AccountsReceivablePage() {
   const { user } = useAuthStore()
@@ -146,7 +147,7 @@ export default function AccountsReceivablePage() {
               <Select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
                       className="w-44">
                 <option value="">All statuses</option>
-                {STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+                {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
               </Select>
               {canManage && (
                 <Button size="md" onClick={() => setNewInvoice(true)} className={cn('ml-auto')}>
@@ -481,7 +482,7 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-fg-secondary">Method</span>
             <Select value={method} onChange={(e) => setMethod(e.target.value)}>
-              {['bank_transfer', 'cheque', 'cash', 'card', 'other'].map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
+              {['bank_transfer', 'cheque', 'cash', 'card', 'other'].map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
             </Select>
           </label>
         </div>

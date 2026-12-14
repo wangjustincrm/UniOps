@@ -57,6 +57,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+        # The plan CSV export names its file (BPIE-001); the browser only lets
+        # the page read that header when it is exposed (ISS-0403).
+        expose_headers=["Content-Disposition"],
     )
 
     # Pure ASGI request logger (avoids BaseHTTPMiddleware task spawn)

@@ -8,6 +8,7 @@ import type {
   ApiActualsScope,
 } from '@/services/budget'
 import { todayISO } from '@/lib/utils'
+import { refreshAfterPlanAction } from './budgetPlanActionRefresh'
 
 // ── Catalog ───────────────────────────────────────────────────────────────────
 
@@ -260,10 +261,7 @@ export function usePlanAction() {
   return useMutation({
     mutationFn: ({ planId, action, comment }: { planId: string; action: string; comment?: string }) =>
       budgetService.planAction(planId, action, comment),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['budget', 'plans'] })
-      qc.invalidateQueries({ queryKey: ['budget', 'plan', vars.planId] })
-    },
+    onSuccess: (_, vars) => refreshAfterPlanAction(qc, vars.planId),
   })
 }
 

@@ -19,10 +19,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
+import { Alert, Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
-import { financeApi, financeDownload, mdmApi } from '@/lib/api'
+import { financeApi, financeDownload, isForbidden, mdmApi } from '@/lib/api'
+import { paymentMethodLabel } from '@/lib/codeLabels'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { RemittanceStatusBadge, type RemittanceStatus } from '@/components/remittance/RemittancePanel'
@@ -75,6 +77,10 @@ interface Filters {
   q: string
   currency: string
   payment_method: string
+  // FIN-PAY-07 lists these three; the API already took them (ISS-0388).
+  doc_kind: string
+  status: string
+  batch_id: string
   source: string
   remittance: string
   /** Business partner id — same field the backend's `PaymentFilters.vendor_id`
@@ -89,9 +95,17 @@ interface Filters {
 
 const EMPTY_FILTERS: Filters = {
   date_from: '', date_to: '', q: '',
-  currency: '', payment_method: '', source: '', remittance: '', vendor_id: '',
+  currency: '', payment_method: '', doc_kind: '', status: '', batch_id: '',
+  source: '', remittance: '', vendor_id: '',
   bank_account_id: '',
 }
+
+/** payment_records.doc_kind values (finance-api app/models/payment.py). */
+const DOC_KINDS = ['pa', 'pa_dir', 'expense_claim']
+/** payment_records.status: pending | completed | cancelled (a reversal). */
+const PAYMENT_STATUSES: [string, string][] = [
+  ['completed', 'Completed'], ['pending', 'Pending'], ['cancelled', 'Cancelled'],
+]
 
 const PAGE_SIZE = 50
 const CURRENCIES = ['CAD', 'USD', 'CNY', 'EUR']
@@ -247,9 +261,12 @@ function VendorFilter({ vendorId, vendorName, onChange }: {
           openDropdown()
         }}
       />
+      {/* Placed without a translate (ISS-0388): the Shell Button's pressed
+          state sets its own translate, which dropped a -50% one and moved
+          the X from under the pointer, so the click never landed. */}
       {vendorId && (
         <Button aria-label="Clear vendor filter" variant="subtle" size="icon-xs" type="button" title="Clear vendor filter"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                className="absolute right-1.5 top-1.5"
                 onClick={() => { onChange(null); setQuery(''); setOpen(false) }}>
           <X className="h-3.5 w-3.5" />
         </Button>
@@ -331,7 +348,7 @@ export default function PaymentsPage() {
     setFilters((f) => ({ ...f, ...patch }))
   }
 
-  const { data: list, isLoading } = useQuery({
+  const { data: list, isLoading, error: listError } = useQuery({
     queryKey: ['payments', qs, page, sort],
     queryFn: () => financeApi.get<{ items: PaymentRow[]; total: number }>(
       `/payments?${toQuery({ ...queryFilters, page: String(page), page_size: String(PAGE_SIZE),
@@ -376,10 +393,30 @@ export default function PaymentsPage() {
 
   // Totals over the WHOLE filtered set, not the visible page — wired to the
   // filters only, never to `page`.
-  const { data: summary = [] } = useQuery({
+  const { data: summary = [], error: summaryError } = useQuery({
     queryKey: ['payments-summary', qs],
     queryFn: () => financeApi.get<SummaryRow[]>(`/payments/summary?${qs}`),
   })
+  // A role without finance read access gets 403 on every read here; say so
+  // instead of "No payments match" (F1 — whether a role may see payments is
+  // Access Control's business, not this page's).
+  const noAccess = isForbidden(listError) || isForbidden(summaryError)
+
+  // Method options are the values payments are stored with (ISS-0388: the old
+  // fixed EFT / Cheque / Wire / Other matched none of them).
+  const { data: methods = [] } = useQuery({
+    queryKey: ['payment-methods'],
+    queryFn: () => financeApi.get<string[]>('/payments/methods'),
+    enabled: !noAccess,
+  })
+  // Batch filter options: the most recent runs, newest first.
+  const { data: batchList } = useQuery({
+    queryKey: ['payment-batches-filter'],
+    queryFn: () => financeApi.get<{ items: { id: string; batch_number: string }[] }>(
+      '/payments/batches?limit=200'),
+    enabled: !noAccess,
+  })
+  const batchOptions = batchList?.items ?? []
 
   async function handleExport() {
     setExporting(true)
@@ -424,16 +461,31 @@ export default function PaymentsPage() {
       title="Payments"
       subtitle="Every payment made, single or batched — send remittance advice for the ones a batch never covered"
     >
+      {noAccess ? (
+        <div className="mx-auto max-w-7xl">
+          <Alert tone="warning" title="You do not have permission to view payments.">
+            Payments are shown to finance roles. Ask a System Admin if you need access.
+          </Alert>
+        </div>
+      ) : (
       <div className="mx-auto max-w-7xl">
         <AwaitingClaimsBanner />
         <div className="mb-4 flex flex-wrap gap-4">
           {summary.map((s) => (
             <Card inset className="px-5 py-4" key={s.currency}>
-              <p className="text-xs text-fg-muted">Total Paid ({s.currency})</p>
+              {/* FIN-PAY-07 "money already paid": a reversed (cancelled)
+                  payment is not counted unless the Status filter asks for it
+                  (ISS-0388). */}
+              <p className="text-xs text-fg-muted">
+                {filters.status === 'cancelled' ? 'Total Cancelled' : 'Total Paid'} ({s.currency})
+              </p>
               <p className="mt-1 font-mono text-2xl font-semibold text-fg">
                 {fmtMoney(s.total, s.currency)}
               </p>
-              <p className="text-xs text-fg-muted">{s.count} payment{s.count === 1 ? '' : 's'}</p>
+              <p className="text-xs text-fg-muted">
+                {s.count} payment{s.count === 1 ? '' : 's'}
+                {!filters.status && ' · cancelled not counted'}
+              </p>
             </Card>
           ))}
           {summary.length === 0 && (
@@ -472,10 +524,31 @@ export default function PaymentsPage() {
             <Select value={filters.payment_method} className="block w-28"
                     onChange={(e) => setFilter({ payment_method: e.target.value })}>
               <option value="">All</option>
-              <option value="eft">EFT</option>
-              <option value="cheque">Cheque</option>
-              <option value="wire">Wire</option>
-              <option value="other">Other</option>
+              {methods.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-fg-secondary">
+            Document
+            <Select value={filters.doc_kind} className="block w-32"
+                    onChange={(e) => setFilter({ doc_kind: e.target.value })}>
+              <option value="">All</option>
+              {DOC_KINDS.map((k) => <option key={k} value={k}>{sourceDocTypeLabel(k)}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-fg-secondary">
+            Status
+            <Select value={filters.status} className="block w-28"
+                    onChange={(e) => setFilter({ status: e.target.value })}>
+              <option value="">All</option>
+              {PAYMENT_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-fg-secondary">
+            Batch
+            <Select value={filters.batch_id} className="block w-36"
+                    onChange={(e) => setFilter({ batch_id: e.target.value })}>
+              <option value="">All</option>
+              {batchOptions.map((b) => <option key={b.id} value={b.id}>{b.batch_number}</option>)}
             </Select>
           </label>
           <label className="text-xs text-fg-secondary">
@@ -613,6 +686,7 @@ export default function PaymentsPage() {
         <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'payment' : 'payments'}
                     onPageChange={setPage} className="mt-3" />
       </div>
+      )}
 
       {openRow && <PaymentDetailModal row={openRow} onClose={() => setOpenRow(null)} />}
 
@@ -667,7 +741,7 @@ function PaymentDetailModal({ row, onClose }: { row: PaymentRow; onClose: () => 
             {/* The list column now shows the bank account instead of the
                 method, so this drawer is the only place left that states the
                 method per payment — keep both here. */}
-            <span className="uppercase"> · {row.payment_method}</span>
+            <span> · {paymentMethodLabel(row.payment_method)}</span>
             {row.bank_account_name && <> · from {row.bank_account_name}</>}
             {row.batch_id && <span className="ml-1 text-fg-muted">· part of a batch</span>}
           </p>

@@ -21,9 +21,10 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
-import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
+import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, createStatusBadge, Alert, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
-import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
+import { financeApi, EPMS_URL, OA_URL, encodeSession, isForbidden } from '@/lib/api'
+import { paymentMethodLabel } from '@/lib/codeLabels'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { RemittancePanel } from '@/components/remittance/RemittancePanel'
@@ -139,16 +140,17 @@ function dueTypeLabel(d: Due): string {
     : d.pa_source === 'freight' ? 'Freight PA' : 'PA'
 }
 
-function StatusPill({ status }: { status: string }) {
-  // cancelled is the lighter of two greys (draft is the other) → outline; paid was already the dark fill
-  const tone: Record<string, BadgeTone> = {
-    draft: 'neutral', executed: 'success',
-    cancelled: 'outline', reversed: 'warning',
-    paid: 'dark', failed: 'danger',
-    pending: 'warning',
-  }
-  return <Badge variant={tone[status] ?? 'neutral'}>{status}</Badge>
-}
+// cancelled is the lighter of two greys (draft is the other) → outline; paid was already the dark fill.
+// Words, not codes, on screen (ISS-0402).
+const { StatusBadge: StatusPill } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  executed: { label: 'Executed', tone: 'success' },
+  cancelled: { label: 'Cancelled', tone: 'outline' },
+  reversed: { label: 'Reversed', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  failed: { label: 'Failed', tone: 'danger' },
+  pending: { label: 'Pending', tone: 'warning' },
+})
 
 export default function PaymentBatchPage() {
   const { user, token, refreshToken } = useAuthStore()
@@ -187,7 +189,7 @@ export default function PaymentBatchPage() {
   })
   const canPay = payPerm?.can_pay ?? false
 
-  const { data: dueAll = [] } = useQuery({
+  const { data: dueAll = [], error: dueError } = useQuery({
     queryKey: ['payments-due', currency],
     queryFn: () => financeApi.get<Due[]>(`/payments/due?currency=${currency}`),
   })
@@ -243,7 +245,7 @@ export default function PaymentBatchPage() {
   // list above stays whole per currency because batch selection needs it all.
   const [batchPage, setBatchPage] = useState(1)
   const [batchSort, onBatchSort] = useSort<BatchSortKey>(null, () => setBatchPage(1))
-  const { data: batchResp } = useQuery({
+  const { data: batchResp, error: batchError } = useQuery({
     queryKey: ['payment-batches', batchPage, batchSort],
     queryFn: () => {
       const qs = new URLSearchParams({ limit: String(BATCH_PAGE_SIZE),
@@ -315,6 +317,20 @@ export default function PaymentBatchPage() {
       : d.in_draft_batches ?? []
     return numbers.length ? [`${d.doc_number} is already in draft ${numbers.join(', ')}`] : []
   })
+
+  // A role without payment access (e.g. CFO) gets 403 from the API: say so
+  // instead of showing an empty "no payments" page.
+  if (isForbidden(dueError) || isForbidden(batchError)) {
+    return (
+      <PortalChromeLayout activeKey="portal:/finance/payment-batches" title="Payment Batches">
+        <div className="mx-auto max-w-7xl">
+          <Alert tone="warning" title="You do not have permission to view payments.">
+            Payments are shown to finance roles. Ask a System Admin if you need access.
+          </Alert>
+        </div>
+      </PortalChromeLayout>
+    )
+  }
 
   return (
     <PortalChromeLayout
@@ -531,7 +547,7 @@ export default function PaymentBatchPage() {
                   <Td className="whitespace-nowrap font-mono text-xs">{b.batch_number}</Td>
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
                   <Td><StatusPill status={b.status} /></Td>
-                  <Td className="text-xs text-fg-muted">{b.payment_method}</Td>
+                  <Td className="text-xs text-fg-muted">{paymentMethodLabel(b.payment_method)}</Td>
                   <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(b.total, b.currency)}</Td>
                   <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     <Button variant="secondary" size="md" onClick={() => setOpenBatch(b.id)}>Open</Button>

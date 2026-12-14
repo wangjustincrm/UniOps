@@ -42,7 +42,12 @@ interface Unmapped {
   account_code: string; nc_cc_code: string | null
   income_expense_code: string | null; income_expense_name: string | null
   actual: string; line_count: number
+  /** What keeps the line off the grid (ISS-0402): no cost center and/or no budget account. */
+  missing?: ('cost_center' | 'budget_account')[]
+  /** Drill filter for the same lines, e.g. "cost_center:none". */
+  dims_values?: string | null
 }
+const MISSING_LABEL: Record<string, string> = { cost_center: 'Cost center', budget_account: 'Budget account' }
 interface GridResp { period: string; categories: Category[]; unmapped: Unmapped[] }
 
 // Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
@@ -249,7 +254,7 @@ export default function BudgetActualPage() {
             {unmapped.length > 0 && (
               <div className="overflow-hidden rounded-lg border border-warning-line">
                 <div className="bg-warning-soft px-3 py-2 text-sm font-semibold text-warning-fg">
-                  Exceptions — {includeUnposted ? 'lines' : 'posted lines'} with no cost center ({unmapped.length}). Fix in NC or add to the mapping.
+                  Exceptions — {includeUnposted ? 'lines' : 'posted lines'} with no cost center or no budget account ({unmapped.reduce((n, u) => n + u.line_count, 0)}). Fix in NC or add to the mapping.
                 </div>
                 <TableScroll scroll="x" bare>
                 <Table density="compact" fit>
@@ -258,6 +263,7 @@ export default function BudgetActualPage() {
                       <SortTh label="Account" sortKey="account" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="NC Cost Center" sortKey="nc_cc" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Income / Expense" sortKey="income_expense" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
+                      <Th className="px-3 py-2 font-medium text-left">Missing</Th>
                       <SortTh label="Actual" sortKey="actual" sort={unmappedSort.sort} onSort={unmappedSort.onSort} align="right" className="px-3 py-2 font-medium" />
                       <SortTh label="Lines" sortKey="lines" sort={unmappedSort.sort} onSort={unmappedSort.onSort} align="right" className="px-3 py-2 font-medium" />
                       <Th pin="end" className="w-20"></Th>
@@ -274,13 +280,14 @@ export default function BudgetActualPage() {
                             ? <ClampText className="min-w-32" title={`${u.income_expense_code} ${u.income_expense_name ?? ''}`.trim()}><span className="font-mono text-xs">{u.income_expense_code}</span><span className="ml-1 text-fg-secondary">{u.income_expense_name}</span></ClampText>
                             : <span className="text-fg-muted">—</span>}
                         </Td>
+                        <Td className="whitespace-nowrap text-xs">{(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m] ?? m).join(', ')}</Td>
                         <Td align="right" className="font-mono">{money(u.actual)}</Td>
                         <Td align="right" className="font-mono text-fg-muted">{u.line_count}</Td>
                         <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           <Button variant="link" size="xs"
                                   onClick={() => setDrill({
-                                    accountCode: u.account_code, dimsValues: 'cost_center:none',
-                                    title: `Vouchers — ${u.account_code} · no cost center · ${period}`,
+                                    accountCode: u.account_code, dimsValues: u.dims_values === undefined ? 'cost_center:none' : (u.dims_values ?? undefined),
+                                    title: `Vouchers — ${u.account_code} · no ${(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m]?.toLowerCase() ?? m).join(' / ')} · ${period}`,
                                   })}>Vouchers</Button>
                         </Td>
                       </Tr>

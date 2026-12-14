@@ -13,7 +13,7 @@ import { useAuthStore } from '@/store/auth'
 import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, deriveTabMeta, Button, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
-import { BUDGET_CONFIG_ROLES } from '@/lib/budgetConfigAccess'
+import { BUDGET_CONFIG_ROLES, FACTOR_LIBRARY_ROLES } from '@/lib/budgetConfigAccess'
 
 // List, detail and report tabs re-read their data when the user comes back to
 // them and get a Refresh button beside the tab bar, as in every module
@@ -90,7 +90,8 @@ const NAV: NavSection[] = [
       // plans it compares against even though the page itself lives under /finance.
       { label: 'Budget Actual', href: '/finance/budget-actual', icon: Target, permission: 'view_finance' },
       { label: 'Account Catalog', href: '/budget/catalog', icon: FolderTree, permission: 'view_finance' },
-      { label: 'Factor Library', href: '/budget/factors', icon: FlaskConical, permission: 'view_finance' },
+      // Same rule as the page (BFAC-LIB-006, FactorLibraryPage), like Budget Config.
+      { label: 'Factor Library', href: '/budget/factors', icon: FlaskConical, permission: 'view_finance', roles: FACTOR_LIBRARY_ROLES },
       // The page opens only for these primary roles (BUDGET.md §4.6, BudgetConfigPage
       // BUDGET_CONFIG_ROLES), so the menu shows it to them only (ISS-0306).
       { label: 'Budget Config', href: '/budget/config', icon: SlidersHorizontal, permission: 'view_finance', roles: BUDGET_CONFIG_ROLES },

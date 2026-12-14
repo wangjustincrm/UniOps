@@ -218,6 +218,13 @@ async def payments_summary(filters: PaymentFilters = Depends(),
     return await payment_crud.summary(db, **filters.model_dump())
 
 
+@router.get("/methods", response_model=list[str])
+async def payment_methods(db: AsyncSession = Depends(get_db), user: CurrentUser = ...):
+    """Method filter options: the values payments are stored with (ISS-0388)."""
+    await _authorize_read(db, user)
+    return await payment_crud.payment_methods(db)
+
+
 @router.get("/export")
 async def export_payments(filters: PaymentFilters = Depends(),
                           db: AsyncSession = Depends(get_db),

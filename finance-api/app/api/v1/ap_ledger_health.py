@@ -10,6 +10,7 @@ import uuid
 from datetime import date
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser
@@ -37,7 +38,17 @@ async def _authorize_judgement(db: AsyncSession, user: dict) -> tuple[uuid.UUID,
         uid = uuid.UUID(str(user.get("sub", "")))
     except ValueError:
         raise HTTPException(status_code=401, detail="Token has no usable subject")
-    return uid, user.get("full_name") or user.get("email")
+    # The access token carries no name (identity-api puts only sub and role in
+    # it), so every judgement was recorded without one and the page showed
+    # "—" (ISS-0402). The users mirror has it.
+    name = user.get("full_name") or user.get("email")
+    if not name:
+        from app.models.mirrors import User
+        row = (await db.execute(
+            select(User.full_name, User.email).where(User.id == uid))).first()
+        if row is not None:
+            name = row.full_name or row.email
+    return uid, name
 
 
 @router.get("/summary")

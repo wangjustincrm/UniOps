@@ -456,29 +456,77 @@ async def _ba_lines(db: AsyncSession, account_code: str, period: str,
 
 async def _ba_unmapped(db: AsyncSession, period: str,
                        include_unposted: bool = False) -> list:
-    """Exceptions panel: posted lines in the 5 predreal categories that resolved
-    to NO cost center (account-aware map miss) yet carry an NC cost-center code —
-    the lines a human must fix in NC or add to budget_actual_cc_map."""
+    """Exceptions panel (FIN-BA-03 / FIN-RL-02): every line in the 5 predreal
+    categories the grid cannot place — no cost center, no budget account, or
+    neither. The items tracked at category level (payroll, depreciation,
+    shut-down loss) are not exceptions; they have their own tie-out rows.
+
+    ISS-0402: this used to list only lines with no cost center that still
+    carried an NC cost-center code, so a line with no NC code at all and every
+    line without a budget account sat in the totals with no row anywhere.
+    """
+    from sqlalchemy.orm import aliased
+
     from app.models.mirrors import BudgetAccount
-    accts: set = set()
-    for a in BUDGET_ACTUAL_ACCOUNTS:
-        accts |= await _subtree_codes(db, a)
-    q = (select(JournalVoucherLine.account_code, JournalVoucherLine.nc_cc_code,
-                BudgetAccount.code, BudgetAccount.name,
-                func.coalesce(func.sum(JournalVoucherLine.local_debit), 0),
-                func.count())
-         .join(JournalVoucher, JournalVoucherLine.jv_id == JournalVoucher.id)
-         .outerjoin(BudgetAccount, JournalVoucherLine.income_expense_item_id == BudgetAccount.id)
-         .where(status_filter(include_unposted),
-                JournalVoucher.fiscal_period == period,
-                JournalVoucherLine.account_code.in_(accts),
-                JournalVoucherLine.cost_center_id.is_(None),
-                JournalVoucherLine.nc_cc_code.isnot(None))
-         .group_by(JournalVoucherLine.account_code, JournalVoucherLine.nc_cc_code,
-                   BudgetAccount.code, BudgetAccount.name))
-    return [{"account_code": ac, "nc_cc_code": nc, "income_expense_code": iec,
-             "income_expense_name": ien, "actual": _s(Decimal(dr)), "line_count": int(n)}
-            for ac, nc, iec, ien, dr, n in (await db.execute(q)).all()]
+    fn_codes = await _by_account_code_subtree(db)
+    by_code = aliased(BudgetAccount)
+    acct_id, acct_code = _effective_budget_account(fn_codes, BudgetAccount, by_code)
+    acct_name = case((JournalVoucherLine.account_code.in_(fn_codes), by_code.name),
+                     else_=BudgetAccount.name)
+    dim = aliased(JvLineDimension)
+    no_cc = JournalVoucherLine.cost_center_id.is_(None)
+    out = []
+    for category in BUDGET_ACTUAL_ACCOUNTS:
+        subtree = await _subtree_codes(db, category)
+        q = (select(JournalVoucherLine.account_code, JournalVoucherLine.nc_cc_code,
+                    no_cc, acct_id, acct_code, acct_name, dim.value_text,
+                    func.coalesce(func.sum(JournalVoucherLine.local_debit), 0),
+                    func.count())
+             .join(JournalVoucher, JournalVoucherLine.jv_id == JournalVoucher.id)
+             .outerjoin(BudgetAccount,
+                        JournalVoucherLine.income_expense_item_id == BudgetAccount.id)
+             .outerjoin(dim, and_(dim.jv_line_id == JournalVoucherLine.id,
+                                  dim.dim_code == "income_expense_item")))
+        q = _budget_account_join(q, fn_codes, by_code)
+        q = (q.where(status_filter(include_unposted),
+                     JournalVoucher.fiscal_period == period,
+                     JournalVoucherLine.account_code.in_(subtree),
+                     or_(no_cc, acct_id.is_(None)))
+              .group_by(JournalVoucherLine.account_code, JournalVoucherLine.nc_cc_code,
+                        no_cc, acct_id, acct_code, acct_name, dim.value_text))
+        for ac, nc, missing_cc, aid, iec, ien, nc_io, dr, n in (await db.execute(q)).all():
+            # Same recognition as the grid: either code naming a policy item.
+            if any(c.startswith(p) for p in EXCLUDED_IO_PREFIXES for c in (nc_io, iec) if c):
+                continue
+            missing = [m for m, yes in (("cost_center", missing_cc),
+                                        ("budget_account", aid is None)) if yes]
+            # The drill shows the same lines: no cost center and/or no item.
+            # Inside 6603 the account itself is the budget line, so the account
+            # alone already selects them. An item that is set but not mapped
+            # cannot be named here, so the drill then shows the whole account.
+            dims = []
+            if missing_cc:
+                dims.append("cost_center:none")
+            if aid is None and ac not in fn_codes and not nc_io:
+                dims.append("income_expense_item:none")
+            out.append({"account_code": ac, "nc_cc_code": nc,
+                        "income_expense_code": iec or nc_io, "income_expense_name": ien,
+                        "missing": missing, "dims_values": ",".join(dims) or None,
+                        "actual": _s(Decimal(dr)), "line_count": int(n)})
+    # Rows of one (account, NC cost center, item, missing) merged: the NC
+    # income-expense text can split a group the screen shows as one row.
+    merged: dict[tuple, dict] = {}
+    for r in out:
+        key = (r["account_code"], r["nc_cc_code"], r["income_expense_code"],
+               tuple(r["missing"]))
+        if key in merged:
+            m = merged[key]
+            m["actual"] = _s(Decimal(m["actual"]) + Decimal(r["actual"]))
+            m["line_count"] += r["line_count"]
+        else:
+            merged[key] = r
+    return sorted(merged.values(), key=lambda r: (r["account_code"], r["nc_cc_code"] or "",
+                                                  r["income_expense_code"] or ""))
 
 
 async def budget_actual_grid(db: AsyncSession, period: str, budget_lookup: dict,

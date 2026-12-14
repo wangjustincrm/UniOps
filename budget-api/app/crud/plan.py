@@ -742,11 +742,32 @@ async def copy_from_prev_year(
     prev_lines_q = await db.execute(
         select(BudgetPlanLine).where(BudgetPlanLine.plan_id == prev.id)
     )
+    prev_lines = list(prev_lines_q.scalars().all())
+    # BPLAN-004 (ISS-0389): a decomposed line is the sum of its breakdowns, so
+    # the breakdowns are copied with the amount — the copy used to carry the
+    # monthly totals only, leaving a matrix of 0.00 under a filled cell.
+    prev_bds: dict[uuid.UUID, list[BudgetPlanBreakdown]] = {}
+    if prev_lines:
+        for bd in (await db.execute(
+            select(BudgetPlanBreakdown)
+            .where(BudgetPlanBreakdown.plan_line_id.in_([pl.id for pl in prev_lines]))
+            .order_by(BudgetPlanBreakdown.created_at)
+        )).scalars().all():
+            prev_bds.setdefault(bd.plan_line_id, []).append(bd)
     count = 0
-    for pl in prev_lines_q.scalars().all():
+    for pl in prev_lines:
         target = existing_by_key.get((pl.account_id, pl.month))
         if target:
             target.amount = pl.amount
+            # The target's own breakdowns go: the cell now holds last year's figure.
+            for old in (await db.execute(
+                select(BudgetPlanBreakdown).where(BudgetPlanBreakdown.plan_line_id == target.id)
+            )).scalars().all():
+                await db.delete(old)
+            for bd in prev_bds.get(pl.id, []):
+                db.add(BudgetPlanBreakdown(plan_line_id=target.id,
+                                           factor_combo=dict(bd.factor_combo),
+                                           amount=bd.amount, notes=bd.notes))
             count += 1
     await db.flush()
     return count

@@ -53,6 +53,8 @@ const footCell = 'px-2.5 py-2 text-right font-mono tabular-nums font-semibold te
 
 interface Side {
   suppliers: number; subledger_open: string; billed_minus_paid?: string; gap: string
+  /** Sum of |gap| per supplier: -10 and +10 show 20, not 0 (ISS-0402). */
+  abs_gap?: string
   ignored_bal: string; ignored_bills: number; open_after_ignored: string
 }
 interface Abandoned { bills: number; money_bal: string; superseded_bills: number; superseded_bal: string }
@@ -1191,7 +1193,8 @@ export default function ApLedgerHealthPage() {
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {ccyRows.map((c) => {
-              const bad = Number(c.inconsistent.gap) !== 0
+              // Unsigned: gaps of -10 and +10 still warn (ISS-0402).
+              const bad = Number(c.inconsistent.abs_gap ?? c.inconsistent.gap) !== 0
               return (
                 <ChoiceCard key={c.currency} selected={currency === c.currency} onClick={() => setCurrency(c.currency)}
                         className="items-stretch gap-0 rounded-lg p-3">
@@ -1209,7 +1212,7 @@ export default function ApLedgerHealthPage() {
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-fg-muted">Approved, disagrees</dt>
-                      <dd className="font-mono tabular-nums">{money(c.inconsistent.gap, c.currency)}</dd>
+                      <dd className="font-mono tabular-nums">{money(c.inconsistent.abs_gap ?? c.inconsistent.gap, c.currency)}</dd>
                     </div>
                     {/* Reads from the CONSISTENT bucket, because that bucket is
                         what "Real payable" above is — the currency-wide ignored
