@@ -1,0 +1,68 @@
+"""Contacts through the demo application: what each synthetic person may do, the audit, the list's meta and CSV."""
+import pytest
+import sqlalchemy as sa
+
+from demo_app.db import AuditRecord
+
+
+def as_(login: str) -> dict[str, str]:
+    return {"X-Demo-User": login}
+
+
+async def test_the_seed_is_there_and_written_by_system(http, demo):
+    r = await http.get("/contacts?page_size=5", headers=as_("ray"))
+    assert r.status_code == 200 and r.json()["total"] == 120 and len(r.json()["items"]) == 5
+    async with demo.engine.connect() as c:
+        who = (await c.execute(sa.select(AuditRecord.user_name, sa.func.count()).group_by(AuditRecord.user_name))).all()
+    assert who == [("SYSTEM", 120)]
+
+
+async def test_a_manager_adds_and_changes_a_contact_and_the_change_is_audited_under_their_name(http, demo):
+    r = await http.post("/contacts", json={"name": "Zed Zulu", "email": " Zed@Example.com "}, headers=as_("ava"))
+    assert r.status_code == 201, r.text
+    c = r.json()
+    assert c["email"] == "zed@example.com" and c["created_by_name"] == "Ava Admin"
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"city": "Toronto"}, headers=as_("ava"))
+    assert r.status_code == 200 and r.json()["city"] == "Toronto"
+    r = await http.get(f"/contacts/{c['id']}/audit", headers=as_("ray"))
+    assert r.status_code == 200, r.text
+    async with demo.engine.connect() as conn:
+        rows = (await conn.execute(sa.select(AuditRecord.user_name, AuditRecord.action)
+                                   .where(AuditRecord.entity_id == str(c["id"])).order_by(AuditRecord.id))).all()
+    assert rows == [("Ava Admin", "create"), ("Ava Admin", "update")]
+
+
+async def test_one_email_once(http):
+    body = {"name": "A", "email": "dup@example.com"}
+    assert (await http.post("/contacts", json=body, headers=as_("ava"))).status_code == 201
+    r = await http.post("/contacts", json=body, headers=as_("ava"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "contact.email_taken"
+
+
+@pytest.mark.parametrize("bad", ["no-at-sign", "a@b", ""])
+async def test_an_email_must_look_like_one(http, bad):
+    r = await http.post("/contacts", json={"name": "A", "email": bad}, headers=as_("ava"))
+    assert r.status_code == 422
+
+
+async def test_a_reader_reads_but_does_not_write(http):
+    assert (await http.get("/contacts", headers=as_("ray"))).status_code == 200
+    r = await http.post("/contacts", json={"name": "A", "email": "a@example.com"}, headers=as_("ray"))
+    assert r.status_code == 403 and r.json()["error"]["details"] == {"permission": "contacts.manage"}
+
+
+async def test_a_person_with_no_grant_sees_nothing_and_no_person_is_401(http):
+    for path in ("/contacts", "/contacts/1", "/contacts/export.csv", "/contacts/meta"):
+        assert (await http.get(path, headers=as_("nia"))).status_code == 403, path
+    assert (await http.get("/contacts", headers=as_("ava"))).status_code == 200
+    assert (await http.get("/contacts", headers=as_("mallory"))).status_code == 401
+    assert (await http.get("/contacts")).status_code == 401
+
+
+async def test_the_list_meta_and_the_csv(http):
+    m = (await http.get("/contacts/meta", headers=as_("ray"))).json()
+    assert [f["name"] for f in m["fields"]][:4] == ["id", "name", "email", "phone"]
+    r = await http.get("/contacts/export.csv", headers=as_("ray"))
+    assert r.status_code == 200
+    lines = r.content.decode("utf-8-sig").splitlines()
+    assert lines[0].startswith("name,email,phone,company,city,active") and len(lines) == 121

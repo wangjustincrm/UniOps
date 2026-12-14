@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=255,
+                                         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+
+
+class ContactCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    email: Email
+    phone: Short | None = None
+    company: Name | None = None
+    city: Short | None = None
+    active: bool = True
+
+
+class ContactUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name = None  # type: ignore[assignment]
+    email: Email = None  # type: ignore[assignment]
+    phone: Short | None = None
+    company: Name | None = None
+    city: Short | None = None
+    active: bool = None  # type: ignore[assignment]
+
+
+class ContactRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    email: str
+    phone: str | None
+    company: str | None
+    city: str | None
+    active: bool
+    version: int
+    created_at: datetime
+    created_by_name: str
+    updated_at: datetime | None
+    updated_by_name: str | None
