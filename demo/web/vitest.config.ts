@@ -1,5 +1,4 @@
 import { defineConfig } from 'vitest/config'
-import path from 'path'
 
 // No @vitejs/plugin-react here: vitest 4.0 runs on its own nested vite 7
 // (vitest 4.1, the first with vite 8, crashes npm 10 — see tools/new-module),

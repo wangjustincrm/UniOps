@@ -5,7 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/platform-ui/index.ts",
-    "./styles.css": "./src/platform-ui/styles.css"
+    "./styles.css": "./src/platform-ui/styles.css",
+    "./eslint": {
+      "types": "./src/platform-ui/eslint/index.d.ts",
+      "default": "./src/platform-ui/eslint/index.js"
+    }
   },
   "files": [
     "src/platform-ui"

@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, ToastProvider, refetchOnWindowFocus, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, Cluster, Select, Text, ToastProvider, refetchOnWindowFocus, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { api, type Me } from './api'
@@ -25,14 +25,12 @@ const PAGES: ShellPage[] = [
 
 function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Login) => void }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
-      <span className="text-neutral-600">Signed in as (demo)</span>
-      <select className="rounded border border-neutral-300 bg-white px-2 py-1" value={value ?? ''}
-        onChange={(e) => onPick(e.target.value as Login)}>
-        <option value="" disabled>Pick a person</option>
-        {PEOPLE.map((p) => <option key={p.login} value={p.login}>{p.name} ({p.note})</option>)}
-      </select>
-    </label>
+    <Cluster gap={2} size="sm">
+      <Text tone="muted">Signed in as (demo)</Text>
+      <Select aria-label="Signed in as (demo)" value={value} placeholder="Pick a person" className="w-72"
+        onChange={(v) => { if (v) onPick(v as Login) }}
+        options={PEOPLE.map((p) => ({ value: p.login, label: `${p.name} (${p.note})` }))} />
+    </Cluster>
   )
 }
 

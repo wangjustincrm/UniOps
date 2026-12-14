@@ -100,6 +100,53 @@ Guards: ESLint refuses, in features and pages, a fixed wide width (`min-w-[16rem
 | `Button`, `Input`, `Label`, `Badge`, `Card…`, `FormField`, `Pagination`, `Skeleton…` | `@uniops/shell`, re-exported (primitives) |
 | `EmptyState`, `ErrorState(message)`, `ErrorLine` | primitives; `ErrorMessage(error)`, `ErrorView(error)` turn an error into text by `BusinessError` code (patterns); `businessErrorOf`, `errorText` (resource) |
 
+## The guardrails (`@uniops/base-ui/eslint`)
+
+One ESLint preset carries the rules every app's own code is held to (from the first module's `eslint.config.js`,
+made generic). Each rule group is its own rule (`guardrails/raw-tables`, …), so a report names its group.
+
+| Group | What it stops |
+|---|---|
+| SHELL | importing `@uniops/shell` outside the app shell (components come from base-ui) |
+| BUSINESS, LIBRARY_LAYERS | only for a UI library kept inside an app (`library` option): business imports, and layers importing the wrong way |
+| DATES | `new Date(…)` and `toLocale…()` by hand (use the date cells and formatters) |
+| RAW_CONTROLS | raw `<select>`, `<textarea>`, typed `<input>`, and a `//` line inside JSX |
+| RAW_TABLES, RAW_FORMS, RAW_SHEETS | raw tables, `<form>`, `<Sheet>` (LocalTable…, SchemaForm…, RecordSheet / FormSheet) |
+| ROW_AND_PROMPT | `stopPropagation` in table cells, `window.confirm / alert / prompt` |
+| EDIT_VERSION | a form sending the record's latest version instead of `versionOf(edit)` |
+| DIRECT_REFETCH | `refetch()` (use useRefresh) |
+| AD_HOC_MESSAGES | `aria-live`, `role="status" / "alert"` (use useNotices or Callout) |
+| RAW_HEADINGS | raw `h2` / `h3` (use Section) |
+| FIXED_WIDTHS | a fixed wide width or grid track at phone size |
+| LIST_CELLS | a date cell written by hand in a column (use `col.date` / `col.datetime`) |
+| RAW_LAYOUT | flex / grid / gap / text utilities on raw elements (use Stack, Cluster, Columns, AutoGrid, Text) |
+| NO_TOAST_IMPORT, NO_RAW_OPEN_IMPORT, NO_RAW_SHEET_IMPORT, NO_RAW_QUERY_IMPORT, NO_RAW_ERROR_VIEW_IMPORT, NO_RAW_DIALOG_IMPORT | `useToast`, `requestOpen`, `Sheet`, react-query's `useQuery`…, `ErrorView`, `Dialog` |
+| MAX_LINES | a page or feature file over 200 lines of code |
+
+Which files carry which groups:
+- **features**: every group above except the library-only ones;
+- **pages** (route-level): the lighter set, without DATES, LIST_CELLS, AD_HOC_MESSAGES and RAW_HEADINGS;
+- **shell** (the frame, `main.tsx`): may import `@uniops/shell` and react-query, but renders no raw control;
+- **every other file**: the import groups SHELL, NO_TOAST, NO_RAW_SHEET, NO_RAW_OPEN, plus RAW_CONTROLS;
+- **tests of pages and features**: the import groups only.
+
+An app turns the preset on in its `eslint.config.js` (the demo's is the example):
+
+```js
+import { guardrails } from '@uniops/base-ui/eslint'
+export default defineConfig([
+  /* js, typescript-eslint, react-hooks, react-refresh */,
+  ...guardrails({ shell: ['src/main.tsx', 'src/App.tsx'], pages: ['src/pages/**'], features: ['src/features/**'] }),
+])
+```
+
+An exception is never a blanket "off". `exemptions: [{ files, groups, why }]` turns the named groups off for the named
+files only. The reason is required, and two exemptions on one file add up. `eslint/guardrails.test.ts` proves every
+group both ways (a planted violation is reported, the library's way is clean).
+
+**Plan:** the demo is the first user. Every other module opts in later, one at a time, starting as warnings. The first
+module keeps its own `eslint.config.js` until it moves onto base-ui.
+
 ## Third-party dependencies
 
 Declared in `sales/package.json` only: `@radix-ui/react-dialog`, `@radix-ui/react-popover`, `@radix-ui/react-tabs`, `@radix-ui/react-toast`, `@tanstack/react-table`, `@tanstack/react-query`, `react-hook-form`, `zod` (with a small resolver of its own in `patterns/zodResolver.ts` — `@hookform/resolvers` breaks `npm ci`), `lucide-react`, `clsx`, `tailwind-merge`, and `@uniops/shell`.

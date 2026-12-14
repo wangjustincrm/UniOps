@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { z } from 'zod'
 import {
   AddressView, Autocomplete, AutoGrid, Button, Checkbox, DateInput, DateRangeField, DateTimeInput, FacetFilter, FilePicker,
-  FormField, FormSheet, MasterDetailForm, MultiChoice, MultiSelect, numberColumn, readColumn, SchemaForm, Stack, Text, textColumn,
+  FormField, FormSheet, MasterDetailForm, MultiChoice, MultiSelect, numberColumn, readColumn, SchemaForm, Select, Stack, Text, textColumn,
   Textarea, type DateRangeValue, type FieldSpec, type MultiOption,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
@@ -96,6 +96,16 @@ function MultiSelectSample() {
     <Stack gap={2}>
       <MultiSelect label="Customer tags" options={TAGS} values={tags} onChange={setTags} placeholder="Add a tag…" />
       <Said text={`values: [${tags.join(', ')}]`} />
+    </Stack>
+  )
+}
+
+function SelectSample() {
+  const [company, setCompany] = useState<string | null>('NORTH')
+  return (
+    <Stack gap={2}>
+      <Select aria-label="Company" options={COMPANIES} value={company} onChange={setCompany} emptyLabel="— none —" />
+      <Said text={`value: ${company ?? 'null'}`} />
     </Stack>
   )
 }
@@ -306,7 +316,7 @@ export const forms: GallerySection = {
   intro: 'The fields a person types into, and the forms built from them: a settings form from a schema, a record with lines, '
     + 'a form in a side sheet. Errors sit next to their field, whether the schema or the server found them.',
   shows: [
-    'FormField', 'Checkbox', 'Textarea', 'Autocomplete', 'MultiSelect', 'MultiChoice', 'DateInput', 'DateTimeInput', 'DateRangeField',
+    'FormField', 'Checkbox', 'Textarea', 'Autocomplete', 'Select', 'MultiSelect', 'MultiChoice', 'DateInput', 'DateTimeInput', 'DateRangeField',
     'FilePicker', 'FacetFilter', 'SchemaForm', 'MasterDetailForm', 'FormSheet', 'AddressView',
   ],
   Demo: () => (
@@ -315,6 +325,7 @@ export const forms: GallerySection = {
       <Sample name="Checkbox" use="A yes/no setting or a row's selection; indeterminate for a partly chosen group"><CheckboxSample /></Sample>
       <Sample name="Textarea" use="A note or instructions longer than one line"><TextareaSample /></Sample>
       <Sample name="Autocomplete" use="Choosing another record (a customer, an item) from a searchable list"><AutocompleteSample /></Sample>
+      <Sample name="Select" use="One value from a short, known list (a status, a company); emptyLabel adds a way to clear it"><SelectSample /></Sample>
       <Sample name="MultiSelect" use="Several values from a longer list, shown as tags in the box"><MultiSelectSample /></Sample>
       <Sample name="MultiChoice" use="Several values from a known list: tags by default, checkboxes when all should stay in view"><MultiChoiceSample /></Sample>
       <Sample name="DateInput" use='A date-only value (a due date), kept as a "YYYY-MM-DD" string'><DateInputSample /></Sample>
