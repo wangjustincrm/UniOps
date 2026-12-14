@@ -20,6 +20,7 @@ it('every visual component of base-ui is shown in exactly one section', () => {
   for (const n of NOT_VISUAL) expect(Object.keys(library), n).toContain(n)  // no stale exemption
 })
 
+// It mounts ~105 live samples: measured 3.7-5.2 s under load, past vitest's 5 s default.
 it('the whole gallery renders, one section element per section', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{"items":[],"total":0}', { status: 200 }))
   const box = document.body.appendChild(document.createElement('div'))
@@ -30,4 +31,4 @@ it('the whole gallery renders, one section element per section', async () => {
   for (const s of SECTIONS) expect(box.querySelector(`#${s.id}`)?.textContent, s.id).toContain(s.title)
   await act(async () => root.unmount())
   box.remove()
-})
+}, 30000)
