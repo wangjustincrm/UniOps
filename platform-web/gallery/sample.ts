@@ -5,7 +5,7 @@ import { ApiProblem, defineForm, defineList, definePlacement, defineRelation, ty
 import { catalogCategory } from '../app/gen/catalog.category.gen'
 import { notesCategoryNote } from '../app/gen/notes.category_note.gen'
 import { requestsRequest } from '../app/gen/requests.request.gen'
-import type { ActionIn, CategoryDto, ChangeSetOut, PagedResultDto_ChangeSetOut_, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, RequestLineDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
+import type { ActionIn, CategoryDto, ChangeSetOut, CustomerDto, PagedResultDto_ChangeSetOut_, CategoryNoteDto, CreateCategoryIn, CreateCategoryNoteIn, LifecycleIn, RequestDto, RequestLineDto, UpdateCategoryIn, UpdateCategoryNoteIn, UpdateRequestIn } from '../app/gen/types.gen'
 
 const NAMES = ['Beverages', 'Cleaning supplies', 'Cold storage', 'Electrical parts', 'Filters', 'Forklift service', 'Furniture',
   'Gloves and masks', 'Hand tools', 'Labels', 'Laboratory', 'Lubricants', 'Office paper', 'Packaging film', 'Pallets',
@@ -43,6 +43,7 @@ const list = (fetch: ListFetch<CategoryDto>) => defineList(catalogCategory, fetc
 export const sampleList = list(fetchSample)
 const active = { active: { op: '=' } } as const
 export const pagePlacement = definePlacement(sampleList, { id: 'gallery.page' })
+export const filteredPlacement = definePlacement(defineList(catalogCategory, fetchSample, { columns: COLUMNS, rowHref, pageSize: 25, filters: ['active'] }), { id: 'gallery.filtered' })
 // the sample has no session, so its "new" button asks for no permission
 const openCategory = { ...catalogCategory, labelPlural: 'gallery.all_categories', operations: { ...catalogCategory.operations, create: { ...catalogCategory.operations.create!, permission: null } } }
 export const openPagePlacement = definePlacement(defineList(openCategory, fetchSample, { columns: ['code', 'name', 'active'], rowHref, pageSize: 25 }), { id: 'gallery.whole' })
@@ -158,3 +159,8 @@ export const requestApi = {
 }
 export const sampleRequestForm = defineForm(requestsRequest, requestApi, { fields: ['title', 'categoryId', 'details'], lines: { fields: ['description', 'quantity', 'unit'] },
   pickers: { categoryId: { placement: pickerPlacement, fixed: { active: true } } } })
+
+/** A customer whose email and phone the server withheld. */
+export const sampleCustomer: CustomerDto = { id: 'cust-1', version: 3, name: 'Ada Example', email: null, phone: null, shopifyCustomerId: '7001',
+  orderCount: 4, netSpent: '312.5', currency: 'CAD', mixedCurrency: false, firstOrderAt: '2026-03-02T15:00:00Z', lastOrderAt: '2026-11-20T18:30:00Z',
+  lastPlace: 'Toronto', createdAt: '2026-03-02T15:00:00Z', _masked: ['email', 'phone'] }

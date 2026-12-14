@@ -130,6 +130,33 @@ export type CurrencyOut = {
   readonly minor: number
 }
 
+export type CustomerDto = {
+  readonly _allowed?: Readonly<Record<string, boolean>>
+  readonly _masked?: readonly (string)[]
+  readonly _refs?: Readonly<Record<string, RefOut | null>>
+  readonly _refusals?: Readonly<Record<string, string>>
+  readonly createdAt: string
+  readonly createdBy?: string | null
+  readonly createdByName?: string | null
+  readonly currency?: string | null
+  readonly email?: string | null
+  readonly firstOrderAt?: string | null
+  readonly id: string
+  readonly lastOrderAt?: string | null
+  readonly lastPlace?: string | null
+  readonly mixedCurrency?: boolean | null
+  readonly name?: string | null
+  readonly netSpent?: string | null
+  readonly orderCount?: number | null
+  readonly phone?: string | null
+  readonly shopifyCustomerId?: string | null
+  readonly updatedAt?: string | null
+  readonly updatedBy?: string | null
+  readonly updatedByName?: string | null
+  readonly version: number
+  readonly warnings?: readonly (Readonly<Record<string, unknown>>)[]
+}
+
 export type FieldError = {
   readonly code: string
   readonly loc: readonly (string | number)[]
@@ -194,6 +221,15 @@ export type PagedResultDto_CategoryNoteDto_ = {
 export type PagedResultDto_ChangeSetOut_ = {
   readonly groups?: readonly (unknown)[] | null
   readonly items: readonly (ChangeSetOut)[]
+  readonly nextAfter?: string | null
+  readonly totalCapped?: boolean
+  readonly totalCount: number | null
+  readonly totals?: Readonly<Record<string, unknown>>
+}
+
+export type PagedResultDto_CustomerDto_ = {
+  readonly groups?: readonly (unknown)[] | null
+  readonly items: readonly (CustomerDto)[]
   readonly nextAfter?: string | null
   readonly totalCapped?: boolean
   readonly totalCount: number | null
@@ -292,6 +328,16 @@ export type RequestLinesPatch = {
 }
 
 export type RequestStatus = "draft" | "submitted" | "approved" | "rejected"
+
+export type RevealIn = {
+  readonly field: string
+}
+
+export type RevealOut = {
+  readonly field: string
+  readonly value?: unknown
+  readonly version?: number | null
+}
 
 export type RouteClass = "authenticated" | "public" | "signature"
 

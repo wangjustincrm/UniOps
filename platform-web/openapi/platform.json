@@ -1788,6 +1788,1121 @@
         "title": "CurrencyOut",
         "type": "object"
       },
+      "CustomerDto": {
+        "properties": {
+          "_allowed": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Allowed",
+            "type": "object"
+          },
+          "_masked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked",
+            "type": "array"
+          },
+          "_refs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RefOut"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "object"
+          },
+          "_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdby"
+          },
+          "createdByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Createdbyname"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Currency"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          },
+          "firstOrderAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Firstorderat"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lastOrderAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lastorderat"
+          },
+          "lastPlace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lastplace"
+          },
+          "mixedCurrency": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mixedcurrency"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "netSpent": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,30}(\\.[0-9]{1,30})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Netspent"
+          },
+          "orderCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ordercount"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Phone"
+          },
+          "shopifyCustomerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shopifycustomerid"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
+          "updatedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedby"
+          },
+          "updatedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedbyname"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "createdAt"
+        ],
+        "title": "CustomerDto",
+        "type": "object",
+        "x-platform-fields": {
+          "createdAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "sales.customer.created_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdAt",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.created_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "createdBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "createdByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.created_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "createdByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "currency": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "CODE",
+            "labelKey": "sales.customer.currency",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 3,
+            "name": "currency",
+            "nullable": true,
+            "ops": [
+              "=",
+              "in",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "email": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.email",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": true,
+            "maxLength": 255,
+            "name": "email",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": "sales.customer.read",
+            "role": null,
+            "sensitivity": "PERSONAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "firstOrderAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INSTANT",
+            "labelKey": "sales.customer.first_order_at",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "firstOrderAt",
+            "nullable": true,
+            "ops": [
+              "=",
+              "!=",
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "between",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "id": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "id",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "key",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "string",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "lastOrderAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INSTANT",
+            "labelKey": "sales.customer.last_order_at",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "lastOrderAt",
+            "nullable": true,
+            "ops": [
+              "=",
+              "!=",
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "between",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "lastPlace": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.last_place",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 120,
+            "name": "lastPlace",
+            "nullable": true,
+            "ops": [
+              "=",
+              "in",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "mixedCurrency": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "BOOL",
+            "labelKey": "sales.customer.mixed_currency",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "mixedCurrency",
+            "nullable": true,
+            "ops": [
+              "="
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "name": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": true,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 255,
+            "name": "name",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "netSpent": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "DECIMAL",
+            "labelKey": "sales.customer.net_spent",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "netSpent",
+            "nullable": true,
+            "ops": [
+              "=",
+              "!=",
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "between",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": [
+              14,
+              2
+            ],
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "orderCount": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "INT",
+            "labelKey": "sales.customer.order_count",
+            "link": null,
+            "list": {
+              "filter": true,
+              "group": false,
+              "search": false,
+              "sort": true,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "orderCount",
+            "nullable": true,
+            "ops": [
+              "=",
+              "!=",
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "between",
+              "empty"
+            ],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": "number",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "phone": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.phone",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": true,
+            "maxLength": 60,
+            "name": "phone",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": "sales.customer.read",
+            "role": null,
+            "sensitivity": "PERSONAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "shopifyCustomerId": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": true,
+            "kind": "CODE",
+            "labelKey": "sales.customer.shopify_customer_id",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": true,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 40,
+            "name": "shopifyCustomerId",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": null,
+            "sensitivity": "NORMAL",
+            "system": false,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedAt": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INSTANT",
+            "labelKey": "sales.customer.updated_at",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedAt",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedBy": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.updated_by",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": 64,
+            "name": "updatedBy",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "updatedByName": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "TEXT",
+            "labelKey": "sales.customer.updated_by_name",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "updatedByName",
+            "nullable": true,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "audit",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": null,
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          },
+          "version": {
+            "blankToNull": false,
+            "currencyField": null,
+            "enum": null,
+            "export": true,
+            "extension": false,
+            "form": null,
+            "helpKey": null,
+            "history": false,
+            "kind": "INT",
+            "labelKey": "sales.customer.version",
+            "link": null,
+            "list": {
+              "filter": false,
+              "group": false,
+              "search": false,
+              "sort": false,
+              "total": false,
+              "visible": true
+            },
+            "maskable": false,
+            "maxLength": null,
+            "name": "version",
+            "nullable": false,
+            "ops": [],
+            "percentScale": null,
+            "precision": null,
+            "ref": null,
+            "required": false,
+            "reveal": null,
+            "role": "version",
+            "sensitivity": "NORMAL",
+            "system": true,
+            "unitField": null,
+            "wire": "number",
+            "writable": {
+              "create": false,
+              "update": false
+            },
+            "zoneField": null
+          }
+        },
+        "x-platform-record": {
+          "attachable": null,
+          "capabilities": [],
+          "feature": null,
+          "gates": [],
+          "key": {
+            "type": "uuid",
+            "wire": "string"
+          },
+          "kind": "MASTER",
+          "labelKey": "sales.customer.label",
+          "labelPluralKey": "sales.customer.label_plural",
+          "machines": [],
+          "numberField": null,
+          "parent": null,
+          "parts": [],
+          "permissions": {
+            "delete": null,
+            "read": "sales.customer.read",
+            "write": null
+          },
+          "resource": "sales.customer",
+          "statusFields": [],
+          "titleField": "name"
+        }
+      },
       "FieldError": {
         "properties": {
           "code": {
@@ -2224,6 +3339,69 @@
           "totalCount"
         ],
         "title": "PagedResultDto[ChangeSetOut]",
+        "type": "object"
+      },
+      "PagedResultDto_CustomerDto_": {
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Groups"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerDto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nextafter"
+          },
+          "totalCapped": {
+            "default": false,
+            "title": "Totalcapped",
+            "type": "boolean"
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalcount"
+          },
+          "totals": {
+            "additionalProperties": true,
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount"
+        ],
+        "title": "PagedResultDto[CustomerDto]",
         "type": "object"
       },
       "PagedResultDto_RequestDto_": {
@@ -4090,6 +5268,51 @@
         ],
         "title": "RequestStatus",
         "type": "string"
+      },
+      "RevealIn": {
+        "additionalProperties": false,
+        "description": "``POST {rt}/{id}/reveal`` (contract §7.8): the wire name of one masked field.",
+        "properties": {
+          "field": {
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "title": "RevealIn",
+        "type": "object"
+      },
+      "RevealOut": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "default": null,
+            "title": "Value"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "title": "RevealOut",
+        "type": "object"
       },
       "RouteClass": {
         "enum": [
@@ -6882,6 +8105,467 @@
         },
         "x-platform-resource": "requests.request"
       }
+    },
+    "/api/v1/sales.customer": {
+      "get": {
+        "operationId": "sales__customer__list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultDto_CustomerDto_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "sales.customer"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "list",
+          "op": "list",
+          "permission": "sales.customer.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "sales.customer",
+        "x-platform-source": {
+          "defaultSort": [
+            {
+              "desc": true,
+              "field": "lastOrderAt"
+            }
+          ],
+          "fields": {
+            "$ref": "#/components/schemas/CustomerDto"
+          },
+          "filter": [
+            "currency",
+            "firstOrderAt",
+            "lastOrderAt",
+            "lastPlace",
+            "mixedCurrency",
+            "netSpent",
+            "orderCount"
+          ],
+          "group": [],
+          "keyset": false,
+          "limits": {
+            "countCap": 10000,
+            "defaultPageSize": 50,
+            "maxFilters": 20,
+            "maxIn": 500,
+            "maxOffset": 10000,
+            "maxPageSize": 200,
+            "maxQ": 200,
+            "maxSort": 3,
+            "pageSizes": [
+              25,
+              50,
+              100,
+              200
+            ]
+          },
+          "offset": true,
+          "presets": [],
+          "search": true,
+          "sort": [
+            "createdAt",
+            "currency",
+            "firstOrderAt",
+            "lastOrderAt",
+            "lastPlace",
+            "name",
+            "netSpent",
+            "orderCount"
+          ],
+          "total": []
+        }
+      }
+    },
+    "/api/v1/sales.customer/{id}": {
+      "get": {
+        "operationId": "sales__customer__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "sales.customer"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "get",
+          "op": "get",
+          "permission": "sales.customer.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "sales.customer"
+      }
+    },
+    "/api/v1/sales.customer/{id}/history": {
+      "get": {
+        "operationId": "sales__customer__history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "pattern": "^[1-9][0-9]*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultDto_ChangeSetOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "sales.customer"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "history",
+          "op": "history",
+          "permission": "sales.customer.read",
+          "routeClass": "authenticated",
+          "uow": "read"
+        },
+        "x-platform-resource": "sales.customer"
+      }
+    },
+    "/api/v1/sales.customer/{id}/reveal": {
+      "post": {
+        "operationId": "sales__customer__reveal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Problem"
+          }
+        },
+        "tags": [
+          "sales.customer"
+        ],
+        "x-platform-op": {
+          "ackTarget": null,
+          "allowedKey": null,
+          "background": false,
+          "body": null,
+          "feature": null,
+          "idempotent": false,
+          "name": "reveal",
+          "op": "reveal",
+          "permission": "sales.customer.read",
+          "routeClass": "authenticated",
+          "uow": "write"
+        },
+        "x-platform-resource": "sales.customer"
+      }
     }
   },
   "x-platform-errors": {
@@ -6924,6 +8608,10 @@
     "field.required": {
       "status": 422,
       "title": "A required value is missing"
+    },
+    "field.reveal_denied": {
+      "status": 403,
+      "title": "You may not see this value"
     },
     "field.too_long": {
       "status": 422,
@@ -7127,6 +8815,18 @@
       "feature": null,
       "key": "requests.request.write",
       "labelKey": "requests.request.write.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "sales.customer.read",
+      "labelKey": "sales.customer.read.label",
+      "parent": null
+    },
+    {
+      "feature": null,
+      "key": "sales.read",
+      "labelKey": "sales.read.label",
       "parent": null
     }
   ],

@@ -3,10 +3,12 @@
 //
 // The fixed filter's shape (field and operator) belongs to the placement; the values come from JSX (`fixed`).
 // What other modules add to a placement is in extension.ts.
-// Not offered yet (DELIVERY_PLAN stage 2): `state: "url"`, saved layouts, multi selection.
+// The filter bar's fields are the list's (`filters`); a placement may show fewer. `state: "url"` keeps a page list's
+// search, sort, page, size and filters in the page URL (state.ts). Not offered yet: saved layouts, multi selection.
 import type { FilterOp, Paged, ResourceDef } from '../defs/types'
 import type { ListQuery, SendOptions } from '../transport/send'
 import type { AddedColumn, RowAction } from './extension'
+import { controlsOf, type StateMode } from './state'
 
 export type ListFetch<TRecord> = (query?: ListQuery, options?: SendOptions) => Promise<Paged<TRecord>>
 
@@ -16,6 +18,8 @@ export interface ListDef<TRecord> {
   readonly columns: readonly string[]
   readonly rowHref?: (row: TRecord) => string
   readonly pageSize?: number
+  /** The filter bar's fields, in this sequence. */
+  readonly filters?: readonly string[]
 }
 
 /** What a row does here: `open` links its first column to the record; `select` hands the row to the placement's owner. */
@@ -29,6 +33,9 @@ export interface ListPlacement<TRecord, P extends string = never> {
   readonly row: RowUse
   readonly columns: readonly string[]
   readonly pageSize: number
+  /** The filter bar's fields here (empty: no bar). */
+  readonly filters: readonly string[]
+  readonly state: StateMode
   readonly fixedParams: { readonly [F in P]: { readonly op: FilterOp } }
   /** Own columns (field names) and the ones other modules added, in display sequence. */
   readonly order: readonly (string | AddedColumn)[]
@@ -44,9 +51,16 @@ export type FixedProps<P extends string> = [P] extends [never]
   : { readonly fixed: { readonly [F in P]: FilterValue } }
 
 export function defineList<TRecord>(resource: ResourceDef<TRecord>, fetch: ListFetch<TRecord>,
-  options: { columns: readonly string[]; rowHref?: (row: TRecord) => string; pageSize?: number }): ListDef<TRecord> {
+  options: { columns: readonly string[]; rowHref?: (row: TRecord) => string; pageSize?: number; filters?: readonly string[] }): ListDef<TRecord> {
   for (const c of options.columns) if (!resource.fields[c]) throw new Error(`view.field_unknown: ${resource.key}.${c}`)
   checkPageSize(resource, options.pageSize)
+  for (const f of options.filters ?? []) {
+    const meta = resource.fields[f]
+    if (!meta) throw new Error(`view.field_unknown: ${resource.key}.${f}`)
+    // a personal value would travel in the page URL (contract §6.6); the server refuses to filter by it anyway
+    if (meta.maskable) throw new Error(`view.filter_sensitive: ${resource.key}.${f}`)
+    if (!resource.source.filter.includes(f) || controlsOf(meta).length === 0) throw new Error(`view.filter_unsupported: ${resource.key}.${f}`)
+  }
   return { resource, fetch, ...options }
 }
 
@@ -57,6 +71,10 @@ export function definePlacement<TRecord, P extends string = never>(list: ListDef
   readonly columns?: readonly string[]
   readonly pageSize?: number
   readonly fixedParams?: { readonly [F in P]: { readonly op: FilterOp } }
+  /** A subset of the list's filter bar fields; `[]` shows no bar. */
+  readonly filters?: readonly string[]
+  /** `url`: the page's main list, kept in the URL; one per page. */
+  readonly state?: StateMode
 }): ListPlacement<TRecord, P> {
   const res = list.resource
   const columns = spec.columns ?? list.columns
@@ -68,7 +86,14 @@ export function definePlacement<TRecord, P extends string = never>(list: ListDef
     if (!res.source.filter.includes(field)) throw new Error(`view.fixed_not_filterable: ${spec.id}.${field}`)
     if (!res.fields[field].ops.includes(op)) throw new Error(`view.fixed_op: ${spec.id}.${field} ${op}`)
   }
+  const filters = spec.filters ?? list.filters ?? []
+  for (const f of filters) if (!(list.filters ?? []).includes(f)) throw new Error(`view.prop_unknown: ${spec.id}.${f}`)
+  for (const f of Object.keys(fixedParams)) {
+    if (filters.includes(f)) throw new Error(`view.filter_fixed: ${spec.id}.${f}`)  // a fixed value is not the user's to change
+  }
+  if (spec.state === 'url' && (spec.row ?? 'open') === 'select') throw new Error(`view.state_url_select: ${spec.id}`)
   return { id: spec.id, list, row: spec.row ?? 'open', columns, fixedParams, order: columns, actions: [], problems: [],
+    filters, state: spec.state ?? 'local',
     pageSize: spec.pageSize ?? list.pageSize ?? res.source.limits.defaultPageSize }
 }
 

@@ -18,7 +18,7 @@ import { PickerDialog, RefPicker, type RefValue } from './RefPicker'
 interface Item { readonly id: string; readonly code: string; readonly name: string; readonly active: boolean }
 const field = (name: string, over: Partial<FieldMeta> = {}): FieldMeta => ({ name, kind: 'TEXT', role: null, labelKey: `t.${name}`,
   required: false, nullable: false, maxLength: null, ref: null, enum: null, list: null, ops: [], form: null,
-  writable: { create: false, update: false }, system: false, ...over })
+  writable: { create: false, update: false }, system: false, sensitivity: 'NORMAL', maskable: false, reveal: null, ...over })
 const ITEM: ResourceDef<Item> = {
   key: 'sample.item', kind: 'MASTER', keySpec: { type: 'uuid', wire: 'string' }, label: 'l', labelPlural: 'ls', titleField: 'name',
   permissions: { read: 'r', write: null, delete: null }, inputs: {}, operations: {}, actions: [], parts: [],

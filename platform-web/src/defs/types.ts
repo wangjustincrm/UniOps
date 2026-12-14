@@ -24,6 +24,11 @@ export interface FieldMeta {
   readonly form: { readonly on: readonly ('create' | 'update')[] } | null
   readonly writable: { readonly create: boolean; readonly update: boolean }
   readonly system: boolean
+  /** PERSONAL and higher are masked in every answer: null, and named in the record's `_masked`. */
+  readonly sensitivity: 'NORMAL' | 'PERSONAL' | 'CONFIDENTIAL' | 'SECRET'
+  readonly maskable: boolean
+  /** The permission that reads a masked value with `reveal`; null: never revealable. */
+  readonly reveal: string | null
 }
 
 /** The limits of a write body member, from the request schema (JSON Schema words). */
@@ -114,6 +119,8 @@ export interface RecordEnvelope {
   readonly version?: number
   readonly _allowed?: Readonly<Record<string, boolean>>
   readonly _refusals?: Readonly<Record<string, string>>
+  /** The fields whose value the server withheld (contract §3.4): their value is null, which is not "empty". */
+  readonly _masked?: readonly string[]
 }
 
 export interface Paged<T> {

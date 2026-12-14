@@ -108,7 +108,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": true,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdAt": {
       "name": "createdAt",
@@ -132,7 +135,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdBy": {
       "name": "createdBy",
@@ -156,7 +162,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdByName": {
       "name": "createdByName",
@@ -180,7 +189,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "id": {
       "name": "id",
@@ -204,7 +216,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "text": {
       "name": "text",
@@ -233,7 +248,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": true,
         "update": true
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedAt": {
       "name": "updatedAt",
@@ -257,7 +275,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedBy": {
       "name": "updatedBy",
@@ -281,7 +302,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedByName": {
       "name": "updatedByName",
@@ -305,7 +329,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "version": {
       "name": "version",
@@ -329,7 +356,10 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     }
   },
   "inputs": {

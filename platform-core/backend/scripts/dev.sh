@@ -4,7 +4,7 @@
 #   HTTPS end to end (PR 3a): a throw-away CA and a server certificate for the host address are made at `up`
 #   (.devstack/tls); Dex and the API serve TLS with it; the API trusts the CA through PLATFORM_OIDC_CA_FILE.
 #   At `up` the API container migrates, seeds, and binds admin@ (catalog.admin, notes.editor, requests.requester, requests.approver)
-#   and viewer@ (catalog.viewer, requests.requester)
+#   and viewer@ (catalog.viewer, requests.requester, sales.viewer); admin@ also holds sales.operator (customers)
 #   by (issuer, subject); Dex's subject is derived from the static userID (see dex_subject).
 #
 #   scripts/dev.sh up      start, then run the checks below; prints the URLs
@@ -199,7 +199,7 @@ DEX_EOF
     -e PLATFORM_DATABASE_URL -e PLATFORM_OIDC_ISSUER -e PLATFORM_OIDC_CLIENT_ID=platform-dev \
     -e PLATFORM_OIDC_CLIENT_SECRET -e PLATFORM_BASE_URL -e PLATFORM_OIDC_CA_FILE=/tls/ca.crt \
     -e PLATFORM_TLS_CERT=/tls/server.crt -e PLATFORM_TLS_KEY=/tls/server.key \
-    -e PCORE_DEV_ADMIN_SUBJECT -e PCORE_DEV_VIEWER_SUBJECT \
+    -e PCORE_DEV_ADMIN_SUBJECT -e PCORE_DEV_VIEWER_SUBJECT -e PCORE_DEV_STACK=1 \
     -e PLATFORM_SESSION_IDLE_SECONDS -e PLATFORM_SESSION_ABSOLUTE_SECONDS -e PLATFORM_ACTOR_TAG_KEY \
     "${web[@]}" \
     -p "$host:$api_port:8000" -v "$HERE:/work" -v "$STATE/tls:/tls:ro" -w /work python:3.12-slim bash scripts/dev_api.sh >/dev/null

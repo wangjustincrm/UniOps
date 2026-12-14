@@ -62,6 +62,32 @@ export function TextField(p: TextFieldProps) {
   )
 }
 
+/** A small labelled control for a filter bar: a choice (native select) or a date (native date input). Native, so the
+ *  keyboard, the screen reader and the phone's own picker work without a library. */
+export function ChoiceField({ id, label, value, options, onChange }: {
+  readonly id: string; readonly label: string; readonly value: string
+  readonly options: readonly { readonly value: string; readonly label: string }[]; readonly onChange: (v: string) => void }) {
+  return (
+    <div className="field compact">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  )
+}
+
+export function InputField({ id, label, value, type, onChange, inputMode }: {
+  readonly id: string; readonly label: string; readonly value: string; readonly type: 'text' | 'date'
+  readonly onChange: (v: string) => void; readonly inputMode?: 'decimal' | 'numeric' }) {
+  return (
+    <div className="field compact">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} type={type} value={value} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  )
+}
+
 export function Search({ label, value, onSubmit, autoFocus }: {
   label: string; value: string; onSubmit: (v: string) => void; autoFocus?: boolean }) {
   return (

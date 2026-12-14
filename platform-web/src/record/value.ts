@@ -3,7 +3,9 @@ import type { FieldMeta, RefLabel } from '../defs/types'
 import type { useT } from '../i18n/messages'
 
 export function fieldText(meta: FieldMeta, record: unknown, t: ReturnType<typeof useT>): string {
-  const row = record as Readonly<Record<string, unknown>> & { readonly _refs?: Readonly<Record<string, RefLabel | null>> }
+  const row = record as Readonly<Record<string, unknown>> & { readonly _refs?: Readonly<Record<string, RefLabel | null>>;
+    readonly _masked?: readonly string[] }
+  if (row._masked?.includes(meta.name)) return t('platform.field.hidden')  // withheld, which is not "empty"
   const value = row[meta.name]
   if (value === null || value === undefined) return ''
   if (meta.kind === 'BOOL') return value ? t('platform.yes') : t('platform.no')

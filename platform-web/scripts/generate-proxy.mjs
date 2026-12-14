@@ -76,7 +76,7 @@ function writeTypes() {
 
 // ── operations ───────────────────────────────────────────────────────────────────────────────────────────
 const FUNCTION_NAMES = { list: 'getList', get: 'get', create: 'create', update: 'update', deactivate: 'deactivate',
-  reactivate: 'reactivate', delete: 'delete', history: 'history', app_config: 'get' }
+  reactivate: 'reactivate', delete: 'delete', history: 'history', reveal: 'reveal', app_config: 'get' }
 let operations = []
 function collectOperations() {
 for (const [path, item] of Object.entries(doc.paths ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
@@ -148,7 +148,8 @@ function fieldsOf(schemaName) {
     fields[name] = { name: f.name, kind: f.kind, role: f.role, labelKey: f.labelKey, required: f.required,
       nullable: f.nullable, maxLength: f.maxLength, ref: f.ref, enum: f.enum,
       list: f.list && { sort: f.list.sort, filter: f.list.filter, search: f.list.search, visible: f.list.visible },
-      ops: f.ops, form: f.form && { on: f.form.on }, writable: f.writable, system: f.system }
+      ops: f.ops, form: f.form && { on: f.form.on }, writable: f.writable, system: f.system,
+      sensitivity: f.sensitivity, maskable: f.maskable, reveal: f.reveal }
   }
   return fields
 }

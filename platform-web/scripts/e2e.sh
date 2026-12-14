@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The browser tests (pr4.mjs, placements.mjs, requests.mjs) against a running dev stack (platform-core/backend/scripts/dev.sh up, started AFTER
+# The browser tests (pr4.mjs, placements.mjs, requests.mjs, customers.mjs) against a running dev stack (platform-core/backend/scripts/dev.sh up, started AFTER
 # `npm run build` so the API serves dist/). Chromium, Firefox and WebKit from the Playwright image, --network host.
 # Then the database is checked through the stack's PostgreSQL container. Passwords go by name (-e VAR), never printed.
 set -euo pipefail
@@ -20,7 +20,7 @@ set +e
 docker run --rm --name "$ID-e2e" --label "pcore.devstack=$ID" --network host --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e npm_config_cache=/tmp/npm -e ADMIN_PASSWORD -e VIEWER_PASSWORD -e API_URL \
   -v "$HERE:/w:ro" -v "$HERE/e2e/node_modules:/w/e2e/node_modules" -w /w/e2e "$IMAGE" \
-  bash -c 'node pr4.mjs; a=$?; node placements.mjs; b=$?; node requests.mjs; c=$?; exit $((a || b || c))' | tee "$OUT"
+  bash -c 'node pr4.mjs; a=$?; node placements.mjs; b=$?; node requests.mjs; c=$?; node customers.mjs; d=$?; exit $((a || b || c || d))' | tee "$OUT"
 status=${PIPESTATUS[0]}
 set -e
 
@@ -39,6 +39,14 @@ if [ -n "$writes" ] && [ "$writes" != "{}" ]; then
   fi
 else
   echo "[e2e] no writes reported" >&2; status=1
+fi
+revealed="$(sed -n 's/^{"revealed":{"id":"\([0-9a-f-]\{36\}\)"}}$/\1/p' "$OUT")"
+if [ -n "$revealed" ]; then
+  reveal_audit="$(psql "SELECT string_agg(result || ':' || safe_meta::text, ',') FROM platform.audit_log WHERE action = 'sales.customer.reveal' AND ref_id = '$revealed'")"
+  echo "[e2e] database: reveal audit $reveal_audit"
+  [ "$reveal_audit" = 'success:{"field": "email"}' ] || { echo "[e2e] reveal audit check FAILED" >&2; status=1; }
+else
+  echo "[e2e] no reveal reported" >&2; status=1
 fi
 [ "$status" = 0 ] && echo "[e2e] ok" || echo "[e2e] FAILED" >&2
 exit "$status"

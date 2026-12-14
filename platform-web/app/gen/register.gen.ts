@@ -14,6 +14,8 @@ export type PermissionKey =
   | "requests.request.approve"
   | "requests.request.read"
   | "requests.request.write"
+  | "sales.customer.read"
+  | "sales.read"
 
 export type ErrorCode =
   | "auth.ambiguous"
@@ -26,6 +28,7 @@ export type ErrorCode =
   | "field.out_of_range"
   | "field.ref_invalid"
   | "field.required"
+  | "field.reveal_denied"
   | "field.too_long"
   | "field.unknown"
   | "field.value_unknown"
@@ -69,6 +72,7 @@ export const ERROR_TITLES: Readonly<Record<ErrorCode, string>> = {
   "field.out_of_range": "A value is out of range",
   "field.ref_invalid": "The chosen record is not available",
   "field.required": "A required value is missing",
+  "field.reveal_denied": "You may not see this value",
   "field.too_long": "A value is too long",
   "field.unknown": "Unknown member",
   "field.value_unknown": "A value is not one of the allowed values",

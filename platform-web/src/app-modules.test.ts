@@ -7,7 +7,8 @@ import { categoryPage } from '../app/composition'
 
 const APP = `${process.cwd()}/app/`                              // vitest runs in platform-web
 const OWNER: Readonly<Record<string, string>> = { 'catalog.ts': 'catalog', 'notes.tsx': 'notes', 'requests.tsx': 'requests',
-  'pages/RequestPage.tsx': 'requests', 'pages/CategoryPage.tsx': 'catalog', 'pages/CategoryComparePage.tsx': 'catalog' }
+  'pages/RequestPage.tsx': 'requests', 'pages/CategoryPage.tsx': 'catalog', 'pages/CategoryComparePage.tsx': 'catalog',
+  'sales.tsx': 'sales', 'pages/CustomerPage.tsx': 'sales' }
 const SHARED = ['App.tsx', 'composition.ts', 'main.tsx', 'messages.ts']
 const importsOf = (file: string) => [...readFileSync(APP + file, 'utf8').matchAll(/from '(\.[^']+)'/g)].map((m) => m[1])
 

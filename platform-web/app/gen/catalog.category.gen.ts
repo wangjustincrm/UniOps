@@ -147,7 +147,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "code": {
       "name": "code",
@@ -181,7 +184,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": true,
         "update": true
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdAt": {
       "name": "createdAt",
@@ -205,7 +211,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdBy": {
       "name": "createdBy",
@@ -229,7 +238,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdByName": {
       "name": "createdByName",
@@ -253,7 +265,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "id": {
       "name": "id",
@@ -277,7 +292,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "name": {
       "name": "name",
@@ -306,7 +324,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": true,
         "update": true
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "successorId": {
       "name": "successorId",
@@ -333,7 +354,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedAt": {
       "name": "updatedAt",
@@ -357,7 +381,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedBy": {
       "name": "updatedBy",
@@ -381,7 +408,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedByName": {
       "name": "updatedByName",
@@ -405,7 +435,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "version": {
       "name": "version",
@@ -429,7 +462,10 @@ export const catalogCategory: ResourceDef<CategoryDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     }
   },
   "inputs": {

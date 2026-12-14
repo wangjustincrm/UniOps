@@ -185,7 +185,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": true,
         "update": true
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdAt": {
       "name": "createdAt",
@@ -209,7 +212,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdBy": {
       "name": "createdBy",
@@ -235,7 +241,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "createdByName": {
       "name": "createdByName",
@@ -259,7 +268,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "decidedAt": {
       "name": "decidedAt",
@@ -283,7 +295,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "decidedBy": {
       "name": "decidedBy",
@@ -307,7 +322,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "decidedByName": {
       "name": "decidedByName",
@@ -331,7 +349,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "decisionNote": {
       "name": "decisionNote",
@@ -355,7 +376,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "details": {
       "name": "details",
@@ -384,7 +408,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": true,
         "update": true
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "id": {
       "name": "id",
@@ -408,7 +435,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "returnNote": {
       "name": "returnNote",
@@ -432,7 +462,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "returnedAt": {
       "name": "returnedAt",
@@ -456,7 +489,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "returnedBy": {
       "name": "returnedBy",
@@ -480,7 +516,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "returnedByName": {
       "name": "returnedByName",
@@ -504,7 +543,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "status": {
       "name": "status",
@@ -548,7 +590,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "submittedAt": {
       "name": "submittedAt",
@@ -572,7 +617,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "title": {
       "name": "title",
@@ -601,7 +649,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": true,
         "update": true
       },
-      "system": false
+      "system": false,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedAt": {
       "name": "updatedAt",
@@ -625,7 +676,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedBy": {
       "name": "updatedBy",
@@ -649,7 +703,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "updatedByName": {
       "name": "updatedByName",
@@ -673,7 +730,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     },
     "version": {
       "name": "version",
@@ -697,7 +757,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
         "create": false,
         "update": false
       },
-      "system": true
+      "system": true,
+      "sensitivity": "NORMAL",
+      "maskable": false,
+      "reveal": null
     }
   },
   "inputs": {
@@ -763,7 +826,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
             "create": true,
             "update": true
           },
-          "system": false
+          "system": false,
+          "sensitivity": "NORMAL",
+          "maskable": false,
+          "reveal": null
         },
         "id": {
           "name": "id",
@@ -787,7 +853,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
             "create": false,
             "update": false
           },
-          "system": true
+          "system": true,
+          "sensitivity": "NORMAL",
+          "maskable": false,
+          "reveal": null
         },
         "lineNo": {
           "name": "lineNo",
@@ -811,7 +880,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
             "create": false,
             "update": false
           },
-          "system": false
+          "system": false,
+          "sensitivity": "NORMAL",
+          "maskable": false,
+          "reveal": null
         },
         "quantity": {
           "name": "quantity",
@@ -840,7 +912,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
             "create": true,
             "update": true
           },
-          "system": false
+          "system": false,
+          "sensitivity": "NORMAL",
+          "maskable": false,
+          "reveal": null
         },
         "requestId": {
           "name": "requestId",
@@ -864,7 +939,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
             "create": false,
             "update": false
           },
-          "system": false
+          "system": false,
+          "sensitivity": "NORMAL",
+          "maskable": false,
+          "reveal": null
         },
         "unit": {
           "name": "unit",
@@ -893,7 +971,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
             "create": true,
             "update": true
           },
-          "system": false
+          "system": false,
+          "sensitivity": "NORMAL",
+          "maskable": false,
+          "reveal": null
         }
       },
       "inputs": {

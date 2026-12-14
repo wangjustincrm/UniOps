@@ -1,7 +1,7 @@
 // The component gallery: every shared component, live, in the states a reviewer needs to see. It imports the
 // library's public entry only, so what is shown here is what an app gets.
 import {
-  Button, DataTable, defineListExtension, Dialog, extendPlacement, Link, ListPage, ListView, MessagesProvider, Notice, PickerDialog, RecordActions, RecordDetails, RecordForm, RecordHistory, RecordLines, RefPicker, RouterProvider,
+  Button, ChoiceField, DataTable, defineListExtension, Dialog, extendPlacement, InputField, Link, ListPage, ListView, MessagesProvider, Notice, PickerDialog, RecordActions, RecordDetails, RecordForm, RecordHistory, RecordLines, RefPicker, RouterProvider,
   Search, TextField, useRecord, useRelated, type RefValue, type RowActionProps, type SortDescriptor,
 } from '@platform/web'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -9,11 +9,12 @@ import { useState, type ReactNode } from 'react'
 
 import { catalogCategory } from '../app/gen/catalog.category.gen'
 import { requestsRequest } from '../app/gen/requests.request.gen'
+import { salesCustomer } from '../app/gen/sales.customer.gen'
 import type { CategoryDto } from '../app/gen/types.gen'
 import { MESSAGES } from '../app/messages'
 import {
-  emptyPlacement, failedPlacement, loadingPlacement, openPagePlacement, pagePlacement, panelPlacement, pickerPlacement, requestApi, sampleForm, sampleNoteForm, sampleNotes,
-  sampleRecord, sampleRequestForm,
+  emptyPlacement, failedPlacement, filteredPlacement, loadingPlacement, openPagePlacement, pagePlacement, panelPlacement, pickerPlacement, requestApi, sampleForm, sampleNoteForm, sampleNotes,
+  sampleCustomer, sampleRecord, sampleRequestForm,
 } from './sample'
 
 /** One state of a component. Its own query cache: two samples of one resource must not answer for each other. */
@@ -44,6 +45,18 @@ function Tokens() {
 function Field(p: { label: string; start?: string; error?: string; required?: boolean; help?: string; disabled?: boolean }) {
   const [v, setV] = useState(p.start ?? '')
   return <TextField name={p.label} label={p.label} value={v} onChange={setV} error={p.error} isRequired={p.required} isDisabled={p.disabled} description={p.help} />
+}
+
+function ControlsDemo() {
+  const [kind, setKind] = useState('')
+  const [from, setFrom] = useState('')
+  return (
+    <div className="g-row">
+      <ChoiceField id="g-choice" label="Active" value={kind} onChange={setKind}
+        options={[{ value: '', label: 'Any' }, { value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]} />
+      <InputField id="g-from" label="From" type="date" value={from} onChange={setFrom} />
+    </div>
+  )
 }
 
 function SearchDemo() {
@@ -173,13 +186,14 @@ export const SECTIONS: readonly Section[] = [
       <Demo name="Disabled" note="While a request is running, or when the action is not possible."><div className="g-row"><Button isDisabled>Save</Button><Button variant="secondary" isDisabled>Previous</Button></div></Demo>
       <Demo name="Link"><Link href="/sample/link">Open the record</Link></Demo>
     </> },
-  { id: 'fields', title: 'Fields', about: 'The space for an error is always reserved, so nothing moves when one appears.', shows: ['TextField', 'RequiredMark', 'Search'],
+  { id: 'fields', title: 'Fields', about: 'The space for an error is always reserved, so nothing moves when one appears.', shows: ['TextField', 'RequiredMark', 'Search', 'ChoiceField', 'InputField'],
     body: () => <>
       <Demo name="Normal"><Field label="Name" start="Hand tools" /></Demo>
       <Demo name="With help"><Field label="Code" help="Letters, digits and . _ : - only." /></Demo>
       <Demo name="Disabled"><Field label="Locked name" start="Beverages" disabled /></Demo>
       <Demo name="Required, with an error"><Field label="Required name" required error="Enter a value." /></Demo>
       <Demo name="Search"><SearchDemo /></Demo>
+      <Demo name="Compact choice and input" note="Used by the filter bar."><ControlsDemo /></Demo>
     </> },
   { id: 'notices', title: 'Notices', about: 'Read out by screen readers; an error interrupts, the others wait.', shows: ['Notice'],
     body: () => <Demo name="Three tones">
@@ -196,6 +210,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'list', title: 'One list, several places', about: 'The columns, search, sorting and loading are written once. Each place states only what differs.', shows: ['ListView'],
     body: () => <>
       <Demo name="On a page" note="All columns; a row opens the record."><ListView placement={pagePlacement} label="Categories" toolbar={<Button>New category</Button>} /></Demo>
+      <Demo name="With a filter bar" note="The fields come from the list definition; only what the server can filter is allowed."><ListView placement={filteredPlacement} label="Filtered categories" /></Demo>
       <Demo name="In a panel" note="Two columns, active records only."><ListView placement={panelPlacement} fixed={{ active: true }} label="Active categories" /></Demo>
       <div className="g-three">
         <Demo name="Loading"><ListView placement={loadingPlacement} label="Loading sample" /></Demo>
@@ -220,6 +235,7 @@ export const SECTIONS: readonly Section[] = [
       <Demo name="A draft" note="The writer can still change it. Submitting waits until changes are saved."><RequestDemo id="draft" /></Demo>
       <Demo name="Waiting for a decision" note="Rejecting needs a reason; approving may have one."><RequestDemo id="waiting" /></Demo>
       <Demo name="Waiting, written by you" note="Nobody decides their own request."><RequestDemo id="mine" /></Demo>
+      <Demo name="A hidden value" note="Personal values come hidden. Who holds the permission gets a Show button that asks the server, which checks and records it; the value is not kept. The sample has no session, so no button."><RecordDetails resource={salesCustomer} record={sampleCustomer} fields={['name', 'email', 'phone', 'orderCount']} /></Demo>
     </> },
   { id: 'page', title: 'A whole page', about: 'Heading, list, and a button that creates, from one line in the app.', shows: ['ListPage'],
     body: () => <Demo name="Categories"><ListPage placement={openPagePlacement} form={sampleForm} newLabel="catalog.category.new" onCreated={() => {}} /></Demo> },

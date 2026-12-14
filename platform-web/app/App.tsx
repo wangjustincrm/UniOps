@@ -14,8 +14,11 @@ import type { AppConfigOut } from './gen/types.gen'
 import { MESSAGES } from './messages'
 import { CategoryComparePage } from './pages/CategoryComparePage'
 import { CategoryPage } from './pages/CategoryPage'
+import { CustomerPage } from './pages/CustomerPage'
 import { RequestPage } from './pages/RequestPage'
 import { requestPagePlacement, requestPath } from './requests'
+import { customerPagePlacement } from './sales'
+import { salesCustomer } from './gen/sales.customer.gen'
 
 const LOGOUT = { operationId: 'auth__logout', method: 'POST', path: '/auth/logout', routeClass: 'public' }
 
@@ -56,6 +59,7 @@ function Shell({ children }: { children: ReactNode }) {
   const session = useSession<AppConfigOut>()
   const skewed = useCompatSkewed()
   const readsRequests = useCan(requestsRequest.permissions.read)
+  const readsCustomers = useCan(salesCustomer.permissions.read)
   const signOut = async () => {
     try { await send(LOGOUT, {}) } catch (e) { if (!(e instanceof ApiProblem)) throw e }
     await store.signedOut()
@@ -66,7 +70,8 @@ function Shell({ children }: { children: ReactNode }) {
         <Link href="/catalog/categories">{t('app.title')}</Link>
         <nav aria-label="Main"><Link href="/catalog/categories">{t('catalog.category.label_plural')}</Link>{' '}
           <Link href="/catalog/compare">{t('catalog.category.compare')}</Link>
-          {readsRequests ? <>{' '}<Link href="/requests">{t(requestsRequest.labelPlural)}</Link></> : null}</nav>
+          {readsRequests ? <>{' '}<Link href="/requests">{t(requestsRequest.labelPlural)}</Link></> : null}
+          {readsCustomers ? <>{' '}<Link href="/sales/customers">{t(salesCustomer.labelPlural)}</Link></> : null}</nav>
         {session.status === 'ready' ? (
           <span className="who">
             <span data-actor-tag={session.actorTag}>{session.config.actor.displayName}</span>
@@ -104,6 +109,8 @@ export function App() {
                       <ListPage placement={requestPagePlacement} form={requestForm} newLabel="requests.request.new"
                         onCreated={(r) => void navigate(requestPath(r.id))} />} />
                     <Route path="/requests/:id" element={<RequestPage form={requestForm} />} />
+                    <Route path="/sales/customers" element={<ListPage placement={customerPagePlacement} />} />
+                    <Route path="/sales/customers/:id" element={<CustomerPage />} />
                     <Route path="*" element={<p>{MESSAGES['app.not_found']}</p>} />
                   </Routes>
                 </Shell>
