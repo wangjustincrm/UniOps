@@ -7,7 +7,7 @@ import { AskHost } from '../patterns/AskHost'
 import { useCan } from '../patterns/permissions'
 import { AppShell, type AppShellProps, type ShellAccess } from './AppShell'
 import { routesOf, type ShellPage } from './pages'
-import { tabSession } from './tabSession'
+import { tabSession, useTabSession } from './tabSession'
 
 // The app's frame, made generic from the first module's AppLayout: a module declares its pages once; the shell builds
 // the menu (filtered by permission), the tabs (keep-alive), the header with the person's menu, and the providers.
@@ -149,17 +149,23 @@ describe('before the page: loading, an error, no access, blocked', () => {
 })
 
 describe('the header and the frame', () => {
-  it('the person\'s menu: name, detail and the app\'s actions; Esc closes it', async () => {
+  it('the person\'s menu is a disclosure (no menu role): name, detail and the app\'s actions; Esc closes it', async () => {
     const signOut = vi.fn()
     app(ready(READER), '/', { userActions: [{ label: 'Sign out', onSelect: signOut, danger: true }], headerSlot: <span>slot here</span> })
     expect(screen.getByText('slot here')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Ava Admin/ }))
-    const m = screen.getByRole('menu', { name: 'Ava Admin' })
-    expect(m).toHaveTextContent('Administrator')
+    const toggle = screen.getByRole('button', { name: /Ava Admin/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const panel = screen.getByRole('group', { name: 'Ava Admin' })
+    expect(toggle).toHaveAttribute('aria-controls', panel.id)
+    expect(panel).toHaveTextContent('Administrator')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.queryByRole('menuitem')).toBeNull()
     fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: /Ava Admin/ }))
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Sign out' }))
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Ava Admin' })).toBeNull())
+    fireEvent.click(toggle)
+    fireEvent.click(within(screen.getByRole('group', { name: 'Ava Admin' })).getByRole('button', { name: 'Sign out' }))
     expect(signOut).toHaveBeenCalledTimes(1)
   })
 
@@ -182,11 +188,20 @@ describe('the header and the frame', () => {
     expect(screen.getByText('moved')).toBeInTheDocument()
   })
 
-  it('the record-tab cap is kept per app', () => {
-    localStorage.setItem('test.recordTabCap', '6')
-    app(ready(READER))
+  it('the record-tab cap is kept per app, read before the first render of what uses it', () => {
+    localStorage.setItem('other.recordTabCap', '6')
+    const seen: number[] = []
+    function CapProbe() { seen.push(useTabSession((s) => s.cap)); return null }
+    app(ready(READER), '/home', { appId: 'other', wrap: (children) => <><CapProbe />{children}</> })
+    expect(seen[0]).toBe(6)
     expect(tabSession.get().cap).toBe(6)
-    localStorage.removeItem('test.recordTabCap')
+    localStorage.removeItem('other.recordTabCap')
+  })
+
+  it('a page with no access is a status, not an alert', async () => {
+    app(ready(READER), '/settings')
+    expect(await screen.findByRole('status')).toHaveTextContent("You don't have access to Settings.")
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('what the person may do changes: the menu follows', () => {

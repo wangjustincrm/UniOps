@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { TabHost, TabRouterSync, TabStoreProvider, useTabStore, type RouteDef } from '@uniops/shell'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu } from 'lucide-react'
@@ -86,7 +86,8 @@ function Centered({ children }: { children: ReactNode }) {
 
 function NoPage({ appName, page }: { appName: string; page: ShellPage }) {
   return (
-    <div role="alert" className="py-16 text-center text-sm text-neutral-500">
+    // A static screen, not news: a status, never an alert announced on every render.
+    <div role="status" className="py-16 text-center text-sm text-neutral-500">
       <p className="font-medium text-neutral-700">You don't have access to {page.label}.</p>
       <p className="mt-1">Ask an administrator of {appName} if you need it.</p>
     </div>
@@ -96,6 +97,9 @@ function NoPage({ appName, page }: { appName: string; page: ShellPage }) {
 export function AppShell(props: AppShellProps) {
   const { appName, appId, pages, access, backLink, noAccessHint, redirect } = props
   const location = useLocation()
+  // Before the first render of the tab bar reads the cap (a useState initializer runs once, in this render); an appId
+  // that changes later is followed by the effect.
+  useState(() => tabSession.configure({ storageKey: `${appId}.recordTabCap` }))
   useEffect(() => tabSession.configure({ storageKey: `${appId}.recordTabCap` }), [appId])
 
   const can: Can = access.status === 'ready' ? access.can : () => false
@@ -188,7 +192,7 @@ function Providers({ appName, views, can, children }: AppShellProps & { can: Can
 function Embedded({ routes }: { routes: RouteDef[] }) {
   return (
     <ShellRoutesContext.Provider value={routes}>
-      <div className="h-screen overflow-y-auto bg-[#FAFBFC]">
+      <div className="h-screen overflow-y-auto bg-neutral-50">
         <div className="mx-auto max-w-[1440px] p-4 md:p-6">
           <Routes>{routes.map((r) => <Route key={r.path} path={r.path} element={r.element} />)}</Routes>
         </div>
@@ -209,7 +213,7 @@ function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap,
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const body = (
-    <div className="relative flex h-screen overflow-hidden bg-[#FAFBFC]">
+    <div className="relative flex h-screen overflow-hidden bg-neutral-50">
       {mobileOpen && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />}
       <Sidebar appName={appName} brand={brand} backLink={backLink} nav={nav} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)}
         collapsed={collapsed} onToggleCollapse={() => setCollapsed((v) => !v)} />
@@ -313,6 +317,7 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const panelId = useId()
   const fullName = user?.name ?? 'User'
   const initials = fullName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'U'
 
@@ -335,7 +340,8 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
       {slot}
       {user && (
         <div className="relative" ref={menuRef}>
-          <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-haspopup="menu"
+          {/* A disclosure (button + the list it shows), not an ARIA menu: a menu role promises arrow-key handling. */}
+          <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-controls={panelId}
             className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50">
             <div aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-700/10 text-xs font-semibold text-primary-700 ring-2 ring-primary-700/30">
               {initials}
@@ -344,7 +350,7 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
             <ChevronDown aria-hidden className={cn('h-3.5 w-3.5 text-neutral-500 transition-transform', menuOpen && 'rotate-180')} />
           </button>
           {menuOpen && (
-            <div role="menu" aria-label={fullName} className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
+            <div id={panelId} role="group" aria-label={fullName} className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
               <div className="border-b border-neutral-100 px-3 py-2.5">
                 <p className="text-sm font-semibold text-neutral-900">{fullName}</p>
                 {user.detail && <p className="text-xs text-neutral-500">{user.detail}</p>}
@@ -354,8 +360,8 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
                   a.danger ? 'mt-1 border-t border-neutral-100 text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50')
                 const select = () => { setMenuOpen(false); a.onSelect() }
                 return a.href
-                  ? <a key={a.label} role="menuitem" href={a.href} onClick={select} className={cls}>{a.label}</a>
-                  : <button key={a.label} role="menuitem" type="button" onClick={select} className={cls}>
+                  ? <a key={a.label} href={a.href} onClick={select} className={cls}>{a.label}</a>
+                  : <button key={a.label} type="button" onClick={select} className={cls}>
                     {a.danger && <LogOut aria-hidden className="h-4 w-4" />}{a.label}
                   </button>
               })}
