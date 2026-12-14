@@ -2,7 +2,7 @@
 # The demo on this machine, to look at in a browser: ./dev.sh up | down | status | sync
 #   database  PostgreSQL 15 in a container, data in the docker volume udemo-dev-pgdata (synthetic data only)
 #   api       the demo backend in a python:3.12 container, 127.0.0.1:${DEMO_API_PORT:-8799}
-#   web       Vite on the host, 0.0.0.0:${DEMO_WEB_PORT:-5199} (/api proxied to the api)
+#   web       Vite in a node:22 container, published on :${DEMO_WEB_PORT:-5199} (/api proxied to the api)
 #   sync      after a change in base/web: copies it into web/node_modules (npm installs a copy, as with the shell, and
 #             does not refresh it) and restarts Vite
 # Phase 0: no login (a person is picked in the page). Synthetic data only; never point it at a real database.
@@ -10,11 +10,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "$HERE/../base/backend" && pwd)"
 STATE="$HERE/.devstack"; mkdir -p "$STATE"
-NET=udemo-dev; PG=udemo-dev-pg; API=udemo-dev-api; VOL=udemo-dev-pgdata
+NET=udemo-dev; PG=udemo-dev-pg; API=udemo-dev-api; WEB=udemo-dev-web; VOL=udemo-dev-pgdata
 API_PORT="${DEMO_API_PORT:-8799}"; WEB_PORT="${DEMO_WEB_PORT:-5199}"
 
 stop_web() {
-  if [ -f "$STATE/web.pid" ]; then kill -- "-$(cat "$STATE/web.pid")" 2>/dev/null || true; rm -f "$STATE/web.pid"; fi
+  docker rm -f "$WEB" >/dev/null 2>&1 || true
 }
 
 down() {
@@ -31,10 +31,12 @@ sync_base() {
 
 start_web() {
   stop_web
-  # stdin from /dev/null and its own session: Vite holds no pipe of the caller and is stopped as a group
-  (cd "$HERE/web" && DEMO_API_URL="http://127.0.0.1:$API_PORT" DEMO_WEB_PORT="$WEB_PORT" \
-     setsid nohup npx vite < /dev/null > "$STATE/web.log" 2>&1 & echo $! > "$STATE/web.pid")
-  timeout 60 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$WEB_PORT/; do sleep 0.5; done" || { tail -20 "$STATE/web.log"; exit 1; }
+  # In a container like the api: a port Docker publishes is reachable from the office network (the host's firewall
+  # stops a port a host process opens). node:22-slim = the host's Node and glibc, so node_modules' native parts load.
+  docker run -d --name "$WEB" --network "$NET" --user "$(id -u):$(id -g)" -p "$WEB_PORT:$WEB_PORT" \
+    -e HOME=/tmp -e DEMO_API_URL="http://$API:8000" -e DEMO_WEB_PORT="$WEB_PORT" \
+    -v "$HERE/web:/web" -w /web node:22-slim node_modules/.bin/vite >/dev/null
+  timeout 60 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$WEB_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$WEB"; exit 1; }
 }
 
 up() {
@@ -60,7 +62,6 @@ up() {
 
 status() {
   docker ps --filter "name=udemo-dev" --format '{{.Names}} {{.Status}} {{.Ports}}'
-  if [ -f "$STATE/web.pid" ]; then echo "web pid $(cat "$STATE/web.pid")"; fi
 }
 
 case "${1:-}" in
