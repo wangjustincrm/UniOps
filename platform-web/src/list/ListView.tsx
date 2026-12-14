@@ -39,8 +39,9 @@ export type ListViewProps<TRecord, P extends string = never> = InstanceProps<TRe
 
 export function ListView<TRecord, P extends string = never>({ fixed, ...props }: ListViewProps<TRecord, P>) {
   const filter = fixedFilter(props.placement, fixed)
-  // Other fixed values are another list: a new instance, so page 7 or the rows of the previous parent never carry over.
-  return <ListInstance key={JSON.stringify(filter)} {...props} filter={filter} />
+  // Another placement or other fixed values is another list: a new instance, so the previous list's sort, page or
+  // filters never carry over (a route change renders the next page's list in the same place of the tree).
+  return <ListInstance key={`${props.placement.id}|${JSON.stringify(filter)}`} {...props} filter={filter} />
 }
 
 function ListInstance<TRecord, P extends string>({ placement, label, toolbar, selectedKey, onSelect, autoFocusSearch, filter }:

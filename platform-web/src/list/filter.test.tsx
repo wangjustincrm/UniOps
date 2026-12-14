@@ -97,3 +97,20 @@ it('the bar sends the rules together on Apply, keeps a wrong number on screen, a
   expect(onApply).toHaveBeenLastCalledWith([])
   expect(byLabel<HTMLInputElement>('orderCount-from').value).toBe('')
 })
+
+it('another placement in the same place of the page is a new list: nothing of the previous one is sent', async () => {
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+  const { ListView } = await import('./ListView')
+  const { catalogCategory } = await import('../../app/gen/catalog.category.gen')
+  const sent: unknown[] = []
+  const fetcher = async (query: unknown) => { sent.push(query); return { items: [], totalCount: 0 } }
+  const a = definePlacement(defineList(catalogCategory, fetcher, { columns: ['code', 'name'] }), { id: 'a', state: 'url' })
+  const b = definePlacement(defineList(salesCustomer, fetcher, { columns: ['name'] }), { id: 'b', state: 'url' })
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const at = (placement: typeof a | typeof b) => act(async () => root.render(<QueryClientProvider client={qc}>
+    <MessagesProvider messages={MESSAGES}><ListView placement={placement as typeof a} label="L" /></MessagesProvider></QueryClientProvider>))
+  await at(a)
+  await at(b)
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  expect(sent.at(-1)).toMatchObject({ sort: '-lastOrderAt', size: 50 })
+})

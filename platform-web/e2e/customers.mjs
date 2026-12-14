@@ -15,9 +15,15 @@ try {
   const table = admin.getByRole('grid')
   await table.getByRole('row').nth(1).waitFor()
   const rowCount = async () => (await table.getByRole('row').count()) - 1
-  check('list: every customer on one page of 50', await rowCount() === 40)
-  check('list: the email column is hidden for everyone in a list', (await table.getByRole('gridcell', { name: 'Hidden' }).count()) === 40
-    && (await admin.content()).includes('@example.test') === false)
+  // polls through locators: the page's CSP refuses the string evaluation a page-side wait would use
+  const rowsBecome = async (n) => {
+    for (let i = 0; i < 100 && await rowCount() !== n; i++) await admin.waitForTimeout(100)
+    return rowCount()
+  }
+  const all = await rowsBecome(40)
+  check('list: every customer on one page of 50', all === 40, `rows ${all}`)
+  const hidden = await table.getByRole('gridcell', { name: 'Hidden' }).count()
+  check('list: the email column is hidden for everyone in a list', hidden === 40 && !(await admin.content()).includes('@example.test'), `hidden ${hidden}`)
   await axe(admin, 'customers list')
 
   // the filter bar: orders from 5 → n % 6 == 5 → 6 customers
@@ -27,7 +33,7 @@ try {
   await bar.getByRole('button', { name: 'Apply' }).click()
   const sent = new URL((await listed).url())
   check('filter: the rule is sent as the API reads it', sent.searchParams.getAll('filter').includes('orderCount:>=:5'))
-  await admin.waitForFunction(() => document.querySelectorAll('[role="grid"] [role="row"]').length === 7)
+  await rowsBecome(6)
   check('filter: six customers have five orders', await rowCount() === 6)
   check('url: the page URL keeps the filter', new URL(admin.url()).searchParams.getAll('filter').includes('orderCount:>=:5'))
   await bar.getByRole('group', { name: 'Net spent' }).getByLabel('To').fill('12,5')
@@ -37,11 +43,11 @@ try {
   await axe(admin, 'filter bar with an error')
   await bar.getByRole('group', { name: 'Net spent' }).getByLabel('To').fill('')
   await admin.reload()
-  await admin.waitForFunction(() => document.querySelectorAll('[role="grid"] [role="row"]').length === 7)
+  await rowsBecome(6)
   check('url: a reload opens the same list, with the filter shown', await rowCount() === 6
     && await admin.getByRole('form', { name: 'Filter' }).getByRole('group', { name: 'Orders' }).getByLabel('From').inputValue() === '5')
   await admin.getByRole('form', { name: 'Filter' }).getByRole('button', { name: 'Clear' }).click()
-  await admin.waitForFunction(() => document.querySelectorAll('[role="grid"] [role="row"]').length === 41)
+  await rowsBecome(40)
   check('filter: Clear shows everyone again, and the URL is plain', await rowCount() === 40 && !admin.url().includes('?'))
   await admin.getByLabel('Rows per page').selectOption('25')
   await admin.getByText('Page 1 of 2').waitFor()
@@ -50,7 +56,7 @@ try {
   // a customer: search by name, open, reveal the email
   await admin.getByRole('searchbox').fill('Ben Martin')
   await admin.getByRole('searchbox').press('Enter')
-  await admin.waitForFunction(() => document.querySelectorAll('[role="grid"] [role="row"]').length === 2)
+  await rowsBecome(1)
   await table.getByRole('link', { name: 'Ben Martin' }).click()
   await admin.getByRole('heading', { name: 'Ben Martin', level: 1 }).waitFor()
   const email = admin.getByRole('button', { name: 'Show Email' })
