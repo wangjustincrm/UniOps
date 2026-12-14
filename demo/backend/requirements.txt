@@ -1,0 +1,2 @@
+# What the demo needs to run beyond the base (its pins: base/backend/requirements*.txt)
+uvicorn[standard]==0.32.1

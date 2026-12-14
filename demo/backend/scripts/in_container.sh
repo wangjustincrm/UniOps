@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Inside the disposable container: (re)builds .venv-docker from the base's pins when they change, then runs pytest.
+# Inside a disposable container: (re)builds .venv-docker from the base's pins and the demo's when they change, then
+#   --serve      creates the tables, seeds the synthetic data (once) and serves the API on :8000
+#   anything else: pytest with those arguments
 set -euo pipefail
 VENV=/work/.venv-docker
-WANT="$(cat /base/requirements.txt /base/requirements-dev.txt | sha256sum | cut -d' ' -f1)"
+WANT="$(cat /base/requirements.txt /base/requirements-dev.txt /work/requirements.txt | sha256sum | cut -d' ' -f1)"
 if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.pins.sha256" 2>/dev/null)" != "$WANT" ]; then
   echo "[in_container] building $VENV"
   rm -rf "$VENV"; python -m venv "$VENV"
   (cd /base && "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r requirements-dev.txt)
+  "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r /work/requirements.txt
   echo "$WANT" > "$VENV/.pins.sha256"
+fi
+if [ "${1:-}" = "--serve" ]; then
+  "$VENV/bin/python" -m demo_app.seed
+  exec "$VENV/bin/python" -m uvicorn demo_app.main:create_app --factory --host 0.0.0.0 --port 8000
 fi
 exec "$VENV/bin/python" -m pytest "$@"

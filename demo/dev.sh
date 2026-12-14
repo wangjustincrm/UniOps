@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The demo on this machine, to look at in a browser: ./dev.sh up | down | status | sync
+#   database  PostgreSQL 15 in a container, data in the docker volume udemo-dev-pgdata (synthetic data only)
+#   api       the demo backend in a python:3.12 container, 127.0.0.1:${DEMO_API_PORT:-8799}
+#   web       Vite on the host, 0.0.0.0:${DEMO_WEB_PORT:-5199} (/api proxied to the api)
+#   sync      after a change in base/web: copies it into web/node_modules (npm installs a copy, as with the shell, and
+#             does not refresh it) and restarts Vite
+# Phase 0: no login (a person is picked in the page). Synthetic data only; never point it at a real database.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BASE="$(cd "$HERE/../base/backend" && pwd)"
+STATE="$HERE/.devstack"; mkdir -p "$STATE"
+NET=udemo-dev; PG=udemo-dev-pg; API=udemo-dev-api; VOL=udemo-dev-pgdata
+API_PORT="${DEMO_API_PORT:-8799}"; WEB_PORT="${DEMO_WEB_PORT:-5199}"
+
+stop_web() {
+  if [ -f "$STATE/web.pid" ]; then kill -- "-$(cat "$STATE/web.pid")" 2>/dev/null || true; rm -f "$STATE/web.pid"; fi
+}
+
+down() {
+  stop_web
+  docker rm -f "$API" "$PG" >/dev/null 2>&1 || true
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  echo "[dev.sh] down (data kept in volume $VOL; 'docker volume rm $VOL' to forget it)"
+}
+
+sync_base() {
+  rsync -a --delete "$HERE/../base/web/src/platform-ui/" "$HERE/web/node_modules/@uniops/base-ui/src/platform-ui/"
+  cp "$HERE/../base/web/package.json" "$HERE/web/node_modules/@uniops/base-ui/package.json"
+}
+
+start_web() {
+  stop_web
+  # stdin from /dev/null and its own session: Vite holds no pipe of the caller and is stopped as a group
+  (cd "$HERE/web" && DEMO_API_URL="http://127.0.0.1:$API_PORT" DEMO_WEB_PORT="$WEB_PORT" \
+     setsid nohup npx vite < /dev/null > "$STATE/web.log" 2>&1 & echo $! > "$STATE/web.pid")
+  timeout 60 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$WEB_PORT/; do sleep 0.5; done" || { tail -20 "$STATE/web.log"; exit 1; }
+}
+
+up() {
+  down >/dev/null
+  [ -f "$STATE/pg.pass" ] || od -An -N12 -tx1 /dev/urandom | tr -d ' \n' > "$STATE/pg.pass"
+  export POSTGRES_PASSWORD; POSTGRES_PASSWORD="$(cat "$STATE/pg.pass")"
+  docker network create "$NET" >/dev/null
+  docker run -d --name "$PG" --network "$NET" -e POSTGRES_PASSWORD -e POSTGRES_DB=base_demo \
+    -v "$VOL:/var/lib/postgresql/data" postgres:15 >/dev/null
+  timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres -d base_demo -q; do sleep 0.5; done"
+  export DEMO_DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@${PG}:5432/base_demo"
+  docker run -d --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
+    -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL -e DEMO_DEV_IDENTITY=1 \
+    -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE/backend:/work" -w /work \
+    python:3.12-slim bash scripts/in_container.sh --serve >/dev/null
+  echo "[dev.sh] waiting for the api (the first start builds its venv)"
+  timeout 300 bash -c "until curl -sf -o /dev/null -H 'X-Demo-User: ray' http://127.0.0.1:$API_PORT/api/v1/me; do sleep 1; done" \
+    || { docker logs --tail 40 "$API"; exit 1; }
+  sync_base
+  start_web
+  echo "[dev.sh] up: http://$(hostname -I | awk '{print $1}'):$WEB_PORT/"
+}
+
+status() {
+  docker ps --filter "name=udemo-dev" --format '{{.Names}} {{.Status}} {{.Ports}}'
+  if [ -f "$STATE/web.pid" ]; then echo "web pid $(cat "$STATE/web.pid")"; fi
+}
+
+case "${1:-}" in
+  up) up ;;
+  down) down ;;
+  status) status ;;
+  sync) sync_base; start_web; echo "[dev.sh] base UI synced, web restarted" ;;
+  *) echo "usage: $0 up|down|status|sync"; exit 2 ;;
+esac

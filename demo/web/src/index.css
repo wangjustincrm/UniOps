@@ -1,0 +1,5 @@
+@import "tailwindcss";
+/* Tailwind v4 does not scan node_modules: the shell's classes (the base UI points at its own in styles.css). */
+@source "../node_modules/@uniops/shell/src";
+@import "@uniops/shell/tokens.css";
+@import "@uniops/base-ui/styles.css";

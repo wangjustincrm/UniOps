@@ -1,0 +1,49 @@
+import { z } from 'zod'
+import { Badge, CrudPage, columnsOf, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { contactsClient, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
+
+const col = columnsOf<ContactRead>()
+const optional = (max: number) => z.string().trim().max(max).nullable().optional()
+const schema = z.object({
+  name: z.string().trim().min(1, 'Required').max(255),
+  email: z.string().trim().email('An email address').max(255),
+  phone: optional(100),
+  company: optional(255),
+  city: optional(100),
+  active: z.boolean(),
+})
+const fields: FieldSpec[] = [
+  { name: 'name', label: 'Name', required: true },
+  { name: 'email', label: 'Email', required: true },
+  { name: 'phone', label: 'Phone' },
+  { name: 'company', label: 'Company' },
+  { name: 'city', label: 'City' },
+  { name: 'active', label: 'Active', type: 'checkbox' },
+]
+const columns: ColumnDef<ContactRead, unknown>[] = [
+  col.text('name', 'Name'),
+  col.text('email', 'Email'),
+  { accessorKey: 'phone', header: 'Phone', cell: ({ row }) => row.original.phone ?? '—' },
+  { accessorKey: 'company', header: 'Company', cell: ({ row }) => row.original.company ?? '—' },
+  { accessorKey: 'city', header: 'City', cell: ({ row }) => row.original.city ?? '—' },
+  { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
+    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
+]
+const empty = { name: '', email: '', phone: '', company: '', city: '', active: true }
+const blankToNull = (r: ContactRead) => ({ ...r, phone: r.phone ?? '', company: r.company ?? '', city: r.city ?? '' })
+
+/** Contacts: the demo's first module page, everything from the base's CrudPage. */
+export default function ContactsPage() {
+  return (
+    <CrudPage<ContactRead, ContactCreate, ContactUpdate>
+      title="Contacts" singular="contact"
+      client={contactsClient} columns={columns}
+      writePermission="contacts.manage" createSchema={schema} updateSchema={schema} fields={fields}
+      emptyValues={empty} toFormValues={blankToNull}
+      csvImport
+      errorMessages={{ 'contact.email_taken': 'A contact with this email already exists.' }}
+      recordTitle={(r) => r.name}
+      recordSubtitle={(r) => r.email}
+    />
+  )
+}
