@@ -1,7 +1,7 @@
 # Performance Review (HR) — Product Requirements Document
 
-**Version**: 0.8
-**Date**: 2026-11-18
+**Version**: 0.9
+**Date**: 2026-12-14
 **Status**: In development (P1: probation reviews, review cycles, and viewer access, reminders and oversight built). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
@@ -13,6 +13,9 @@
 
 **What changed in this version**
 
+- 0.9 (2026-12-14): HR's UAT round 1 answers recorded (§16.4); two of them built:
+  - **Reminders on Mondays only**: each Monday every open step that is overdue or due within the next 7 days is reminded once. Nothing is sent "N days before" or on the first overdue day any more.
+  - **A weekly summary for each department manager**: one task, "Overdue performance reviews in your department: n", e-mailed on Mondays while n is above 0, closed when it reaches 0. It opens *My team* on the new *Overdue in my department* view.
 - 0.8 (2026-11-19): Slice 3 built. Decisions taken while building:
   - **Viewer grants** (PR-ROL-03) open only **closed** results, read-only: the ratings, comments and outcome, never private notes, signed copies or the activity log; every view is logged. The grantee sees them under *Shared with me*.
   - **Reminders** (§12) re-send the task's own e-mail through the platform outbox: N days before the due date (default 3), on the first overdue day, and every Monday while overdue, each once; not for a task created in the last 12 hours. HR has one task counting the overdue reviews, re-sent on Mondays, and an **Overdue** view (PR-TRK-03) grouped by the person each review waits on, to remind chosen reviews now. The weekly summary for department managers is not built: their *My team* page shows their department's reviews instead.
@@ -408,7 +411,7 @@ Every to-do is a Task Inbox task with a clear owner, and every task closes itsel
 | Approve PIP / extension / probation outcome | HR | Submitted | Decided |
 | PIP checkpoint | Supervisor | Checkpoint date reached | Checkpoint recorded |
 
-Reminders: an automatic reminder is sent N days before a due date and on the day it becomes overdue (N set per cycle, default 3). Probation checkpoints are reminded the same way. There is also a weekly overdue summary to HR, and to each supervisor and department manager for their own reviews.
+Reminders (UAT round 1, §16.4): reminders go out **on Mondays only**. Each Monday every open step that is overdue or due within the next 7 days is reminded once, whether it is a probation checkpoint or a cycle step. A step whose task was created that Monday or in the last 12 hours is not reminded, since its first e-mail has just gone out. A step HR has already reminded that Monday is not reminded again. HR's *Remind* (PR-CYC-23) sends at once on any day. There is also a weekly overdue summary on Mondays: one task for HR counting every overdue review (and every review waiting on an inactive reviewer, PR-ORG-06), and one task for each department manager counting the overdue reviews in their department. The department manager's task links to *My team → Overdue in my department*. A department manager without an active sign-in gets no task; HR's count includes those reviews. Supervisors get their own step reminders instead of a summary.
 
 ---
 
@@ -531,6 +534,18 @@ Answered by Sana, 2026-11-18.
 | PR-RQ-15 | How does the system know who is a manager? (Proposed A: HR ticks "Manager" in Staff, loaded once from HR's list.) | **Agree with the proposal.** | PR-CFG-06, §11.1, §11.3, PR-OI-09 |
 | PR-RQ-16 | Probation: are strengths, areas for improvement and development goals also written at 4 and 10 weeks? | **Optional at 4 weeks, required at 10 and 16 weeks.** | PR-PRB-04, §13.1 |
 
+### 16.4 UAT round 1 answers
+
+HR's answers to the questions raised during the first round of user acceptance testing (recorded 2026-12-14).
+
+| # | Question | HR answer | Built in as |
+|---|---|---|---|
+| A | Should department managers also get a weekly summary of their department's overdue reviews? | **Yes.** | Built: one task per department manager, "Overdue performance reviews in your department: n" (a count, no names), e-mailed on Mondays while n is above 0 and closed when it reaches 0. It opens *My team → Overdue in my department* (`/performance/team/overdue`). Department manager as on *My team* (the review's department manager); one without an active sign-in gets no task. §12 |
+| B | When should reminders go out? | **Weekly, every Monday.** | Built: on Mondays only, every open step that is overdue or due within the next 7 days, once per Monday. Nothing is sent "N days before" or on the first overdue day any more, so the reminder-days setting is no longer used. HR's *Remind* is unchanged. §12 |
+| C | Does a probation **Confirm** outcome also wait for HR's approval? | **No.** | Unchanged: only Extend and Do not confirm need HR's approval (PR-PRB-06). |
+| D | Is one view log entry per person and review every 15 minutes enough? | **Yes.** | Unchanged (PR-PRV-03). |
+| E | Does the PDF need to print Chinese text? | **No, not needed.** | Unchanged. |
+
 ---
 
 ## 17. Related Documents
@@ -568,6 +583,7 @@ Answered by Sana, 2026-11-18.
 | 0.6 | 2026-11-18 | Implementation started as the first feature of the HR module. |
 | 0.7 | 2026-11-18 | Review cycles built. |
 | 0.8 | 2026-11-19 | Viewer grants, reminders, the Overdue view, employee history and the split My team built (see the summary at the top). |
+| 0.9 | 2026-12-14 | UAT round 1 answers (§16.4): Monday-only reminders and the department managers' weekly overdue summary built. |
 
 ## 19. Open Items
 
@@ -583,3 +599,4 @@ Answered by Sana, 2026-11-18.
 | PR-OI-08 | Department KPI sets: HR is collecting them from each department | Open (HR) |
 | PR-OI-09 | List of all managers (PR-RQ-13), to set the Manager tick in Staff (PR-RQ-15) | Open (HR will send) |
 | PR-OI-10 | Round 4 questions PR-RQ-14 … PR-RQ-16 | Answered 2026-11-18; built in |
+| PR-OI-11 | UAT round 1 questions A … E (§16.4) | Answered; A and B built 2026-12-14, C to E need no change |
