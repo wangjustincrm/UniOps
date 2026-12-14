@@ -2,7 +2,7 @@
 
 **Version**: 0.9
 **Date**: 2026-12-14
-**Status**: In development (P1: probation reviews, review cycles, and viewer access, reminders and oversight built). All four HR review rounds are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md). No code, branch or schedule exists.
+**Status**: In user acceptance testing. P1 (probation reviews, review cycles, viewer access, reminders and oversight) is built in the HR module (hr-api and the HR app) on branch `hr/performance-p1`, which HR is testing through the Portal; it is not merged or released yet. All four HR review rounds and UAT round 1 (§16.4) are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md).
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
 - review cycles (probation at 4, 10 and 16 weeks; semi-annual; annual) on HR's own forms, each with its own rating scale;
