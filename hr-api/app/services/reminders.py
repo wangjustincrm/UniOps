@@ -19,8 +19,9 @@ after midnight). Each Monday:
   reviewer, PR-ORG-06) is re-sent while there are any;
 - each department manager with overdue reviews in their department has one
   task counting them (no names), re-sent while there are any and completed when
-  there are none. It is created without an e-mail on other days, so its e-mail
-  is the Monday summary. A manager without an active sign-in gets none; HR's
+  there are none.
+Both summary tasks are created without an e-mail on other days (in the Task
+Inbox only), so their e-mail is the Monday summary. A manager without an active sign-in gets none; HR's
   task already counts those reviews.
 
 The hr_settings row reminder_days is no longer read (nothing is sent "N days
@@ -125,7 +126,9 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
         task = Task(type=OVERDUE_TYPE, document_type=OVERDUE_DOC_TYPE, document_id=OVERDUE_DOC_ID,
                     document_number="Overdue reviews", assigned_role=HR_ROLE, assigned_user_id=None,
                     title=title, priority="urgent",
-                    description="Open Overdue in HR → Performance to see who they are waiting on and send reminders.")
+                    description="Open Overdue in HR → Performance to see who they are waiting on and send reminders.",
+                    # Other days: in the Task Inbox now, e-mailed on Monday.
+                    notified_at=None if today.weekday() == 0 else clock.now())
         db.add(task)
         await db.flush()
     else:

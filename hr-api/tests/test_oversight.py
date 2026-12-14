@@ -187,7 +187,7 @@ async def test_reminders_go_out_on_mondays_only_for_overdue_and_due_within_7_day
         assert d.weekday() != 0
         assert (await reminders.run(world.db, d))["monday"] == 0
         assert await _unsent(world) == 0
-    await world.run("update tasks set notified_at = now()")                    # HR's overdue task e-mailed when created
+    assert await _unsent(world, "hr_overdue") == 0                             # HR's count: in the Inbox, no e-mail yet
 
     sent = await reminders.run(world.db, monday)
     assert sent["monday"] == 2 and sent["overdue_reviews"] == 1
