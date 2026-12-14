@@ -4,7 +4,7 @@ import { SECTIONS } from './sections'
 /** The base UI, every component live in one page: what an application builds its pages from, and how it looks. */
 export function Gallery() {
   return (
-    <div className="mx-auto flex max-w-7xl gap-6 px-4 py-6">
+    <div className="flex gap-6">
       <nav aria-label="Gallery sections" className="sticky top-4 hidden h-fit w-48 shrink-0 md:block">
         <ul className="space-y-1 text-sm">
           {SECTIONS.map((s) => (
@@ -12,7 +12,7 @@ export function Gallery() {
           ))}
         </ul>
       </nav>
-      <main className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
         <Stack gap={6}>
           <Stack gap={1}>
             <h1 className="text-xl font-semibold">Base UI components</h1>
@@ -31,7 +31,7 @@ export function Gallery() {
             </section>
           ))}
         </Stack>
-      </main>
+      </div>
     </div>
   )
 }
