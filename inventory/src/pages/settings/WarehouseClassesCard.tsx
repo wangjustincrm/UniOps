@@ -72,6 +72,7 @@ function Row({ row, canAdmin, msgs }: {
       <Td>
         {canAdmin ? (
           <Input value={note} maxLength={500} aria-label={`Note for ${row.code}`}
+            title={note || undefined}
             onChange={(e) => setNote(e.target.value)}
           />
         ) : (
