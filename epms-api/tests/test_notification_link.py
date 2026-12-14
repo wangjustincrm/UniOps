@@ -32,5 +32,6 @@ def test_task_link_routes_each_module(monkeypatch):
     assert _task_link("hr_review", i) == "https://hr.example.com/performance/reviews/abc123"
     assert _task_link("hr_cycle", i) == "https://hr.example.com/performance/todo"
     assert _task_link("hr_overdue", i) == "https://hr.example.com/performance/overdue"
+    assert _task_link("hr_deptdue", i) == "https://hr.example.com/performance/team/overdue"
     # case-insensitive on document_type
     assert _task_link("PR", i) == "https://epms.example.com/pr/abc123"

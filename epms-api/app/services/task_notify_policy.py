@@ -42,6 +42,7 @@ DEFAULT_IMMEDIATE: frozenset[str] = frozenset({
     # the title (no names) and the link only (PR-PRV-08).
     "complete_hr_review", "share_hr_review", "acknowledge_hr_review", "upload_signed_hr_review",
     "record_probation_outcome", "decide_probation_outcome", "chase_overdue_hr_reviews",
+    "chase_dept_overdue_hr_reviews",
 })
 
 # Types whose creator already sends a dedicated email of its own and stamps the

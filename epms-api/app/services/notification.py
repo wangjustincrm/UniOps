@@ -68,6 +68,9 @@ def _task_link(document_type: str, document_id: Any, task_type: str | None = Non
         "hr_cycle":    (settings.HR_URL,      "/performance/todo"),
         # HR's weekly count of overdue reviews opens the Overdue view.
         "hr_overdue":  (settings.HR_URL,      "/performance/overdue"),
+        # A department manager's weekly count of their department's overdue
+        # reviews opens My team on the department's overdue reviews.
+        "hr_deptdue":  (settings.HR_URL,      "/performance/team/overdue"),
     }
     base, path = routes.get(dt, (settings.OA_URL, "/expenses/{id}"))  # default: OA expense claim
     return f"{base}{path.format(id=document_id)}"

@@ -324,6 +324,7 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   record_probation_outcome: 'Record Probation Outcome',
   decide_probation_outcome: 'Decide Probation Outcome',
   chase_overdue_hr_reviews: 'Overdue Performance Reviews',
+  chase_dept_overdue_hr_reviews: 'Department Overdue Reviews',
   // Standing finance-api tasks whose subject is a set of NC rows, not a
   // document: services/jv_validation_tasks.py and ap_duplicate_invoice_tasks.py.
   resolve_jv_validation: 'Resolve JV Validation Findings',
@@ -650,6 +651,10 @@ export default function PortalHome() {
         // HR's weekly count of overdue reviews: the Overdue view.
         module = 'HR'; base = HR_URL
         path = '/performance/overdue'
+      } else if (t.document_type === 'hr_deptdue') {
+        // A department manager's weekly count of their department's overdue reviews.
+        module = 'HR'; base = HR_URL
+        path = '/performance/team/overdue'
       } else if (isVms) {
         module = 'VMS'; base = VMS_URL
         path = vmsDeeplinkPath(t.document_type, t.document_id)
