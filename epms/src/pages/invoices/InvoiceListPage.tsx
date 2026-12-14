@@ -10,6 +10,7 @@ import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { Pagination } from '@/components/ui/Pagination'
 import { AiBadge } from '@/components/ui/AiBadge'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
@@ -52,17 +53,8 @@ const MATCHABLE_PO_STATUSES = ['issued', 'approved', 'partially_received', 'full
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-const STATUS_CFG: Record<InvoiceStatus, { label: string; variant: BadgeTone }> = {
-  unmatched:    { label: 'Unmatched',       variant: 'warning'  },
-  matched:      { label: 'Matched',         variant: 'success'  },
-  exception:    { label: 'Exception',       variant: 'danger'   },
-  match_review: { label: 'Pending Review',  variant: 'info'  },
-  approved:     { label: 'Approved',        variant: 'success'  },
-  paid:         { label: 'Paid',            variant: 'dark'  },
-}
-
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  const c = STATUS_CFG[status]
+  const c = invoiceStatusCfg(status)
   return (
     <Badge variant={c.variant} dot>
       {c.label}

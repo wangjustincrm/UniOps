@@ -6,6 +6,7 @@ import { NotFoundState } from '@/components/shared/NotFoundState'
 import { ArrowLeft, FileText, ExternalLink, CheckCircle2, AlertTriangle, GitMerge, TrendingUp, Trash2, Pencil, X, Plus, Save, Upload, UserPlus, Unlink, Info, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { EXPENSE_BASE } from '@/lib/api'
 import { computeSla } from '@/stores/invoice.store'
@@ -30,20 +31,11 @@ import { CourierInvoiceView } from './CourierInvoiceView'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
-import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-const STATUS_CFG: Record<InvoiceStatus, { label: string; variant: BadgeTone }> = {
-  unmatched:    { label: 'Unmatched',       variant: 'warning'  },
-  matched:      { label: 'Matched',         variant: 'success'  },
-  exception:    { label: 'Exception',       variant: 'danger'   },
-  match_review: { label: 'Pending Review',  variant: 'info'  },
-  approved:     { label: 'Approved',        variant: 'success'  },
-  paid:         { label: 'Paid',            variant: 'dark'  },
-}
-
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  const c = STATUS_CFG[status]
+  const c = invoiceStatusCfg(status)
   return (
     <Badge variant={c.variant} dot>
       {c.label}
