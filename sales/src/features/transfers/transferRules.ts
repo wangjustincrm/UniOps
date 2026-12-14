@@ -1,4 +1,6 @@
 export const MANAGE = 'sales.transfer.manage'
+/** The Sales Clerk's key (user 2026-12-14): New transfer, Edit draft, Ready to send. A manager holds it through MANAGE. */
+export const CREATE = 'sales.transfer.create'
 export const CANCELLABLE = ['Draft', 'Ready To Send', '943 Generated', 'Failed']
 export const AMENDABLE = ['Waiting for 997', 'Waiting for 944', 'Failed']
 export const errorMessages: Record<string, string> = {

@@ -8,6 +8,7 @@ import { type SavedView, type ViewsClient } from '@/platform-ui/resource/viewsAp
 import { MemoryRouter } from 'react-router-dom'
 import { chooseMoreAction, chooseOption, expectNoMoreAction, noticeIn, openTab, pickSuggestion } from '@/platform-ui/testing'
 import type { OrderDetail, OrderRead } from './ordersApi'
+import { holds } from '@/hooks/usePermissions'
 
 // Orders with its views (the old Review page is the "Needs review" view) and
 // Re-check on Review orders, in the list and in the detail.
@@ -83,7 +84,7 @@ let client: QueryClient
 function renderAs(keys: string[], views: ViewsClient = fakeViews()) {
   const qc = client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<MemoryRouter><QueryClientProvider client={qc}><ToastProvider><ViewsProvider client={views}>
-    <PermissionProvider can={(k) => keys.includes(k)}><OrdersPage /></PermissionProvider></ViewsProvider></ToastProvider></QueryClientProvider></MemoryRouter>)
+    <PermissionProvider can={holds((k) => keys.includes(k))}><OrdersPage /></PermissionProvider></ViewsProvider></ToastProvider></QueryClientProvider></MemoryRouter>)
 }
 const lastFilters = () => (api.list.mock.calls.at(-1)![0].filters ?? [])
 /** The order sheet's Lines tab, and its lifecycle table. */
@@ -408,6 +409,35 @@ describe('Orders: manual orders (FR-OB-19a) — New in the standard sheet, draft
       ship_to: manualDraft.ship_to, lines: [{ item_code: 'CF0092', quantity: 3, unit: 'CASE' }] }), 3))
   })
 
+  const clerk = ['sales.read', 'sales.customer.read', 'sales.order.create']
+  it('a Sales Clerk makes manual orders and acts on its own draft only (user 2026-12-14)', async () => {
+    api.list.mockImplementation(async () => ({ items: [{ ...manualDraft, mine: true }], total: 1 }))
+    api.fetchOrder.mockResolvedValue({ ...detail, ...manualDraft, mine: true })
+    const { unmount } = renderAs(clerk)
+    const row = (await screen.findByText('REF-9')).closest('tr')!
+    expect(screen.getByRole('button', { name: 'New manual order' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Submit' })).toBeInTheDocument()
+    fireEvent.click(within(row).getByText('REF-9'))
+    const sheet = await screen.findByRole('dialog', { name: 'MAN-109' })
+    expect(await within(sheet).findByRole('button', { name: 'Edit draft' })).toBeInTheDocument()
+    await chooseMoreAction(/^Cancel draft/)
+    unmount()
+    // someone else's draft: none of them (the positive half above, and an operator below)
+    api.list.mockImplementation(async () => ({ items: [{ ...manualDraft, mine: false }], total: 1 }))
+    api.fetchOrder.mockResolvedValue({ ...detail, ...manualDraft, mine: false })
+    const other = renderAs(clerk)
+    const theirs = (await screen.findByText('REF-9')).closest('tr')!
+    expect(within(theirs).queryByRole('button', { name: 'Submit' })).toBeNull()
+    fireEvent.click(within(theirs).getByText('REF-9'))
+    const sheet2 = await screen.findByRole('dialog', { name: 'MAN-109' })
+    await within(sheet2).findByRole('tab', { name: /^Lines/ })
+    expect(within(sheet2).queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    await expectNoMoreAction(/^Cancel draft/)
+    other.unmount()
+    renderAs(['sales.read', 'sales.order.operate'])
+    expect(within((await screen.findByText('REF-9')).closest('tr')!).getByRole('button', { name: 'Submit' })).toBeInTheDocument()
+  })
+
   const line = (n: string) => ({ id: 90, line_no: 1, item_code: 'CF0092', source: {}, ordered_qty: n, order_unit: 'CASE', factor_ea: '6', qty_ea: Number(n) * 6,
     unit_price: null, line_status: 'Active', removed: false, problem: null })
   const opened = async () => {
@@ -515,7 +545,7 @@ describe('Orders: manual orders (FR-OB-19a) — New in the standard sheet, draft
     look.customers.mockResolvedValue([])
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<MemoryRouter><QueryClientProvider client={qc}><ToastProvider><ViewsProvider client={fakeViews()}>
-      <PermissionProvider can={(k) => ['sales.read', 'sales.order.operate'].includes(k)}><OrdersPage /></PermissionProvider>
+      <PermissionProvider can={holds((k) => ['sales.read', 'sales.order.operate'].includes(k))}><OrdersPage /></PermissionProvider>
     </ViewsProvider></ToastProvider></QueryClientProvider></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: 'New manual order' }))
     const form = await screen.findByRole('dialog', { name: 'New manual order' })

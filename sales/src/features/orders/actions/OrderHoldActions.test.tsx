@@ -49,6 +49,15 @@ describe('Cancel order and Release hold', () => {
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
   })
 
+  it('a Sales Clerk is offered Cancel order on its own manual order before a 940 reaches the warehouse, and nowhere else', async () => {
+    const clerk = ['sales.read', 'sales.order.create']
+    const { unmount } = show({ ...base, cancellable: true, own_cancel: true }, clerk)
+    await chooseMoreAction(/^Cancel order…/)
+    unmount()
+    show({ ...base, cancellable: true, own_cancel: false }, clerk)  // someone else's, or its 940 is at the warehouse
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
+  })
+
   it('Cancel order says it writes nothing outside Sales and needs a reason', async () => {
     show({ ...base, cancellable: true })
     await chooseMoreAction(/^Cancel order…/)  // destructive: in "⋯", never a button

@@ -42,6 +42,22 @@ describe('usePermissions', () => {
     expect(result.current.canAny(['sales.read', 'sales.settle'])).toBe(false)
   })
 
+  it('the clerk\'s narrow key counts through the operator\'s broad key, never the other way (user 2026-12-14)', async () => {
+    localStorage.setItem('sales-auth', JSON.stringify({ state: { token: 't', user: { role: 'requester' } } }))
+    vi.spyOn(epmsApi, 'get').mockResolvedValue({ permissions: { 'sales.read': true, 'sales.order.operate': true }, roles: ['sales_operator'] })
+    const op = renderHook(() => usePermissions(), { wrapper })
+    await waitFor(() => expect(op.result.current.data).toBeDefined())
+    expect(op.result.current.can('sales.order.create')).toBe(true)      // through sales.order.operate
+    expect(op.result.current.can('sales.transfer.create')).toBe(false)  // not its broad key
+    vi.spyOn(epmsApi, 'get').mockResolvedValue({ permissions: { 'sales.read': true, 'sales.order.create': true, 'sales.transfer.create': true }, roles: ['sales_clerk'] })
+    const clerk = renderHook(() => usePermissions(), { wrapper })
+    await waitFor(() => expect(clerk.result.current.data).toBeDefined())
+    expect(clerk.result.current.can('sales.order.create')).toBe(true)
+    expect(clerk.result.current.can('sales.transfer.create')).toBe(true)
+    expect(clerk.result.current.can('sales.order.operate')).toBe(false)
+    expect(clerk.result.current.can('sales.transfer.manage')).toBe(false)
+  })
+
   it('with sales.read the child key counts', async () => {
     localStorage.setItem('sales-auth', JSON.stringify({ state: { token: 't', user: { role: 'finance' } } }))
     vi.spyOn(epmsApi, 'get').mockResolvedValue({ permissions: { 'sales.read': true, 'sales.settle': true }, roles: ['finance'] })

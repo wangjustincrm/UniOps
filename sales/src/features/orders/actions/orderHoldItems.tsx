@@ -6,12 +6,14 @@ import {
 } from '@/platform-ui'
 import { applyLater945, cancelOrder, ordersClient, releaseHold, type OrderDetail } from '../ordersApi'
 import { applied945, compare945, laterChoice } from '../model/orderStatus'
+import { CREATE } from '../model/draftRules'
 
 const OPERATE = 'sales.order.operate'
 const NOTHING_WRITTEN = 'This changes Sales only: nothing is written to Shopify, the warehouse or any partner. Tell them yourself if they need to know.'
 const errorMessages: Record<string, string> = {
   'order.not_cancellable': 'This order cannot be cancelled now: reload it.',
   'order.sending': 'Its 940 is being sent right now: try again in a moment.',
+  'order.940_at_warehouse': 'Its 940 has reached the warehouse: a Sales Operator cancels it now.',
   'order.hold_exit': 'That choice is no longer open for this order: reload it.',
   'entity.stale': 'Someone else changed this order meanwhile: it is reloaded, check it and decide again.',
   'auth.forbidden': 'You do not have permission to do this.',
@@ -46,7 +48,8 @@ export function useOrderHoldItems(o: OrderDetail | undefined): { items: BarItem[
   const add = later && laterChoice(later)
   const picked = choice ? exitOf(choice, conflict) : null
   const items: BarItem[] = [
-    ...(o.cancellable && exits.length === 0 ? [{ id: 'cancel-order', label: 'Cancel order…', permission: OPERATE, tone: 'destructive' as const,
+    // A Sales Clerk (sales.order.create): its own manual order, before a 940 reaches the warehouse (own_cancel, the server's).
+    ...(o.cancellable && exits.length === 0 ? [{ id: 'cancel-order', label: 'Cancel order…', permission: o.own_cancel ? CREATE : OPERATE, tone: 'destructive' as const,
       opensDialog: true, refreshes: false, hint: 'Sales only: nothing is written to Shopify, the warehouse or a partner', onSelect: () => setCancelling(true) }] : []),
     ...(exits.length > 0 ? [{ id: 'release-hold', label: conflict ? 'Compare the 945s' : 'Release hold', permission: OPERATE, primary: 5,
       opensDialog: true, refreshes: false, onSelect: () => setSheet(true) }] : []),

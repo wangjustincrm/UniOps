@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider, ViewsProvider } from '@/platform-ui'
+import { holds } from '@/hooks/usePermissions'
 import { type ListMeta } from '@/platform-ui/resource/listMeta'
 import { type ViewsClient } from '@/platform-ui/resource/viewsApi'
 import { pickSuggestion } from '@/platform-ui/testing'
@@ -51,7 +52,7 @@ const views: ViewsClient = { list: vi.fn(async () => []), create: vi.fn(), updat
 function renderAs(keys: string[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><ToastProvider><ViewsProvider client={views}>
-    <PermissionProvider can={(k) => keys.includes(k)}><TransfersPage /></PermissionProvider></ViewsProvider></ToastProvider></QueryClientProvider>)
+    <PermissionProvider can={holds((k) => keys.includes(k))}><TransfersPage /></PermissionProvider></ViewsProvider></ToastProvider></QueryClientProvider>)
 }
 
 describe('Transfers', () => {
@@ -224,6 +225,40 @@ describe('Transfers', () => {
     api.resend.mockResolvedValue({ id: 2, status: 'done', problem: 'the 943 failed its checks and was not sent: CF0093 has no gross weight' })
     fireEvent.click(await within(sheet).findByRole('button', { name: 'Resend 943' }))
     await waitFor(() => expect(sheet).toHaveTextContent('The 943 failed its checks and was not sent: CF0093 has no gross weight'))
+  })
+
+  it('a Sales Clerk makes and sends a transfer, and is offered neither Cancel nor Resend (user 2026-12-14)', async () => {
+    const clerk = ['sales.read', 'sales.customer.read', 'sales.transfer.create']
+    api.fetch.mockResolvedValue({ ...detail, ...draft, receipts: [], documents: [], timeline: [] })
+    const { unmount } = renderAs(clerk)
+    expect(await screen.findByRole('button', { name: 'New transfer' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByText('00105'))
+    let sheet = await screen.findByRole('dialog')
+    expect(await within(sheet).findByRole('button', { name: 'Ready to send' })).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Edit draft' })).toBeInTheDocument()
+    fireEvent.keyDown(within(sheet).getByRole('button', { name: 'More actions' }), { key: 'Enter' })
+    expect(await screen.findByRole('menuitem', { name: 'Transfer order (PDF)' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Cancel transfer' })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    unmount()
+    api.fetch.mockResolvedValue({ ...detail, ...draft, status: 'Failed', receipts: [], documents: [], timeline: [] })
+    const second = renderAs(clerk)
+    fireEvent.click(await screen.findByText('00105'))
+    sheet = await screen.findByRole('dialog')
+    await within(sheet).findByRole('tab', { name: /^Lines/ })
+    expect(within(sheet).queryByRole('button', { name: 'Resend 943' })).toBeNull()
+    second.unmount()
+    // the positive half: a manager is offered Resend on the same transfer, and a reader no New transfer
+    renderAs(['sales.read', 'sales.transfer.manage'])
+    expect(await screen.findByRole('button', { name: 'New transfer' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByText('00105'))
+    expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Resend 943' })).toBeInTheDocument()
+  })
+
+  it('a reader is offered no New transfer', async () => {
+    renderAs(['sales.read', 'sales.customer.read'])
+    await screen.findByText('00105')
+    expect(screen.queryByRole('button', { name: 'New transfer' })).toBeNull()
   })
 
   it('a draft is cancelled with a reason; a reader sees no actions', async () => {

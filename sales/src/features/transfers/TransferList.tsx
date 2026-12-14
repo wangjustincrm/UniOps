@@ -1,7 +1,7 @@
 import { ListPage, type ColumnDef, type ListScope, type HelpId, Muted, columnsOf, Text } from '@/platform-ui'
 import { transfersClient, type TransferRead } from './transfersApi'
 import { EMPTY_TEXT } from '@/features/help/pageHelp'
-import { MANAGE } from './transferRules'
+import { CREATE } from './transferRules'
 import { TransferForm } from './TransferForms'
 import { TransferSheet } from './TransferSheet'
 
@@ -33,7 +33,7 @@ export function TransferList({ scope, title, help }: { scope?: ListScope; title?
       emptyTitle={scope ? 'No transfer has this item' : 'No transfers yet'}
       emptyText={scope ? undefined : EMPTY_TEXT.transfers}
       help={help}
-      create={scope ? undefined : { label: 'New transfer', permission: MANAGE, className: 'max-w-3xl',
+      create={scope ? undefined : { label: 'New transfer', permission: CREATE, className: 'max-w-3xl',
         render: (done, cancel) => <TransferForm onSaved={(d) => done(d)} onCancel={cancel} /> }}
       renderDetail={(t) => <TransferSheet row={t} />}
     />

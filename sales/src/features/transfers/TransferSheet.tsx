@@ -6,7 +6,7 @@ import { Attachments } from '@/features/common/files/Attachments'
 import { RecordActivity } from '@/features/common/RecordActivity'
 import { RecordFilesTable } from '@/features/common/files/RecordFilesTable'
 import { cancelTransfer, fetchTransfer, readyTransfer, releaseTransfer, resendTransfer, transfersClient, transferPdf, type TransferDetail, type TransferLineRead, type TransferRead } from './transfersApi'
-import { AMENDABLE, CANCELLABLE, MANAGE, errorMessages } from './transferRules'
+import { AMENDABLE, CANCELLABLE, CREATE, MANAGE, errorMessages } from './transferRules'
 import { AmendForm, ResolveForm, TransferForm } from './TransferForms'
 import { ReceiptRows, Received, type PackedRow } from './TransferReceived'
 
@@ -125,8 +125,8 @@ export function TransferSheet({ row }: { row: TransferRead }) {
         ] : undefined}
         actions={t && !editing ? (
           <>
-            {t.status === 'Draft' && <ActionButton size="sm" permission={MANAGE} errorMessages={errorMessages} done="Ready to send: the 943 goes on the next pass" sends={readySends} invalidates={reread} onAction={() => readyTransfer(id, t.version)}>Ready to send</ActionButton>}
-            {t.status === 'Draft' && <ActionButton size="sm" variant="secondary" permission={MANAGE} onAction={() => setEditing(true)}>Edit draft</ActionButton>}
+            {t.status === 'Draft' && <ActionButton size="sm" permission={CREATE} errorMessages={errorMessages} done="Ready to send: the 943 goes on the next pass" sends={readySends} invalidates={reread} onAction={() => readyTransfer(id, t.version)}>Ready to send</ActionButton>}
+            {t.status === 'Draft' && <ActionButton size="sm" variant="secondary" permission={CREATE} onAction={() => setEditing(true)}>Edit draft</ActionButton>}
             {t.status === 'Failed' && <ActionButton size="sm" permission={MANAGE} errorMessages={errorMessages} done={(r) => actionDone(r as ActionResultRow, '943 queued again')} sends={resendSends} invalidates={reread} onAction={() => resendTransfer(id, t.version)}>Resend 943</ActionButton>}
             {t.status === 'On Hold' && <ActionButton size="sm" permission={MANAGE} onAction={() => setReleasing(true)}>Release hold…</ActionButton>}
             {AMENDABLE.includes(t.status) && t.receipts.every((r) => !r.applied) && !amending && !settling && (

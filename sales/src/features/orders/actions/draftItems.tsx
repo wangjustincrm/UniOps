@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ConfirmAction, Skeleton, useRecord, type BarItem } from '@/platform-ui'
 import { ManualOrderForm } from '../manual/ManualOrderForm'
 import { cancelManual, fetchOrder, ordersClient, submitManual, type OrderRead } from '../ordersApi'
-import { OPERATE, SUBMIT_ERRORS } from '../model/draftRules'
+import { SUBMIT_ERRORS, draftKey } from '../model/draftRules'
 
 /** A manual Draft in its record view (FR-OB-19a), in the action bar: Submit and Edit draft its buttons, Cancel
  *  draft… in "⋯". Edit opens the same form as New in `panel` (above the tabs); `node`: the cancel confirmation. */
@@ -27,11 +27,12 @@ export function useDraftItems(o: OrderRead | undefined, close: () => void): { it
         setReading(false)
       }} />
   )
+  const key = draftKey(o)  // its creator, or an operator
   const items: BarItem[] = editing ? [] : [
-    { id: 'submit-draft', label: 'Submit', permission: OPERATE, primary: 10, errorMessages: SUBMIT_ERRORS, ...closes,
+    { id: 'submit-draft', label: 'Submit', permission: key, primary: 10, errorMessages: SUBMIT_ERRORS, ...closes,
       onSelect: () => submitManual(o.id, o.version) },
-    { id: 'edit-draft', label: 'Edit draft', permission: OPERATE, primary: 20, refreshes: false, onSelect: () => setEditing(true) },
-    { id: 'cancel-draft', label: 'Cancel draft…', permission: OPERATE, tone: 'destructive', opensDialog: true, refreshes: false,
+    { id: 'edit-draft', label: 'Edit draft', permission: key, primary: 20, refreshes: false, onSelect: () => setEditing(true) },
+    { id: 'cancel-draft', label: 'Cancel draft…', permission: key, tone: 'destructive', opensDialog: true, refreshes: false,
       hint: 'Kept as Cancelled; never sent', onSelect: () => setCancelling(true) },
   ]
   const node = (

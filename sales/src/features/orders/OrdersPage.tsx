@@ -5,6 +5,7 @@ import { OrderSheet } from './OrderDetailView'
 import { OrderStatusBadge, ShopifyCell, StatusDetail } from './cells/OrderStatusCells'
 import { ReturnAfterShipment } from '@/features/invoices/ReturnAfterShipment'
 import { SubmitDraft } from './actions/DraftActions'
+import { CREATE } from './model/draftRules'
 import { ManualOrderForm } from './manual/ManualOrderForm'
 import { ManualOrderSettingsButton } from './manual/ManualOrderSettingsButton'
 import { PaymentBadge } from './actions/OrderPayment'
@@ -113,7 +114,7 @@ const isDraft = (o: OrderRead) => o.source_type === 'MANUAL' && o.fulfillment_st
 export default function OrdersPage() {
   return <OrderList title="Orders"  emptyTitle="No orders yet"
     emptyText={EMPTY_TEXT.orders} help="page:orders"
-    create={{ label: 'New manual order', permission: 'sales.order.operate', className: 'max-w-3xl',
+    create={{ label: 'New manual order', permission: CREATE, className: 'max-w-3xl',
       render: (done, cancel) => <ManualOrderForm onSaved={done} onCancel={cancel} /> }}
     toolbar={<ManualOrderSettingsButton />} actions={ORDER_ACTIONS}
     detailActions={(o) => <ReturnAfterShipment o={o} />} />

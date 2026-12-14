@@ -5,11 +5,11 @@ import {
   ADDRESS_FIELDS, ActionButton, Autocomplete, MasterDetailForm, formatNumber, Skeleton, addressSchema, cleanAddress, numberColumn, readColumn, selectColumn, type EditableColumn, type FieldSpec, useLookup, useLookups, ActionErrors, Text, Stack, versionOf,
 } from '@/platform-ui'
 import { itemOptions, itemUnits, manualPartnerOptions } from '../../configuration/lookups'
+import { CREATE } from '../model/draftRules'
 import {
   MANUAL_SETTINGS_KEY, carriersFor, fetchManualOrderSettings, isCarrier, createManual, previewManual, updateManual, type LinePreview, type ManualLine, type ManualOrderIn, type OrderDetail, type OrderRead,
 } from '../ordersApi'
 
-const OPERATE = 'sales.order.operate'
 const blank: ManualLine = { item_code: '', quantity: 1, unit: 'EA' }
 
 const schema = z.object({
@@ -109,7 +109,7 @@ export function ManualOrderForm({ draft, onSaved, onCancel }: {
       preview={(st) => (
         <ActionErrors>
         <Stack gap={1}>
-          <ActionButton size="sm" variant="secondary" permission={OPERATE}
+          <ActionButton size="sm" variant="secondary" permission={CREATE}
             refreshes={false} after={(r) => setPreview(r as LinePreview[])} onAction={() => previewManual(st.lines)}>Preview EA</ActionButton>
           {preview && <WeightHint preview={preview} ltlFromLb={settings.data?.ltl_from_lb ?? 150} />}
         </Stack>

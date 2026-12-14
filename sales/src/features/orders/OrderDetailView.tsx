@@ -19,6 +19,7 @@ import { PoDetailsForm } from './actions/PoDetails'
 import { poDetailsFillable, poDetailsMissing } from './model/poDetails'
 import { recheckItems } from './actions/recheckItems'
 import { useDraftItems } from './actions/draftItems'
+import { CREATE } from './model/draftRules'
 import { useSend940Items } from './actions/Send940'
 import { useFulfilInShopifyItems } from './actions/FulfilInShopify'
 import { ActivityTab } from './tabs/ActivityTab'
@@ -190,7 +191,7 @@ export function OrderSheet({ o, close, extraActions, extraTabs = [] }: OrderShee
           { label: 'Purchase order (PDF)', onSelect: () => view(poPdf(live)), opensDialog: true },
           { label: 'Audit packet: every file and PDF (zip)', onSelect: () => downloadPacket(live), failPrefix: 'Download failed' },
           // A gift, a replacement or a sample goes through Sales as its own order (user 2026-11-19): a Draft copy, no lines.
-          { label: 'Reorder for this customer', permission: 'sales.order.operate',
+          { label: 'Reorder for this customer', permission: CREATE,
             done: 'Draft made: add the lines and a reason, then submit',
             onSelect: async () => { const n = await reorderOrder(live.id); openRecord('/orders', n.id) } },
         ]}

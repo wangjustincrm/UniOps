@@ -36,6 +36,8 @@ export interface OrderRead {
   total_amount?: string | null
   fulfillment_status: string
   invoice_status: string
+  /** A manual order this person created: a Sales Clerk (sales.order.create) changes only its own (user 2026-12-14). */
+  mine?: boolean
   /** Internal (D17): what eligibility reads. People see `order_status`. */
   order_state: 'Draft' | 'Active' | 'On Hold' | 'Completed' | 'Cancelled'
   shadow: boolean
