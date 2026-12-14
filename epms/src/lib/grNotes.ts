@@ -1,4 +1,5 @@
 import type { GrLineCondition } from '@/services/gr'
+import { formatDate } from '@/lib/utils'
 
 // ─── Notes the GR pages write into collection_notes ───────────────────────────
 //
@@ -11,8 +12,13 @@ import type { GrLineCondition } from '@/services/gr'
 // (ISS-0179).
 const ISSUES_MARKER = ' — Issues noted: '
 
-export function serviceAcceptanceNotes(acceptanceNotes: string, issueDetails: string | null): string {
-  const notes = acceptanceNotes.trim()
+// The Service Completion Date has no column of its own, so it leads the notes:
+// "Service completed on 2026-DEC-10. <notes>" (ISS-0385, owner decision 11/12/2026).
+export function serviceAcceptanceNotes(
+  acceptanceNotes: string, issueDetails: string | null, completionDate?: string | null,
+): string {
+  const lead = completionDate ? `Service completed on ${formatDate(completionDate)}. ` : ''
+  const notes = `${lead}${acceptanceNotes.trim()}`
   return issueDetails ? `${notes}${ISSUES_MARKER}${issueDetails.trim()}` : notes
 }
 

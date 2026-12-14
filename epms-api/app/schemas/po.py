@@ -244,6 +244,9 @@ class PoResponse(BaseModel):
     place_order_email_to: str | None = None
     place_order_reference: str | None = None
     placed_at: datetime | None = None
+    # Only in the answer to POST /place-order: did the PO email go out? None for
+    # an online order and on every other read (it is not stored) — ISS-0386.
+    place_order_email_sent: bool | None = None
     # Computed: this PO has an invoice a NEW payment could settle — unpaid AND
     # not already claimed by a live payment application. Both halves matter: an
     # invoice that is merely unpaid may already be locked to someone else's PA,

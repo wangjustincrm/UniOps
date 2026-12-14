@@ -11,15 +11,11 @@ import { useGr, useGrAction } from '@/hooks/useGrs'
 import { useAuthStore } from '@/stores/auth.store'
 import { isOverReceiptError } from '@/services/gr'
 import { serviceAcceptanceNotes } from '@/lib/grNotes'
+import { useUploadGrAttachment } from '@/hooks/useGrAttachments'
+import { ATTACHMENT_RULE } from '@/lib/uploadLimits'
+import { addPendingFiles, uploadPendingFiles, type PendingFile } from '@/lib/serviceGrFiles'
 
 type QualityRating = 'satisfactory' | 'issues' | 'rejected'
-
-// ─── Uploaded file entry ──────────────────────────────────────────────────────
-
-interface UploadedFile {
-  name: string
-  size: string
-}
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -43,7 +39,12 @@ export default function ServiceGrConfirmPage() {
   const [qualityRating, setQualityRating] = useState<QualityRating>('satisfactory')
   const [acceptanceNotes, setAcceptanceNotes] = useState('')
   const [issueDetails, setIssueDetails] = useState('')
-  const [files, setFiles] = useState<UploadedFile[]>([])
+  // Uploaded as GR attachments when the service is confirmed (ISS-0385).
+  const [files, setFiles] = useState<PendingFile[]>([])
+  const [fileProblems, setFileProblems] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const uploadAttachment = useUploadGrAttachment(id ?? '')
   const [dragging, setDragging] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -85,11 +86,10 @@ export default function ServiceGrConfirmPage() {
 
   const addFiles = (fileList: FileList | null) => {
     if (!fileList) return
-    const newFiles: UploadedFile[] = Array.from(fileList).map((f) => ({
-      name: f.name,
-      size: fmtSize(f.size),
-    }))
-    setFiles((prev) => [...prev, ...newFiles])
+    // Same type / 25 MB rule as every other attachment area (lib/uploadLimits).
+    const next = addPendingFiles(files, Array.from(fileList))
+    setFiles(next.files)
+    setFileProblems(next.problems.length ? next.problems.join(' ') : null)
   }
 
   const handleDrop = (e: React.DragEvent) => {
@@ -106,15 +106,29 @@ export default function ServiceGrConfirmPage() {
 
   // ── Submit ─────────────────────────────────────────────────────────────────
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (uploading || grAction.isPending) return
     setSubmitted(true)
     if (!completionDate || acceptanceNotes.trim().length < 10) return
     if (qualityRating !== 'satisfactory' && !issueDetails.trim()) return
     if (needsOverReason && !overReceiptReason.trim()) return
 
     // GR Detail reads the "Issues noted" part back (lib/grNotes, ISS-0179).
+    // The completion date leads the notes; it has no column of its own (ISS-0385).
     const combinedNotes = serviceAcceptanceNotes(
-      acceptanceNotes, qualityRating !== 'satisfactory' ? issueDetails : null)
+      acceptanceNotes, qualityRating !== 'satisfactory' ? issueDetails : null, completionDate)
+
+    // The files first: if one fails the page stays as it is, nothing confirmed.
+    setUploadError(null)
+    setUploading(true)
+    const failed = await uploadPendingFiles(
+      files, (f) => uploadAttachment.mutateAsync(f),
+      (key) => setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, uploaded: true } : f))))
+    setUploading(false)
+    if (failed) {
+      setUploadError(failed)
+      return
+    }
 
     const apiAction = qualityRating === 'rejected' ? 'reject' : 'confirm'
     grAction.mutate(
@@ -305,28 +319,32 @@ export default function ServiceGrConfirmPage() {
             <p className="text-sm text-fg-muted">
               <span className="font-medium text-primary-600">Click to upload</span> or drag &amp; drop
             </p>
-            <p className="text-xs text-fg-muted">Service completion certificate, photos, reports · Max 25 MB</p>
+            <p className="text-xs text-fg-muted">Service completion certificate, photos, reports · {ATTACHMENT_RULE.hint}</p>
             <FileInput
               ref={fileRef}
              
               multiple
               className="hidden"
-              onChange={(e) => addFiles(e.target.files)}
+              accept={ATTACHMENT_RULE.accept}
+              onChange={(e) => { addFiles(e.target.files); e.target.value = '' }}
             />
           </div>
+          {fileProblems && <p role="alert" className="text-xs text-danger-fg">{fileProblems}</p>}
 
           {files.length > 0 && (
             <div className="flex flex-col gap-1.5 mt-1">
-              {files.map((f, i) => (
-                <div key={i} className="flex items-center justify-between rounded-lg border border-line bg-surface-subtle px-3 py-2">
+              {files.map((f) => (
+                <div key={f.key} className="flex items-center justify-between rounded-lg border border-line bg-surface-subtle px-3 py-2">
                   <div className="flex items-center gap-2">
                     <FileText className="h-4 w-4 text-fg-muted" />
-                    <span className="text-sm text-fg-secondary">{f.name}</span>
-                    <span className="text-xs text-fg-muted">{f.size}</span>
+                    <span className="text-sm text-fg-secondary">{f.file.name}</span>
+                    <span className="text-xs text-fg-muted">{fmtSize(f.file.size)}</span>
+                    {f.uploaded && <span className="text-xs text-success-fg">Uploaded</span>}
                   </div>
-                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
-                    onClick={(e) => { e.stopPropagation(); setFiles((p) => p.filter((_, j) => j !== i)) }}
-                   
+                  {/* An uploaded file is the GR's now: removed on GR Detail. */}
+                  <Button type="button" variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                    disabled={f.uploaded || uploading}
+                    onClick={(e) => { e.stopPropagation(); setFiles((p) => p.filter((x) => x.key !== f.key)) }}
                   >
                     <X className="h-4 w-4" />
                   </Button>
@@ -365,6 +383,13 @@ export default function ServiceGrConfirmPage() {
         </div>
       )}
 
+      {uploadError && (
+        <div role="alert" className="rounded-lg border border-danger-line bg-danger-soft p-4 flex gap-3">
+          <AlertTriangle className="h-5 w-5 text-danger-fg flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-danger-fg">{uploadError}</p>
+        </div>
+      )}
+
       {grAction.isError && (
         <div className="rounded-lg border border-warning-line bg-warning-soft p-4 flex gap-3">
           <AlertTriangle className="h-5 w-5 text-warning-fg flex-shrink-0 mt-0.5" />
@@ -396,12 +421,15 @@ export default function ServiceGrConfirmPage() {
           <Button variant="secondary">Cancel</Button>
         </Link>
         <Button
-          onClick={handleSubmit}
+          type="button"
+          onClick={() => { void handleSubmit() }}
+          disabled={uploading || grAction.isPending}
           className="gap-2"
           variant={qualityRating === 'rejected' ? 'destructive' : 'primary'}
         >
           <CheckCircle2 className="h-4 w-4" />
-          {qualityRating === 'rejected' ? 'Reject Service' : 'Confirm Service Completion'}
+          {uploading ? 'Uploading files…'
+            : qualityRating === 'rejected' ? 'Reject Service' : 'Confirm Service Completion'}
         </Button>
       </div>
     </div>

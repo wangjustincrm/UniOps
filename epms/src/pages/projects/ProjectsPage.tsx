@@ -10,12 +10,14 @@ import { useProjects, useCreateProject, useUpdateProject } from '@/hooks/useProj
 import type { ApiProject, CreateProjectBody, UpdateProjectBody, ProjectStatus } from '@/services/projects'
 import { useAuthStore } from '@/stores/auth.store'
 import type { UserRole } from '@/types'
-import { Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
+import { Alert, errorText, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
 
 const PROJECT_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
+// Add / Edit: the same three roles epms-api projects.py PROJECT_WRITE_ROLES
+// accepts (ISS-0385, owner decision 11/12/2026).
 const ALLOWED_WRITE_ROLES: UserRole[] = [
   'procurement_officer',
   'procurement_manager',
@@ -118,16 +120,19 @@ interface ProjectFormProps {
   onCancel: () => void
   title: string
   errors: Partial<Record<keyof ProjectFormData, string>>
+  /** Why the server refused the save; the form stays open with it (ISS-0385). */
+  saveError: string | null
+  saving: boolean
 }
 
-function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: ProjectFormProps) {
+function ProjectForm({ form, onChange, onSave, onCancel, title, errors, saveError, saving }: ProjectFormProps) {
   const set = (k: keyof ProjectFormData, v: string) => onChange({ ...form, [k]: v })
 
   return (
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}>
+        <Button type="button" aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}>
           <X className="h-4 w-4" />
         </Button>
       </div>
@@ -284,11 +289,13 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
         </div>
       </div>
 
+      {saveError && <Alert tone="danger" className="mt-4">{saveError}</Alert>}
+
       <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
-        <Button variant="secondary" size="sm" onClick={onCancel}>
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" onClick={onSave}>
+        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           <Check className="h-3.5 w-3.5" />
           Save Project
         </Button>
@@ -314,6 +321,7 @@ export default function ProjectsPage() {
   const [formData, setFormData] = useState<ProjectFormData>(BLANK_FORM)
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof ProjectFormData, string>>>({})
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   // ── Stats ───────────────────────────────────────────────────────────────────
   const totalProjects = projects.length
@@ -367,6 +375,7 @@ export default function ProjectsPage() {
   const openAdd = () => {
     setFormData({ ...BLANK_FORM, code: nextProjectCode(projects) })
     setFormErrors({})
+    setSaveError(null)
     setMode('add')
     setDeleteConfirm(null)
   }
@@ -374,12 +383,20 @@ export default function ProjectsPage() {
   const openEdit = (project: ApiProject) => {
     setFormData(projectToForm(project))
     setFormErrors({})
+    setSaveError(null)
     setMode({ edit: project.id })
     setDeleteConfirm(null)
   }
 
+  // Closes only once the server saved it; a refusal stays in the form (ISS-0385).
+  const saveCallbacks = {
+    onSuccess: () => setMode('none'),
+    onError: (err: unknown) => setSaveError(errorText(err, 'The project could not be saved.')),
+  }
+
   const handleSave = () => {
     if (!validate(formData)) return
+    setSaveError(null)
     if (mode === 'add') {
       const body: CreateProjectBody = {
         code: formData.code.trim(),
@@ -393,7 +410,7 @@ export default function ProjectsPage() {
         owner_dept: formData.ownerDept.trim() || undefined,
         manager_name: formData.managerName.trim() || undefined,
       }
-      createProject.mutate(body)
+      createProject.mutate(body, saveCallbacks)
     } else if (typeof mode === 'object' && 'edit' in mode) {
       const body: UpdateProjectBody = {
         name: formData.name.trim(),
@@ -406,9 +423,8 @@ export default function ProjectsPage() {
         owner_dept: formData.ownerDept.trim() || undefined,
         manager_name: formData.managerName.trim() || undefined,
       }
-      updateProject.mutate({ id: mode.edit, body })
+      updateProject.mutate({ id: mode.edit, body }, saveCallbacks)
     }
-    setMode('none')
   }
 
   const STATUS_TABS: { key: StatusFilter; label: string; count: number }[] = [
@@ -493,6 +509,8 @@ export default function ProjectsPage() {
           errors={formErrors}
           onChange={setFormData}
           onSave={handleSave}
+          saveError={saveError}
+          saving={createProject.isPending || updateProject.isPending}
           onCancel={() => setMode('none')}
         />
       )}

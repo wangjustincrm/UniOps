@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, SearchX, Factory,
+  AlertTriangle, CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, SearchX, Factory,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -34,8 +34,9 @@ import { buildApprovalNodes } from '@/lib/approvalTimeline'
 import type { GrStatus } from '@/services/gr'
 import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
-import { canCreateGrForPo, canWithdrawDocument, mayReceiveGoods } from '@/lib/documentActions'
+import { canCreateGrForPo, canRecallDocument, canWithdrawDocument, mayReceiveGoods } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
+import { placeOrderResult } from '@/lib/placeOrderResult'
 import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
 import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
@@ -126,6 +127,7 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
   const placeOrder = usePlaceOrder(po.id)
   const [step, setStep] = useState<PlaceOrderStep>('choose')
   const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>('online')
+  const [emailSent, setEmailSent] = useState<boolean | null>(null)
   const [reference, setReference] = useState('')
   const [error, setError] = useState('')
 
@@ -171,7 +173,11 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
     placeOrder.mutate(
       { method: 'email', to: emailTo, cc: emailCc.trim() || undefined, subject: emailSubject, body: emailBody },
       {
-        onSuccess: () => { setDoneMethod('email'); setStep('done') },
+        onSuccess: (placed) => {
+          setEmailSent(placed.place_order_email_sent ?? null)
+          setDoneMethod('email')
+          setStep('done')
+        },
         onError: (e) => setError(e instanceof Error ? e.message : 'Failed to place order'),
       }
     )
@@ -353,22 +359,27 @@ Confirm Order Placed
           )}
 
           {/* Step: Done */}
-          {step === 'done' && (
-            <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-soft">
-                <CheckCircle2 className="h-7 w-7 text-success-fg" />
+          {step === 'done' && (() => {
+            // The order is placed either way; a failed email is said (ISS-0386).
+            const result = placeOrderResult(doneMethod, emailSent, emailTo)
+            const warn = result.tone === 'warning'
+            return (
+              <div className="flex flex-col items-center gap-4 py-8 text-center">
+                <div className={cn('flex h-14 w-14 items-center justify-center rounded-full',
+                  warn ? 'bg-warning-soft' : 'bg-success-soft')}>
+                  {warn
+                    ? <AlertTriangle className="h-7 w-7 text-warning-fg" />
+                    : <CheckCircle2 className="h-7 w-7 text-success-fg" />}
+                </div>
+                <div role={warn ? 'alert' : undefined}>
+                  <p className="text-base font-semibold text-fg">{result.title}</p>
+                  {result.lines.map((line) => (
+                    <p key={line} className={cn('mt-1 text-sm', warn ? 'text-warning-fg' : 'text-fg-muted')}>{line}</p>
+                  ))}
+                </div>
               </div>
-              <div>
-                <p className="text-base font-semibold text-fg">
-                  {doneMethod === 'email' ? 'Email Sent — Order Placed' : 'Order Confirmed'}
-                </p>
-                {doneMethod === 'email' && (
-                  <p className="mt-1 text-sm text-fg-muted">PO email sent to <span className="font-mono">{emailTo}</span>.</p>
-                )}
-                <p className="mt-0.5 text-sm text-fg-muted">PO status updated to <strong>Issued</strong>.</p>
-              </div>
-            </div>
-          )}
+            )
+          })()}
 
           {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
     </Modal>
@@ -490,6 +501,8 @@ export default function PoDetailPage() {
   const poAction = usePoAction(id ?? '')
   // Withdraw shows its refusal in the header rather than in an alert().
   const poWithdraw = usePoAction(id ?? '')
+  // Recall (PRD 3.3.3, ISS-0384): its refusal shows in the header too.
+  const poRecall = usePoAction(id ?? '')
   const confirmDlg = useConfirmDialog()
   const { reminder, sendReminder } = useApprovalReminder(() => poService.remind(id ?? ''))
   const { user } = useAuthStore()
@@ -555,6 +568,8 @@ export default function PoDetailPage() {
   // draft / returned / submitted, by the creator, a System Admin or the
   // approver holding it — not "any procurement role" (ISS-0082).
   const canWithdraw = !!po && canWithdrawDocument('po', po, user ?? {}, hasApproveTask)
+  // The creator or a System Admin, while submitted / in_review (PRD 3.3.3).
+  const canRecall = !!po && canRecallDocument(po, user ?? {})
   // PA creation is permission-driven, exactly like the PA list's Create button
   // (PaListPage): the Access Control matrix decides, not a hard-coded role list.
   // A hard-coded list also read only the JWT's primary role, so an ADDITIONAL
@@ -702,9 +717,14 @@ export default function PoDetailPage() {
             )}
           </>
         }
-        error={poWithdraw.isError
-          ? (poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO')
-          : null}
+        error={[
+          poWithdraw.isError
+            ? (poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO')
+            : null,
+          poRecall.isError
+            ? (poRecall.error instanceof Error ? poRecall.error.message : 'Could not recall the PO')
+            : null,
+        ].filter(Boolean).join('\n') || null}
         actions={
           <>
             {canEdit && (
@@ -731,6 +751,23 @@ export default function PoDetailPage() {
                 disabled={poWithdraw.isPending}
               >
                 Withdraw
+              </DocAction>
+            )}
+            {canRecall && (
+              <DocAction
+                action="recall"
+                onClick={() => confirmDlg.ask({
+                  title: 'Recall PO',
+                  subtitle: po.number,
+                  message: `Recall ${po.number}? It will be moved back to Draft; the next submit starts from the first approval step.`,
+                  confirmLabel: 'Recall',
+                  tone: 'primary',
+                  // Closes at once; a refusal shows under the header.
+                  onConfirm: () => poRecall.mutate({ action: 'recall' }),
+                })}
+                disabled={poRecall.isPending}
+              >
+                Recall
               </DocAction>
             )}
             {canPlaceOrder && (

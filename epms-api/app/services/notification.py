@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import String, cast, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -132,6 +132,54 @@ def _qty(value) -> str:
         return str(value)
 
 
+async def _money_vars(db: AsyncSession, task: Task, dt: str) -> dict[str, Any]:
+    """ISS-0386: the currency of the PO / PA / invoice a task is about. A
+    create_pa task hangs on the PO but its email names an invoice, so there the
+    invoice's own amount and currency are read, not the PO's."""
+    from app.models.invoice import Invoice
+    from app.models.pa import PaymentApplication
+    from app.models.po import PurchaseOrder
+    model = {"po": PurchaseOrder, "posign": PurchaseOrder, "pa": PaymentApplication,
+             "pa_dir": PaymentApplication, "pa_frt": PaymentApplication,
+             "invoice": Invoice}.get(dt)
+    if model is None:
+        return {}
+    if task.type == "create_pa" and dt == "po":
+        inv = await _invoice_to_pay(db, task)
+        if inv is not None:
+            return {"invoice_number": inv.internal_ref, "currency": inv.currency or "CAD",
+                    "amount": f"{inv.total_amount:.2f}"}
+    currency = (await db.execute(
+        select(model.currency).where(model.id == task.document_id))).scalar_one_or_none()
+    return {"currency": currency or "CAD"}
+
+
+async def _invoice_to_pay(db: AsyncSession, task: Task):
+    """The invoice a create_pa email is about: the one the task was raised for,
+    else the PO's latest matched invoice that no payment application claims yet
+    (same claim rule as crud.po.payable_invoice_po_ids)."""
+    from app.models.invoice import Invoice
+    from app.models.invoice_allocation import InvoicePoAllocation
+    from app.models.pa import PaymentApplication
+    named = (task.notify_vars or {}).get("invoice_number")
+    if named:
+        return (await db.execute(
+            select(Invoice).where(Invoice.internal_ref == named))).scalars().first()
+    claimed = select(PaymentApplication.id).where(
+        PaymentApplication.status.notin_(["cancelled", "rejected"]),
+        PaymentApplication.invoice_ids.op("?")(cast(Invoice.id, String)),
+    )
+    return (await db.execute(
+        select(Invoice).where(
+            or_(Invoice.po_id == task.document_id,
+                Invoice.id.in_(select(InvoicePoAllocation.invoice_id).where(
+                    InvoicePoAllocation.po_id == task.document_id))),
+            Invoice.status == "matched",
+            ~claimed.exists(),
+        ).order_by(Invoice.created_at.desc()).limit(1)
+    )).scalars().first()
+
+
 async def _document_vars(db: AsyncSession, task: Task) -> dict[str, Any]:
     """Template variables read from the task's document at send time.
 
@@ -198,6 +246,8 @@ async def _document_vars(db: AsyncSession, task: Task) -> dict[str, Any]:
                         f"({_CONDITION_LABELS.get(li.condition, li.condition)})"
                         for li in gr.line_items
                     ) or "—"
+            else:
+                out.update(await _money_vars(db, task, dt))
     except Exception as exc:  # noqa: BLE001
         logger.warning("Task %s: document facts for the email unavailable: %s", task.id, exc)
     return out
@@ -501,6 +551,7 @@ async def _dispatch(
         "vendor": task.vendor or "",
         "vendor_name": task.vendor or "",
         "amount": str(task.amount) if task.amount else "",
+        "currency": "",
         "task_title": task.title,
         "task_description": task.description or "",
         **await _document_vars(db, task),

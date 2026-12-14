@@ -18,7 +18,7 @@ from app.core.plant_time import fmt_date, fmt_datetime, plant_now
 from app.models.pr import PurchaseRequest
 from app.schemas.gr import is_service
 from app.services.pdf_template import (
-    approvals_element, build_logo, esc, footer_note_element, get_tmpl,
+    approvals_element, build_logo, build_with_footer_note, esc, get_tmpl,
     header_note_element, qty_text, terms_element,
 )
 
@@ -86,9 +86,6 @@ def generate_pr_pdf(
 
     elements = []
 
-    # ── Header note (from template) ───────────────────────────────────────────
-    elements.extend(header_note_element(tmpl.get("header_note", "")))
-
     # ── Header ───────────────────────────────────────────────────────────────
     logo = build_logo(logo_data_url) if tmpl.get("show_logo", True) else None
     left_col = [logo, Spacer(1, 1 * mm), Paragraph(esc(company_name), co_style), Paragraph("Purchase Request", sub_style)] if logo else [Paragraph(esc(company_name), co_style), Paragraph("Purchase Request", sub_style)]
@@ -102,6 +99,7 @@ def generate_pr_pdf(
     ]))
     elements.append(header)
     elements.append(HRFlowable(width="100%", thickness=2, color=_PRIMARY, spaceAfter=6))
+    elements.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Meta grid ────────────────────────────────────────────────────────────
     # Every value is escaped here (PDF-ESC-001), so callers pass raw text.
@@ -262,7 +260,6 @@ def generate_pr_pdf(
         f"Generated {fmt_datetime(plant_now())} · Status: Approved · {pr.number}",
         footer_style,
     ))
-    elements.extend(footer_note_element(tmpl.get("footer_note", "")))
 
-    doc.build(elements)
+    build_with_footer_note(doc, elements, tmpl.get("footer_note"))
     return buf.getvalue()

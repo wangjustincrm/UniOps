@@ -20,6 +20,7 @@ from app.crud import po_fee as po_fee_crud
 from app.crud.current_step import enrich_current_step
 from app.crud.pr_owner import get_pr_owner_id
 from app.models.admin_audit_log import AdminAuditLog
+from app.models.user import User
 
 from app.models.pr import PurchaseRequest
 from app.schemas.po import PlaceOrderRequest, PoActionRequest, PoCreate, PoImportedDetailsUpdate, PoListResponse, PoResponse, PoUpdate
@@ -286,9 +287,13 @@ async def update_imported_details(
         raise HTTPException(status_code=400, detail=str(exc))
 
     if after:
+        # The token carries no email, so the entry named nobody (ISS-0384).
+        actor_id = uuid.UUID(user["sub"])
+        actor_email = (await db.execute(
+            select(User.email).where(User.id == actor_id))).scalar_one_or_none() or ""
         db.add(AdminAuditLog(
-            actor_id=uuid.UUID(user["sub"]),
-            actor_email=user.get("email", ""),
+            actor_id=actor_id,
+            actor_email=actor_email,
             action="edit",
             system="epms",
             entity="po",
@@ -443,7 +448,10 @@ async def place_order(
     vendor = await vendor_crud.get_by_id(db, po.vendor_id)
     vendor_email = vendor.contact_email if vendor else None
 
+    # Whether the PO email went out; None for an online order (ISS-0386).
+    email_sent: bool | None = None
     if body.method == "email":
+        email_sent = False
         if not body.to and not vendor_email:
             raise HTTPException(
                 status_code=422,
@@ -501,17 +509,22 @@ async def place_order(
             try:
                 html_body = body.body.replace("\n", "<br>")
                 await send_email(body.to, body.subject, html_body, cc=body.cc or None, **smtp, attachments=attachments)
+                email_sent = True
             except Exception as exc:
                 _logging.getLogger(__name__).warning("PO email send failed for %s: %s", po.number, exc)
-                # Non-blocking: still mark as issued even if email fails (logged)
+                # Non-blocking: still mark as issued even if email fails
+                # (PT-005); the response tells the page it was not sent.
 
     try:
-        return await po_crud.place_order(
+        po = await po_crud.place_order(
             db, po, body,
             actor_id=uuid.UUID(user["sub"]),
             actor_role=user.get("role", ""),
             vendor_email=vendor_email,
+            email_sent=email_sent,
         )
+        po.place_order_email_sent = email_sent   # transient, read by PoResponse
+        return po
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 

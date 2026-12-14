@@ -3,7 +3,6 @@ import base64
 import logging
 from datetime import datetime
 from io import BytesIO
-from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -24,7 +23,7 @@ from reportlab.platypus import (
 from app.core.plant_time import fmt_date, fmt_datetime, plant_now
 from app.models.po import PurchaseOrder
 from app.services.pdf_template import (
-    build_logo, esc, footer_note_element, get_tmpl, header_note_element, qty_text,
+    build_logo, build_with_footer_note, esc, get_tmpl, header_note_element, qty_text,
     terms_element, unit_price_text,
 )
 
@@ -104,7 +103,6 @@ def generate_po_pdf(
     sec_style = _s("sec", fontSize=10, textColor=_PRIMARY, fontName="Helvetica-Bold", spaceAfter=4)
 
     story = []
-    story.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Header ────────────────────────────────────────────────────────────────
     logo = build_logo(logo_data_url, size_mm=27.0) if tmpl.get("show_logo", True) else None
@@ -115,6 +113,7 @@ def generate_po_pdf(
     )
     header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
     story += [header, HRFlowable(width=W, color=_PRIMARY, thickness=1.5), Spacer(1, 4 * mm)]
+    story.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Meta grid ─────────────────────────────────────────────────────────────
     # ISS-0236 (Cassie, 2026-12-04): PO Date is the PO's own date, so it no
@@ -260,13 +259,13 @@ def generate_po_pdf(
     # ── Incoterms ─────────────────────────────────────────────────────────────
     # Free text from the buyer-detail form — escape before handing to Paragraph,
     # which parses its content as mini-XML (unescaped "&"/"<"/">" raise or
-    # silently swallow text; see the two escape() sites in this function).
+    # silently swallow text; see the other esc() sites in this function).
     # Code (picked) + named place (free text), e.g. "FOB Arbuckle, CA".
     _incoterms = " ".join(x for x in (getattr(po, "incoterms_code", None), po.incoterms) if x)
     if _incoterms:
         story += [
             Table([[Paragraph("Incoterms", lbl_style),
-                    Paragraph(escape(_incoterms).replace("\n", "<br/>"), val_style)]],
+                    Paragraph(esc(_incoterms), val_style)]],
                   colWidths=[25 * mm, W - 25 * mm]),
             Spacer(1, 4 * mm),
         ]
@@ -281,7 +280,7 @@ def generate_po_pdf(
     if buyer_text and buyer_text.strip():
         story += [
             Paragraph("BUYER NOTES", sec_style),
-            Paragraph(escape(buyer_text.strip()).replace("\n", "<br/>"), val_style),
+            Paragraph(esc(buyer_text.strip()), val_style),
             Spacer(1, 4 * mm),
         ]
 
@@ -340,10 +339,10 @@ def generate_po_pdf(
         # The bands are separate ROWS so the signature rules share a row and land at
         # the same y even when one entity name wraps to more lines than the other.
         def _entity(name: str | None):
-            return Paragraph(escape(name) if name else "—", sig_entity_style)
+            return Paragraph(esc(name) if name else "—", sig_entity_style)
 
         def _field(label: str, value: str | None):
-            txt = escape(value) if value else ""
+            txt = esc(value) if value else ""
             return Paragraph(
                 f'<font color="{_accent}"><b>{label}:</b></font>&nbsp;&nbsp;&nbsp;{txt}',
                 val_style,
@@ -413,9 +412,8 @@ def generate_po_pdf(
             _s("ft", fontSize=7, textColor=_GRAY),
         ),
     ]
-    story.extend(footer_note_element(tmpl.get("footer_note", "")))
 
-    doc.build(story)
+    build_with_footer_note(doc, story, tmpl.get("footer_note"))
     return buf.getvalue()
 
 

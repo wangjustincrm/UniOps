@@ -759,8 +759,12 @@ async def place_order(
     actor_id: uuid.UUID,
     actor_role: str,
     vendor_email: str | None = None,
+    email_sent: bool | None = None,
 ) -> PurchaseOrder:
-    """Transition PO from approved → issued and record placement method."""
+    """Transition PO from approved → issued and record placement method.
+
+    `email_sent=False`: the order is placed all the same (PT-005), and History
+    says that the vendor did not get the email (ISS-0386)."""
     if po.status != "approved":
         raise ValueError(f"Cannot place order for PO in status '{po.status}'")
 
@@ -794,7 +798,9 @@ async def place_order(
         actor_id=actor_id,
         actor_role=actor_role,
         comment=(
-            f"Order placed via email to {po.place_order_email_to}" if req.method == "email"
+            f"Order placed via email to {po.place_order_email_to}"
+            f"{' — the email could not be sent' if email_sent is False else ''}"
+            if req.method == "email"
             else f"Order placed online{(' — ref: ' + req.reference) if req.reference else ''}"
         ),
     ))

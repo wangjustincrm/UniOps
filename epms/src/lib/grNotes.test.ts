@@ -17,6 +17,19 @@ describe('service Has Issues on GR Detail (ISS-0179)', () => {
   })
 })
 
+describe('the Service Completion Date is kept in the notes (ISS-0385)', () => {
+  it('leads the notes in the YYYY-MMM-DD form', () => {
+    expect(serviceAcceptanceNotes('Pump serviced and tested', null, '2026-12-10'))
+      .toBe('Service completed on 2026-DEC-10. Pump serviced and tested')
+  })
+
+  it('keeps the Has Issues marker readable after the date', () => {
+    const notes = serviceAcceptanceNotes('Pump serviced', 'one seal leaks', '2026-12-10')
+    expect(notes).toBe('Service completed on 2026-DEC-10. Pump serviced — Issues noted: one seal leaks')
+    expect(serviceHasIssues({ gr_type: 'service', collection_notes: notes })).toBe(true)
+  })
+})
+
 describe('Collect Goods line conditions go into the collection notes (ISS-0185, GR-C-002)', () => {
   const good = { description: 'pump', condition: 'good' as const, notes: '', recordedCondition: 'good' as const }
 

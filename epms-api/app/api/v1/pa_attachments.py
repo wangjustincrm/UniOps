@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.core.access_scope import build_scope, is_pa_visible
 from app.core.config import settings
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
-from app.crud.pa import get_by_id as get_pa
+from app.crud.pa import attach_direct_labels, get_by_id as get_pa
 from app.crud.signatories import approval_signatories
 from app.models.config import CompanyConfig
 from app.models.pa_attachment import PaAttachment
@@ -128,6 +128,9 @@ async def regenerate_pdf(
     if getattr(pa, "source", None) == "freight":
         from app.crud.freight import cost_allocations as _cost_allocations
         pa.cost_allocations = await _cost_allocations(db, pa.id)
+    # Charged To prints department · cost center · budget account (DPA-005);
+    # without this only the account was left (ISS-0386).
+    await attach_direct_labels(db, [pa])
     loop = asyncio.get_event_loop()
     pdf_bytes = await loop.run_in_executor(
         None, generate_pa_pdf, pa, company_name,

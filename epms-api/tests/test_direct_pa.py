@@ -476,3 +476,37 @@ async def test_candidate_carries_the_linked_po_defaults(admin_client, world, tes
     assert got[nc["id"]] is None            # NC order: no PR, no budget code
     assert got[clash["id"]] is None         # two POs that disagree
     assert got[plain["id"]] is None
+
+
+async def test_regenerated_pdf_keeps_department_and_cost_center(
+    test_engine, admin_client, world, monkeypatch,
+):
+    """ISS-0386 ⑥: DPA-005 — Charged To prints department · cost center · budget
+    account. Regenerate PDF dropped the first two and replaced the right PDF."""
+    import app.api.v1.pa_attachments as att_api
+    from tests.test_pr_pdf_budget_account import _shown_text
+    made: list[bytes] = []
+
+    async def _up(data, *a, **k):
+        made.append(data)
+        return uuid.uuid4()
+
+    async def _sign(*a, **k):
+        return ("Requester", [])
+
+    monkeypatch.setattr(att_api, "upload_to_file_server", _up)
+    monkeypatch.setattr(att_api, "approval_signatories", _sign)
+    inv = await _direct_invoice(admin_client, world["v1"])
+    pa = (await admin_client.post("/api/v1/pa/direct", json=_pa_body(world, [inv["id"]]))).json()
+    async with _factory(test_engine)() as db:
+        await db.execute(text("UPDATE payment_applications SET status='approved' WHERE id = :i"),
+                         {"i": pa["id"]})
+        await db.commit()
+        dept = (await db.execute(text("SELECT name FROM departments WHERE id = :d"),
+                                 {"d": world["ops"]})).scalar_one()
+        cc = (await db.execute(text("SELECT code FROM cost_centers WHERE id = :c"),
+                               {"c": world["ops_cc"]})).scalar_one()
+    r = await admin_client.post(f"/api/v1/pa/{pa['id']}/attachments/regenerate-pdf")
+    assert r.status_code == 200, r.text
+    shown = _shown_text(made[0])
+    assert dept in shown and cc in shown and "CRM0150101" in shown

@@ -10,7 +10,11 @@ from app.schemas.project import ProjectCreate, ProjectResponse, ProjectUpdate
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
-AdminDep = Annotated[dict, Depends(require_roles("system_admin"))]
+# Who maintains projects (ISS-0385, product decision 11/12/2026). The Projects
+# page offers Add / Edit to the same roles (epms ProjectsPage ALLOWED_WRITE_ROLES).
+# Primary role only, like every require_roles check; there is no permission key.
+PROJECT_WRITE_ROLES = ("procurement_officer", "procurement_manager", "system_admin")
+WriteDep = Annotated[dict, Depends(require_roles(*PROJECT_WRITE_ROLES))]
 
 
 @router.get("", response_model=list[ProjectResponse])
@@ -24,7 +28,7 @@ async def list_projects(
 
 
 @router.post("", response_model=ProjectResponse, status_code=201)
-async def create_project(body: ProjectCreate, db: SessionDep, _: AdminDep):
+async def create_project(body: ProjectCreate, db: SessionDep, _: WriteDep):
     if await project_crud.get_by_code(db, body.code):
         raise HTTPException(status_code=409, detail="Project code already exists")
     return await project_crud.create(db, body)
@@ -39,7 +43,7 @@ async def get_project(project_id: uuid.UUID, db: SessionDep, _: CurrentUserPaylo
 
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
-async def update_project(project_id: uuid.UUID, body: ProjectUpdate, db: SessionDep, _: AdminDep):
+async def update_project(project_id: uuid.UUID, body: ProjectUpdate, db: SessionDep, _: WriteDep):
     project = await project_crud.get_by_id(db, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")

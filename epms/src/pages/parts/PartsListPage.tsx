@@ -12,10 +12,11 @@ import {
   useExportParts, useImportParts,
 } from '@/hooks/useParts'
 import type { ApiPart, CreatePartBody, UpdatePartBody } from '@/services/parts'
+import { importSummary, type ImportSummary } from '@/lib/partsImport'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { ActionMessage, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
+import { ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
@@ -166,9 +167,12 @@ interface PartFormProps {
   onCancel: () => void
   title: string
   errors: Partial<Record<keyof PartFormData, string>>
+  /** Why the server refused the save; the form stays open with it (ISS-0385). */
+  saveError: string | null
+  saving: boolean
 }
 
-function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors }: PartFormProps) {
+function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors, saveError, saving }: PartFormProps) {
   const set = (k: keyof PartFormData, v: string | boolean | null) =>
     onChanges({ ...form, [k]: v })
 
@@ -181,7 +185,7 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button size="icon-xs" variant="subtle" onClick={onCancel} aria-label="Close">
+        <Button type="button" size="icon-xs" variant="subtle" onClick={onCancel} aria-label="Close">
           <X className="h-4 w-4" />
         </Button>
       </div>
@@ -253,10 +257,12 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
 
           {/* Supplier Part No */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-fg-secondary">Supplier Part No.</label>
-            <Input value={form.supplierPartNo}
+            {/* Required (PRD 3.5); was unmarked and refused by the server (ISS-0385). */}
+            <label className="text-xs font-medium text-fg-secondary">Supplier Part No. <span className="text-danger-fg">*</span></label>
+            <Input error={!!errors.supplierPartNo} value={form.supplierPartNo}
               onChange={(e) => set('supplierPartNo', e.target.value)}
               placeholder="6205-2RS/C3" />
+            {errors.supplierPartNo && <p className="text-xs text-danger-fg">{errors.supplierPartNo}</p>}
           </div>
 
           {/* Supplier Item ID */}
@@ -312,9 +318,11 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
         </div>
       </div>
 
+      {saveError && <Alert tone="danger" className="mt-4">{saveError}</Alert>}
+
       <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
-        <Button variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" onClick={onSave}>
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
+        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           <Check className="h-3.5 w-3.5" />
           Save Part
         </Button>
@@ -346,10 +354,6 @@ export function PartThumbnail({ src, size = 36 }: { src?: string | null; size?: 
   )
 }
 
-// ─── CSV Import Toast ──────────────────────────────────────────────────────────
-
-interface ImportResult { imported: number; errors: number }
-
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function PartsListPage() {
@@ -368,7 +372,8 @@ export default function PartsListPage() {
   const [formData, setFormData] = useState<PartFormData>(BLANK_FORM(''))
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof PartFormData, string>>>({})
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
-  const [importResult, setImportResult] = useState<ImportResult | null>(null)
+  const [importResult, setImportResult] = useState<ImportSummary | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
 
   const csvImportRef = useRef<HTMLInputElement>(null)
@@ -410,6 +415,7 @@ export default function PartsListPage() {
     if (!f.category.trim()) e.category = 'Required'
     if (!f.name.trim()) e.name = 'Required'
     if (!f.supplier.trim()) e.supplier = 'Required'
+    if (!f.supplierPartNo.trim()) e.supplierPartNo = 'Required'
     const price = parseFloat(f.unitPrice)
     if (isNaN(price) || price < 0) e.unitPrice = 'Must be a valid number ≥ 0'
     setFormErrors(e)
@@ -419,6 +425,7 @@ export default function PartsListPage() {
   const openAdd = () => {
     setFormData(BLANK_FORM(suggestedCode))
     setFormErrors({})
+    setSaveError(null)
     setMode('add')
     setDeleteConfirm(null)
   }
@@ -426,12 +433,21 @@ export default function PartsListPage() {
   const openEdit = (part: ApiPart) => {
     setFormData(partToForm(part))
     setFormErrors({})
+    setSaveError(null)
     setMode({ edit: part.id })
     setDeleteConfirm(null)
   }
 
+  // Closes only once the server saved it; a refusal such as a duplicate Part
+  // Code stays in the form with the input kept (ISS-0385).
+  const saveCallbacks = {
+    onSuccess: () => setMode('none'),
+    onError: (err: unknown) => setSaveError(errorText(err, 'The part could not be saved.')),
+  }
+
   const handleSave = () => {
     if (!validate(formData)) return
+    setSaveError(null)
     if (mode === 'add') {
       const body: CreatePartBody = {
         code: formData.code.trim(),
@@ -446,7 +462,7 @@ export default function PartsListPage() {
         is_active: formData.isActive,
         image_data_url: formData.imageDataUrl,
       }
-      createPart.mutate(body)
+      createPart.mutate(body, saveCallbacks)
     } else if (typeof mode === 'object' && 'edit' in mode) {
       const body: UpdatePartBody = {
         code: formData.code.trim(),
@@ -461,19 +477,20 @@ export default function PartsListPage() {
         is_active: formData.isActive,
         image_data_url: formData.imageDataUrl,
       }
-      updatePart.mutate({ id: mode.edit, body })
+      updatePart.mutate({ id: mode.edit, body }, saveCallbacks)
     }
-    setMode('none')
   }
 
   // ── CSV Import ─────────────────────────────────────────────────
   const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    // A new import replaces the previous message.
+    setImportError(null)
+    setImportResult(null)
     importParts.mutate(file, {
       onSuccess: (result) => {
-        setImportError(null)
-        setImportResult(result)
+        setImportResult(importSummary(result))
       },
       onError: (err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Import failed'
@@ -525,9 +542,13 @@ export default function PartsListPage() {
         <ActionMessage tone="error" onDismiss={() => setImportError(null)}>Import failed: {importError}</ActionMessage>
       )}
       {importResult && (
-        <ActionMessage tone={importResult.errors > 0 ? 'warning' : 'success'} onDismiss={() => setImportResult(null)}>
-          Imported <strong>{importResult.imported}</strong> parts successfully.
-          {importResult.errors > 0 && ` ${importResult.errors} rows skipped (missing required fields).`}
+        <ActionMessage tone={importResult.tone} onDismiss={() => setImportResult(null)}>
+          {importResult.text}
+          {importResult.rows.length > 0 && (
+            <ul className="mt-1 list-disc pl-5">
+              {importResult.rows.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+          )}
         </ActionMessage>
       )}
 
@@ -535,6 +556,7 @@ export default function PartsListPage() {
       <div className="rounded-lg bg-surface-subtle border border-line px-4 py-2.5 text-xs text-fg-muted">
         <span className="font-medium text-fg-secondary">CSV format: </span>
         code, category, name, description, supplier, supplierPartNo, supplierItemId, unitPrice, unit
+        <span className="ml-2 text-fg-muted">(the column names of Export CSV work too)</span>
         <span className="ml-2 text-fg-muted">(images managed via the form only)</span>
       </div>
 
@@ -567,6 +589,8 @@ export default function PartsListPage() {
           errors={formErrors}
           onChanges={setFormData}
           onSave={handleSave}
+          saveError={saveError}
+          saving={createPart.isPending || updatePart.isPending}
           onCancel={() => setMode('none')}
         />
       )}

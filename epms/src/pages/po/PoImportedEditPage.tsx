@@ -15,8 +15,7 @@ import { useConfig } from '@/hooks/useConfig'
 import { formatAmount, formatDate } from '@/lib/utils'
 import {
   isImportedEditablePo, isImportedTaxLocked, isNcSourced, isRawMaterialPo,
-  manualLinesTotal, subtotalWith,
-} from '@/lib/importedPoEdit'
+  manualLinesTotal, subtotalWith, isExpectedDeliveryEditable, deliveryAddressToSave } from '@/lib/importedPoEdit'
 import type { ImportedDetailsBody } from '@/services/po'
 
 // Same mapping as PoDetailPage.tsx / PoListPage.tsx.
@@ -85,11 +84,9 @@ export default function PoImportedEditPage() {
   // move the repo's lint baseline. Restructuring would diverge from those three.
   useEffect(() => {
     if (!po) return
-    // The Expected Delivery input only ever renders when neither a stored
-    // header value nor an ERP roll-up exists (see showExpectedDeliveryInput
-    // below), so there is nothing to prefill it with — start blank.
+    // The PO's own header date, if it has one; it stays editable (ISS-0384).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setExpectedDelivery('')
+    setExpectedDelivery(po.expected_delivery ?? '')
     setDeliveryAddress(po.delivery_address ?? '')
     // Reset the interaction ref alongside the field it gates, so navigating
     // to a different PO starts clean and is eligible for its own default
@@ -205,21 +202,15 @@ export default function PoImportedEditPage() {
   const total = isCadOrder ? subtotal + taxAmount : Number(po?.total ?? subtotal)
   const currency = po?.currency ?? 'CAD'
 
-  // Expected Delivery is read-only whenever there's already something to
-  // show — a stored header value, or the ERP roll-up — per the user's rule:
-  // only editable when there is nothing to show. The header value (when
-  // present) always wins over the ERP roll-up for display.
-  const expectedDeliveryDisplay = po?.expected_delivery
-    ? formatDate(po.expected_delivery)
-    : erpDeliveryDate
-      ? formatDate(erpDeliveryDate)
-      : null
-  const showExpectedDeliveryInput = !expectedDeliveryDisplay
-  const expectedDeliveryHint = po?.expected_delivery
+  // PO-IMP-002: read-only only while it tracks the NC date (no header date of
+  // its own); a saved header date stays editable (ISS-0384).
+  const showExpectedDeliveryInput = isExpectedDeliveryEditable(po, erpDeliveryDate)
+  const expectedDeliveryDisplay = erpDeliveryDate ? formatDate(erpDeliveryDate) : null
+  const expectedDeliveryHint = !erpDeliveryDate
     ? undefined
-    : erpDeliveryDate
-      ? 'Tracks NC automatically.'
-      : undefined
+    : po?.expected_delivery
+      ? `Clear the date to follow NC again (${formatDate(erpDeliveryDate)}).`
+      : 'Tracks NC automatically.'
 
   const handleSave = async () => {
     if (!id) return
@@ -227,7 +218,6 @@ export default function PoImportedEditPage() {
     setError(null)
     try {
       const payload: ImportedDetailsBody = {
-        delivery_address: deliveryAddress || null,
         incoterms_code: incotermsCode || null,
         incoterms: incoterms || null,
         is_prepaid: isPrepaid,
@@ -271,11 +261,15 @@ export default function PoImportedEditPage() {
         payload.tax_code = effectiveTaxRate > 0 ? taxCode : null
         payload.tax_rate = effectiveTaxRate
       }
-      // The Expected Delivery input only renders when there's nothing to
-      // show (no stored header value, no ERP roll-up) — in every other case
-      // it's read-only text and the key must stay absent entirely, so the
-      // backend's absent-key contract leaves the stored value (NULL, or an
-      // existing override) untouched and display keeps tracking NC.
+      // Only what the buyer changed (PO-IMP-005): an unchanged prefilled
+      // company address stays off the payload, so the PO keeps following the
+      // company default (ISS-0384).
+      const addressToSave = deliveryAddressToSave(
+        deliveryAddress, po?.delivery_address, config?.delivery_address)
+      if (addressToSave !== undefined) payload.delivery_address = addressToSave
+      // While the date tracks NC it is read-only text and the key stays
+      // absent, so the backend's absent-key contract leaves it untouched.
+      // Cleared → null: the PO goes back to tracking NC.
       if (showExpectedDeliveryInput) {
         payload.expected_delivery = expectedDelivery || null
       }

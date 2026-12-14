@@ -169,3 +169,74 @@ async def test_csv_export(admin_client):
     assert resp.status_code == 200
     assert "text/csv" in resp.headers["content-type"]
     assert "PART-EXP-01" in resp.text
+
+
+# ── ISS-0385 ④: column names of the page, and prices PRD 3.5 refuses ──────────
+
+async def _import(client, csv_text: str):
+    resp = await client.post(f"{URL}/import",
+                             files={"file": ("p.csv", csv_text.encode("utf-8-sig"), "text/csv")})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def _by_code(client, code: str):
+    items = (await client.get(URL, params={"search": code, "page_size": 100})).json()["items"]
+    return next((p for p in items if p["code"] == code), None)
+
+
+@pytest.mark.asyncio
+async def test_csv_import_understands_the_column_names_shown_on_the_page(admin_client):
+    data = await _import(admin_client, (
+        "code,category,name,description,supplier,supplierPartNo,supplierItemId,unitPrice,unit\n"
+        "PART-CAMEL-1,Seals,Oil Seal,,NOK,TC-40,B0001,8.75,EA\n"))
+    assert (data["created"], data["updated"], data["errors"]) == (1, 0, [])
+    part = await _by_code(admin_client, "PART-CAMEL-1")
+    assert float(part["unit_price"]) == 8.75
+    assert part["supplier_part_no"] == "TC-40" and part["supplier_item_id"] == "B0001"
+
+
+@pytest.mark.asyncio
+async def test_csv_import_reads_back_its_own_export(admin_client):
+    await _import(admin_client, (
+        "code,category,name,description,supplier,supplier_part_no,supplier_item_id,unit_price,unit\n"
+        "PART-ROUND-1,Seals,Oil Seal,,NOK,TC-41,B0002,9.10,EA\n"))
+    exported = (await admin_client.get(f"{URL}/export")).text
+    header, *rows = exported.splitlines()
+    mine = next(r for r in rows if r.startswith("PART-ROUND-1,"))
+    data = await _import(admin_client, f"{header}\n{mine}\n")
+    assert (data["created"], data["updated"], data["errors"]) == (0, 1, [])
+    assert float((await _by_code(admin_client, "PART-ROUND-1"))["unit_price"]) == 9.10
+
+
+@pytest.mark.asyncio
+async def test_csv_import_refuses_bad_prices_row_by_row(admin_client):
+    data = await _import(admin_client, (
+        "code,category,name,description,supplier,supplierPartNo,supplierItemId,unitPrice,unit\n"
+        "PART-BAD-1,Seals,Good,,NOK,A1,,0,EA\n"
+        "PART-BAD-2,Seals,Negative,,NOK,A2,,-5,EA\n"
+        "PART-BAD-3,Seals,Word,,NOK,A3,,abc,EA\n"
+        "PART-BAD-4,Seals,NaN,,NOK,A4,,NaN,EA\n"
+        "PART-BAD-5,Seals,Empty price means 0 as before,,NOK,A5,,,EA\n"
+        ",Seals,No code,,NOK,A6,,1,EA\n"))
+    assert data["created"] == 2 and data["updated"] == 0
+    assert data["errors"] == [
+        'Row 3 (PART-BAD-2): Unit Price must be 0 or more, got "-5".',
+        'Row 4 (PART-BAD-3): Unit Price must be a number, got "abc".',
+        'Row 5 (PART-BAD-4): Unit Price must be a number, got "NaN".',
+        "Row 7: Part Code is empty.",
+    ]
+    for n in (1, 5):
+        assert float((await _by_code(admin_client, f"PART-BAD-{n}"))["unit_price"]) == 0
+    for n in (2, 3, 4):
+        assert await _by_code(admin_client, f"PART-BAD-{n}") is None
+
+
+@pytest.mark.asyncio
+async def test_a_refused_price_does_not_change_an_existing_part(admin_client):
+    head = "code,category,name,description,supplier,supplierPartNo,supplierItemId,unitPrice,unit\n"
+    await _import(admin_client, head + "PART-KEEP-1,Seals,Keep,,NOK,K1,,12.50,EA\n")
+    data = await _import(admin_client, head + "PART-KEEP-1,Seals,Changed,,NOK,K1,,-1,EA\n")
+    assert data["updated"] == 0 and len(data["errors"]) == 1
+    part = await _by_code(admin_client, "PART-KEEP-1")
+    assert float(part["unit_price"]) == 12.5 and part["name"] == "Keep"

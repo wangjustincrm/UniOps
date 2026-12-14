@@ -17,7 +17,7 @@ export type PoStatus =
   | 'closed'
   | 'cancelled'
 
-export type PoAction = 'submit' | 'approve' | 'return' | 'reject' | 'issue' | 'cancel'
+export type PoAction = 'submit' | 'approve' | 'return' | 'reject' | 'issue' | 'cancel' | 'recall'
 
 export interface ApiPoLineItem {
   id: string
@@ -77,6 +77,8 @@ export interface ApiPo {
   // ANY invoice points at this PO — detail endpoint only, and regardless of
   // whether it is paid or claimed. A different question from has_unpaid_invoice.
   has_invoice?: boolean
+  // Only in the answer to place-order: did the PO email go out (ISS-0386)?
+  place_order_email_sent?: boolean | null
   budget_code?: string
   expected_delivery?: string
   delivery_address?: string

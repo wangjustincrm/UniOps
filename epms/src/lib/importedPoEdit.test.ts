@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   isImportedEditablePo, isImportedTaxLocked, isNcSourced, isRawMaterialPo,
-  manualLinesTotal, subtotalWith,
+  manualLinesTotal, subtotalWith, isExpectedDeliveryEditable, deliveryAddressToSave,
 } from './importedPoEdit'
 
 // These two predicates exist because the same condition used to be written out
@@ -128,5 +128,33 @@ describe('isRawMaterialPo', () => {
     expect(isRawMaterialPo({ type: 1, source: null, status: 'issued' })).toBe(false)
     expect(isRawMaterialPo({ type: 2, source: 'nc', status: 'issued' })).toBe(false)
     expect(isRawMaterialPo(null)).toBe(false)
+  })
+})
+
+describe('isExpectedDeliveryEditable (ISS-0384)', () => {
+  it('is an input when there is nothing to show', () => {
+    expect(isExpectedDeliveryEditable({ expected_delivery: null }, null)).toBe(true)
+  })
+  it('stays an input after a date was saved, with or without an NC date', () => {
+    expect(isExpectedDeliveryEditable({ expected_delivery: '2026-12-20' }, null)).toBe(true)
+    expect(isExpectedDeliveryEditable({ expected_delivery: '2026-12-20' }, '2026-12-01')).toBe(true)
+  })
+  it('is read-only only while it tracks the NC date', () => {
+    expect(isExpectedDeliveryEditable({ expected_delivery: null }, '2026-12-01')).toBe(false)
+  })
+})
+
+describe('deliveryAddressToSave (ISS-0384)', () => {
+  it('leaves the company default alone when the buyer did not change it', () => {
+    expect(deliveryAddressToSave('1 Plant Rd', null, '1 Plant Rd')).toBeUndefined()
+    expect(deliveryAddressToSave('', null, null)).toBeUndefined()
+  })
+  it('leaves the PO\'s own address alone when unchanged', () => {
+    expect(deliveryAddressToSave('Dock 4', 'Dock 4', '1 Plant Rd')).toBeUndefined()
+  })
+  it('sends an edited address, and null when the buyer cleared it', () => {
+    expect(deliveryAddressToSave('Dock 4', null, '1 Plant Rd')).toBe('Dock 4')
+    expect(deliveryAddressToSave('Dock 5', 'Dock 4', '1 Plant Rd')).toBe('Dock 5')
+    expect(deliveryAddressToSave('  ', 'Dock 4', '1 Plant Rd')).toBeNull()
   })
 })
