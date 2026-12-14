@@ -592,9 +592,14 @@ the first Sales release:
    - Nothing is invoiced while the shadow run is on; orders received during
      it are never invoiced by Sales.
 
-5. **Grant access** — Portal → Admin → Access Control: assign `sales_operator`
+5. **Grant access** — Portal → Admin → Access Control: assign a Sales role
    (or single `sales.*` keys) to the people who need them. The Sales card and
-   nav entry stay invisible until then.
+   nav entry stay invisible until then. Roles (identity `0030_sales_roles`, all
+   additional-only): `sales_viewer` (read, customer data), `sales_clerk` (also
+   manual orders and transfers it makes and sends), `sales_operator` (all order,
+   file, transfer and invoice work), `sales_finance` (settle), `sales_admin`
+   (configuration screens and CSV import / export: `sales.config` left
+   `sales_operator` in 0030, which gave every operator `sales_admin`).
 
 ### Sales cutover from Zoho (in this order)
 

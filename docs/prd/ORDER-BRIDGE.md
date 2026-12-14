@@ -465,6 +465,10 @@ Inventory recalculation and the ledger are **postponed to the next version** (#2
 | FR-OB-64 | Inventory adjust (`sales.inventory.adjust`) — **next version** | Adjustments, posting, reversal, inventory re-evaluation (section 10.5) | Logistics supervisor |
 | FR-OB-65 | Invoice manage (`sales.invoice.manage`) | Edit, send and resend invoices, release an invoice hold, set the invoice price | Finance AR |
 | FR-OB-66 | Configuration (`sales.config`) | Partners, items, DC routing, connections, folders, schedule, notifications | IT / system administrator |
+| FR-OB-67 | Manual order create (`sales.order.create`, 2026-12-14) | Create manual orders; edit, submit and cancel one's own drafts; cancel one's own manual order while no 940 has reached the warehouse. Included in `sales.order.operate` | Sales Clerk |
+| FR-OB-68 | Transfer create (`sales.transfer.create`, 2026-12-14) | Create transfers, edit their drafts, Ready to send. Included in `sales.transfer.manage` | Sales Clerk |
+
+**Roles (2026-12-14, identity `0030_sales_roles`; all additional-only, assigned in Access Control):** Sales Viewer — `sales.read`, `sales.customer.read`. Sales Clerk — those two plus `sales.order.create` and `sales.transfer.create`. Sales Operator — every key except `sales.settle` and `sales.config`. Sales Finance — `sales.read`, `sales.customer.read`, `sales.settle`. Sales Admin — `sales.config` (with `sales.read`); at the migration every Sales Operator was also given Sales Admin.
 
 ### 10.8 File intake and document store
 
