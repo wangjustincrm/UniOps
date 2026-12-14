@@ -31,4 +31,9 @@ def local_date(at: datetime) -> date:
 
 def day_start(d: date) -> datetime:
     """The instant the company's calendar day d begins (local midnight)."""
-    return datetime.combine(d, time(0), tzinfo=ZoneInfo(settings.COMPANY_TIMEZONE))
+    return local_at(d, time(0))
+
+
+def local_at(d: date, t: time) -> datetime:
+    """The instant of the company's local time t on calendar day d."""
+    return datetime.combine(d, t, tzinfo=ZoneInfo(settings.COMPANY_TIMEZONE))

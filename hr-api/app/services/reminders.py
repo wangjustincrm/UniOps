@@ -5,14 +5,16 @@ e-mailed again by epms's task notifier, with the same recipient rules,
 delegation and personal opt-out as the first time. Each reminder of a task is
 recorded in hr_reminders, so it goes out once.
 
-Reminders go out on Mondays only (plant day, America/Toronto; the first sweep
-after midnight). Each Monday:
+Reminders go out on Mondays only: at the first sweep at or after SEND_TIME
+(07:00 company time, America/Toronto; the sweep runs every HR_SWEEP_SECONDS).
+Each Monday:
 
 - every open step task that is overdue or due within the next 7 days is
   reminded, at most once that Monday (kind "monday:<date>"). A task created in
-  the last 12 hours or on that Monday has just been e-mailed and is skipped. A
-  task already reminded earlier that day (HR's Remind, or a row written by the
-  schedule this replaced) is not reminded again. Rows of that old schedule
+  the 12 hours before the send, or on that Monday (before or after 07:00), has
+  just been e-mailed and is skipped. A task already reminded at any time that
+  Monday, 00:00 to the send (HR's Remind, or a row written by the schedule this
+  replaced), is not reminded again. Rows of that old schedule
   ("before", "overdue", "before:<date>", "week:<week>") neither block nor
   trigger a Monday reminder;
 - HR's one task counting every overdue review (or one stuck on an inactive
@@ -20,8 +22,8 @@ after midnight). Each Monday:
 - each department manager with overdue reviews in their department has one
   task counting them (no names), re-sent while there are any and completed when
   there are none.
-Both summary tasks are created without an e-mail on other days (in the Task
-Inbox only), so their e-mail is the Monday summary. A manager without an active sign-in gets none; HR's
+Both summary tasks are created without an e-mail on other days and on Monday
+before 07:00 (in the Task Inbox only), so their e-mail is the Monday summary. A manager without an active sign-in gets none; HR's
   task already counts those reviews.
 
 The hr_settings row reminder_days is no longer read (nothing is sent "N days
@@ -31,7 +33,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -52,6 +54,12 @@ OVERDUE_DOC_ID = uuid.UUID("5f1b2c3d-0000-4000-8000-0000000000a1")
 DEPT_DOC_TYPE = "hr_deptdue"
 DEPT_TYPE = "chase_dept_overdue_hr_reviews"
 WINDOW_DAYS = 7
+SEND_TIME = time(7, 0)                     # Monday, company time (America/Toronto)
+
+
+def sending(today: date) -> bool:
+    """Monday, and the send time has come (clock.now(), not just the date)."""
+    return today.weekday() == 0 and clock.now() >= clock.local_at(today, SEND_TIME)
 
 
 def _monday(d: date) -> str:
@@ -115,6 +123,7 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
     stuck = await stuck_on_inactive_reviewers(db)
     late = await overdue_reviews(db, today)
     n = len(late | stuck)
+    send = sending(today)
     task = (await db.execute(select(Task).where(
         Task.document_type == OVERDUE_DOC_TYPE, Task.is_completed.is_(False)))).scalars().first()
     if n == 0:
@@ -128,12 +137,12 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
                     title=title, priority="urgent",
                     description="Open Overdue in HR → Performance to see who they are waiting on and send reminders.",
                     # Other days: in the Task Inbox now, e-mailed on Monday.
-                    notified_at=None if today.weekday() == 0 else clock.now())
+                    notified_at=None if send else clock.now())
         db.add(task)
         await db.flush()
     else:
         task.title = title
-    if today.weekday() == 0:
+    if send:
         await _monday_once(db, task, today)
     return n
 
@@ -163,7 +172,7 @@ async def sync_dept_overdue_tasks(db: AsyncSession, today: date) -> int:
             by_user[task.assigned_user_id] = task
         else:
             task.is_completed, task.completed_at = True, datetime.now(timezone.utc)
-    monday = today.weekday() == 0
+    monday = sending(today)
     for user_id, n in counts.items():
         task = by_user.get(user_id)
         if task is None:
@@ -185,7 +194,7 @@ async def sync_dept_overdue_tasks(db: AsyncSession, today: date) -> int:
 async def run(db: AsyncSession, today: date | None = None) -> dict:
     today = today or clock.today()
     sent = {"monday": 0}
-    if today.weekday() == 0:
+    if sending(today):
         tasks = (await db.execute(select(Task).where(
             Task.document_type.in_(HR_DOC_TYPES), Task.is_completed.is_(False), Task.due_date.is_not(None),
             Task.due_date <= today + timedelta(days=WINDOW_DAYS)))).scalars().all()
