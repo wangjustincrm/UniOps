@@ -15,6 +15,7 @@ import { AiBadge } from '@/components/ui/AiBadge'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
+import { exceptionVariance, mayResolveException } from '@/lib/invoiceExceptions'
 import { withinOneCent } from '@/lib/money'
 import { sameCurrency } from '@/lib/currencies'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
@@ -1024,7 +1025,8 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                 </label>
                 <div className="relative" ref={vendorAnchorRef}>
                   <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-                  <Input
+                  {/* One field height in this window: all sm (ISS-0401). */}
+                  <Input inputSize="sm"
                     type="text"
                     placeholder="Search vendor by name or code…"
                     value={selectedVendor ? selectedVendor.name : vendorQuery}
@@ -1072,7 +1074,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   {docType === 'credit_note' ? 'Credit Note #' : 'Vendor Invoice #'} <span className="text-danger-fg ml-0.5">*</span>
                   {aiFields.has('vendorInvoiceNumber') && <AiBadge />}
                 </label>
-                <Input value={vendorInvoiceNumber}
+                <Input inputSize="sm" value={vendorInvoiceNumber}
                   onChange={(e) => {
                     setVendorInvoiceNumber(e.target.value)
                     setAiFields((prev) => { const n = new Set(prev); n.delete('vendorInvoiceNumber'); return n })
@@ -1183,7 +1185,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                 {docType === 'credit_note' ? 'Credit Amount (pre-tax)' : 'Amount (pre-tax)'} <span className="text-danger-fg ml-0.5">*</span>
                 {aiFields.has('amount') && <AiBadge />}
               </label>
-              <Input type="number" min={0} step={0.01} value={amount}
+              <Input inputSize="sm" type="number" min={0} step={0.01} value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value)
                   // "these figures are correct" was given about the figures that
@@ -1610,6 +1612,8 @@ function ExceptionsTab() {
   const { data } = useInvoices({ status: 'exception', ...sortParams(sort), page, page_size: pageSize })
   const matchTolerancePct = useConfig().data?.invoice_match_tolerance_pct ?? 5
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const { user } = useAuthStore()
+  const canResolve = mayResolveException(user?.role, useRolePermissions().data?.permissions)
 
   const exceptions = data?.items ?? []
   const total = data?.total ?? 0
@@ -1650,7 +1654,7 @@ function ExceptionsTab() {
             </Tr>
           </THead>
           <TBody>
-            {exceptions.map((inv, idx) => (
+            {exceptions.map((inv, idx) => { const v = exceptionVariance(inv); return (
               <>
                 <Tr key={inv.id} className="group bg-surface hover:bg-danger-50/30 transition-colors">
                   <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText></Td>
@@ -1666,11 +1670,12 @@ function ExceptionsTab() {
                   <Td className="font-mono text-xs text-fg-secondary">
                     {inv.po_total != null ? formatAmount(inv.po_total, inv.currency) : '—'}
                   </Td>
-                  <Td className={cn('font-mono text-xs font-semibold', Number(inv.variance ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                    {inv.variance != null ? `${Number(inv.variance) > 0 ? '+' : ''}${formatAmount(Number(inv.variance), inv.currency)}` : '—'}
+                  {/* The invoice page's cumulative figure (ISS-0401). */}
+                  <Td className={cn('font-mono text-xs font-semibold', (v.amount ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                    {v.amount != null ? `${v.amount > 0 ? '+' : ''}${formatAmount(v.amount, inv.currency)}` : '—'}
                   </Td>
-                  <Td className={cn('text-xs font-semibold', Math.abs(Number(inv.variance_pct) ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
-                    {inv.variance_pct != null ? `${Number(inv.variance_pct) > 0 ? '+' : ''}${Number(inv.variance_pct).toFixed(1)}%` : '—'}
+                  <Td className={cn('text-xs font-semibold', Math.abs(v.pct ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
+                    {v.pct != null ? `${v.pct > 0 ? '+' : ''}${v.pct.toFixed(1)}%` : '—'}
                   </Td>
                   <Td>
                     {inv.po_number
@@ -1681,15 +1686,18 @@ function ExceptionsTab() {
                     }
                   </Td>
                   <Td pin="end" className="group-hover:bg-danger-50">
+                    {/* Only for those the server lets resolve (E2). */}
+                    {canResolve ? (
                     <Button variant="warning-outline" size="xs"
                       onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}
                     >
                       Resolve
                       {expandedId === inv.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     </Button>
+                    ) : <span className="text-fg-muted">—</span>}
                   </Td>
                 </Tr>
-                {expandedId === inv.id && (
+                {canResolve && expandedId === inv.id && (
                   <Tr key={`${inv.id}-expand`}>
                     <Td colSpan={8}>
                       <ResolveExceptionPanel inv={inv} onClose={() => setExpandedId(null)} />
@@ -1697,7 +1705,7 @@ function ExceptionsTab() {
                   </Tr>
                 )}
               </>
-            ))}
+           )})}
           </TBody>
         </Table>
         </TableScroll>
@@ -1946,12 +1954,14 @@ function OaInvoicesTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Card inset className="flex items-center gap-2 px-3 py-2 max-w-xs">
-        <Search className="h-4 w-4 text-fg-muted shrink-0" />
-        <Input className="flex-1" placeholder="Search vendor or invoice #…"
-          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
-        {search && <Button variant="subtle" size="icon-xs" aria-label="Clear search" onClick={() => { setSearch(''); setPage(1) }}><X className="h-3.5 w-3.5" /></Button>}
-      </Card>
+      {/* One search field, as on the All tab: no box drawn around the box (ISS-0304 pattern). */}
+      <div className="relative max-w-xs">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+        <Input inputSize="sm" type="text" placeholder="Search vendor or invoice #…"
+          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+          className="w-full pl-9 pr-9" />
+        {search && <Button variant="subtle" size="icon-xs" aria-label="Clear search" type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => { setSearch(''); setPage(1) }}><X className="h-3.5 w-3.5" /></Button>}
+      </div>
 
       <Card className="overflow-hidden">
         {isLoading ? (

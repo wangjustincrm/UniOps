@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle2, XCircle, RotateCcw } from 'lucide-react'
 import type { DocumentStatus } from '@/types'
 import { Badge } from '@uniops/shell'
+import { moreApprovalsText } from '@/lib/pendingApprovals'
 
 export interface ApprovalItem {
   id: string
@@ -24,6 +25,8 @@ export interface ApprovalItem {
 
 interface PendingApprovalsProps {
   items: ApprovalItem[]
+  /** Everything waiting for the viewer, as the Pending Approvals card. */
+  total?: number
   onApprove?: (id: string) => void
   onReject?: (id: string) => void
   onReturn?: (id: string) => void
@@ -31,6 +34,7 @@ interface PendingApprovalsProps {
 
 export function PendingApprovals({
   items,
+  total,
   onApprove,
   onReject,
   onReturn,
@@ -41,13 +45,20 @@ export function PendingApprovals({
         <h2 className="text-base font-semibold text-fg">
           Pending Approvals
           <span className="ml-1.5 font-mono text-sm font-normal tabular-nums text-fg-muted">
-            {items.length}
+            {Math.max(total ?? 0, items.length)}
           </span>
         </h2>
         <div className="flex items-center gap-2 text-xs text-fg-muted">
           Sort: Oldest first
         </div>
       </div>
+
+      {moreApprovalsText(items.length, total) && (
+        <p className="text-xs text-fg-muted">
+          {moreApprovalsText(items.length, total)} —{' '}
+          <Link to="/tasks" className="text-primary-600 hover:underline">see all in the Task Inbox</Link>
+        </p>
+      )}
 
       {items.length === 0 && (
         <div className="rounded-xl bg-surface shadow-sm py-10 text-center">

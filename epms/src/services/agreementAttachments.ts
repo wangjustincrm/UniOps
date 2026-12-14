@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { attachmentFailure } from '@/lib/attachmentRequest'
 import { useAuthStore } from '@/stores/auth.store'
 
 export interface AttachmentMeta {
@@ -24,7 +25,7 @@ export const agreementAttachmentService = {
       headers: token() ? { Authorization: `Bearer ${token()}` } : {},
       body: form,
     })
-    if (!res.ok) throw new Error(`Upload failed: ${res.status}`)
+    if (!res.ok) throw await attachmentFailure(res, 'upload', file.name)
     return res.json()
   },
 
@@ -50,6 +51,6 @@ export const agreementAttachmentService = {
       method: 'DELETE',
       headers: token() ? { Authorization: `Bearer ${token()}` } : {},
     })
-    if (!res.ok) throw new Error(`Delete failed: ${res.status}`)
+    if (!res.ok) throw await attachmentFailure(res, 'delete')
   },
 }

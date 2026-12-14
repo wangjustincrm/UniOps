@@ -179,6 +179,10 @@ export const prService = {
   listAll: (filters?: Omit<PrFilters, 'page' | 'page_size'>): Promise<PrListResponse> =>
     fetchAllPages((page, page_size) => prService.list({ ...filters, page, page_size })),
 
+  /** Who raised the PRs the caller may see (the Requester filter, ISS-0387). */
+  requesters: () =>
+    api.get<{ id: string; full_name: string }[]>('/pr/requesters'),
+
   get: (id: string) =>
     api.get<ApiPr>(`/pr/${id}`),
 

@@ -1,3 +1,4 @@
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
 import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { DirectPaBudgetPanel } from '@/components/pa/DirectPaBudgetPanel'
@@ -180,7 +181,7 @@ function ApprovalModal({ action, paNumber, onConfirm, onClose, isPending, error 
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={cfg.variant} size="sm" disabled={(needsComment && !comment.trim()) || isPending} onClick={() => onConfirm(comment)}>
-          {cfg.icon}{isPending ? 'Working…' : cfg.label}
+          <ApprovalButtonIcon action={action} />{isPending ? 'Working…' : cfg.label}
         </Button>
       </>}
     >
@@ -1167,7 +1168,7 @@ export default function PaDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => {
                   setDownloadError(null)
                   paAttachmentService.download(id!, att.id, att.filename).catch(() => {

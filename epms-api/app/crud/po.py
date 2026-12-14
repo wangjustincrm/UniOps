@@ -993,3 +993,39 @@ async def payable_invoice_po_ids(
         po_id for po_id, inv_id in pairs
         if po_id is not None and str(inv_id) not in claimed
     }
+
+
+async def all_invoices_claimed_po_ids(
+    db: AsyncSession, po_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Which of `po_ids` have invoices and every one of them is already on a live
+    (not cancelled / rejected) payment application other than a prepayment —
+    a regular or settlement PA. A prepaid PO is offered for a new PA because of
+    its prepayment flag; once its invoices are all paid this way there is
+    nothing left to pay or settle (EPMS §3.15.2, ISS-0401). An invoice held only
+    by a prepayment PA still waits for its settlement."""
+    if not po_ids:
+        return set()
+    pairs = list((await db.execute(
+        select(Invoice.po_id, Invoice.id).where(Invoice.po_id.in_(po_ids))
+    )).all()) + list((await db.execute(
+        select(InvoicePoAllocation.po_id, InvoicePoAllocation.invoice_id)
+        .where(InvoicePoAllocation.po_id.in_(po_ids)).distinct()
+    )).all())
+    if not pairs:
+        return set()
+    invoice_ids = {str(inv_id) for _, inv_id in pairs}
+    claimed: set[str] = set()
+    for (ids,) in (await db.execute(
+        select(PaymentApplication.invoice_ids).where(
+            PaymentApplication.status.notin_(["cancelled", "rejected"]),
+            PaymentApplication.pa_type != "prepayment",
+            PaymentApplication.invoice_ids.op("?|")(sa_array(sorted(invoice_ids))),
+        )
+    )).all():
+        claimed.update(str(i) for i in (ids or []))
+    by_po: dict[uuid.UUID, set[str]] = {}
+    for po_id, inv_id in pairs:
+        if po_id is not None:
+            by_po.setdefault(po_id, set()).add(str(inv_id))
+    return {po_id for po_id, invs in by_po.items() if invs <= claimed}

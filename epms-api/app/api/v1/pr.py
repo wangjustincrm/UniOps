@@ -18,6 +18,7 @@ from app.schemas.pr import (
     PrActionRequest,
     PrCreate,
     PrListResponse,
+    PrRequester,
     PrResponse,
     PrUpdate,
 )
@@ -167,6 +168,17 @@ async def budget_check(
         over_budget=over_budget,
         available=(str(available) if available is not None else None),
     )
+
+
+@router.get("/requesters", response_model=list[PrRequester])
+async def list_pr_requesters(db: SessionDep, user: CurrentUserPayload):
+    """The PR list's Requester filter: who raised the PRs the caller may see
+    (PRD §3.2.3, ISS-0387). The list itself already shows these names."""
+    scope = await build_scope(db, user)
+    if not scope["perms"].get("view_pr", False):
+        return []
+    return [PrRequester(id=uid, full_name=name)
+            for uid, name in await pr_crud.get_requesters(db, scope["pr_subq"])]
 
 
 @router.get("/{pr_id}", response_model=PrResponse)

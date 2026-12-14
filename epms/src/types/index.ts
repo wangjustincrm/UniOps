@@ -178,6 +178,8 @@ export interface ApprovalStep {
   /** System text under the step: why it was skipped, or what a return waits on. */
   note?: string
   daysWaiting?: number
+  /** Earlier returns at this step that were resubmitted since (REJ-003). */
+  earlierReturns?: { actorName?: string; at: string; comment?: string }[]
 }
 
 export interface CurrentStep {

@@ -909,7 +909,9 @@ export default function InvoiceDetailPage() {
           )}
 
           {/* ── Edit form ─────────────────────────────────────────────────────── */}
-          {editing && (
+          {/* Inside the Details tab only (INV-EDIT-007): another tab leaves the
+              form; what was typed stays until Cancel (ISS-0401). */}
+          {activeTab === 'details' && editing && (
             <div className="flex flex-col gap-4">
               {/* Basic info */}
               <Card className="p-5">

@@ -17,6 +17,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -45,6 +46,14 @@ DOCS = {
     "inv": ("invoices", "invoices", "internal_ref", "internal_ref"),
     "pa": ("pa", "pa", "pa_number", "pa_number"),
 }
+
+
+@pytest.fixture(autouse=True)
+def _budget_api(monkeypatch):
+    """The Budget export now asks budget-api (ISS-0387); not running here."""
+    async def _summary(*a, **k):
+        return {"accounts": []}
+    monkeypatch.setattr("app.services.budget_client.get_actuals_summary", _summary)
 
 
 def _factory(engine):

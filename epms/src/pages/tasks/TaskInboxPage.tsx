@@ -6,7 +6,7 @@ import { cn, formatAmount, formatDate, formatDateTime, isoDateInZone, todayISO }
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTasks } from '@/hooks/useTasks'
-import { TASK_TYPE_LABELS, isEpmsInboxTask, isRetitledTask, overBudgetJustification, taskCardLabel, taskGroupType, taskHref } from '@/lib/taskTypes'
+import { TASK_TYPE_LABELS, isEpmsInboxTask, overBudgetJustification, showsTaskDescription, taskCardLabel, taskGroupType, taskHref } from '@/lib/taskTypes'
 import type { TaskType } from '@/lib/taskTypes'
 import type { ApiTask } from '@/services/tasks'
 import { groupTasks } from '@/lib/groupTasks'
@@ -161,7 +161,7 @@ function FullTaskCard({ task }: FullTaskCardProps) {
               so there is no document page to open and read. Every other task
               type has a boilerplate description ("Step 5/6: ...") that would
               only add noise here. */}
-          {(REASON_IN_CARD.has(task.document_type) || isRetitledTask(task)) && task.description && (
+          {(REASON_IN_CARD.has(task.document_type) || showsTaskDescription(task)) && task.description && (
             <p
               className={cn(
                 'mt-2 whitespace-pre-line text-xs leading-relaxed',

@@ -77,6 +77,10 @@ async def _create_pa(db, user: dict, po) -> tuple[list[dict], list[str]]:
     # The PO page's own "has_unpaid_invoice": an invoice not yet paid and not
     # claimed by another live PA (crud.po.payable_invoice_po_ids).
     payable = po.id in await po_crud.payable_invoice_po_ids(db, [po.id])
+    # A prepaid PO whose invoices are all on a regular / settlement PA has
+    # nothing left either (ISS-0401); the page asks the same.
+    prepaid_open = bool(po.is_prepaid) and po.id not in \
+        await po_crud.all_invoices_claimed_po_ids(db, [po.id])
     matched = await po_crud.po_has_three_way_matched_invoice(db, po.id)
     collected = await po_crud.po_collection_cleared(db, po)
     blocking = await open_prepayment_pa_number(db, [po.id])
@@ -108,7 +112,7 @@ async def _create_pa(db, user: dict, po) -> tuple[list[dict], list[str]]:
         _check("page_offers_create_pa", po.status in PA_PAGE_PO_STATUSES,
                f"The PO is '{po.status}'. The PO page offers Create PA only once "
                f"the order is issued, partially received, fully received or a milk order."),
-        _check("an_invoice_to_pay", bool(po.is_prepaid) or payable,
+        _check("an_invoice_to_pay", prepaid_open or payable,
                ("No invoice has been recorded against this PO yet. A payment "
                 "application pays invoices, so the vendor's invoice has to be "
                 "uploaded and matched to the PO first.") if not has_invoice else

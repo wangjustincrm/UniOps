@@ -1,8 +1,10 @@
+import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { CheckCircle2, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { Alert, FileInput, FormField, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { CheckCircle2, ChevronDown, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
+import { Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -200,7 +202,7 @@ function ApprovalModal({ action, agreementNumber, onConfirm, onClose, isPending,
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending} onClick={() => onConfirm(comment)}>
-          {config.icon}
+          <ApprovalButtonIcon action={action} />
           {isPending ? 'Working…' : config.label}
         </Button>
       </>}
@@ -242,6 +244,10 @@ export default function AgreementDetailPage() {
   const agreementRecall = useAgreementAction(id ?? '')
   const { user } = useAuthStore()
   const [pendingAction, setPendingAction] = useState<ApprovalAction | null>(null)
+  // Return / Reject sit in a "More" menu as on PR / PO / PA: three buttons in a
+  // row pushed Approve off a 360 px screen (MOB-001, ISS-0387).
+  const [moreOpen, setMoreOpen] = useState(false)
+  useCloseOnEscape(moreOpen, () => setMoreOpen(false))
   // Why New Agreement's Submit for Approval was refused, when it brought the
   // saved draft here instead (ISS-0090).
   const [createSubmitError, setCreateSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
@@ -976,21 +982,25 @@ export default function AgreementDetailPage() {
       {/* Fixed bottom approver action bar */}
       {canApprove && (
         <div className="fixed bottom-0 left-60 right-0 z-10 bg-surface border-t border-line px-6 py-3 flex items-center justify-between shadow-up max-md:left-0">
-          <p className="text-sm text-fg-muted">
+          <p className="min-w-0 truncate text-sm text-fg-muted">
             Reviewing <span className="font-medium text-fg">{agreement.number}</span>
           </p>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setPendingAction('return')} className="gap-1.5">
-              <RotateCcw className="h-3.5 w-3.5" /> Return for Revision
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPendingAction('reject')}
-              className="gap-1.5 border-danger-line text-danger-fg hover:bg-danger-soft"
-            >
-              <XCircle className="h-3.5 w-3.5" /> Reject
-            </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="relative">
+              <Button variant="secondary" size="sm" onClick={() => setMoreOpen((v) => !v)} className="gap-1">
+                More <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+              {moreOpen && (
+                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-lg border border-line bg-surface py-1 shadow-lg z-20">
+                  <MenuItem tone="warning" onClick={() => { setPendingAction('return'); setMoreOpen(false) }}>
+                    <RotateCcw className="h-4 w-4" /> Return for Revision
+                  </MenuItem>
+                  <MenuItem tone="danger" onClick={() => { setPendingAction('reject'); setMoreOpen(false) }}>
+                    <XCircle className="h-4 w-4" /> Reject
+                  </MenuItem>
+                </div>
+              )}
+            </div>
             <Button variant="success"
               onClick={() => setPendingAction('approve')}
              

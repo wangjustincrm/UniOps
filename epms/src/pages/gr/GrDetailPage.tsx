@@ -18,7 +18,7 @@ import { useGrAttachments, useDeleteGrAttachment, useRegenerateGrPdf } from '@/h
 import { grAttachmentService } from '@/services/grAttachments'
 import { canCancelGr } from '@/lib/documentActions'
 import { linesNotedAtCollection, serviceHasIssues } from '@/lib/grNotes'
-import { useConfirmDialog } from '@uniops/shell'
+import { errorText, useConfirmDialog } from '@uniops/shell'
 
 import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // Statuses the backend accepts for POST /gr/{id}/attachments/regenerate-pdf
@@ -521,7 +521,13 @@ export default function GrDetailPage() {
                       </Button>
                       <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                         type="button"
-                        onClick={() => deleteAttachment.mutate(att.id)}
+                        onClick={() => {
+                          // A refused delete says why, in the box above (E4).
+                          setDownloadError(null)
+                          deleteAttachment.mutate(att.id, {
+                            onError: (e) => setDownloadError(errorText(e, 'The file could not be deleted.', (x) => x instanceof Error)),
+                          })
+                        }}
                        
                       >
                         <X className="h-3.5 w-3.5" />

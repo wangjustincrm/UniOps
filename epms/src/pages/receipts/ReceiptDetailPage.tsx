@@ -789,7 +789,9 @@ function ReceiptAttachmentsCard({
               <Paperclip className="h-4 w-4 shrink-0 text-fg-muted" />
               <span className="flex-1 truncate text-sm text-fg-secondary" title={att.filename}>{att.filename}</span>
               <span className="text-xs text-fg-muted">{(att.file_size / 1024).toFixed(0)} KB</span>
-              <Button variant="subtle" size="icon-xs"
+              {/* A text link, as in the other attachment lists: the icon-only
+                  size was too narrow for the word ("0 KBDownload", ISS-0400). */}
+              <Button variant="link"
                 type="button"
                 // Token-bearing blob fetch, never a bare <a href>: an
                 // unauthenticated request to the download route is 401'd and
@@ -799,7 +801,7 @@ function ReceiptAttachmentsCard({
                 onClick={() => { setDownloadError(null); agreementReceiptAttachmentService
                   .download(agreementId, receipt.id, att.id, att.filename)
                   .catch((err: unknown) => setDownloadError(errorText(err, 'Download failed', (e) => e instanceof Error))) }}
-                className="text-xs text-primary-600 hover:underline"
+                className="text-xs"
               >
                 Download
               </Button>

@@ -284,11 +284,36 @@ BUDGET_HEADERS = [
 ]
 
 
-async def budget_report(db: AsyncSession) -> str:  # noqa: ARG001
-    # Budget data now lives in budget-api. The front-end should call
-    # budget-api GET /api/v1/catalog/export instead. Whoever fills this in must
-    # also apply the Budget Dashboard's cost-centre scope (§3.8).
-    return _csv([], BUDGET_HEADERS)
+class BudgetUnavailable(Exception):
+    """budget-api could not be reached: no file rather than an empty one."""
+
+
+async def budget_report(db: AsyncSession, token: str | None) -> str:
+    """Every active budget account with this year's plan vs actual, as the
+    Budget Dashboard shows them (§3.8, ISS-0387): budget-api answers with the
+    caller's own token, so it applies the dashboard's cost-centre scope — a
+    scoped user gets the figures of their own cost centres only. Basis: NC
+    actual incl. unposted vouchers, the dashboard's default."""
+    from sqlalchemy import text
+
+    from app.core.plant_time import plant_today
+    from app.services import budget_client
+
+    data = await budget_client.get_actuals_summary(
+        token, plant_today().year, include_unposted=True)
+    if data is None:
+        raise BudgetUnavailable()
+    l1_names: dict[str, str] = {}
+    if (await db.execute(text("SELECT to_regclass('public.budget_l1')"))).scalar() is not None:
+        l1_names = dict((await db.execute(text("SELECT code, name FROM budget_l1"))).all())
+    rows = [
+        [a.get("l1_code") or "", l1_names.get(a.get("l1_code") or "", ""),
+         a.get("account_code") or "", a.get("account_name") or "",
+         a.get("annual_budget"), a.get("committed"), a.get("actual_spent"),
+         a.get("available"), a.get("utilisation_pct")]
+        for a in data.get("accounts") or []
+    ]
+    return _csv(rows, BUDGET_HEADERS)
 
 
 # ── Vendor ────────────────────────────────────────────────────────────────────

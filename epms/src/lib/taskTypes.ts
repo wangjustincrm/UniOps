@@ -116,6 +116,16 @@ export function taskGroupType(task: { type: string; title?: string | null }): st
   return task.type === 'acknowledge_gr' && isRetitledTask(task) ? 'confirm_service_gr' : task.type
 }
 
+// Task types whose stored description is what the person needs to act and is
+// shown on the card: where to collect the goods (PRD 3.13.4, ISS-0400).
+// Portal Home keeps the same list (portal PortalHome.tsx EPMS_DESCRIPTION_IN_ROW).
+const DESCRIPTION_IN_CARD = new Set(['collect_goods'])
+
+/** The card shows the task's description under its title. */
+export function showsTaskDescription(task: { type: string; title?: string | null }): boolean {
+  return DESCRIPTION_IN_CARD.has(task.type) || isRetitledTask(task)
+}
+
 export function isRetitledTask(task: { type: string; title?: string | null }): boolean {
   const prefix = RETITLED_PREFIX[task.type]
   return !!prefix && !!task.title && task.title.toLowerCase().startsWith(prefix.toLowerCase())

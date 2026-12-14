@@ -43,7 +43,7 @@ export default function FinanceBpDashboard() {
         <StatCard
           title="PAs In Review"
           value={kpi('PAs In Review')?.value ?? '—'}
-          subtitle="Awaiting your review"
+          subtitle="All PAs in review"
           alert={kpi('PAs In Review')?.alert}
         />
         <StatCard title="Approved Today" value={kpi('Approved Today')?.value ?? '—'} subtitle={todayStr} />

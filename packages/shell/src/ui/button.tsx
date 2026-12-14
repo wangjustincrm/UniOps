@@ -22,7 +22,11 @@ import React from 'react'
 export const buttonVariants = cva(
   'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium ' +
   'transition-colors duration-150 focus-visible:outline-none focus-visible:shadow-focus ' +
-  'disabled:pointer-events-none disabled:opacity-50 active:translate-y-px',
+  // The press nudge is a transform, not translate-y: a button placed with
+  // -translate-y-1/2 (the × in a search field) shares the translate property,
+  // and active:translate-y-px replaced its -50% — it jumped half its height
+  // down and the click missed (ISS-0400). transform composes with translate.
+  'disabled:pointer-events-none disabled:opacity-50 active:[transform:translateY(1px)]',
   {
     variants: {
       variant: {

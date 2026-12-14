@@ -45,7 +45,7 @@ export default function FinanceManagerDashboard() {
         <StatCard
           title="Pending Invoices"
           value={kpi('Pending Invoices')?.value ?? '—'}
-          subtitle="Unmatched or exception"
+          subtitle="Unmatched, pending review or exception"
           alert={kpi('Pending Invoices')?.alert}
         />
       </div>

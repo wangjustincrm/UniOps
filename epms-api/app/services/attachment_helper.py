@@ -24,6 +24,17 @@ async def upload_to_file_server(
             files={"file": (filename, data, content_type)},
             headers={"Authorization": f"Bearer {bearer_token}"},
         )
+    if resp.status_code in (413, 415):
+        # Too large / type not accepted (PORTAL.md FILE-001): the user's file,
+        # so the user gets file-api's reason instead of "Internal server
+        # error" (ISS-0410).
+        try:
+            detail = resp.json().get("detail")
+        except ValueError:
+            detail = None
+        raise HTTPException(status_code=resp.status_code,
+                            detail=detail if isinstance(detail, str) and detail
+                            else f"{filename} could not be stored.")
     if not resp.is_success:
         raise RuntimeError(f"File server error {resp.status_code}: {resp.text[:200]}")
     return uuid.UUID(resp.json()["id"])

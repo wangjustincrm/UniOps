@@ -130,6 +130,14 @@ export function ApprovalTimeline({ steps, onSendReminder, reminder }: ApprovalTi
                 <p className="mt-1 text-xs text-fg-muted italic">"{step.comment}"</p>
               )}
 
+              {/* A return the document came back from (REJ-003): kept on the
+                  step with who, when and why, above its later approval. */}
+              {step.earlierReturns?.map((r) => (
+                <div key={r.at} className="mt-1 border-l-2 border-warning-line pl-2 text-xs text-warning-fg">
+                  <p>Returned for revision{r.actorName ? ` — ${r.actorName}` : ''} · {formatDateTime(r.at)}</p>
+                  {r.comment && <p className="italic text-fg-muted">"{r.comment}"</p>}
+                </div>
+              ))}
               {/* Unquoted: the system explaining a skip or a return, not a person. */}
               {step.note && (
                 <p className="mt-1 text-xs text-fg-muted">{step.note}</p>

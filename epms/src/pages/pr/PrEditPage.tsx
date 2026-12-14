@@ -2,14 +2,15 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
-import { ArrowLeft, X, Calendar, Search } from 'lucide-react'
+import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { NO_PRICE_AT_ALL, draftLineErrors, lineErrorsSummary } from '@/components/pr/linePrice'
 import { budgetAccountError } from '@/lib/prBudget'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
@@ -140,7 +141,10 @@ export default function PrEditPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Why the last Submit was refused — here, or on New PR before it brought
   // the saved draft here (ISS-0166). It used to be shown nowhere.
-  const [submitError, setSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  // Why New PR landed here instead of finishing: shown at the top, where it is
+  // seen on arrival — it used to sit in the action bar at the bottom (ISS-0410).
+  const [arrivalNotice] = useState<string | null>(() => peekSubmitFailure(id))
   useEffect(() => { clearSubmitFailure(id) }, [id])
   const [initialized, setInitialized] = useState(false)
 
@@ -317,10 +321,16 @@ export default function PrEditPage() {
 
   const handleSaveDraft = async () => {
     if (!title.trim() || !id) return
+    const draftErrs = draftLineErrors(lineItems)
+    if (Object.keys(draftErrs).length > 0) { setLineErrors(draftErrs); return }
+    setSubmitError(null)
     setIsSubmitting(true)
     try {
       await updatePr.mutateAsync({ id, body: buildPayload() })
       replaceTab(`/pr/${id}`)
+    } catch (err) {
+      // A refused save used to say nothing (ISS-0410).
+      setSubmitError(errorText(err, 'The draft could not be saved', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }
@@ -334,7 +344,7 @@ export default function PrEditPage() {
     if (procurementType === 6 && !projectCode.trim()) return
     const errs = validateLineItems(lineItems)
     if (Object.keys(errs).length > 0) { setLineErrors(errs); return }
-    if (estimatedAmount === 0) { setLineErrors({ '0': { unitPrice: 'At least one line must have a price' } }); return }
+    if (estimatedAmount === 0) { setLineErrors({ '0': { unitPrice: NO_PRICE_AT_ALL } }); return }
     // Hard-block guard — Submit button is already disabled, but guard the
     // programmatic path in case it's invoked some other way.
     if (isHardBlock) return
@@ -410,6 +420,7 @@ export default function PrEditPage() {
           <p className="text-sm text-fg-muted">{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</p>
         </div>
       </div>
+      {arrivalNotice && <Alert tone="danger">{arrivalNotice}</Alert>}
 
       <form onSubmit={handleSubmit} noValidate>
         {/* Same two columns as New PR, so the budget panel sits beside the form
@@ -659,15 +670,13 @@ export default function PrEditPage() {
 
             {/* Required By */}
             <FormField label="Required By Date" required htmlFor="requiredBy">
-              <div className="relative">
-                <Input
-                  id="requiredBy"
-                  type="date"
-                  value={requiredBy}
-                  onChange={(e) => setRequiredBy(e.target.value)}
-                />
-                <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-              </div>
+              {/* The browser's own date control has its icon (ISS-0400). */}
+              <Input
+                id="requiredBy"
+                type="date"
+                value={requiredBy}
+                onChange={(e) => setRequiredBy(e.target.value)}
+              />
             </FormField>
 
             {/* Service/Project Expected Completion Date — Types 4 and 6.
@@ -676,15 +685,12 @@ export default function PrEditPage() {
             {(procurementType === 4 || procurementType === 6) && (
               <div id="completion-date">
               <FormField label="Service/Project Expected Completion Date" required htmlFor="serviceCompletionDate">
-                <div className="relative">
-                  <Input
-                    id="serviceCompletionDate"
-                    type="date"
-                    value={serviceCompletionDate}
-                    onChange={(e) => setServiceCompletionDate(e.target.value)}
-                  />
-                  <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-                </div>
+                <Input
+                  id="serviceCompletionDate"
+                  type="date"
+                  value={serviceCompletionDate}
+                  onChange={(e) => setServiceCompletionDate(e.target.value)}
+                />
               </FormField>
               </div>
             )}
@@ -807,8 +813,8 @@ export default function PrEditPage() {
             errors={lineErrors}
             currency={currency}
           />
-          {Object.keys(lineErrors).length > 0 && (
-            <p className="mt-2 text-xs text-danger-fg">Please fix the errors in the line items above.</p>
+          {lineErrorsSummary(lineErrors) && (
+            <p className="mt-2 text-xs text-danger-fg">{lineErrorsSummary(lineErrors)}</p>
           )}
         </div>
 
@@ -825,7 +831,7 @@ export default function PrEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void prAttachmentService.download(id!, att.id, att.filename).catch(() => {}) }}
             />
           </div>

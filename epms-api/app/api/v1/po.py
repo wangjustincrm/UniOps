@@ -84,6 +84,7 @@ async def list_pos(
         # the PA create page's PO picker and the PO page's Create PA button both
         # gate on this flag, and they must not be able to disagree.
         unpaid_invoice_po_ids = await po_crud.payable_invoice_po_ids(db, listed_ids)
+        claimed_po_ids = await po_crud.all_invoices_claimed_po_ids(db, listed_ids)
         fee_status_map = await po_fee_crud.fee_status_for_pos(db, items)
 
         pr_ids = [po.pr_id for po in items if po.pr_id is not None]
@@ -101,6 +102,7 @@ async def list_pos(
     for po in items:
         data = PoResponse.model_validate(po).model_dump()
         data["has_unpaid_invoice"] = po.id in unpaid_invoice_po_ids
+        data["invoices_all_claimed"] = po.id in claimed_po_ids
         data["fee_status"] = fee_status_map.get(po.id)
         data["pr_requester_id"] = pr_requester_map.get(po.pr_id) if po.pr_id else None
         data["pr_department_id"] = pr_department_map.get(po.pr_id) if po.pr_id else None
@@ -166,6 +168,7 @@ async def get_po(po_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload, tok
     # gates on it, and it used to re-derive its own version client-side from the
     # PO's invoices — which drifted the moment the list-side rule changed.
     data["has_unpaid_invoice"] = po_id in await po_crud.payable_invoice_po_ids(db, [po_id])
+    data["invoices_all_claimed"] = po_id in await po_crud.all_invoices_claimed_po_ids(db, [po_id])
     data["has_invoice"] = await po_crud.has_any_invoice(db, po_id)
     data["fee_status"] = (await po_fee_crud.fee_status_for_pos(db, [po])).get(po_id)
     return data

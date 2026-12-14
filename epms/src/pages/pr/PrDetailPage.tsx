@@ -1,3 +1,6 @@
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
+import { actionRecordedText, recordedAction, rememberActionRecorded } from '@/lib/actionRecorded'
+import { NotFoundState } from '@/components/shared/NotFoundState'
 import { useState, useRef, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -5,7 +8,7 @@ import { CheckCircle2, XCircle, RotateCcw, MessageSquare, ChevronDown, SearchX }
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
-import { formatAmount, formatDate, formatQty, cn } from '@/lib/utils'
+import { formatAmount, formatDate, formatDateTime, formatQty, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus, WorkflowNodeDef } from '@/types'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
@@ -155,7 +158,7 @@ function ApprovalModal({ action, prNumber, onConfirm, onClose, isPending, error 
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending || sent} onClick={handleConfirmClick}>
-          {config.icon}
+          <ApprovalButtonIcon action={action} />
           {isPending || sent ? 'Working…' : config.label}
         </Button>
       </>}
@@ -196,7 +199,9 @@ export default function PrDetailPage() {
   const moreRef = useRef<HTMLDivElement>(null)
   useCloseOnEscape(moreOpen, () => setMoreOpen(false))
 
-  const { data: pr, isLoading } = usePr(id ?? '')
+  const { data: pr, isLoading, isError } = usePr(id ?? '')
+  // The result of this viewer's approve / return / reject (ISS-0387).
+  const [actedMsg, setActedMsg] = useState<string | null>(null)
   useDocTabTitle(pr?.number)
   const { data: events } = usePrEvents(id ?? '')
   const prAction = usePrAction(id ?? '')
@@ -263,7 +268,14 @@ export default function PrDetailPage() {
       // expected_step: a decision is for the step on screen; once the PR has
       // moved on the server refuses it rather than applying it to the next one.
       { action: apiAction, comment: comment || undefined, expected_step: pr.approval_step_idx ?? 0 },
-      { onSuccess: () => setPendingAction(null) }
+      {
+        onSuccess: () => {
+          setPendingAction(null)
+          const msg = actionRecordedText(action, pr.number)
+          setActedMsg(msg)
+          rememberActionRecorded(pr.id, msg)
+        },
+      }
     )
   }
 
@@ -275,6 +287,21 @@ export default function PrDetailPage() {
 
   if (isLoading) {
     return <div className="flex items-center justify-center py-24 text-sm text-fg-muted">Loading…</div>
+  }
+
+  // A delegate may no longer see the PR once their step is done: the refetch
+  // fails (or, after a reload, finds nothing). Say the action was recorded
+  // instead of "Not Found" or the stale "Awaiting action" (ISS-0387).
+  const recordedMsg = actedMsg ?? (!pr ? recordedAction(id) : null)
+  if ((!pr || (isError && actedMsg)) && recordedMsg) {
+    return (
+      <NotFoundState
+        title="Action recorded"
+        message={<>{recordedMsg} The requisition is no longer open to you: it has left your step.</>}
+        backTo="/tasks"
+        backLabel="Back to Task Inbox"
+      />
+    )
   }
 
   if (!pr) {
@@ -304,6 +331,7 @@ export default function PrDetailPage() {
 
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
+      {actedMsg && <Alert tone="success">{actedMsg}</Alert>}
       {/* Page header */}
       <DetailHeader
         back={
@@ -406,6 +434,8 @@ export default function PrDetailPage() {
                 <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 text-sm">
                   {([
                     ['Procurement Type', TYPE_LABELS[pr.type] ?? `Type ${pr.type}`],
+                    // PRD 3.2.4 lists the created date (ISS-0400).
+                    ['Created', formatDate(pr.created_at)],
                     ['Vendor', pr.vendor_name || '—'],
                     ['Department', pr.department_name || '—'],
                     ['Cost Center', pr.cost_center_name || '—'],
@@ -569,7 +599,7 @@ export default function PrDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => {
                   setDownloadError(null)
                   prAttachmentService.download(id!, att.id, att.filename).catch(() => {
@@ -592,7 +622,8 @@ export default function PrDetailPage() {
                     const line = historyLine(ev, workflowSteps)
                     return (
                       <li key={ev.id} className="flex gap-3 text-sm">
-                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(ev.created_at)}</span>
+                        {/* Date and time, as the PRD's "timestamp" (ISS-0400). */}
+                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDateTime(ev.created_at)}</span>
                         <div>
                           <span className="font-medium text-fg capitalize">{line.action}</span>
                           <span className="text-fg-muted ml-1">{line.role}</span>

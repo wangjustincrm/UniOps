@@ -364,6 +364,7 @@ async def _pending_approvals(
 
     # PAs — filter by open approve_pa tasks for this user
     pa_subq = _task_subq("pa", "approve_pa", user_id, eff_roles, delegator_ids, delegated_roles)
+    pa_dir_subq = _task_subq("pa_dir", "approve_pa", user_id, eff_roles, delegator_ids, delegated_roles)
     pa_rows = await db.execute(
         select(
             PaymentApplication,
@@ -374,7 +375,8 @@ async def _pending_approvals(
         .join(Department, Department.id == User.department_id, isouter=True)
         .where(
             PaymentApplication.status.in_(["submitted", "in_review"]),
-            PaymentApplication.id.in_(pa_subq),
+            # A Direct PA's task carries its own document type.
+            or_(PaymentApplication.id.in_(pa_subq), PaymentApplication.id.in_(pa_dir_subq)),
         )
         .order_by(PaymentApplication.submitted_at)
         .limit(limit)
@@ -391,6 +393,26 @@ async def _pending_approvals(
 
     items.sort(key=lambda x: x.submitted_days_ago, reverse=True)
     return items[:limit]
+
+
+async def _pending_approval_count(db: AsyncSession, user_id: uuid.UUID, role: str) -> int:
+    """Every document waiting for this user's approval, without the panel's
+    limit of 8 (ISS-0387): PR, PO, PA (incl. Direct PA) and Agreement, as in the
+    Task Inbox. The panel itself has no agreement row, so the two can differ."""
+    from app.crud.task import TASK_LIVENESS
+    eff_roles = await _effective_roles(db, role, user_id)
+    delegator_ids = await active_delegator_ids(db, user_id)
+    delegated_roles = await delegated_broadcast_roles(db, delegator_ids)
+    total = 0
+    for task_type in ("approve_pr", "approve_po", "approve_pa", "approve_agr"):
+        live = TASK_LIVENESS[task_type]
+        for doc_type in live.document_types:
+            subq = _task_subq(doc_type, task_type, user_id, eff_roles, delegator_ids, delegated_roles)
+            total += (await db.execute(
+                select(func.count()).select_from(live.model).where(
+                    live.model.status.in_(live.live_statuses), live.model.id.in_(subq))
+            )).scalar_one()
+    return total
 
 
 # ── PR Pipeline ──────────────────────────────────────────────────────────────
@@ -601,7 +623,7 @@ async def build_approver(
 ) -> DashboardResponse:
     # Pending approvals count — filtered to this user's assigned tasks only
     pending_items = await _pending_approvals(db, user_id, role)
-    pending_count = len(pending_items)
+    pending_count = await _pending_approval_count(db, user_id, role)
 
     open_po_where = [PurchaseOrder.status.notin_(["cancelled", "closed", "draft"])]
     if role in _DEPT_SCOPED_APPROVERS and user is not None:
@@ -847,7 +869,8 @@ async def build_finance_bp(db: AsyncSession) -> DashboardResponse:
     )
     approved_today_r = await db.execute(
         select(func.count()).select_from(PaymentApplication).where(
-            PaymentApplication.status == "approved",
+            # Paying it later today does not undo today's approval (ISS-0401).
+            PaymentApplication.status.in_(["approved", "processed"]),
             # approved_at is stamped once at the approval transition (approval
             # engine); updated_at would drift on any later edit/re-sync.
             _in_plant_today(PaymentApplication.approved_at),
@@ -896,7 +919,9 @@ async def build_finance_manager(db: AsyncSession, user_id: uuid.UUID, role: str)
     )
     pending_inv_r = await db.execute(
         select(func.count()).select_from(Invoice).where(
-            Invoice.status.notin_(["matched", "paid", "approved"])
+            # The states the Task Inbox has invoice work for (match_invoice,
+            # review_match, resolve_exception); a partly paid one is not (ISS-0401).
+            Invoice.status.in_(["unmatched", "match_review", "exception"])
         )
     )
 

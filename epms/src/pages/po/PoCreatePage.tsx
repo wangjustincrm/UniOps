@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { attachmentFailure } from '@/lib/attachmentRequest'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
@@ -8,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { draftLineErrors } from '@/components/pr/linePrice'
 import { BudgetAccountSelect } from '@/components/budget/BudgetAccountSelect'
 import { useConfig } from '@/hooks/useConfig'
 import { formatAmount, formatBytes, cn } from '@/lib/utils'
@@ -41,7 +43,7 @@ async function uploadPoAttachment(poId: string, file: File): Promise<void> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
   })
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`)
+  if (!res.ok) throw await attachmentFailure(res, 'upload', file.name)
 }
 
 const TYPE_LABELS: Record<number, string> = {
@@ -222,8 +224,9 @@ export default function PoCreatePage() {
 
   const handleSubmit = async (status: 'draft' | 'submitted') => {
     setSubmitError(null)
-    if (status === 'submitted') {
-      const lineErrs = validateLineItems(lineItems)
+    {
+      // A draft too: a described line without a price is refused (ISS-0387).
+      const lineErrs = status === 'submitted' ? validateLineItems(lineItems) : draftLineErrors(lineItems)
       if (Object.keys(lineErrs).length > 0) {
         setLineErrors(lineErrs)
         showFieldErrors()

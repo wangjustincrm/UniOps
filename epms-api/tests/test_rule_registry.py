@@ -487,7 +487,9 @@ def test_pr_line_prices_may_be_zero_or_negative():
     with pytest.raises(ValidationError):
         PrLineItemIn(**base, qty=Decimal("0"), unit_price=Decimal("1"))
     page = _src("epms/src/pages/pr/PrCreatePage.tsx")
-    assert "estimatedAmount === 0" in page and "At least one line must have a price" in page
+    # The text lives in linePrice.ts since ISS-0387 (shared by New PR and Edit PR).
+    assert "estimatedAmount === 0" in page and "NO_PRICE_AT_ALL" in page
+    assert "'At least one line must have a price'" in _src("epms/src/components/pr/linePrice.ts")
     # The form keeps a typed 0: `value={item.unitPrice || ''}` emptied the box (ISS-0083).
     lines = _src("epms/src/components/pr/PrLineItems.tsx")
     assert "item.unitPrice || ''" not in lines

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { draftLineErrors } from '@/components/pr/linePrice'
 import { BudgetAccountSelect } from '@/components/budget/BudgetAccountSelect'
 import { useConfig } from '@/hooks/useConfig'
 import { formatAmount, cn } from '@/lib/utils'
@@ -155,8 +156,9 @@ export default function PoEditPage() {
 
   const handleSave = async (andSubmit: boolean) => {
     const mode = andSubmit ? 'submitted' : 'draft'
-    if (andSubmit) {
-      const lineErrs = validateLineItems(lineItems)
+    {
+      // A draft too: a described line without a price is refused (ISS-0387).
+      const lineErrs = andSubmit ? validateLineItems(lineItems) : draftLineErrors(lineItems)
       if (Object.keys(lineErrs).length > 0) { setLineErrors(lineErrs); return }
     }
     setSubmitError(null)
@@ -470,7 +472,7 @@ export default function PoEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void poAttachmentService.download(id!, att.id, att.filename) }}
             />
           </div>

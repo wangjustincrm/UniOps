@@ -132,6 +132,7 @@ export default function ApproverDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <PendingApprovals
               items={approvals}
+              total={Number(kpi('Pending Approvals')?.value) || undefined}
               onApprove={(id) => handleAction(id, 'approve')}
               onReturn={(id) => handleAction(id, 'return')}
               onReject={(id) => handleAction(id, 'reject')}

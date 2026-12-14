@@ -19,6 +19,17 @@
 // button is offered exactly where the picker would accept the PO.
 const ON_BEHALF_ROLES = ['procurement_officer', 'dept_admin']
 
+/** Is there something a new PA could pay on this PO: an invoice nobody's PA
+ *  holds, or — prepaid — a prepayment or settlement still to make. A prepaid
+ *  PO whose invoices are all on a regular / settlement PA has neither (§3.15.2,
+ *  ISS-0401). New PA's PO picker and the PO page's Create PA ask the same,
+ *  as does epms-api po_action_check (an_invoice_to_pay). */
+export function poOffersNewPa(po: {
+  is_prepaid: boolean; has_unpaid_invoice: boolean; invoices_all_claimed?: boolean
+}): boolean {
+  return po.has_unpaid_invoice || (po.is_prepaid && !po.invoices_all_claimed)
+}
+
 /** True when the caller may only pay POs from PRs they raised. */
 export function isPaRequesterScoped(
   primaryRole: string | undefined,

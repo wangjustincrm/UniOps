@@ -36,8 +36,14 @@ interface EpmsTask {
   // The document's currency (ISS-0315); null for non-EPMS documents.
   currency?: string | null
   vendor: string | null
+  description?: string | null
   created_at: string
 }
+
+// Task types whose stored description is what the person needs to act: where
+// to collect the goods (PRD 3.13.4, ISS-0400). Same list as the EPMS Task Inbox
+// (epms/src/lib/taskTypes.ts DESCRIPTION_IN_CARD).
+const EPMS_DESCRIPTION_IN_ROW = new Set(['collect_goods'])
 
 interface OaTask {
   id: string
@@ -70,6 +76,8 @@ interface UnifiedTask {
   groupKey: string
   /** Human label for the group header. */
   groupLabel: string
+  /** A line under the title (e.g. where to collect the goods). */
+  note?: string | null
 }
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
@@ -415,6 +423,7 @@ function TaskRow({ task }: { task: UnifiedTask }) {
         </div>
         <p className="text-sm font-medium text-fg truncate">{task.title}</p>
         <p className="mt-0.5 font-mono text-2xs text-fg-muted">{task.docNumber}</p>
+        {task.note && <p className="mt-0.5 text-xs text-fg-muted line-clamp-2">{task.note}</p>}
       </div>
 
       {/* Amount */}
@@ -731,6 +740,7 @@ export default function PortalHome() {
         createdAt: t.created_at,
         groupKey,
         groupLabel,
+        note: EPMS_DESCRIPTION_IN_ROW.has(t.type) ? t.description : null,
       }
     })
 

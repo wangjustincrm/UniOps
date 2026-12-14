@@ -6,7 +6,7 @@ import { epmsRoutes } from '@/app/routes'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ArrowLeft, Upload, X, Calendar, Search, Check, Paperclip } from 'lucide-react'
+import { ArrowLeft, Upload, X, Search, Check, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
@@ -14,6 +14,7 @@ import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { ProcurementTypeSelector } from '@/components/pr/ProcurementTypeSelector'
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { NO_PRICE_AT_ALL, draftLineErrors, lineErrorsSummary } from '@/components/pr/linePrice'
 import { budgetAccountError, requiresBudgetAccount, budgetCheckPayload } from '@/lib/prBudget'
 import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { useAuthStore } from '@/stores/auth.store'
@@ -187,6 +188,9 @@ export default function PrCreatePage() {
   // otherwise picking the department afterwards would clear them again.
   const [copyDeptApplied, setCopyDeptApplied] = useState(false)
   const [copyDeptNote, setCopyDeptNote] = useState<string | null>(null)
+  // Copying a PR whose vendor was deactivated since: the name is not left in
+  // the field as if chosen (VND-002, ISS-0400).
+  const [copyVendorNote, setCopyVendorNote] = useState<string | null>(null)
 
   const { data: vendorsData, isFetching: vendorsFetching } = useVendors({
     active_only: true,
@@ -407,7 +411,7 @@ export default function PrCreatePage() {
       return
     }
     if (estimatedAmount === 0) {
-      setLineErrors({ '0': { unitPrice: 'At least one line must have a price' } })
+      setLineErrors({ '0': { unitPrice: NO_PRICE_AT_ALL } })
       return
     }
     // Hard-block guard — Submit button is already disabled, but guard the
@@ -511,10 +515,14 @@ export default function PrCreatePage() {
   const handleDraftSave = async () => {
     const values = getValues()
     if (!values.title?.trim() || !selectedType) return
+    const draftErrs = draftLineErrors(lineItems)
+    if (Object.keys(draftErrs).length > 0) { setLineErrors(draftErrs); return }
+    setSubmitError(null)
     setIsSubmitting(true)
+    let newPr: { id: string } | null = null
     try {
       const draftJustification = (values.justification ?? '').trim()
-      const newPr = await createPr.mutateAsync({
+      newPr = await createPr.mutateAsync({
         title: values.title.trim(),
         type: selectedType,
         currency,
@@ -553,8 +561,20 @@ export default function PrCreatePage() {
             notes: item.notes || undefined,
           })),
       })
-      await Promise.all(attachments.map((f) => prAttachmentService.upload(newPr.id, f)))
-      replaceTab(`/pr/${newPr.id}`)
+      const created = newPr
+      await Promise.all(attachments.map((f) => prAttachmentService.upload(created.id, f)))
+      replaceTab(`/pr/${created.id}`)
+    } catch (err) {
+      // A refused file used to leave the form open, silent, and each further
+      // click saved another draft (ISS-0410). The draft exists: open it, with
+      // the reason at the top; before that, the form says why.
+      const message = errorText(err, 'The draft could not be saved', (e) => e instanceof Error)
+      if (newPr) {
+        rememberSubmitFailure(newPr.id, `Saved as a draft, but not every attachment was saved: ${message}`)
+        replaceTab(`/pr/${newPr.id}/edit`)
+      } else {
+        setSubmitError(message)
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -581,6 +601,19 @@ export default function PrCreatePage() {
       setCopyVendorId(null)
     }
   }, [copyVendorId, vendorsData, selectedVendor])
+
+  // The copied vendor is not among the active vendors of that name: it was
+  // deactivated. Empty the field and say so (ISS-0400).
+  useEffect(() => {
+    if (!copyVendorId || selectedVendor || !sourcePr || vendorsFetching || !vendorsData) return
+    if (vendorQuery !== (sourcePr.vendor_name ?? '')) return
+    if (vendorsData.items.some((v) => v.id === copyVendorId)) return
+    setCopyVendorId(null)
+    setVendorQuery('')
+    setCopyVendorNote(
+      `The vendor of ${sourcePr.number}${sourcePr.vendor_name ? ` (${sourcePr.vendor_name})` : ''} is no longer active — choose a vendor.`,
+    )
+  }, [copyVendorId, selectedVendor, sourcePr, vendorsFetching, vendorsData, vendorQuery])
 
   useEffect(() => {
     if (selectedType) setValue('procurementType', selectedType)
@@ -674,7 +707,7 @@ export default function PrCreatePage() {
                           placeholder="Search vendor by name or POID…"
                           value={selectedVendor ? selectedVendor.name : vendorQuery}
                           onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
-                          onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setCopyVendorId(null); setVendorOpen(true) }}
+                          onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setCopyVendorId(null); setCopyVendorNote(null); setVendorOpen(true) }}
                           onKeyDown={vendorKeys.onKeyDown}
                           onClick={vendorKeys.onClick}
                           error={!!(vendorError && !selectedVendor)}
@@ -714,6 +747,9 @@ export default function PrCreatePage() {
                     </div>
                     {selectedVendor && (
                       <p className="text-xs text-success-fg"><Check aria-hidden className="mr-1 inline h-3 w-3 -mt-0.5" />{selectedVendor.name} ({selectedVendor.code})</p>
+                    )}
+                    {copyVendorNote && !selectedVendor && !vendorError && (
+                      <p className="text-xs text-warning-fg">{copyVendorNote}</p>
                     )}
                     {vendorError && !selectedVendor && (
                       <p className="text-xs text-danger-fg">{vendorError}</p>
@@ -901,10 +937,8 @@ export default function PrCreatePage() {
 
                   {requiresServiceDate && (
                     <FormField label="Service/Project Expected Completion Date" required htmlFor="serviceDate" error={errors.serviceCompletionDate?.message}>
-                      <div className="relative">
-                        <Input id="serviceDate" type="date" {...register('serviceCompletionDate')} />
-                        <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-                      </div>
+                      {/* The browser's own date control has its icon (ISS-0400). */}
+                      <Input id="serviceDate" type="date" {...register('serviceCompletionDate')} />
                     </FormField>
                   )}
 
@@ -996,10 +1030,7 @@ export default function PrCreatePage() {
                   </FormField>
 
                   <FormField label="Required By Date" required htmlFor="requiredBy" error={errors.requiredBy?.message}>
-                    <div className="relative">
-                      <Input id="requiredBy" type="date" error={!!errors.requiredBy} {...register('requiredBy')} />
-                      <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-                    </div>
+                    <Input id="requiredBy" type="date" error={!!errors.requiredBy} {...register('requiredBy')} />
                   </FormField>
                 </div>
             )}
@@ -1028,8 +1059,8 @@ export default function PrCreatePage() {
                     errors={lineErrors}
                     currency={currency}
                   />
-                  {Object.keys(lineErrors).length > 0 && (
-                    <p className="mt-2 text-xs text-danger-fg">Please fix the errors in the line items above.</p>
+                  {lineErrorsSummary(lineErrors) && (
+                    <p className="mt-2 text-xs text-danger-fg">{lineErrorsSummary(lineErrors)}</p>
                   )}
                 </div>
 

@@ -85,6 +85,10 @@ async def test_pending_approvals_count_includes_delegator_approve_tasks(test_eng
         db.add_all([delegator, delegate])
         await db.flush()
         await _insert_delegation(db, delegator_id=delegator.id, delegate_id=delegate.id)
+        # The count now covers every open approval the Task Inbox shows (ISS-0387),
+        # so pool tasks other tests left in the shared DB are measured first.
+        before = int(_kpi(await dash.build_approver(db, delegate.id, "dept_manager"),
+                          "Pending Approvals"))
 
         # Delegator's own open approve_pr task — must count toward the delegate.
         pr1_id = uuid.uuid4()
@@ -99,7 +103,7 @@ async def test_pending_approvals_count_includes_delegator_approve_tasks(test_eng
         await db.commit()
 
         resp = await dash.build_approver(db, delegate.id, "dept_manager")
-        assert _kpi(resp, "Pending Approvals") == "2"
+        assert int(_kpi(resp, "Pending Approvals")) == before + 2
 
 
 async def test_pending_approvals_count_includes_delegator_role_pool_approve_tasks(test_engine):
@@ -138,6 +142,8 @@ async def test_pending_approvals_count_excludes_delegator_tasks_without_delegati
         bystander = _user("Mohammadi")
         db.add_all([delegator, bystander])
         await db.flush()
+        before = int(_kpi(await dash.build_approver(db, bystander.id, "dept_manager"),
+                          "Pending Approvals"))   # pool tasks left by other tests (ISS-0387)
         pr_id = uuid.uuid4()
         db.add(_pr(status="in_review", created_by=delegator.id, document_id=pr_id))
         db.add(_task(doc_type="pr", task_type="approve_pr", assigned_user_id=delegator.id,
@@ -145,7 +151,7 @@ async def test_pending_approvals_count_excludes_delegator_tasks_without_delegati
         await db.commit()
 
         resp = await dash.build_approver(db, bystander.id, "dept_manager")
-        assert _kpi(resp, "Pending Approvals") == "0"
+        assert int(_kpi(resp, "Pending Approvals")) == before
 
 
 # ── 2. Overdue-task count widens, restricted to approve% for the delegated half ──

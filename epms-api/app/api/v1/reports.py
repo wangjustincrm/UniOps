@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 from app.core.access_scope import build_scope
 from app.core.authz import require_permission
 from app.core.plant_time import plant_today
-from app.core.deps import CurrentUserPayload, SessionDep
+from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.crud import reports as rep
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -157,9 +157,15 @@ async def export_pa(
 # ── Budget ────────────────────────────────────────────────────────────────────
 
 @router.get("/budget")
-async def export_budget(db: SessionDep, _: BudgetViewDep):
-    """Export Budget accounts (all active L1/L2) as CSV."""
-    csv = await rep.budget_report(db)
+async def export_budget(db: SessionDep, _: BudgetViewDep, token: BearerToken):
+    """Export Budget accounts (all active L1/L2) as CSV, in the Budget
+    Dashboard's cost-centre scope (the caller's token goes to budget-api)."""
+    try:
+        csv = await rep.budget_report(db, token)
+    except rep.BudgetUnavailable:
+        raise HTTPException(status_code=502, detail=(
+            "The budget figures could not be loaded from the budget service. "
+            "Please try again later."))
     return _csv_response(csv, f"budget-report-{plant_today()}.csv")
 
 

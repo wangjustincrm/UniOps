@@ -1,9 +1,9 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
 import { Plus, X, GripVertical, Search, Package } from 'lucide-react'
 import { cn, formatAmount, formatCAD } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { PrLineItem, ProcurementType } from '@/types'
+import { PRICE_REQUIRED, parsePrice } from './linePrice'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useParts } from '@/hooks/useParts'
 import type { ApiPart } from '@/services/parts'
@@ -11,7 +11,7 @@ import { PartThumbnail } from '@/pages/parts/PartsListPage'
 import { useQuery } from '@tanstack/react-query'
 import { mdmApi } from '@/lib/api'
 
-import { Input, MenuItem, PickerTrigger, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
+import { DropdownPortal, Input, MenuItem, PickerTrigger, useAnchorRect, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
 function newLine(): PrLineItem {
   return {
     id: crypto.randomUUID(),
@@ -27,8 +27,11 @@ function newLine(): PrLineItem {
 }
 
 function recompute(item: PrLineItem): PrLineItem {
-  return { ...item, lineTotal: Math.round(item.qty * item.unitPrice * 100) / 100 }
+  // An empty price (NaN) totals 0 until it is filled in (ISS-0387).
+  const price = Number.isFinite(item.unitPrice) ? item.unitPrice : 0
+  return { ...item, lineTotal: Math.round(item.qty * price * 100) / 100 }
 }
+
 
 // Unit price may be 0 or negative (PRD §3.2.1 / §3.12.1), so the box shows the
 // text being typed rather than re-deriving it from the number: `value || ''`
@@ -44,16 +47,16 @@ function UnitPriceInput({ value, onChange, ...rest }: {
   error?: boolean
   inputSize?: 'sm' | 'md'
 }) {
-  const [text, setText] = useState(() => String(value))
+  const [text, setText] = useState(() => (Number.isFinite(value) ? String(value) : ''))
   useEffect(() => {
-    setText((t) => ((parseFloat(t) || 0) === value ? t : String(value)))
+    setText((t) => (Object.is(parsePrice(t), value) ? t : Number.isFinite(value) ? String(value) : ''))
   }, [value])
   return (
     <Input
       type="number"
       step="0.01"
       value={text}
-      onChange={(e) => { setText(e.target.value); onChange(parseFloat(e.target.value) || 0) }}
+      onChange={(e) => { setText(e.target.value); onChange(parsePrice(e.target.value)) }}
       onFocus={(e) => e.target.select()}
       {...rest}
     />
@@ -91,43 +94,26 @@ interface PartsPickerProps {
   hasError?: boolean
 }
 
+// Search box (~50 px) + results list (max-h-60 = 240 px) + borders.
+const PARTS_PANEL_HEIGHT = 300
+
 function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
   const { data: partsData } = useParts({ active_only: true, search: query || undefined, page_size: 50 })
   const activeParts = partsData?.items ?? []
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 })
-  const inputRef = useRef<HTMLInputElement>(null)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLDivElement>(null)
+  // The Shell's anchored panel: placed against the viewport (position: fixed),
+  // follows scrolling, and opens upward when the list does not fit below. It
+  // used to add the page scroll to a fixed position and never flip, so near the
+  // bottom of the screen only the search box showed (ISS-0400).
+  const rect = useAnchorRect(open, inputRef)
 
   const filtered = activeParts
 
-  const openDropdown = useCallback(() => {
-    if (!inputRef.current) return
-    const rect = inputRef.current.getBoundingClientRect()
-    setPos({
-      top: rect.bottom + window.scrollY + 4,
-      left: rect.left + window.scrollX,
-      width: Math.max(rect.width, 360),
-    })
-    setOpen(true)
-  }, [])
-
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (
-        !inputRef.current?.contains(e.target as Node) &&
-        !dropdownRef.current?.contains(e.target as Node)
-      ) {
-        setOpen(false)
-        setQuery('')
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open])
+  const openDropdown = useCallback(() => setOpen(true), [])
+  const close = useCallback(() => { setOpen(false); setQuery('') }, [])
 
   const handleSelect = (part: ApiPart) => {
     onSelect(part)
@@ -145,7 +131,7 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
             open && 'border-primary-600 ring-1 ring-primary-600'
           )}
           onClick={openDropdown}
-          ref={inputRef as unknown as React.RefObject<HTMLDivElement>}
+          ref={inputRef}
         >
           <Search className="h-3 w-3 shrink-0 text-fg-muted" />
           <span className={cn('flex-1 truncate', value ? 'text-fg' : 'text-fg-muted')}>
@@ -163,11 +149,13 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
         </div>
       </div>
 
-      {open && createPortal(
-        <div
-          ref={dropdownRef}
-          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
-          className="flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
+      {open && rect && (
+        <DropdownPortal
+          anchorRect={rect}
+          onClose={close}
+          width={Math.max(rect.width, 360)}
+          flipHeight={PARTS_PANEL_HEIGHT}
+          className="flex max-h-none flex-col overflow-hidden py-0 shadow-lg"
         >
           {/* Search box inside dropdown */}
           <div className="border-b border-line-subtle p-2">
@@ -229,8 +217,7 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
               ))
             )}
           </div>
-        </div>,
-        document.body
+        </DropdownPortal>
       )}
     </div>
   )
@@ -575,6 +562,9 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
                         aria-invalid={!!rowErrors.unitPrice}
                       />
                     </div>
+                    {rowErrors.unitPrice && (
+                      <p className="mt-0.5 text-2xs text-danger-fg">{rowErrors.unitPrice}</p>
+                    )}
                   </Td>
 
                   {/* Line Total */}
@@ -735,9 +725,14 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
                     <UnitPriceInput
                       value={item.unitPrice}
                       onChange={(unitPrice) => update(i, { unitPrice })}
+                      error={!!rowErrors.unitPrice}
                       className={cn(pricePad, 'pr-2 text-right font-mono')}
+                      aria-invalid={!!rowErrors.unitPrice}
                     />
                   </div>
+                  {rowErrors.unitPrice && (
+                    <p className="text-2xs text-danger-fg">{rowErrors.unitPrice}</p>
+                  )}
                 </div>
               </div>
 
@@ -790,7 +785,7 @@ export function validateLineItems(items: PrLineItem[]): Record<string, LineError
     if (!item.qty || item.qty <= 0) e.qty = 'Must be > 0'
     // unit price may be 0 or negative (discount / rebate / credit line); only a
     // missing / non-numeric value is an error. Applies to both PR and PO forms.
-    if (!Number.isFinite(item.unitPrice)) e.unitPrice = 'Required'
+    if (!Number.isFinite(item.unitPrice)) e.unitPrice = PRICE_REQUIRED
     if (Object.keys(e).length) errs[String(i)] = e
   })
   return errs

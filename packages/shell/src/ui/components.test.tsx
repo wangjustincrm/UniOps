@@ -27,6 +27,13 @@ describe('Button', () => {
     expect(screen.queryByTestId('icon')).toBeNull()
     expect(screen.getByRole('button', { name: /save/i }).querySelector('.animate-spin')).not.toBeNull()
   })
+  it('the press nudge does not touch translate, so a centred button stays put (ISS-0400)', () => {
+    render(<Button className="absolute top-1/2 -translate-y-1/2">x</Button>)
+    const cls = screen.getByRole('button').className
+    expect(cls).toContain('-translate-y-1/2')
+    expect(cls).not.toMatch(/active:-?translate-y/)
+    expect(cls).toContain('active:[transform:translateY(1px)]')
+  })
   it('keeps the HTML default type so existing forms still submit', () => {
     render(<Button>Go</Button>)
     expect(screen.getByRole('button')).not.toHaveAttribute('type')

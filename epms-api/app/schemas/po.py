@@ -254,6 +254,10 @@ class PoResponse(BaseModel):
     # Filled in by BOTH the list and the detail endpoint (api/v1/po.py), off one
     # definition in crud.po::payable_invoice_po_ids.
     has_unpaid_invoice: bool = False
+    # Computed like has_unpaid_invoice: the PO has invoices and all of them are
+    # on a live regular / settlement PA (crud.po::all_invoices_claimed_po_ids).
+    # A prepaid PO is offered for a new PA only while this is False (ISS-0401).
+    invoices_all_claimed: bool = False
     # Raw-material NC POs only (None otherwise): are this PO's freight / customs
     # invoices in — complete | missing | no_arrivals | not_required | not_set.
     # Filled in by the list and detail endpoints off crud.po_fee.fee_status_for_pos.

@@ -11,7 +11,7 @@ import { formatAmount, formatDate } from '@/lib/utils'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { usePrs } from '@/hooks/usePrs'
 import { useQuery } from '@tanstack/react-query'
-import { userService } from '@/services/users'
+import { prService } from '@/services/pr'
 import { useRolePermissions, useScopedDepartments } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 
@@ -63,7 +63,7 @@ export default function PrListPage() {
   const [selectedPrId, setSelectedPrId] = useState<string | null>(null)
   const navigate = useNavigate()
 
-  // Department + Requester filters both draw from the SAME server-computed scope
+  // The Department filter draws from the server-computed scope
   // (GET /config/me/scoped-departments), which mirrors the PR list's own
   // visibility. This replaces the old client-side guess (a hard-coded
   // company-wide role set + the viewer's single JWT department) that under-scoped
@@ -71,30 +71,16 @@ export default function PrListPage() {
   // GM to every requester.
   const { data: scopedDepts } = useScopedDepartments()
   const departments = scopedDepts?.items ?? []          // active-only, already scoped
-  const seesAllDepts = scopedDepts?.unrestricted ?? false
-  const scopedDeptIds = departments.map((d) => d.id)
 
-  // Requester picker options — active requesters via the non-admin /users/directory
-  // (GET /users is system_admin-only and would 403 for a requester who is also a
-  // Department Admin). Scoped to the caller's departments: all when unrestricted,
-  // otherwise exactly their scoped set (department_ids covers a Director's/GM's
-  // several departments — not just one).
-  const { data: usersData } = useQuery({
-    queryKey: ['pr-requester-picker', seesAllDepts, scopedDeptIds],
-    queryFn: () => userService.directory({
-      role: 'requester',
-      department_ids: seesAllDepts ? undefined : scopedDeptIds,
-    }),
-    // Only fire once scope is known: unrestricted → company-wide query is
-    // correct; restricted → require a non-empty scoped set (a restricted user
-    // with NO departments must offer NO requesters, never fall through to an
-    // unscoped query that returns everyone).
-    enabled: !isRequesterOnly && (seesAllDepts || scopedDeptIds.length > 0),
+  // Requester picker options: the people who raised the PRs this user may see,
+  // whatever their role or department (PRD §3.2.3, ISS-0387). It used to list
+  // the active users with the Requester role in the viewer's departments.
+  const { data: requesters = [] } = useQuery({
+    queryKey: ['prs', 'requesters'],
+    queryFn: prService.requesters,
+    enabled: !isRequesterOnly,
     staleTime: 60_000,
   })
-  const requesters = (usersData?.items ?? [])
-    .slice()
-    .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
   // The server decides which PRs a person sees. A Requester also sees the PRs
   // they own as Service/Project Owner or hold a task on (PL-008), so the page

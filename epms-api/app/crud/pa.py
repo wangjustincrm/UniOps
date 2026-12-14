@@ -7,6 +7,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_now
+from app.core.display_dates import text_date
 from app.crud._list_order import blank_as_null, lower_text, sort_clauses
 from uniops_numbering import next_number
 from app.models.document_counter import DocumentCounter
@@ -750,7 +751,8 @@ async def create_direct(db: AsyncSession, payload, user_id: uuid.UUID) -> Paymen
     for n, inv in enumerate(invs):
         db.add(PaLineItem(
             pa_id=pa.id, sort_order=n, qty=Decimal("1"), unit="invoice",
-            description=f"Invoice {inv.vendor_invoice_number} ({inv.invoice_date.isoformat()})"[:500],
+            # Screen date format, as the freight PA's lines (UI-DATE-002, ISS-0401).
+            description=f"Invoice {inv.vendor_invoice_number} ({text_date(inv.invoice_date)})"[:500],
             unit_price=inv.amount, line_total=inv.amount))
     await db.flush()
     await db.refresh(pa)

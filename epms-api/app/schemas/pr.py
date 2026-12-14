@@ -221,6 +221,12 @@ class PrListResponse(BaseModel):
     total: int
 
 
+class PrRequester(BaseModel):
+    """One choice of the PR list's Requester filter."""
+    id: uuid.UUID
+    full_name: str
+
+
 # ── Approval event ─────────────────────────────────────────────────────────────
 
 class ApprovalEventResponse(BaseModel):

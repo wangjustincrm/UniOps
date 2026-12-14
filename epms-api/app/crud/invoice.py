@@ -334,6 +334,44 @@ _INVOICE_STATUS_LABEL = case(
     (Invoice.status == "paid", "Paid"),
     else_=Invoice.status,
 )
+def _cumulative_variance_exprs():
+    """(variance, variance_pct) of attach_cumulative_variance as SQL, per row of
+    a list query on Invoice: the Exceptions list shows and sorts by the figure
+    the invoice page shows (ISS-0401, INV-3WM-001). NULL when the invoice has no
+    allocation or a reference is gone — the caller then keeps the stored one."""
+    a = InvoicePoAllocation.__table__.alias("own_alloc")
+    keys = (select(a.c.po_id, a.c.po_line_id).distinct()
+            .where(a.c.invoice_id == Invoice.id).correlate(Invoice).subquery("cum_keys"))
+    b = InvoicePoAllocation.__table__.alias("all_alloc")
+    invoiced = (select(func.coalesce(func.sum(b.c.allocated_amount), 0))
+                .where(b.c.po_id == keys.c.po_id,
+                       or_(keys.c.po_line_id.is_(None), b.c.po_line_id == keys.c.po_line_id))
+                .scalar_subquery())
+    reference = case(
+        (keys.c.po_line_id.is_(None),
+         select(PurchaseOrder.subtotal).where(PurchaseOrder.id == keys.c.po_id).scalar_subquery()),
+        else_=select(PoLineItem.line_total).where(PoLineItem.id == keys.c.po_line_id).scalar_subquery())
+    per_key = select((invoiced - reference).label("v"), reference.label("ref")).select_from(keys) \
+        .subquery("cum_per_key")
+    any_over = func.bool_or(per_key.c.v > 0)
+    gone = func.bool_or(per_key.c.ref.is_(None))
+    var = case((gone, None), (any_over, func.sum(per_key.c.v).filter(per_key.c.v > 0)),
+               else_=func.sum(per_key.c.v))
+    ref = case((any_over, func.sum(per_key.c.ref).filter(per_key.c.v > 0)),
+               else_=func.sum(per_key.c.ref))
+    pct = case((gone, None), (ref == 0, 0), else_=func.round(var / ref * 100, 4))
+    return (select(var).select_from(per_key).scalar_subquery(),
+            select(pct).select_from(per_key).scalar_subquery())
+
+
+_CUM_VAR, _CUM_PCT = _cumulative_variance_exprs()
+# An Exception row is listed with its cumulative figure (above); others keep theirs.
+_LIST_VARIANCE = case((Invoice.status == "exception", func.coalesce(_CUM_VAR, Invoice.variance)),
+                      else_=Invoice.variance)
+_LIST_VARIANCE_PCT = case((Invoice.status == "exception", func.coalesce(_CUM_PCT, Invoice.variance_pct)),
+                          else_=Invoice.variance_pct)
+
+
 INVOICE_SORTABLE = {
     "internal_ref": lower_text(Invoice.internal_ref),
     "vendor_name": lower_text(Invoice.vendor_name),
@@ -347,8 +385,8 @@ INVOICE_SORTABLE = {
     "status": func.lower(_INVOICE_STATUS_LABEL),
     "po_number": lower_text(Invoice.po_number),
     "po_total": Invoice.po_total,
-    "variance": Invoice.variance,
-    "variance_pct": Invoice.variance_pct,
+    "variance": _LIST_VARIANCE,
+    "variance_pct": _LIST_VARIANCE_PCT,
 }
 
 
@@ -413,6 +451,11 @@ async def get_all(
             Invoice.vendor_name.ilike(term),
             Invoice.vendor_invoice_number.ilike(term),
             Invoice.po_number.ilike(term),
+            # Every PO the invoice is split over, not just the header one (ISS-0401).
+            Invoice.id.in_(
+                select(InvoicePoAllocation.invoice_id)
+                .join(PurchaseOrder, PurchaseOrder.id == InvoicePoAllocation.po_id)
+                .where(PurchaseOrder.number.ilike(term))),
         ))
     if overdue:
         # "Overdue" has to mean the same thing here as in the list's Due Date
@@ -444,6 +487,15 @@ async def get_all(
         q.order_by(*ordering).offset(offset).limit(page_size)
     )).scalars().all())
     await attach_allocation_display_fields(db, items)
+    exceptions = [i.id for i in items if i.status == "exception"]
+    if exceptions:
+        figures = {iid: (v, p) for iid, v, p in (await db.execute(
+            select(Invoice.id, _CUM_VAR, _CUM_PCT).where(Invoice.id.in_(exceptions)))).all()}
+        for inv in items:
+            v, p = figures.get(inv.id, (None, None))
+            if v is not None:
+                inv.cumulative_variance = v
+                inv.cumulative_variance_pct = p
     return items, total
 
 

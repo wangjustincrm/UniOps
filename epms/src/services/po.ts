@@ -74,6 +74,8 @@ export interface ApiPo {
   // page's PO picker and the PO page's Create PA button both gate on it and
   // must not be able to disagree.
   has_unpaid_invoice: boolean
+  // Has invoices, all on a live regular / settlement PA (ISS-0401).
+  invoices_all_claimed?: boolean
   // ANY invoice points at this PO — detail endpoint only, and regardless of
   // whether it is paid or claimed. A different question from has_unpaid_invoice.
   has_invoice?: boolean

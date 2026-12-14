@@ -192,6 +192,15 @@ async def get_all(
     return items, total
 
 
+async def get_requesters(db: AsyncSession, pr_ids_subq) -> list[tuple[uuid.UUID, str]]:
+    """Everyone who raised a PR inside the caller's scope, by name — the same
+    scope as get_all, whatever the person's role, department or active flag."""
+    creators = await scope_pr(select(PurchaseRequest.created_by), {"pr_subq": pr_ids_subq}, db)
+    rows = await db.execute(
+        select(User.id, User.full_name).where(User.id.in_(creators)).order_by(User.full_name))
+    return [(uid, name) for uid, name in rows]
+
+
 async def _attach_creator_names(db: AsyncSession, items: list[PurchaseRequest]) -> None:
     """Set the transient `created_by_name` / `owner_name` consumed by PrResponse.
 

@@ -1032,7 +1032,7 @@ function PoPaEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void paAttachmentService.download(id!, att.id, att.filename).catch(() => {}) }}
             />
           </div>

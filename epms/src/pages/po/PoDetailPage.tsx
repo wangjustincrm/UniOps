@@ -1,3 +1,5 @@
+import { poOffersNewPa } from '@/lib/paCreateScope'
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
 import { useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -455,7 +457,7 @@ function ApprovalModal({ action, poNumber, onConfirm, onClose, isPending, error 
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending} onClick={() => onConfirm(comment)}>
-          {config.icon}
+          <ApprovalButtonIcon action={action} />
           {isPending ? 'Working…' : config.label}
         </Button>
       </>}
@@ -590,7 +592,7 @@ export default function PoDetailPage() {
   const canCreatePa =
     po &&
     ['issued', 'partially_received', 'fully_received', 'nc_milk'].includes(po.status) &&
-    (po.is_prepaid || po.has_unpaid_invoice) &&
+    poOffersNewPa(po) &&
     (user?.role === 'system_admin' || !!paPerms?.['epms.pa.write'])
   // Types 4 (Service) and 6 (Project-Related) both run the service GR flow —
   // api/v1/gr.py has always admitted the pair. Checking only type 4 here left
@@ -1076,7 +1078,7 @@ export default function PoDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => downloadPoAttachment(att.id, att.filename)}
               />
               {poAttachments.length === 0 && (
