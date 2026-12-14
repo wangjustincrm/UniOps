@@ -1,6 +1,6 @@
 """QuerySpecIn and its two forms (contract §6), stage-1 subset.
 
-Members: ``q``, ``filters`` (ops ``=``, ``!=``, ``in``, ``not_in``, ``empty``), ``sort``, ``page``, ``size``.
+Members: ``q``, ``filters`` (ops ``=``, ``!=``, ``<``, ``<=``, ``>``, ``>=``, ``between``, ``in``, ``not_in``, ``empty``; values: ``filters.py``), ``sort``, ``page``, ``size``.
 ``preset``, ``groupBy``, ``totals`` and ``after`` are members of the wire spec, refused in stage 1 with
 422 ``query.unsupported`` (their machinery arrives with M3). Field names are wire names; the service's
 ``ListFields`` allowlist decides which field may do what (422 ``query.field_not_queryable``,
@@ -19,7 +19,7 @@ from pydantic import Field, ValidationError
 from platform_core.kernel import InvalidInput
 from platform_core.records import WireIn
 
-FilterOp = Literal["=", "!=", "in", "not_in", "empty"]
+FilterOp = Literal["=", "!=", "<", "<=", ">", ">=", "between", "in", "not_in", "empty"]
 QUERY_PARAMS = ("q", "filter", "sort", "preset", "groupBy", "totals", "page", "size", "after")
 MAX_Q, MAX_FILTERS, MAX_SORT, MAX_IN, MAX_OFFSET = 200, 20, 3, 500, 10_000
 DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, COUNT_CAP = 50, 200, 10_000

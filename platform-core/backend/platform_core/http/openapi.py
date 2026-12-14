@@ -25,14 +25,15 @@ from typing import Any
 from uuid import UUID
 
 from pydantic.json_schema import models_json_schema
-from sqlalchemy import Boolean, DateTime, Integer, Numeric, String, TypeDecorator, Uuid, inspect
+from sqlalchemy import Integer, TypeDecorator, inspect
 
-from platform_core.data import column_constraints
+from platform_core.data import column_constraints, field_kind, is_masked
 from platform_core.kernel import Severity
 from platform_core.query import (COUNT_CAP, DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_IN, MAX_OFFSET, MAX_PAGE_SIZE, MAX_Q,
                                  MAX_SORT)
 from platform_core.records import OPS, FieldKind, RecordKind, Sensitivity, wire_name
-from platform_core.services import LINES, REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, ChangeSetOut, PagedResultDto
+from platform_core.services import (LINES, REFUSAL_CODES, SYSTEM_FIELDS, ActionResultDto, ChangeSetOut, PagedResultDto,
+                                    RevealIn, RevealOut)
 
 from .problems import ERRORS
 from .routes import RouteMeta
@@ -43,7 +44,8 @@ MAX_REASON = 2000
 PROBLEM_STATUSES = {"list": (401, 403, 422), "get": (401, 403, 404), "create": (401, 403, 409, 413, 415, 422),
                     "update": (401, 403, 404, 409, 413, 415, 422), "deactivate": (401, 403, 404, 409, 413, 415, 422),
                     "reactivate": (401, 403, 404, 409, 413, 415, 422),
-                    "action": (401, 403, 404, 409, 413, 415, 422), "history": (401, 403, 404, 422)}
+                    "action": (401, 403, 404, 409, 413, 415, 422), "history": (401, 403, 404, 422),
+                    "reveal": (401, 403, 404, 413, 415, 422)}
 AUDIT = {"created_at", "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name"}
 ENVELOPE_ATTRS = ("allowed", "refusals", "masked", "refs", "warnings")
 
@@ -86,24 +88,6 @@ FINDING_SCHEMA = {"type": "object", "required": ["code", "severity", "params", "
                                  "params": {"type": "object"}, "field": {"type": ["string", "null"]},
                                  "key": {"type": ["string", "null"]}, "ack": {"type": ["string", "null"]}}}
 
-_BY_TYPE = ((Boolean, FieldKind.BOOL), (DateTime, FieldKind.INSTANT), (Integer, FieldKind.INT),
-            (Numeric, FieldKind.DECIMAL), (String, FieldKind.TEXT), (Uuid, FieldKind.TEXT))
-
-
-def field_kind(column: Any) -> FieldKind:
-    """The column helper's declared kind; columns without one (mixins: ``active``, ``version``, audit stamps) by
-    their SQL type. Anything else is a definition error, never a silent ``JSON``."""
-    declared = column.info.get("kind")
-    if declared is not None:
-        return FieldKind(declared)
-    t = column.type
-    t = t.impl_instance if isinstance(t, TypeDecorator) else t
-    for typ, kind in _BY_TYPE:
-        if isinstance(t, typ):
-            return kind
-    raise TypeError(f"openapi.field_kind_unknown: {column.table.name}.{column.name} ({type(column.type).__name__})")
-
-
 def _wire(column: Any) -> str:
     t = column.type.impl_instance if isinstance(column.type, TypeDecorator) else column.type
     return "number" if isinstance(t, Integer) else "string"
@@ -132,6 +116,7 @@ def _fields(service: Any, dto: type) -> dict[str, Any]:
             continue  # `parts` describes the lines (contract §12.4)
         col = columns.get(name)
         kind = field_kind(col) if col is not None else FieldKind.TEXT
+        masked = col is not None and is_masked(col)
         is_key = name == "id"
         role = "key" if is_key or kind is FieldKind.REF else \
             "version" if name == "version" else "audit" if name in AUDIT else None
@@ -147,16 +132,17 @@ def _fields(service: Any, dto: type) -> dict[str, Any]:
             "labelKey": f"{service.resource}.{name}",
             "helpKey": None,
             "required": bool(create and name in create.model_fields and create.model_fields[name].is_required()),
-            "nullable": bool(col.nullable) if col is not None else True,
-            "maskable": False,
+            # a masked value arrives as null (contract X-14)
+            "nullable": masked or (bool(getattr(col, "nullable", True)) if col is not None else True),
+            "maskable": masked,
             "maxLength": column_constraints(col).get("maxLength") if col is not None else None,
             "precision": list(col.info["decimal"]) if col is not None and "decimal" in col.info else None,
             "enum": [{"value": v, "labelKey": f"{service.resource}.{name}.{v}"} for v in col.info["enum"]]
             if col is not None and "enum" in col.info else None,
             "ref": col.info.get("ref") if col is not None else None,
             "currencyField": None, "unitField": None, "zoneField": None,
-            "sensitivity": Sensitivity.NORMAL.value,
-            "reveal": None,
+            "sensitivity": col.info["sensitivity"] if masked else Sensitivity.NORMAL.value,
+            "reveal": col.info.get("reveal") if masked else None,
             "list": {"sort": name in service.sortable, "filter": filter_ops is not None,
                      "search": name in service.searchable, "group": False, "total": False, "visible": True},
             "ops": [op for op in FILTER_OPS if op in (filter_ops or ())],
@@ -288,7 +274,7 @@ def _problems(statuses: Iterable[int]) -> dict[str, Any]:
 def _op_meta(m: RouteMeta) -> dict[str, Any]:
     return {"op": m.op, "name": m.name, "ackTarget": None, "permission": m.permission, "feature": None,
             "routeClass": "authenticated", "uow": m.uow,
-            "idempotent": m.service is not None and m.uow == "write", "background": False,
+            "idempotent": m.service is not None and m.uow == "write" and m.op != "reveal", "background": False,
             "allowedKey": m.allowed_key, "body": dict(m.body) if m.body else None}
 
 
@@ -316,6 +302,8 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
                 models.append((getattr(s, attr), "validation"))
     if any(m.op == "history" for m in metas):
         models.append((PagedResultDto[ChangeSetOut], "serialization"))
+    if any(m.op == "reveal" for m in metas):
+        models.extend(((RevealIn, "validation"), (RevealOut, "serialization")))
     models.extend((m.answer, "serialization") for m in metas if m.service is None and m.answer is not None)
     keys_map, defs = models_json_schema(models, ref_template=REF, by_alias=True)
     schemas: dict[str, Any] = dict(defs.get("$defs", {}))
@@ -368,7 +356,7 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
             paths.setdefault(f"{api_prefix}{m.path}", {})[m.method or "get"] = op
             continue
         path = f"{api_prefix}/{m.resource}" + ("" if m.op in ("list", "create") else "/{id}") + \
-            (f"/{m.op}" if m.op in ("deactivate", "reactivate", "history") else "") + \
+            (f"/{m.op}" if m.op in ("deactivate", "reactivate", "history", "reveal") else "") + \
             (f"/actions/{m.allowed_key}" if m.op == "action" else "")
         method = {"list": "get", "get": "get", "create": "post", "update": "patch", "history": "get"}.get(m.op, "post")
         dto_ref = ref_of(s.get_output_dto, "serialization")
@@ -376,12 +364,16 @@ def build_openapi(metas: Sequence[RouteMeta], *, service_name: str, api_prefix: 
               "x-platform-resource": m.resource, "x-platform-op": _op_meta(m), "parameters": [], "responses": {}}
         if m.op not in ("list", "create"):
             op["parameters"].append({"name": "id", "in": "path", "required": True, "schema": _key_schema(s)})
-        if m.uow == "write":
+        if m.uow == "write" and m.op != "reveal":  # a reveal is never keyed (contract §8.1)
             op["parameters"].append(IDEMPOTENCY_PARAM)
         if m.op == "history":
             op["parameters"].extend(HISTORY_PARAMS)
             op["responses"]["200"] = {"description": "OK", "content": {"application/json": {
                 "schema": ref_of(PagedResultDto[ChangeSetOut], "serialization")}}}
+        elif m.op == "reveal":
+            op["requestBody"] = {"required": True, "content": {"application/json": {"schema": ref_of(RevealIn, "validation")}}}
+            op["responses"]["200"] = {"description": "OK", "content": {"application/json": {
+                "schema": ref_of(RevealOut, "serialization")}}}
         elif m.op == "list":
             op["parameters"].extend(LIST_PARAMS)
             paged = ref_of(PagedResultDto[s.get_list_output_dto], "serialization")

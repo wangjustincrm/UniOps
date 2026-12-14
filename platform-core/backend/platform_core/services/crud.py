@@ -16,21 +16,22 @@ import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, ClassVar, Generic, Literal, TypeVar, final
+from typing import Any, ClassVar, Generic, Literal, TypeVar, final, get_args
 
-from sqlalchemy import Select, and_, inspect, or_
+from pydantic import TypeAdapter
+from sqlalchemy import Select, inspect, or_
 from sqlalchemy.exc import IntegrityError
 
 from platform_core.access import PermissionChecker
-from platform_core.data import ConstraintCodes, Deactivatable, UnitOfWork, column_constraints
+from platform_core.data import ConstraintCodes, Deactivatable, UnitOfWork, column_constraints, field_kind, is_computed, is_masked
 from platform_core.domain import ReadOnlyRepository, Repository, sort_columns
-from platform_core.kernel import Actor, Clock, InvalidInput, PlatformError, bound_args
-from platform_core.query import COUNT_CAP, ListFields, QuerySpec, QuerySpecIn, validate_spec
+from platform_core.kernel import Actor, Clock, InvalidInput, PermissionDenied, PlatformError, bound_args
+from platform_core.query import COUNT_CAP, KIND_OPS, ListFields, QuerySpec, QuerySpecIn, condition, validate_spec
 from platform_core.records import AuditEntry, RecordRef, WireIn, key_text, wire_name
 
 from .history import ChangeSetOut, read_history
 from .lines import LINES, LineModel, check_operations, line_model
-from .dtos import ENVELOPE, REFUSAL_CODES, ActionResultDto, OutcomeOut, PagedResultDto, RefOut
+from .dtos import ENVELOPE, REFUSAL_CODES, ActionResultDto, OutcomeOut, PagedResultDto, RefOut, RevealOut
 
 TEntity = TypeVar("TEntity")
 TGetOutputDto = TypeVar("TGetOutputDto")
@@ -104,17 +105,43 @@ class ApplicationService:
             self._held = await self.deps.checker.permissions.of(self.current_actor)
         return self._held
 
-    async def authorize(self, *keys: str, ref_type: str | None = None, ref_id: str | None = None) -> None:
-        """All keys required. A refusal: one ``denied`` row through the AuditSink, then 403 ``permission.denied``."""
+    async def authorize(self, *keys: str, ref_type: str | None = None, ref_id: str | None = None,
+                        code: str = "permission.denied") -> None:
+        """All keys required. A refusal: one ``denied`` row through the AuditSink, then 403 ``code``."""
         for key in keys:
-            await self.deps.checker.authorize(self.uow.ctx, key, ref_type=ref_type, ref_id=ref_id)
+            await self.deps.checker.authorize(self.uow.ctx, key, ref_type=ref_type, ref_id=ref_id, code=code)
+
+
+def _check_masked(cls: Any, mapped: Any) -> None:
+    """``masked_fields``: the output members whose column is masked, with their reveal key. Refused at definition:
+    ``q`` over one (``field.search_sensitive``: contract §6.6), a sort, filter or default sort by one (they would
+    travel in a GET URL; ``query.sensitive_in_url`` until ``POST /-/query`` exists), and a masked member that cannot
+    be null (``dto.masked_not_nullable``: the masked value is null)."""
+    members = {*cls.get_output_dto.model_fields, *cls.get_list_output_dto.model_fields}
+    cls.masked_fields = {name: mapped[name].info.get("reveal") for name in sorted(members)
+                         if name in mapped and is_masked(mapped[name])}
+    hidden = {name for name in mapped.keys() if is_masked(mapped[name])}
+    for attr in cls.searchable:
+        if attr in hidden:
+            raise TypeError(f"{cls.__name__}: field.search_sensitive ({attr})")
+    for attr in (*cls.sortable, *cls.filterable, *(a for a, _ in cls.default_sort)):
+        if attr in hidden:
+            raise TypeError(f"{cls.__name__}: query.sensitive_in_url ({attr})")
+    for dto in {cls.get_output_dto, cls.get_list_output_dto}:
+        for name in cls.masked_fields:
+            info = dto.model_fields.get(name)
+            if info is not None and type(None) not in get_args(info.annotation) and info.annotation is not Any:
+                raise TypeError(f"{cls.__name__}: dto.masked_not_nullable ({dto.__name__}.{name})")
 
 
 def _check_dto(service: str, dto: Any, entity: type, role: str, *, skip: tuple[str, ...] = ()) -> None:
     if not (isinstance(dto, type) and issubclass(dto, WireIn)):
         raise TypeError(f"{service}: dto.not_write_dto ({role})")
-    columns = set(inspect(entity).columns.keys()) if hasattr(entity, "__table__") else set()
+    mapped = inspect(entity).columns if hasattr(entity, "__table__") else {}
+    columns = set(mapped.keys())
     for name in dto.model_fields:
+        if name in columns and is_computed(mapped[name]):
+            raise TypeError(f"{service}: field.computed_not_writable ({role}.{name})")
         if name.startswith("_"):
             raise TypeError(f"{service}: dto.reserved_name ({role}.{name})")
         if name == LINES or name in skip:
@@ -138,6 +165,7 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
     sortable: ClassVar[tuple[str, ...]] = ()
     filterable: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     searchable: ClassVar[tuple[str, ...]] = ()
+    masked_fields: ClassVar[Mapping[str, str | None]] = {}  # output members masked, with their reveal key
     # bound by __init_subclass__
     entity: ClassVar[type]
     get_output_dto: ClassVar[type]
@@ -161,6 +189,12 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
         for attr in (*cls.sortable, *cls.filterable, *cls.searchable, *(a for a, _ in cls.default_sort)):
             if attr not in columns:
                 raise TypeError(f"{cls.__name__}: query.field_unknown ({attr})")
+        mapped = inspect(cls.entity).columns
+        _check_masked(cls, mapped)
+        for attr, ops in cls.filterable.items():
+            refused = set(ops) - KIND_OPS.get(field_kind(mapped[attr]), frozenset())
+            if refused:
+                raise TypeError(f"{cls.__name__}: query.op_not_for_kind ({attr}: {', '.join(sorted(refused))})")
         cls.list_fields = ListFields(
             sort={wire_name(a): a for a in cls.sortable},
             filter={wire_name(a): (a, frozenset(ops)) for a, ops in cls.filterable.items()},
@@ -184,6 +218,28 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
         entity = await self.get_entity_by_id(id)
         await self._load_lines(entity)
         return (await self._envelopes([entity], self.get_output_dto))[0]
+
+    @final
+    async def reveal(self, id: TKey, field: str) -> RevealOut:
+        """One masked field's value (contract §7.8): the record must be readable, then the field's reveal key is
+        needed (403 ``field.reveal_denied``, with its denial row); each reveal leaves one audit row naming the field,
+        never the value. A field that is not masked here → 422 ``field.unknown``."""
+        await self.check_get_policy()
+        entity = await self.get_entity_by_id(id)  # 404 when this actor may not see it
+        attr = next((a for a in self.masked_fields if wire_name(a) == field), None)
+        if attr is None:
+            raise InvalidInput([(("field",), "field.unknown", {})])
+        ref = RecordRef(self.resource, key_text(entity))
+        key = self.masked_fields[attr]
+        if key is None:  # masked for everyone, never revealable
+            await self.deps.checker.sink.audit(self.uow.ctx, action=f"{self.resource}.reveal", result="denied",
+                                               ref_type=ref.type, ref_id=ref.id)
+            raise PermissionDenied("field.reveal_denied", {"field": field})
+        await self.authorize(key, ref_type=ref.type, ref_id=ref.id, code="field.reveal_denied")
+        self.uow.items["audit"].append(AuditEntry(f"{self.resource}.reveal", ref, "success", {"field": field}))
+        value = self.get_output_dto.model_fields[attr]
+        wire = TypeAdapter(value.annotation).dump_python(getattr(entity, attr), mode="json")
+        return RevealOut(field=field, value=wire, version=getattr(entity, "version", None))
 
     @final
     async def history(self, id: TKey, *, after: int | None, size: int) -> PagedResultDto:
@@ -251,15 +307,8 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
     def _apply_spec(self, query: Select, spec: QuerySpec) -> Select:
         conditions = []
         for attr, op, value in spec.filters:
-            col = getattr(self.entity, attr)
-            if op == "empty":
-                conditions.append(col.is_(None) if value else col.is_not(None))
-            elif op in ("in", "not_in"):
-                values = [_coerce(col, v, attr) for v in value]
-                conditions.append(col.in_(values) if op == "in" else and_(col.is_not(None), col.not_in(values)))
-            else:
-                v = _coerce(col, value, attr)
-                conditions.append(col == v if op == "=" else and_(col.is_not(None), col != v))
+            conditions.append(condition(getattr(self.entity, attr), op, value, zone=self.uow.ctx.locale.zone,
+                                        field=wire_name(attr)))
         if spec.q and self.searchable:
             pattern = "%" + spec.q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             conditions.append(or_(*(getattr(self.entity, a).ilike(pattern, escape="\\") for a in self.searchable)))
@@ -288,6 +337,10 @@ class ReadOnlyAppService(ApplicationService, Generic[TEntity, TGetOutputDto, TGe
             values["_refusals"] = {op: code for op, code in refusals.items() if code in REFUSAL_CODES}
             values["_refs"] = {wire_name(name): RefOut(id=str(key), label=found[key]) if key in found else None
                                for name, found in labels.items() if (key := getattr(row, name)) is not None}
+            masked = [name for name in self.masked_fields if name in dto.model_fields]
+            for name in masked:  # after every value is read: nothing else sees it (CORE §4.4 Field policy)
+                values[name] = None
+            values["_masked"] = [wire_name(name) for name in masked]
             out.append(await self.map_to_get_output_dto(row, values))
         return out
 
@@ -336,29 +389,6 @@ def _python_pattern(pattern: str) -> str:
 def key_text_or_value(entity: Any) -> Any:
     keys = entity.get_keys()
     return keys[0] if len(keys) == 1 else dict(zip(type(entity).__key_fields__, keys))
-
-
-def _coerce(col: Any, value: Any, attr: str) -> Any:
-    """A filter value as the column's Python type; anything else → 422 query.value_invalid."""
-    try:
-        typ = col.type.python_type
-    except NotImplementedError:
-        return value
-    if typ is bool:
-        ok = isinstance(value, bool)
-    elif typ is int:
-        ok = isinstance(value, int) and not isinstance(value, bool)
-    elif typ is str:
-        ok = isinstance(value, str) and value in (inspect(col.class_).columns[attr].info.get("enum") or (value,))
-    else:
-        try:
-            value = value if isinstance(value, typ) else typ(value)
-            ok = True
-        except (TypeError, ValueError):
-            ok = False
-    if not ok:
-        raise InvalidInput([(("$query", "filter"), "query.value_invalid", {"field": wire_name(attr)})])
-    return value
 
 
 class CrudAppService(ReadOnlyAppService[TEntity, TGetOutputDto, TGetListOutputDto, TKey, TGetListInput],
@@ -577,4 +607,4 @@ def check_reason(reason: str | None) -> str:
     return text
 
 
-_TEMPLATES = frozenset({"get", "get_list", "history", "create", "update", "deactivate", "reactivate", "run_action"})
+_TEMPLATES = frozenset({"get", "get_list", "history", "reveal", "create", "update", "deactivate", "reactivate", "run_action"})

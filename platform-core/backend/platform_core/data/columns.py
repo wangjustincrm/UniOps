@@ -13,7 +13,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import Numeric, String, TypeDecorator, text
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, String, TypeDecorator, Uuid, text
 from sqlalchemy.orm import mapped_column
 
 from platform_core.records import FieldKind, canonical_decimal
@@ -45,6 +45,42 @@ class ExactDecimal(TypeDecorator[Decimal]):
 
 def _sql_string(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
+
+
+_BY_TYPE = ((Boolean, FieldKind.BOOL), (DateTime, FieldKind.INSTANT), (Date, FieldKind.DATE), (Integer, FieldKind.INT),
+            (Numeric, FieldKind.DECIMAL), (String, FieldKind.TEXT), (Uuid, FieldKind.TEXT))
+
+
+def field_kind(column: Any) -> FieldKind:
+    """The column helper's declared kind; columns without one (mixins: ``active``, ``version``, audit stamps) by
+    their SQL type. Anything else is a definition error, never a silent ``JSON``."""
+    declared = column.info.get("kind")
+    if declared is not None:
+        return FieldKind(declared)
+    t = column.type
+    t = t.impl_instance if isinstance(t, TypeDecorator) else t
+    for typ, kind in _BY_TYPE:
+        if isinstance(t, typ):
+            return kind
+    raise TypeError(f"field.kind_unknown: {column.table.name}.{column.name} ({type(column.type).__name__})")
+
+
+#: masked in every answer (CORE §4.4 *Field policy*): the value only through ``reveal``
+MASKED = frozenset({"PERSONAL", "CONFIDENTIAL", "SECRET"})
+
+
+def classified(column: Any, sensitivity: str, *, reveal: str | None) -> Any:
+    """Marks a column helper's column PERSONAL, CONFIDENTIAL or SECRET. It is then masked in every answer (null, and
+    named in ``_masked``); a holder of ``reveal`` reads it with ``POST …/reveal``. ``reveal=None``: never revealable.
+    History keeps only that it changed; ``q`` never searches it, and no list default sorts or filters by it."""
+    if str(sensitivity).upper() not in MASKED:
+        raise TypeError(f"field.sensitivity_invalid: {sensitivity!r} (one of {', '.join(sorted(MASKED))})")
+    column.column.info.update(sensitivity=str(sensitivity).upper(), reveal=reveal)
+    return column
+
+
+def is_masked(column: Any) -> bool:
+    return str(column.info.get("sensitivity", "")).upper() in MASKED
 
 
 def text_column(n: int, *, nullable: bool = True) -> Any:

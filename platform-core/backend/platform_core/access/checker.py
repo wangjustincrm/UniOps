@@ -56,9 +56,10 @@ class PermissionChecker:
         return key in await self.permissions.of(actor)
 
     async def authorize(self, ctx: ExecutionContext, key: str, *, ref_type: str | None = None,
-                        ref_id: str | None = None) -> None:
-        """403 ``permission.denied``; one ``denied`` AuditLog row always (written before raising)."""
+                        ref_id: str | None = None, code: str = "permission.denied") -> None:
+        """403 ``code`` (``permission.denied`` unless the caller names its own, such as ``field.reveal_denied``);
+        one ``denied`` AuditLog row always (written before raising)."""
         if await self.has(ctx.actor, key):
             return
         await self.sink.audit(ctx, action=key, result="denied", ref_type=ref_type, ref_id=ref_id)
-        raise PermissionDenied("permission.denied", {"permission": key})
+        raise PermissionDenied(code, {"permission": key})

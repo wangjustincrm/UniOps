@@ -11,7 +11,7 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import Field
 
-from platform_core.records import Instant, WireModel
+from platform_core.records import Instant, WireIn, WireModel
 
 TKey = TypeVar("TKey")
 T = TypeVar("T")
@@ -39,6 +39,18 @@ class EntityDto(WireModel, Generic[TKey]):
     masked: list[str] = Field(default_factory=list, alias="_masked")
     refs: dict[str, RefOut | None] = Field(default_factory=dict, alias="_refs")
     warnings: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RevealIn(WireIn):
+    """``POST {rt}/{id}/reveal`` (contract §7.8): the wire name of one masked field."""
+
+    field: str = Field(pattern=r"^[a-z][A-Za-z0-9]*$")
+
+
+class RevealOut(WireModel):
+    field: str
+    value: Any = None
+    version: int | None = None
 
 
 class HasVersionDto(WireModel):

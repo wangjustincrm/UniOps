@@ -37,7 +37,8 @@ def test_catalog_category_carries_the_platform_extensions():
                         ("list", "get", "history", "create", "update", "deactivate", "reactivate")} \
         | {f"notes__category_note__{n}" for n in ("list", "get", "create", "update")} \
         | {f"requests__request__{n}" for n in ("list", "get", "history", "create", "update", "action__submit", "action__approve",
-                                               "action__reject", "action__return_for_edit")} | {"platform__app_config__get"}
+                                               "action__reject", "action__return_for_edit")} \
+        | {f"sales__customer__{n}" for n in ("list", "get", "history", "reveal")} | {"platform__app_config__get"}
     path, method, update = ops["catalog__category__update"]
     assert (path, method) == ("/api/v1/catalog.category/{id}", "patch")
     assert update["x-platform-resource"] == "catalog.category"
@@ -51,7 +52,8 @@ def test_catalog_category_carries_the_platform_extensions():
     key = {"name": "Idempotency-Key", "in": "header", "required": False,
            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}}
     for op_id, (_, _, op) in ops.items():
-        write = op["x-platform-op"]["uow"] == "write" and "x-platform-source" not in op and op_id != "platform__app_config__get"
+        write = op["x-platform-op"]["uow"] == "write" and "x-platform-source" not in op and op_id != "platform__app_config__get" \
+            and op["x-platform-op"]["op"] != "reveal"  # a reveal is never keyed (contract §8.1)
         assert (key in op["parameters"]) is write and op["x-platform-op"]["idempotent"] is write, op_id
     source = ops["catalog__category__list"][2]["x-platform-source"]
     assert source["defaultSort"] == [{"field": "code", "desc": False}] and "createdAt" in source["sort"]
@@ -171,7 +173,7 @@ def test_a_column_without_a_known_kind_is_a_definition_error():
 
     from platform_core.http import field_kind
     col = Table("t", MetaData(), Column("blob", LargeBinary)).c.blob
-    with pytest.raises(TypeError, match="openapi.field_kind_unknown"):
+    with pytest.raises(TypeError, match="field.kind_unknown"):
         field_kind(col)
 
 
@@ -232,3 +234,24 @@ def test_every_documented_operation_is_a_served_route():
     documented = [(path, method) for path, item in json.loads(export())["paths"].items() for method in item]
     assert [d for d in documented if not served(*d)] == []
     assert not served("/api/v1/requests.request/{id}/history", "post")  # the admission: a wrong method is seen
+
+
+def test_a_personal_field_is_published_masked_with_its_reveal_key_and_reveal_is_a_keyless_post():
+    doc = json.loads(export())
+    fields = doc["components"]["schemas"]["CustomerDto"]["x-platform-fields"]
+    assert {k: fields["email"][k] for k in ("sensitivity", "maskable", "reveal", "nullable")} == \
+        {"sensitivity": "PERSONAL", "maskable": True, "reveal": "sales.customer.read", "nullable": True}
+    assert fields["email"]["list"]["search"] is False and fields["email"]["list"]["sort"] is False
+    assert {k: fields["name"][k] for k in ("sensitivity", "maskable", "reveal")} == \
+        {"sensitivity": "NORMAL", "maskable": False, "reveal": None}  # the admission: a normal field stays normal
+    # a computed fact is published like a column: its kind, sortable, filterable with ranges, never writable
+    assert fields["orderCount"]["kind"] == "INT" and fields["orderCount"]["list"]["sort"] is True
+    assert fields["orderCount"]["ops"] == ["=", "!=", "<", "<=", ">", ">=", "between", "empty"]
+    assert fields["netSpent"]["kind"] == "DECIMAL" and fields["lastOrderAt"]["kind"] == "INSTANT"
+    assert fields["orderCount"]["writable"] == {"create": False, "update": False}
+    reveal = doc["paths"]["/api/v1/sales.customer/{id}/reveal"]["post"]
+    assert reveal["x-platform-op"]["idempotent"] is False
+    assert [p["name"] for p in reveal["parameters"]] == ["id"]
+    assert reveal["requestBody"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/RevealIn"}
+    assert reveal["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/RevealOut"}
+    assert set(reveal["responses"]) >= {"401", "403", "404", "422"}

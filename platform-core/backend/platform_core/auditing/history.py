@@ -28,7 +28,7 @@ from sqlalchemy import CheckConstraint, Index, SmallInteger, String, inspect, te
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from platform_core.data import AppendOnly, HookBase, PartitionedEntity, stamp_actor
+from platform_core.data import AppendOnly, HookBase, PartitionedEntity, is_computed, is_masked, stamp_actor
 from platform_core.records import AuditEntry, Record, RecordKind, UowView, canonical_decimal, format_instant, key_text
 
 from .models import PlatformBase, _partitioned
@@ -36,7 +36,6 @@ from .models import PlatformBase, _partitioned
 HISTORY = "history"
 MAX_VALUE = 1024
 KEEP = 256
-HIDDEN = frozenset({"PERSONAL", "CONFIDENTIAL", "SECRET"})
 NOT_HISTORY = frozenset({"id", "version", "created_at", "created_by", "created_by_kind", "updated_at", "updated_by",
                          "updated_by_kind"})
 OPS = ("create", "update", "delete")
@@ -126,7 +125,8 @@ def _columns(obj: Any) -> list[Any]:
     mapper = inspect(type(obj))
     part = getattr(type(obj), "__part_of__", None)
     skip = NOT_HISTORY | ({part.fk, "line_no"} if part else set())
-    return [c for c in mapper.column_attrs if c.key not in skip and c.columns[0].info.get("history", True)]
+    return [c for c in mapper.column_attrs if c.key not in skip and c.columns[0].info.get("history", True)
+            and not is_computed(c.columns[0])]  # a computed field is worked out, never changed
 
 
 def _root_of(obj: Any) -> str | None:
@@ -238,7 +238,7 @@ class HistoryWriter(HookBase):
             if cap.op == "update" and canonical(old) == canonical(new):
                 continue  # changed and changed back in one unit of work
             entry: dict[str, Any] = {"f": name, "k": str(col.info.get("kind") or _kind(new if new is not None else old))}
-            if str(col.info.get("sensitivity", "")).upper() in HIDDEN:
+            if is_masked(col):
                 entry["c"] = True
             else:
                 if cap.op != "create":

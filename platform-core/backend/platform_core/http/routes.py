@@ -27,12 +27,13 @@ from platform_core.kernel import BusinessError, ExecutionContext, InvalidInput, 
 from platform_core.query import QuerySpecIn, from_query_string, pydantic_errors
 from platform_core.records import key_text, parse_key_text
 from platform_core.services import (IDEMPOTENCY_HEADER, page_args, ActionResultDto, CrudAppService, Keyed, ReadOnlyAppService,
-                                    ServiceDeps, Stored, check_key, check_reason, line_errors, request_hash)
+                                    RevealIn, ServiceDeps, Stored, check_key, check_reason, line_errors, request_hash)
 
 from .auth import Principal
 from .problems import json_bytes
 
-OPS = ("list", "get", "history", "create", "update", "deactivate", "reactivate")
+OPS = ("list", "get", "history", "reveal", "create", "update", "deactivate", "reactivate")
+READ_ONLY_OPS = frozenset({"list", "get", "history", "reveal"})  # what a read-only service may publish
 JSON = "application/json"
 
 
@@ -230,7 +231,7 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
     if unknown:
         raise TypeError(f"crud_routes: unknown op(s) {sorted(unknown)}")
     crud = issubclass(service, CrudAppService)
-    if not crud and set(ops) - {"list", "get"}:
+    if not crud and set(ops) - READ_ONLY_OPS:
         raise TypeError(f"crud_routes: {service.__name__} is read-only")
     rt = service.resource
     module = service.entity.__table__.schema
@@ -282,6 +283,19 @@ def crud_routes(router: PlatformRouter, service: type[ReadOnlyAppService], *, op
             return await owned_uow(runtime.modules[module], ctx, service,
                                    lambda s: s.history(key, after=after, size=size), commit=False)
         add("history", "GET", f"/{rt}/{{id}}/history", history_endpoint, status=200, permission=read_perm,
+            allowed_key=None, body=None)
+
+    if "reveal" in ops:
+        async def reveal_endpoint(request: Request) -> Response:
+            runtime, ctx = await context(request)
+            no_key(request)  # a reveal is never keyed (contract §8.1)
+            key = parse_key(service, request.path_params["id"])
+            dto = parse_dto(RevealIn, await read_json_object(request, runtime.max_json_bytes))
+            answer = await owned_uow(runtime.modules[module], ctx, service, lambda s: s.reveal(key, dto.field),
+                                     commit=True)  # the reveal's audit row
+            answer.headers["Cache-Control"] = "no-store"
+            return answer
+        add("reveal", "POST", f"/{rt}/{{id}}/reveal", reveal_endpoint, status=200, permission=read_perm,
             allowed_key=None, body=None)
 
     if "create" in ops:

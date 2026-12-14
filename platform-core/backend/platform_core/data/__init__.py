@@ -3,8 +3,9 @@ reads, checks, the criteria compiler, placeholders, constraint codes and the tim
 
 from .append_only import AppendOnly
 from .base import NAMING, DefinitionError, make_base, make_library_base, make_engine, make_sessionmaker, relationship
-from .columns import CODE_PATTERN, NfcString, code_column, column_constraints, decimal_column, enum_column, live_unique, ref_column, root_column, \
+from .columns import CODE_PATTERN, MASKED, classified, is_masked, NfcString, code_column, column_constraints, decimal_column, field_kind, enum_column, live_unique, ref_column, root_column, \
     text_column
+from .computed import computed, is_computed
 from .checks import Ack, Check, bind_digest, run_checks, unresolved
 from .constraint_codes import ConstraintCode, ConstraintCodes
 from .criteria_sql import admits, compile_criteria
@@ -34,7 +35,7 @@ __all__ = [
     "IntegrityReads", "Items", "JS_MAX", "JoinedUnitOfWork", "NAMING", "NfcString", "PartOf", "PartVersionHook",
     "PartitionedEntity", "PlaceholderDef", "ProvenanceHook", "SAFE_LITERALS", "ScopeBuilder", "SoftDelete", "TODAY",
     "TextRefused", "UnitOfWork", "UnitOfWorkFactory", "Versioned", "code_column", "live_unique", "make_library_base",
-    "HasLineNo", "decimal_column", "enum_column", "lines_of", "ref_column", "root_column", "external_ref_column",
+    "HasLineNo", "MASKED", "classified", "computed", "is_computed", "decimal_column", "field_kind", "is_masked", "enum_column", "lines_of", "ref_column", "root_column", "external_ref_column",
     "text_column", "column_constraints", "actor_id_column", "actor_kind_column", "stamp_actor", "admits", "bind_digest", "changed_columns", "check_zone_safe", "commit_shielded",
     "compile_criteria", "default_data_hooks", "make_base", "make_engine", "make_sessionmaker",
     "naive_timestamp_columns", "phase_of", "refuse_raw_sql", "relationship", "resolve_placeholders", "run_checks",

@@ -62,6 +62,7 @@ ERRORS: Mapping[str, tuple[int | None, str]] = {
     "lines.create_add_only": (422, "A new record can only add lines"),
     "lines.too_many": (422, "Too many lines in one request"),
     "field.mask_token": (422, "A masked value cannot be sent back"),
+    "field.reveal_denied": (403, "You may not see this value"),
     "field.required": (422, "A required value is missing"),
     "field.invalid": (422, "A value is not valid"),
     "field.too_long": (422, "A value is too long"),
