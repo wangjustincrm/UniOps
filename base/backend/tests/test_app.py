@@ -1,0 +1,125 @@
+"""BaseApp, the composition root: a module declares services and permissions, the base wires routes, the unit of work,
+the audit trail and the permission check (the modules' definitions on top of the grants)."""
+import uuid
+
+import pytest
+import pytest_asyncio
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, Header
+from httpx import ASGITransport, AsyncClient
+
+from uniops_base.actors import SYSTEM_ACTOR, Actor
+from uniops_base.app import BaseApp, ModuleDef
+from uniops_base.permissions import PermissionDefinitionProvider
+from uniops_base.records import RecordType
+from tests.conftest import ASYNC_URL, AuditRow, WidgetService
+
+HELD: dict[uuid.UUID, set[str]] = {}
+
+
+async def grants(_session, actor: Actor, key: str) -> bool:
+    return key in HELD.get(actor.user_id, set())
+
+
+class WidgetPermissions(PermissionDefinitionProvider):
+    def define(self, ctx):
+        g = ctx.group("pt", "Widgets")
+        read = g.add("pt.read", "View widgets")
+        read.child("pt.config", "Configure widgets")
+        g.add("pt.preview", "Preview", requires_feature="PT_PREVIEW")
+
+
+async def current_actor(x_user: str = Header(default="")) -> Actor:
+    return Actor(uuid.UUID(x_user), "Pat Person") if x_user else Actor(uuid.uuid4(), "Nobody")
+
+
+def ping_router(get_uow):
+    r = APIRouter()
+
+    @r.get("/ping")
+    async def ping(uow=Depends(get_uow)):
+        return {"actor": uow.actor.name}
+
+    return r
+
+
+def person(*keys: str) -> dict[str, str]:
+    uid = uuid.uuid4()
+    HELD[uid] = set(keys)
+    return {"X-User": str(uid)}
+
+
+def build(**kw) -> BaseApp:
+    return BaseApp(name="pt", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor, grants=grants,
+                   modules=[ModuleDef(name="widgets", services=(WidgetService,), routers=(ping_router,),
+                                      permissions=WidgetPermissions())], **kw)
+
+
+@pytest_asyncio.fixture
+async def base(clean):
+    b = build(feature_on=lambda name: name != "PT_PREVIEW")
+    yield b
+    await b.engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def http(base):
+    async with AsyncClient(transport=ASGITransport(app=base.create(), raise_app_exceptions=False),
+                           base_url="http://t") as c:
+        yield c
+
+
+async def test_a_module_s_service_gets_its_routes_under_the_prefix_and_writes_its_audit(http, base):
+    rw = person("pt.read", "pt.config")
+    r = await http.post("/api/v1/widgets", json={"code": "A", "name": "Alpha"}, headers=rw)
+    assert r.status_code == 201, r.text
+    r = await http.get("/api/v1/widgets", headers=rw)
+    assert r.status_code == 200 and [w["code"] for w in r.json()["items"]] == ["A"]
+    assert (await http.get("/widgets", headers=rw)).status_code == 404
+    async with base.engine.connect() as c:
+        rows = (await c.execute(sa.select(AuditRow.user_name, AuditRow.action))).all()
+    assert rows == [("Pat Person", "create")]
+
+
+async def test_a_hand_written_router_gets_the_application_s_unit_of_work(http):
+    r = await http.get("/api/v1/ping", headers=person())
+    assert r.status_code == 200 and r.json() == {"actor": "Pat Person"}
+
+
+async def test_a_child_key_counts_only_with_its_parent(http):
+    r = await http.post("/api/v1/widgets", json={"code": "B", "name": "b"}, headers=person("pt.config"))
+    assert r.status_code == 403 and r.json()["error"]["details"] == {"permission": "pt.config"}
+    r = await http.post("/api/v1/widgets", json={"code": "B", "name": "b"}, headers=person("pt.config", "pt.read"))
+    assert r.status_code == 201
+
+
+async def test_unknown_key_feature_off_and_the_system_actor_are_denied_even_when_granted(base):
+    a = Actor(uuid.uuid4(), "Pat")
+    HELD[a.user_id] = {"pt.read", "pt.unknown", "pt.preview"}
+    assert await base.check_permission(None, a, "pt.read") is True
+    assert await base.check_permission(None, a, "pt.unknown") is False
+    assert await base.check_permission(None, a, "pt.preview") is False
+    on = build()
+    try:
+        assert await on.check_permission(None, a, "pt.preview") is True
+    finally:
+        await on.engine.dispose()
+    HELD[SYSTEM_ACTOR.user_id] = {"pt.read"}
+    assert await base.check_permission(None, SYSTEM_ACTOR, "pt.read") is False
+
+
+def test_two_modules_with_one_name_are_refused():
+    with pytest.raises(ValueError, match="app.module_duplicate"):
+        BaseApp(name="pt", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor, grants=grants,
+                modules=[ModuleDef(name="m"), ModuleDef(name="m")])
+
+
+async def test_record_types_are_checked_against_the_modules_permissions(base, monkeypatch):
+    good = RecordType(key="pt.thing", model=object, label="Thing", read="pt.read", write="pt.config")
+    bad = RecordType(key="pt.other", model=object, label="Other", read="pt.read", write="pt.nowhere")
+    monkeypatch.setattr("uniops_base.app.finalize_record_types", lambda: None)
+    monkeypatch.setattr("uniops_base.app.record_types_of", lambda: [good])
+    base.check_record_types()
+    monkeypatch.setattr("uniops_base.app.record_types_of", lambda: [good, bad])
+    with pytest.raises(RuntimeError, match="pt.other: write permission 'pt.nowhere' is not a known permission"):
+        base.check_record_types()
