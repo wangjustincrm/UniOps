@@ -1777,8 +1777,8 @@ function AllInvoicesTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-60">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
           <Input inputSize="sm" type="text" placeholder="Search by ref, vendor, PO#..." value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}

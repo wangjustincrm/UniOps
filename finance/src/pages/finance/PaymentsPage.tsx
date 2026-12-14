@@ -460,6 +460,12 @@ export default function PaymentsPage() {
       activeKey="portal:/finance/payments"
       title="Payments"
       subtitle="Every payment made, single or batched — send remittance advice for the ones a batch never covered"
+      headerActions={noAccess ? undefined : (
+        <Button variant="secondary" size="md" type="button" onClick={() => void handleExport()} disabled={exporting}>
+          <Download className="h-4 w-4" />
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </Button>
+      )}
     >
       {noAccess ? (
         <div className="mx-auto max-w-7xl">
@@ -590,11 +596,6 @@ export default function PaymentsPage() {
               }}
             />
           </label>
-          <Button variant="secondary" size="md" type="button" onClick={() => void handleExport()} disabled={exporting}
-                  className={cn('ml-auto')}>
-            <Download className="h-4 w-4" />
-            {exporting ? 'Exporting…' : 'Export CSV'}
-          </Button>
         </div>
 
         {exportError && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{exportError}</div>}

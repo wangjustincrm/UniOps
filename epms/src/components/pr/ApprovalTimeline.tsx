@@ -77,7 +77,7 @@ export function ApprovalTimeline({ steps, onSendReminder, reminder }: ApprovalTi
             {/* Content */}
             <div className={cn('pb-4 min-w-0 flex-1', isLast && 'pb-0')}>
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0 break-words">
                   <p
                     className={cn(
                       'text-sm font-medium',
