@@ -39,15 +39,19 @@ from uniops_base.uow import UnitOfWorkFactory
 Grants = Callable[[Any, Actor, str], Awaitable[bool]]
 # a module's hand-written routes, built with the application's unit of work dependency
 RouterBuilder = Callable[[Callable[..., Any]], APIRouter]
+# a module's routes that need the application itself (its permission definitions, its session factory)
+AppRouterBuilder = Callable[["BaseApp"], APIRouter]
 
 
 @dataclass(frozen=True)
 class ModuleDef:
     """What a module brings. Every service with a resource path gets its routes (list, meta, export, history,
-    actions, create / update / deactivate for a CrudService); `routers` are its hand-written ones."""
+    actions, create / update / deactivate for a CrudService); `routers` are its hand-written ones, `app_routers` the
+    hand-written ones that need the application (they take it, and read `get_uow`, `permissions`… from it)."""
     name: str
     services: tuple[type, ...] = ()
     routers: tuple[RouterBuilder, ...] = ()
+    app_routers: tuple[AppRouterBuilder, ...] = ()
     permissions: PermissionDefinitionProvider | None = None
 
 
@@ -123,6 +127,8 @@ class BaseApp:
                 yield resource_router(service, uow=self.get_uow)
             for build in m.routers:
                 yield build(self.get_uow)
+            for build_app in m.app_routers:
+                yield build_app(self)
 
     def create(self) -> FastAPI:
         @asynccontextmanager

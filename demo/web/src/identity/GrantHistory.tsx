@@ -1,0 +1,19 @@
+import { Badge, LocalTable, formatDateTime, type ColumnDef } from '@uniops/base-ui'
+import type { GrantRow } from './identityApi'
+
+/** Every grant, live or revoked, newest first: the grant rows themselves are the history (never edited, never deleted). */
+export function GrantHistory<T extends GrantRow>({ rows, what, label }: {
+  rows: T[]
+  /** The granted thing's column (a role, a permission). */
+  what: ColumnDef<T, unknown>
+  label: string
+}) {
+  const columns: ColumnDef<T, unknown>[] = [
+    what,
+    { id: 'granted', header: 'Granted', cell: ({ row }) => `${formatDateTime(row.original.granted_at)} · ${row.original.granted_by_name}` },
+    { id: 'revoked', header: 'Revoked', cell: ({ row }) => row.original.revoked_at
+      ? `${formatDateTime(row.original.revoked_at)} · ${row.original.revoked_by_name ?? ''}`
+      : <Badge variant="success">Live</Badge> },
+  ]
+  return <LocalTable<T> ariaLabel={label} columns={columns} rows={rows} rowKey={(r) => r.id} emptyTitle="No grants yet" />
+}

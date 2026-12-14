@@ -1,9 +1,9 @@
-// PHASE 0 ONLY, replaced by the base's login in phase 1: the demo's three made-up people (demo_app/dev_identity.py),
-// picked in the header. No password, no session.
+// DEV ONLY, replaced by OIDC sign-in in P1.3: the demo's seeded people (demo_app/seed.py), picked in the header. No
+// password, no session. The pick only says who: what each one may do is their roles in the database (Users / Roles).
 export const PEOPLE = [
-  { login: 'ava', name: 'Ava Admin', note: 'views and manages contacts' },
-  { login: 'ray', name: 'Ray Reader', note: 'views contacts only' },
-  { login: 'nia', name: 'Nia Nobody', note: 'no access' },
+  { login: 'ava', name: 'Ava Admin', note: 'administrator' },
+  { login: 'ray', name: 'Ray Reader', note: 'contacts reader' },
+  { login: 'nia', name: 'Nia Nobody', note: 'no roles' },
 ] as const
 export type Login = (typeof PEOPLE)[number]['login']
 

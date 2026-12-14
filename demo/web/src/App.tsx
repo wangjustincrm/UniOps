@@ -5,6 +5,8 @@ import { BrowserRouter } from 'react-router-dom'
 import { api, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
+import RolesPage from './identity/RolesPage'
+import UsersPage from './identity/UsersPage'
 import { Gallery } from './gallery/Gallery'
 import { currentPerson, PEOPLE, pickPerson, type Login } from './devIdentity'
 
@@ -19,6 +21,9 @@ const queryClient: QueryClient = new QueryClient({
 const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
   { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records' },
+  // The base's identity: who may sign in, and what each role may do.
+  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage />, section: 'Administration' },
+  { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage />, section: 'Administration' },
   // Every base-ui component live; needs no permission (in-memory data only).
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', element: <Gallery />, section: 'Base UI' },
 ]

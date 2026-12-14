@@ -1,5 +1,6 @@
-"""Synthetic data for the demo: the tables (create_all, a disposable database only) and made-up contacts.
-Deterministic (a fixed random seed), so a screenshot or a test sees the same rows every time.
+"""Synthetic data for the demo: the tables (create_all, a disposable database only), the starting roles and people,
+and made-up contacts. Deterministic (a fixed random seed), so a screenshot or a test sees the same rows every time.
+Run again, it adds only what is missing: it never changes, retires or revokes what was changed on the screens.
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -14,6 +15,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
+from uniops_base.identity import IdentityBase
+from uniops_base.identity.seed import ensure_role, ensure_user
 
 from demo_app.contacts.models import Contact
 from demo_app.db import DemoBase
@@ -49,16 +52,41 @@ async def create_tables(url: str) -> None:
     _disposable(url)
     engine = create_async_engine(url, connect_args=CONNECT_ARGS)
     async with engine.begin() as conn:
+        await conn.run_sync(IdentityBase.metadata.create_all)
         await conn.run_sync(DemoBase.metadata.create_all)
     await engine.dispose()
 
 
+ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.roles.read",
+              "identity.roles.manage", "contacts.read", "contacts.manage")
+ROLES = {  # key: (label, keys, system)
+    "admin": ("Administrator", ADMIN_KEYS, True),
+    "contacts_reader": ("Contacts reader", ("contacts.read",), False),
+}
+PEOPLE = {  # login: (name, roles)
+    "ava": ("Ava Admin", ("admin",)),
+    "ray": ("Ray Reader", ("contacts_reader",)),
+    "nia": ("Nia Nobody", ()),
+}
+
+
+async def seed_identity(app) -> None:
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        for key, (label, keys, system) in ROLES.items():
+            await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system)
+        for login, (name, roles) in PEOPLE.items():
+            await ensure_user(uow.session, login, name, email=f"{login}@example.com", roles=roles)
+        await uow.commit()
+
+
 async def seed(url: str) -> int:
-    """Tables, then the contacts through the base's unit of work (audited, as SYSTEM): only into an empty table."""
+    """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
+    contacts only into an empty table."""
     from demo_app.main import build
     await create_tables(url)
     app = build(url)
     try:
+        await seed_identity(app)
         async with app.uow_factory(SYSTEM_ACTOR) as uow:
             if (await uow.session.scalar(select(func.count()).select_from(Contact))) > 0:
                 return 0

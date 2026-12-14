@@ -18,7 +18,7 @@ export default defineConfig([
   ...guardrails({
     shell: ['src/main.tsx', 'src/App.tsx'],
     pages: ['src/HomePage.tsx'],
-    features: ['src/contacts/**', 'src/gallery/**'],
+    features: ['src/contacts/**', 'src/identity/**', 'src/gallery/**'],
     // The gallery is a showcase of the library, not a screen of the app: each exemption below is one group, for the
     // files that need it, with the reason. Everything else in the gallery is held to the feature rules.
     exemptions: [

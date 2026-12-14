@@ -13,7 +13,8 @@ async def test_the_seed_is_there_and_written_by_system(http, demo):
     r = await http.get("/contacts?page_size=5", headers=as_("ray"))
     assert r.status_code == 200 and r.json()["total"] == 120 and len(r.json()["items"]) == 5
     async with demo.engine.connect() as c:
-        who = (await c.execute(sa.select(AuditRecord.user_name, sa.func.count()).group_by(AuditRecord.user_name))).all()
+        who = (await c.execute(sa.select(AuditRecord.user_name, sa.func.count()).where(AuditRecord.entity == "contacts")
+                               .group_by(AuditRecord.user_name))).all()
     assert who == [("SYSTEM", 120)]
 
 

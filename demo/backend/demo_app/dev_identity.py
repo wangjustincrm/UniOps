@@ -1,31 +1,36 @@
-"""PHASE 0 ONLY, replaced by the base's identity in phase 1 (OIDC login, server session, roles and grants in the
-database). Three synthetic people picked by the X-Demo-User header so the demo can show what each one may do; no
-password, no session: never run this outside a developer's machine. The application refuses to start with it unless
-DEMO_DEV_IDENTITY=1."""
+"""DEV ONLY, replaced by OIDC sign-in in P1.3. The X-Demo-User header names a person by login, with no password and
+no session: never run this outside a developer's machine (the application refuses to start without
+DEMO_DEV_IDENTITY=1).
+
+Since P1.1 the header only says who; everything else is the base's identity, read per request: the person must be a
+user in the database and active (else 401), and what they may do is their roles' grants (uniops_base.identity.grants)
+— nothing about a person is hard-coded here any more. The starting people and roles are seed data (demo_app.seed).
+"""
 from __future__ import annotations
 
-import uuid
+from typing import Any
 
 from fastapi import Header
 
 from uniops_base.actors import Actor
 from uniops_base.errors import BusinessError
-
-_NS = uuid.UUID("6d3c0d2e-0b7a-4c3e-9b1e-5f0a2d8c9e01")
-PEOPLE: dict[str, tuple[str, frozenset[str]]] = {
-    "ava": ("Ava Admin", frozenset({"contacts.read", "contacts.manage"})),
-    "ray": ("Ray Reader", frozenset({"contacts.read"})),
-    "nia": ("Nia Nobody", frozenset()),
-}
-_BY_ID = {uuid.uuid5(_NS, login): login for login in PEOPLE}
+from uniops_base.identity import principal_by_login
 
 
-async def current_actor(x_demo_user: str = Header(default="")) -> Actor:
-    if x_demo_user not in PEOPLE:
-        raise BusinessError("auth.unauthenticated", "pick a demo person (X-Demo-User)", status_code=401)
-    return Actor(uuid.uuid5(_NS, x_demo_user), PEOPLE[x_demo_user][0], role=x_demo_user)
+class DevSignIn:
+    """Resolves X-Demo-User through the identity tables; bound to the application's session factory once it is
+    built (`bind`)."""
 
+    def __init__(self) -> None:
+        self._session_factory: Any = None
 
-async def grants(_session, actor: Actor, key: str) -> bool:
-    login = _BY_ID.get(actor.user_id)
-    return login is not None and key in PEOPLE[login][1]
+    def bind(self, session_factory: Any) -> None:
+        self._session_factory = session_factory
+
+    async def current_actor(self, x_demo_user: str = Header(default="")) -> Actor:
+        if not x_demo_user:
+            raise BusinessError("auth.unauthenticated", "pick a demo person (X-Demo-User)", status_code=401)
+        if self._session_factory is None:
+            raise RuntimeError("DevSignIn used before bind()")
+        async with self._session_factory() as s:
+            return await principal_by_login(s, x_demo_user)
