@@ -1,0 +1,32 @@
+/* The base UI's own CSS, imported once by an application after Tailwind and the shell's tokens:
+
+     @import "tailwindcss";
+     @import "@uniops/shell/tokens.css";
+     @import "@uniops/base-ui/styles.css";
+
+   Tailwind v4 does not scan node_modules: `@source` points it at the base UI's components (resolved from this file). */
+@source "./";
+
+/* BusyBar: the indeterminate stripe sweeping across (none with reduced motion). */
+@keyframes platform-busy {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+/* A row a refresh brought or changed, fading back (static, then cleared, with reduced motion). */
+@keyframes platform-flash {
+  0% { background-color: var(--color-primary-100, #d7eeee); }
+  100% { background-color: transparent; }
+}
+
+/* Status row: a notice comes in; an info / success one fades out at the end of its ~4 s. */
+@keyframes platform-notice-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes platform-notice-life {
+  0% { opacity: 0; }
+  4% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { opacity: 0; }
+}

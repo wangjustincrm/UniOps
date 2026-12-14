@@ -65,6 +65,7 @@ class BaseApp:
         self.engine = create_async_engine(database_url, connect_args=CONNECT_ARGS)
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
+        self._actor = actor
         self._feature_on = feature_on
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
                                              permissions=self.check_permission)
@@ -101,7 +102,22 @@ class BaseApp:
         if problems:
             raise RuntimeError(f"{self.name} record types: " + "; ".join(problems))
 
+    def me_router(self, actor: Callable[..., Awaitable[Actor]]) -> APIRouter:
+        """GET /me: who is asking and every defined key that counts for them (what the screens' PermissionProvider
+        shows and hides by; the server still checks each request on its own)."""
+        r = APIRouter(tags=["me"])
+        base = self
+
+        @r.get("/me")
+        async def me(person: Actor = Depends(actor)):  # noqa: B008
+            async with base.session_factory() as session:
+                keys = [k for k in sorted(base.permissions.keys()) if await base.check_permission(session, person, k)]
+            return {"user_id": str(person.user_id), "name": person.name, "permissions": keys}
+
+        return r
+
     def routers(self) -> Iterable[APIRouter]:
+        yield self.me_router(self._actor)
         for m in self.modules:
             for service in m.services:
                 yield resource_router(service, uow=self.get_uow)

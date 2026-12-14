@@ -73,6 +73,7 @@ export { createViewsClient } from './resource/viewsApi'
 export { requestOpen, requestView, type ViewRequest } from './resource/viewRequests'
 export { businessErrorOf } from './resource/businessError'
 export { createResourceClient } from './resource/ResourceClient'
+export { ApiError, createHttpClient, fileNameOf, toApiError, type FullHttpClient, type HttpClientOptions } from './resource/httpClient'
 export { createTreeClient, registerTree, treeClientOf, pathText, type TreeClient, type TreeNode, type FoundNode, type PathPart } from './resource/treeClient'
 export { queryKeys } from './resource/queryKeys'
 

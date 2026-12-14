@@ -123,3 +123,12 @@ async def test_record_types_are_checked_against_the_modules_permissions(base, mo
     monkeypatch.setattr("uniops_base.app.record_types_of", lambda: [good, bad])
     with pytest.raises(RuntimeError, match="pt.other: write permission 'pt.nowhere' is not a known permission"):
         base.check_record_types()
+
+
+async def test_me_lists_the_keys_that_count_for_the_person(http):
+    h = person("pt.read", "pt.config", "pt.preview", "pt.unknown")
+    r = await http.get("/api/v1/me", headers=h)
+    assert r.status_code == 200 and r.json()["name"] == "Pat Person"
+    assert r.json()["permissions"] == ["pt.config", "pt.read"]  # preview: feature off; unknown: not defined
+    r = await http.get("/api/v1/me", headers=person("pt.config"))
+    assert r.json()["permissions"] == []  # a child without its parent

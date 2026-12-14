@@ -3,6 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "exports": {
+    ".": "./src/platform-ui/index.ts",
+    "./styles.css": "./src/platform-ui/styles.css"
+  },
+  "files": [
+    "src/platform-ui"
+  ],
   "scripts": {
     "e2e:responsive": "node e2e/responsive.mjs",
     "dev": "vite",
