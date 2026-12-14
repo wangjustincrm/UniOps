@@ -57,6 +57,50 @@ async def test_an_unknown_key_is_denied_even_if_granted():
     assert not await DEFS.is_granted("shop.nope", granted=asker({"shop.nope"}), feature_on=on())
 
 
+class Narrow(PermissionDefinitionProvider):
+    def define(self, ctx):
+        g = ctx.group("shop", "Shop")
+        read = g.add("shop.read", "View Shop", sort=1)
+        read.child("shop.order.operate", "Operate", sort=2)
+        read.child("shop.order.create", "Create", sort=3, included_in=("shop.order.operate",))
+        g.add("shop.beta", "Beta", requires_feature="BETA")
+        read.child("shop.order.draft", "Draft", sort=4, included_in=("shop.beta",))
+
+
+NARROW = PermissionDefinitions([Narrow()])
+
+
+async def test_a_key_included_in_a_broader_one_counts_for_whom_holds_either_and_only_as_that_key_counts():
+    create = "shop.order.create"
+    assert await NARROW.is_granted(create, granted=asker({"shop.read", create}), feature_on=on())           # its own grant
+    assert await NARROW.is_granted(create, granted=asker({"shop.read", "shop.order.operate"}), feature_on=on())  # the broad
+    assert not await NARROW.is_granted("shop.order.operate", granted=asker({"shop.read", create}), feature_on=on())  # not back
+    assert not await NARROW.is_granted(create, granted=asker({"shop.read"}), feature_on=on())               # neither
+    assert not await NARROW.is_granted(create, granted=asker({"shop.order.operate", create}), feature_on=on())  # no parent
+    # the broader key counts as itself: its feature off, it includes nothing
+    assert not await NARROW.is_granted("shop.order.draft", granted=asker({"shop.read", "shop.beta"}), feature_on=on())
+    assert await NARROW.is_granted("shop.order.draft", granted=asker({"shop.read", "shop.beta"}), feature_on=on("BETA"))
+
+
+def test_an_included_in_that_cannot_hold_is_refused_when_it_loads():
+    def tree(**kw):
+        class T(PermissionDefinitionProvider):
+            def define(self, ctx):
+                g = ctx.group("shop", "Shop")
+                read = g.add("shop.read", "View Shop")
+                read.child("shop.order.operate", "Operate", **kw.get("operate", {}))
+                read.child("shop.order.create", "Create", included_in=kw["into"])
+                ctx.group("other", "Other").add("other.x", "X")
+        return PermissionDefinitions([T()])
+    assert tree(into=("shop.order.operate",)).keys()  # sound
+    for into, words in ((("shop.ghost",), "not a permission"), (("shop.read",), "its own key or parent"),
+                        (("other.x",), "in another group")):
+        with pytest.raises(ValueError, match=words):
+            tree(into=into)
+    with pytest.raises(ValueError, match="one level only"):
+        tree(into=("shop.order.operate",), operate={"included_in": ("other.x",)})
+
+
 class Orphan(PermissionDefinitionProvider):
     def define(self, ctx):
         ctx.group("shop", "Shop")
