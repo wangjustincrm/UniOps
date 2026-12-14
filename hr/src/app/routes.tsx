@@ -18,6 +18,11 @@ export const hrRoutes: RouteDef[] = [
   { path: '/performance/todo', element: <TodoPage />, tab: { title: 'To do', icon: 'ListTodo', keyStrategy: 'static' } },
   { path: '/performance/mine', element: <MyReviewsPage />, tab: { title: 'My reviews', icon: 'User', keyStrategy: 'static' } },
   { path: '/performance/team', element: <TeamPage />, tab: { title: 'My team', icon: 'Users', keyStrategy: 'static' } },
+  // Its own tab (not ?view=): a department manager's weekly overdue task links here.
+  {
+    path: '/performance/team/overdue', element: <TeamPage initial="overdue" />,
+    tab: { title: 'Department overdue', icon: 'AlarmClock', keyStrategy: 'static' },
+  },
   { path: '/performance/probation', element: <ProbationPage />, tab: { title: 'Probation', icon: 'CalendarClock', keyStrategy: 'static' } },
   { path: '/performance/cycles', element: <CyclesPage />, tab: { title: 'Cycles', icon: 'CalendarRange', keyStrategy: 'static' } },
   {

@@ -70,13 +70,16 @@ async def _monday_once(db: AsyncSession, task: Task, today: date) -> bool:
     return await _once(db, task, _monday(today))
 
 
-async def overdue_reviews(db: AsyncSession, today: date) -> set[uuid.UUID]:
-    """Open reviews whose current step is past its due date."""
-    rows = (await db.execute(
-        select(HrReview.id).join(HrReviewRound, HrReviewRound.review_id == HrReview.id)
-        .where(HrReview.status == "open", HrReviewRound.stage.in_(("assessment", "ready_to_share", "acknowledgement")),
-               HrReviewRound.due_date < today).distinct())).scalars().all()
-    return set(rows)
+async def overdue_reviews(db: AsyncSession, today: date, among: set[uuid.UUID] | None = None) -> set[uuid.UUID]:
+    """Open reviews whose current step is past its due date (of `among`, if given)."""
+    if among is not None and not among:
+        return set()
+    q = (select(HrReview.id).join(HrReviewRound, HrReviewRound.review_id == HrReview.id)
+         .where(HrReview.status == "open", HrReviewRound.stage.in_(("assessment", "ready_to_share", "acknowledgement")),
+                HrReviewRound.due_date < today).distinct())
+    if among is not None:
+        q = q.where(HrReview.id.in_(among))
+    return set((await db.execute(q)).scalars().all())
 
 
 def overdue_title(late: set, stuck: set) -> str:

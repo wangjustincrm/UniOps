@@ -151,7 +151,7 @@ const P = '/performance'
 export const useMe = () => useQuery<Me>({ queryKey: ['hr-me'], queryFn: () => api.get(`${P}/me`), staleTime: 60_000 })
 export const useTodo = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'todo'], queryFn: () => api.get(`${P}/todo`) })
 export const useMine = () => useQuery<{ items: ReviewRow[] }>({ queryKey: ['perf', 'mine'], queryFn: () => api.get(`${P}/mine`) })
-export const useTeam = () => useQuery<{ items: (ReviewRow & { as_reviewer: boolean; as_dept_manager: boolean })[] }>({ queryKey: ['perf', 'team'], queryFn: () => api.get(`${P}/team`) })
+export const useTeam = () => useQuery<{ items: (ReviewRow & { as_reviewer: boolean; as_dept_manager: boolean; overdue: boolean })[] }>({ queryKey: ['perf', 'team'], queryFn: () => api.get(`${P}/team`) })
 export const useProbation = (status: string, search: string) => useQuery<{ items: ReviewRow[] }>({
   queryKey: ['perf', 'probation', status, search],
   queryFn: () => api.get(`${P}/probation?${new URLSearchParams({ status, ...(search ? { search } : {}) })}`),

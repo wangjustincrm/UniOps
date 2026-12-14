@@ -359,3 +359,16 @@ async def test_team_marks_what_i_review_and_what_is_my_department(as_user, peopl
     items = {i["employee_name"]: i for i in (await gm.get(f"{P}/team")).json()["items"]}
     assert items["Sam Supervisor"]["as_reviewer"] and items["Sam Supervisor"]["as_dept_manager"]
     assert not items["Ola Operator"]["as_reviewer"] and items["Ola Operator"]["as_dept_manager"]
+
+
+async def test_team_marks_the_overdue_reviews(as_user, people):
+    """My team → Overdue in my department lists these (UAT round 1, answer A)."""
+    hr, gm, sup = await as_user(people["hr"]), await as_user(people["gm"]), await as_user(people["sup"])
+    today = clock.today()
+    late = await _probation_due(hr, people, "op", today - timedelta(days=3))
+    soon = await _probation_due(hr, people, "exec", today + timedelta(days=3))
+    items = {i["id"]: i for i in (await gm.get(f"{P}/team")).json()["items"]}
+    assert items[late]["as_dept_manager"] and items[late]["overdue"] is True
+    assert items[soon]["as_dept_manager"] and items[soon]["overdue"] is False
+    mine = {i["id"]: i for i in (await sup.get(f"{P}/team")).json()["items"]}
+    assert mine[late]["overdue"] is True and not mine[late]["as_dept_manager"]   # the same flag for the reviewer

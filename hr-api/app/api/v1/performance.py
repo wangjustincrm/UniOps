@@ -12,12 +12,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
+from app.core import clock
 from app.core.config import settings
 from app.core.deps import Db, Payload
 from app.forms import builtin
 from app.models.external import Department, Employee
 from app.models.performance import HrCycle, HrForm, HrReview, HrReviewEvent, HrReviewFile, HrReviewNote, HrReviewRound, HrSetting
-from app.services import access, org, pdf, reviews, views
+from app.services import access, org, pdf, reminders, reviews, views
 from app.services.access import Viewer
 
 router = APIRouter(prefix="/performance", tags=["performance"])
@@ -134,10 +135,13 @@ async def team(db: Db, payload: Payload):
         or_(HrReview.reviewer_user_id == v.user_id, HrReview.dept_manager_user_id == v.user_id),
         HrReview.employee_number != (v.employee_number or "")).order_by(HrReview.start_date.desc()))).scalars().all()
     items = await _rows(db, list(rows))
-    # PR-TRK-05: which list each belongs to on the page (I review / my department).
+    late = await reminders.overdue_reviews(db, clock.today(), {r.id for r in rows})
+    # PR-TRK-05: which list each belongs to on the page (I review / my department),
+    # and which are overdue (the department manager's weekly task counts these).
     for row, r in zip(items, rows):
         row["as_reviewer"] = r.reviewer_user_id == v.user_id
         row["as_dept_manager"] = r.dept_manager_user_id == v.user_id
+        row["overdue"] = r.id in late
     return {"items": items}
 
 
