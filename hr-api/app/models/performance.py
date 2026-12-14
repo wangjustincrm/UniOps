@@ -188,5 +188,5 @@ class HrReminder(Base):
     __tablename__ = "hr_reminders"
 
     task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(20), primary_key=True)   # before | overdue | week:2027-W03 | manual:<ts>
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)   # monday:2027-01-18 | manual:<ts> (before/overdue/week: old schedule)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -1,4 +1,5 @@
 """Viewer grants, employee history, reminders (PRD PR-ROL-03, PR-TRK-08, §12)."""
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -151,70 +152,98 @@ async def _notified(world):
     return {t: n for t, n in rows}
 
 
-async def test_reminders_before_due_on_overdue_and_weekly_each_once(as_user, people, world):
-    hr = await as_user(people["hr"])
-    today = clock.today()
-    start = (today - timedelta(weeks=4) + timedelta(days=2)).isoformat()        # 4-week checkpoint due in 2 days
-    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
-                                                       "start_date": start, "reason": "new_hire"})
+async def _unsent(world, doc_type="hr_review"):
+    """Open tasks of this kind the notifier would e-mail now."""
+    await world.db.flush()
+    return (await world.db.execute(sa.select(sa.func.count()).select_from(Task).where(
+        Task.document_type == doc_type, Task.is_completed.is_(False), Task.notified_at.is_(None)))).scalar_one()
+
+
+def _next_monday(d):
+    return d + timedelta(days=(7 - d.weekday()) % 7 or 7)              # strictly after d
+
+
+async def _probation_due(hr, people, who, due):
+    """A probation review whose 4-week checkpoint is due on `due`."""
+    r = await hr.post(f"{P}/reviews/probation", json={
+        "employee_id": str(people[who]["employee_id"]), "start_date": (due - timedelta(weeks=4)).isoformat(),
+        "reason": "new_hire", "reviewer_employee_id": str(people["sup"]["employee_id"])})
     assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_reminders_go_out_on_mondays_only_for_overdue_and_due_within_7_days(as_user, people, world):
+    """UAT round 1, answer B: no "N days before" or "first day overdue" sends on
+    other days; each Monday every open step overdue or due within 7 days, once."""
+    hr = await as_user(people["hr"])
+    monday = _next_monday(clock.today())
+    await _probation_due(hr, people, "op", monday + timedelta(days=2))        # due within 7 days
+    await _probation_due(hr, people, "exec", monday - timedelta(days=10))     # overdue
+    await _probation_due(hr, people, "other", monday + timedelta(days=10))    # not yet
     await _age_tasks(world)
-    sent = await reminders.run(world.db, today)
-    assert sent["before"] == 1 and (await _notified(world))["complete_hr_review"] is None
-    await world.run("update tasks set notified_at = now()")
-    assert (await reminders.run(world.db, today))["before"] == 0                 # once only
-    # The due date moves (e.g. a cycle's new dates): reminded again for the new date, once.
-    await world.run("update tasks set due_date = due_date + 1")
-    assert (await reminders.run(world.db, today))["before"] == 1
-    await world.run("update tasks set notified_at = now()")
-    assert (await reminders.run(world.db, today))["before"] == 0
-    await world.run("update tasks set due_date = due_date - 1")
 
-    overdue_day = today + timedelta(days=3)
-    sent = await reminders.run(world.db, overdue_day)
-    assert sent["overdue"] == 1 and sent["overdue_reviews"] == 1
-    hr_task = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue"))).scalar_one()
-    assert hr_task.title == "Overdue performance reviews: 1" and hr_task.assigned_role == "hr_performance"
+    for day in range(6, 0, -1):                                                # Tuesday to Sunday before it
+        d = monday - timedelta(days=day)
+        assert d.weekday() != 0
+        assert (await reminders.run(world.db, d))["monday"] == 0
+        assert await _unsent(world) == 0
+    await world.run("update tasks set notified_at = now()")                    # HR's overdue task e-mailed when created
 
-    await world.run("update tasks set notified_at = now()")
-    monday = overdue_day + timedelta(days=(7 - overdue_day.weekday()) % 7 or 7)
     sent = await reminders.run(world.db, monday)
-    assert sent["weekly"] == 1
-    assert (await reminders.run(world.db, monday))["weekly"] == 0                # once a week
-
-
-async def test_a_legacy_undated_reminder_covers_the_current_due_date_only(as_user, people, world):
-    """Rows from before the kinds carried a date ('overdue') must not make every
-    open task e-mail again; once the due date moves, the new date is reminded."""
-    hr = await as_user(people["hr"])
-    today = clock.today()
-    start = (today - timedelta(weeks=6)).isoformat()                                # 4-week checkpoint overdue
-    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
-                                                       "start_date": start, "reason": "new_hire"})
-    assert r.status_code == 201, r.text
-    await _age_tasks(world)
-    [task] = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_review",
-                                                           Task.is_completed.is_(False)))).scalars().all()
-    await world.run("insert into hr_reminders(task_id, kind) values (:t, 'overdue')", t=task.id)
-    assert (await reminders.run(world.db, today))["overdue"] == 0                  # legacy row covers it
-    assert (await reminders.run(world.db, today))["overdue"] == 0
-    assert (await _notified(world))["complete_hr_review"] is not None
-    await world.run("update tasks set due_date = due_date + 1 where id = :t", t=task.id)
-    await world.db.refresh(task)                                                   # the raw UPDATE, into the session
-    assert (await reminders.run(world.db, today))["overdue"] == 1                  # moved: reminded once
+    assert sent["monday"] == 2 and sent["overdue_reviews"] == 1
+    assert await _unsent(world) == 2 and await _unsent(world, "hr_overdue") == 1   # HR's count re-sent too
     await world.run("update tasks set notified_at = now()")
-    assert (await reminders.run(world.db, today))["overdue"] == 0
+    assert (await reminders.run(world.db, monday))["monday"] == 0              # the same Monday: once
+    assert await _unsent(world) == 0 and await _unsent(world, "hr_overdue") == 0
+    kinds = set((await world.db.execute(sa.text("select distinct kind from hr_reminders"))).scalars())
+    assert kinds == {f"monday:{monday.isoformat()}"}
+
+    sent = await reminders.run(world.db, monday + timedelta(days=7))           # next Monday: the third is due in 3 days
+    assert sent["monday"] == 3
 
 
-async def test_fresh_tasks_are_not_reminded_and_overdue_task_closes(as_user, people, world):
+async def test_old_schedule_rows_neither_block_nor_trigger_and_a_same_day_reminder_counts(as_user, people, world):
+    """Rows of the schedule this replaced ('overdue', 'before:<date>', 'week:...')
+    from earlier days do not stop the Monday reminder. A reminder already
+    recorded earlier that Monday (HR's Remind, or the old schedule on the day
+    this goes live) counts as that Monday's."""
     hr = await as_user(people["hr"])
-    today = clock.today()
+    monday = _next_monday(clock.today())
+    a = await _probation_due(hr, people, "op", monday - timedelta(days=3))
+    b = await _probation_due(hr, people, "exec", monday - timedelta(days=3))
+    await _age_tasks(world)
+    task_of = {r.document_id: r.id for r in (await world.db.execute(sa.select(Task.document_id, Task.id).where(
+        Task.document_type == "hr_review", Task.is_completed.is_(False)))).all()}
+    last_week = clock.day_start(monday - timedelta(days=7))
+    for kind in ("overdue", f"overdue:{(monday - timedelta(days=3)).isoformat()}", "week:2026-W01"):
+        await world.run("insert into hr_reminders(task_id, kind, sent_at) values (:t, :k, :s)",
+                        t=task_of[uuid.UUID(a)], k=kind, s=last_week)
+    await world.run("insert into hr_reminders(task_id, kind, sent_at) values (:t, 'manual:x', :s)",
+                    t=task_of[uuid.UUID(b)], s=clock.day_start(monday) + timedelta(hours=7))
+
+    assert (await reminders.run(world.db, monday))["monday"] == 1              # a: reminded; b: already today
+    assert (await world.db.execute(sa.select(Task.document_id).where(
+        Task.document_type == "hr_review", Task.notified_at.is_(None)))).scalars().all() == [uuid.UUID(a)]
+    await world.run("update tasks set notified_at = now()")
+    assert (await reminders.run(world.db, monday))["monday"] == 0
+    assert (await reminders.run(world.db, monday + timedelta(days=7)))["monday"] == 2   # both, the next Monday
+
+
+async def test_fresh_tasks_are_not_reminded_and_overdue_task_closes(as_user, people, world, monkeypatch):
+    hr = await as_user(people["hr"])
+    monday = _next_monday(clock.today())
     r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["op"]["employee_id"]),
-                                                       "start_date": (today - timedelta(weeks=5)).isoformat(), "reason": "new_hire"})
-    assert (await reminders.run(world.db, today))["overdue"] == 0                # just created: already e-mailed
-    assert (await reminders.run(world.db, today))["overdue_reviews"] == 1
+                                                       "start_date": (monday - timedelta(weeks=5)).isoformat(), "reason": "new_hire"})
+    sent = await reminders.run(world.db, monday)
+    assert sent["monday"] == 0 and sent["overdue_reviews"] == 1                # just created: already e-mailed
+    # Created early on Monday, swept that evening (more than 12 hours later): still not reminded that day.
+    await world.run("update tasks set created_at = :c, notified_at = now()", c=clock.day_start(monday) + timedelta(minutes=5))
+    monkeypatch.setattr(clock, "now", lambda: clock.day_start(monday) + timedelta(hours=20))
+    assert (await reminders.run(world.db))["monday"] == 0
+    await world.run("update tasks set created_at = :c", c=clock.day_start(monday) - timedelta(hours=1))   # Sunday 23:00
+    assert (await reminders.run(world.db))["monday"] == 1                      # created before Monday: reminded
     await hr.post(f"{P}/reviews/{r.json()['id']}/withdraw", json={"reason": "x"})
-    assert (await reminders.run(world.db, today))["overdue_reviews"] == 0
+    assert (await reminders.run(world.db, monday))["overdue_reviews"] == 0
     assert not (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue",
                                                              Task.is_completed.is_(False)))).first()
 
@@ -230,7 +259,8 @@ async def test_today_is_the_plant_day_at_21h_toronto(as_user, people, world, mon
                                                           "start_date": "2026-10-01", "reason": "new_hire",
                                                           "reviewer_employee_id": str(people["sup"]["employee_id"])})
     assert late.status_code == 201, late.text
-    await _age_tasks(world)
+    await world.db.flush()
+    await world.run("update tasks set created_at = '2026-12-01T12:00:00Z', notified_at = now()")   # before the faked clock
 
     sunday_evening = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(clock, "now", lambda: sunday_evening)
@@ -239,14 +269,13 @@ async def test_today_is_the_plant_day_at_21h_toronto(as_user, people, world, mon
                                            "employee_ids": [str(people["op"]["employee_id"])], "ends_on": "2026-12-06"})
     assert g.status_code == 201, g.text                                          # today, not yesterday
     assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 200                 # still open until midnight
-    assert (await reminders.run(world.db))["overdue"] >= 1                         # first overdue day: sent
-    await world.run("update tasks set notified_at = now()")
-    assert (await reminders.run(world.db))["weekly"] == 0                          # Sunday: no weekly send
+    assert (await reminders.run(world.db))["monday"] == 0                          # Sunday: nothing sent
+    assert await _unsent(world) == 0
 
     monday_morning = datetime(2026, 12, 7, 13, 0, tzinfo=timezone.utc)             # 08:00 Toronto
     monkeypatch.setattr(clock, "now", lambda: monday_morning)
     assert (await ex.get(f"{P}/reviews/{rid}")).status_code == 404                 # the grant ended yesterday
-    assert (await reminders.run(world.db))["weekly"] >= 1                          # Monday: sent
+    assert (await reminders.run(world.db))["monday"] >= 1                          # Monday: sent
 
 
 async def test_hr_remind_resends_the_review_and_cycle_tasks(as_user, people, world):

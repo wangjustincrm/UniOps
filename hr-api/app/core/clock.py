@@ -6,7 +6,7 @@ send the Monday reminders on Sunday evening, and end a viewer grant on the
 evening before its end date. Every date-only decision (overdue, reminders,
 grant end dates, printed dates) uses today() from here.
 """
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 from app.core.config import settings
@@ -27,3 +27,8 @@ def local_date(at: datetime) -> date:
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
     return at.astimezone(ZoneInfo(settings.COMPANY_TIMEZONE)).date()
+
+
+def day_start(d: date) -> datetime:
+    """The instant the company's calendar day d begins (local midnight)."""
+    return datetime.combine(d, time(0), tzinfo=ZoneInfo(settings.COMPANY_TIMEZONE))
