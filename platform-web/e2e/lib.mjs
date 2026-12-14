@@ -38,6 +38,10 @@ export async function violations(page) {
 }
 
 export async function axe(page, label) {
+  // a dialog fades in (the shell's modal-in): measured half-faded, its colours fail contrast that the finished one passes
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)   // a spinner never ends
+    .map((a) => a.finished.catch(() => {}))))
   const r = await page.evaluate(async (src) => {
     // evaluated through the DevTools protocol: not an inline script, so the CSP is not involved
     if (!window.axe) (0, eval)(src)

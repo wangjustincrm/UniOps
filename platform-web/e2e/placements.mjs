@@ -58,7 +58,7 @@ try {
   await panel.getByRole('rowheader').first().waitFor()
   await search(panel, `P${stamp}`)
   await panel.getByText('Page 1 of 2').waitFor()
-  check('panel: two of the list\'s columns', (await panel.getByRole('columnheader').allInnerTexts()).map((s) => s.replace(/[▲▼\s]/g, '')).join() === 'Code,Name')
+  check('panel: two of the list\'s columns', (await panel.getByRole('columnheader').allTextContents()).map((s) => s.trim()).join() === 'Code,Name')
   await panel.getByRole('button', { name: 'Next' }).click()
   await panel.getByRole('link', { name: `P${stamp}-30` }).waitFor()
   check('panel: page 2 holds the last five active ones and not the inactive one',
@@ -202,7 +202,8 @@ try {
   check('phone: every button, field, link and sort header of the list is at least 44 px high', card.small.length === 0, card.small.join(','))
   check('phone: the list page does not scroll sideways', card.doc <= 360, card.doc)
   await cards.getByRole('columnheader', { name: 'Name' }).tap()
-  await cards.getByRole('columnheader').filter({ hasText: /Name.*▲/ }).waitFor()
+  // the arrow is an icon: React Aria's sort attribute says the direction (aria-sort is left out on Android)
+  await cards.locator('th[data-sort-direction="ascending"]', { hasText: 'Name' }).waitFor()
   check('phone: a tap on a header sorts the cards', true)
   await axe(p, 'category page at 360 px')
   check('extension: without its permission there is no column, no button and the server refuses',

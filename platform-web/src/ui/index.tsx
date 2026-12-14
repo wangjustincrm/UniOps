@@ -2,6 +2,7 @@
 // react-aria-components; the rest of the library and every app use these primitives. Styling: one static
 // stylesheet (`styles.css`), no style injection; the two <style> elements React Aria may still create are allowed
 // by their SHA-256 hashes in the deployment CSP (`csp.json`, DECISIONS row 58).
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 import {
   Button as AriaButton, Cell, Column, Dialog as AriaDialog, FieldError, Heading, Input, Label, Link as AriaLink,
@@ -12,8 +13,13 @@ import {
 export { RouterProvider } from 'react-aria-components'
 export type { SortDescriptor }
 
-export function Button({ variant = 'primary', ...props }: ButtonProps & { variant?: 'primary' | 'secondary'; ref?: Ref<HTMLButtonElement> }) {
-  return <AriaButton {...props} className={`button ${variant}`} />
+export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost'
+
+/** The shell's button (same variants and sizes as `@uniops/shell`), on React Aria's press handling. */
+export function Button({ variant = 'primary', size = 'md', ...props }: ButtonProps & {
+  variant?: ButtonVariant; size?: 'sm' | 'md' | 'icon' | 'icon-sm'; ref?: Ref<HTMLButtonElement> }) {
+  const sz = size === 'md' ? '' : size === 'icon-sm' ? ' icon sm' : ` ${size}`
+  return <AriaButton {...props} className={`button ${variant}${sz}`} />
 }
 
 export function Link({ href, children }: { href: string; children: ReactNode }) {
@@ -169,7 +175,8 @@ export function DataTable<T>(p: DataTableProps<T>) {
               {({ sortDirection }) => (
                 <span className="column-head">
                   {c.label}
-                  {sortDirection ? <span aria-hidden="true">{sortDirection === 'ascending' ? ' ▲' : ' ▼'}</span> : null}
+                  {sortDirection === 'ascending' ? <ChevronUp aria-hidden="true" className="sort-icon" />
+                    : sortDirection === 'descending' ? <ChevronDown aria-hidden="true" className="sort-icon" /> : null}
                 </span>
               )}
             </Column>

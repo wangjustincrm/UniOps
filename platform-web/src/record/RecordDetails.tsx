@@ -55,7 +55,7 @@ export function RecordDetails<TRecord>({ resource, record, fields, api }: {
             <dd className="masked-value">
               <span>{open ? fieldText(meta, { [name]: values[name] }, t) || '–' : t('platform.field.hidden')}</span>
               {may && !open ? (
-                <Button variant="secondary" isDisabled={asking === name} aria-label={t('platform.field.reveal_named', { field: label })}
+                <Button variant="secondary" size="sm" isDisabled={asking === name} aria-label={t('platform.field.reveal_named', { field: label })}
                   onPress={() => void reveal(name)}>{t('platform.field.reveal')}</Button>
               ) : null}
               {failed === name ? <span role="alert">{t('platform.field.reveal_failed')}</span> : null}
