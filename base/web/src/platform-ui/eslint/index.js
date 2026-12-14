@@ -10,6 +10,14 @@
 
 import { builtinRules } from 'eslint/use-at-your-own-risk'
 
+/** The core rules the groups run as come from ESLint's unstable entry (use-at-your-own-risk): an ESLint upgrade that
+ *  moves or renames one must fail loudly here, never leave the groups silently without a rule. */
+export function checkCoreRules(rules) {
+  const missing = ['no-restricted-syntax', 'no-restricted-imports', 'max-lines'].filter((r) => typeof rules?.get?.(r)?.create !== 'function')
+  if (missing.length) throw new Error(`guardrails: ESLint's builtinRules no longer has ${missing.join(', ')}: the preset cannot run its groups (check the ESLint version)`)
+}
+checkCoreRules(builtinRules)
+
 // ── rule groups ──────────────────────────────────────────────────────────────
 
 /** Every group, built for the import name of the UI library (`ui`). */

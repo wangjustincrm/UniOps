@@ -25,4 +25,6 @@ export const KINDS: Record<GuardrailKind, string[]>
 export const GROUP_NAMES: string[]
 /** The rule a group runs as ('RAW_TABLES' → 'guardrails/raw-tables'). */
 export function ruleId(group: string): string
+/** Throws when ESLint's builtinRules lacks a core rule the groups run as. */
+export function checkCoreRules(rules: { get(name: string): unknown } | undefined): void
 export function guardrails(options?: GuardrailOptions): Linter.Config[]

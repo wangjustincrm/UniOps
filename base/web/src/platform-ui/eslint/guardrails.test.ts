@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { ESLint, type Linter } from 'eslint'
 import tseslint from 'typescript-eslint'
-import { GROUP_NAMES, guardrails, type GuardrailOptions } from './index.js'
+import { checkCoreRules, GROUP_NAMES, guardrails, type GuardrailOptions } from './index.js'
 
 const CWD = '/tmp'
 const OPTIONS: GuardrailOptions = {
@@ -136,5 +136,15 @@ describe('exemptions: named groups, named files, a reason', () => {
   it('refuses an exemption without its reason, or of a group that does not exist', () => {
     expect(() => guardrails({ exemptions: [{ files: ['src/x/**'], groups: ['RAW_TABLES'], why: ' ' }] })).toThrow(/needs its reason/)
     expect(() => guardrails({ exemptions: [{ files: ['src/x/**'], groups: ['RAW_TABLE'], why: 'x' }] })).toThrow(/unknown group/)
+  })
+})
+
+describe('the core rules come from an unstable entry of ESLint', () => {
+  it('an ESLint without one of them fails loudly; the real one passes', async () => {
+    const { builtinRules } = await import('eslint/use-at-your-own-risk')
+    expect(() => checkCoreRules(builtinRules)).not.toThrow()
+    const without = new Map([...builtinRules].filter(([name]) => name !== 'max-lines'))
+    expect(() => checkCoreRules(without)).toThrow(/no longer has max-lines/)
+    expect(() => checkCoreRules(undefined)).toThrow(/no-restricted-syntax, no-restricted-imports, max-lines/)
   })
 })
