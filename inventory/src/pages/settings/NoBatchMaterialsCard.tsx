@@ -122,18 +122,15 @@ export function NoBatchMaterialsCard({ canAdmin }: {
 
   return (
     <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <CardTitle>Materials not tracked by batch in NC</CardTitle>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            From the since date on, these are compared by material only and never expanded by batch.
-          </p>
-        </div>
-        {canAdmin && !form && (
-          <Button size="sm" variant="secondary" onClick={() => setForm(EMPTY)}>
-            <Plus aria-hidden className="h-3.5 w-3.5" /> Add material
-          </Button>
-        )}
+      <CardHeader actions={canAdmin && !form && (
+        <Button size="sm" variant="secondary" onClick={() => setForm(EMPTY)}>
+          <Plus aria-hidden className="h-3.5 w-3.5" /> Add material
+        </Button>
+      )}>
+        <CardTitle>Materials not tracked by batch in NC</CardTitle>
+        <p className="mt-0.5 text-xs text-fg-muted">
+          From the since date on, these are compared by material only and never expanded by batch.
+        </p>
       </CardHeader>
       <CardContent className="space-y-4">
         <ActionMessages {...msgs.props} />

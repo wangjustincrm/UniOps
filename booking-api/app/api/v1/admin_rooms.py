@@ -178,11 +178,14 @@ async def import_rooms_xlsx(
             errors.append({"row": excel_row_number, "message": str(e)})
             continue
 
+        # One savepoint per row: a duplicate code undoes only its own row. A full
+        # rollback here also threw away the good rows before it, which were still
+        # counted as created (ISS-0420, BK-ROOM-08).
         try:
-            await create_room(db, room_data)
+            async with db.begin_nested():
+                await create_room(db, room_data)
             created += 1
         except IntegrityError:
-            await db.rollback()
             errors.append({"row": excel_row_number, "message": f"Duplicate room code: {room_data.code}"})
 
     return {"created": created, "errors": errors}

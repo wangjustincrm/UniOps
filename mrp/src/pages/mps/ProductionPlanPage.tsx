@@ -497,6 +497,17 @@ export default function ProductionPlanPage() {
     return [...byCode.values()]
   }, [run])
 
+  // FR-MPS-10: products this run planned with no shelf life on record. The
+  // engine never builds them ahead, which otherwise looks like capacity
+  // pressure. Deduplicated by code; a missing name falls back to the code.
+  const noShelfLife = useMemo(() => {
+    const byCode = new Map<string, string>()
+    for (const item of run?.stats?.no_shelf_life ?? []) {
+      if (!byCode.has(item.code) || (!byCode.get(item.code) && item.name)) byCode.set(item.code, item.name ?? '')
+    }
+    return [...byCode.entries()].map(([code, name]) => (name ? `${name} (${code})` : code))
+  }, [run])
+
   const releaseSummary = useMemo(() => {
     if (!run) return null
     const releasable = run.lines.filter((l) => !l.capacity_gap)
@@ -752,6 +763,20 @@ export default function ProductionPlanPage() {
         </div>
       )}
 
+      {run && noShelfLife.length > 0 && (
+        <div role="status" className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
+          <p className="flex items-start gap-1.5">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              <span className="font-medium">
+                {noShelfLife.length} product{noShelfLife.length === 1 ? ' has' : 's have'} no shelf life on record and {noShelfLife.length === 1 ? 'is' : 'are'} never built ahead:
+              </span>{' '}
+              {noShelfLife.join(', ')}
+            </span>
+          </p>
+        </div>
+      )}
+
       {exceptionsQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           {errorText(exceptionsQuery.error, 'Could not load capacity exceptions — maintenance-week markers below may be incomplete.', isApiError)}
@@ -823,8 +848,9 @@ export default function ProductionPlanPage() {
           thing they explain. The matrix scrolls horizontally inside its own
           container, so giving up 18rem costs a scroll, not a column. */}
       {run && run.lines.length > 0 && (
-        <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+        // Below lg the panel goes under the table, full width (ISS-0420).
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:flex-1">
         <ProductionMatrix
           key={run.id}
           lines={run.lines}

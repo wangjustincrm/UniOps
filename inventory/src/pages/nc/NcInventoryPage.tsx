@@ -34,10 +34,17 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 function IaBadge({ ia }: { ia: NcMeta['ia'] }) {
   if (ia.status === 'closed') return <Badge variant="success">IA period closed</Badge>
   if (ia.status === 'open_costed') return <Badge variant="warning">IA period open — costs calculated</Badge>
+  // Short badge; the long sentence goes in IaNote below, where it can wrap
+  // (a Shell badge stays on one line and was cut off, ISS-0420).
+  return <Badge variant="danger">IA period open — costs incomplete</Badge>
+}
+
+function IaNote({ ia }: { ia: NcMeta['ia'] }) {
+  if (ia.status === 'closed' || ia.status === 'open_costed') return null
   return (
-    <Badge variant="danger">
-      IA period open — {ia.uncosted_rows.toLocaleString('en-US')} outbound rows not yet costed; IA amounts incomplete
-    </Badge>
+    <p className="text-xs text-danger-fg">
+      {ia.uncosted_rows.toLocaleString('en-US')} outbound rows are not yet costed, so IA amounts are incomplete.
+    </p>
   )
 }
 
@@ -63,6 +70,7 @@ function MetaStrip({ date }: { date: string }) {
           {age ? `NC data synced ${age}` : 'NC data never synced'}
         </span>
       </div>
+      <IaNote ia={m.ia} />
       {m.sync.tieout_ok === false && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />

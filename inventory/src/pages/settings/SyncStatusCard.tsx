@@ -225,24 +225,21 @@ export function SyncStatusCard({ canAdmin, source = 'nc' }: {
 
   return (
     <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <CardTitle>{cfg.title}</CardTitle>
-          {cfg.description && <p className="mt-0.5 max-w-2xl text-xs text-fg-secondary">{cfg.description}</p>}
-          <p className="mt-0.5 text-xs text-fg-muted">Times are shown on plant time ({displayTimeZone()}).</p>
-        </div>
-        {canAdmin && (
-          <Button
-            variant="secondary" size="sm"
-            onClick={() => refresh.mutate()}
-            disabled={busy || (s != null && !s.configured)}
-            title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
-            loading={busy}
-            icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
-          >
-            {busy ? 'Syncing…' : 'Refresh'}
-          </Button>
-        )}
+      <CardHeader actions={canAdmin && (
+        <Button
+          variant="secondary" size="sm"
+          onClick={() => refresh.mutate()}
+          disabled={busy || (s != null && !s.configured)}
+          title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
+          loading={busy}
+          icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
+        >
+          {busy ? 'Syncing…' : 'Refresh'}
+        </Button>
+      )}>
+        <CardTitle>{cfg.title}</CardTitle>
+        {cfg.description && <p className="mt-0.5 max-w-2xl text-xs text-fg-secondary">{cfg.description}</p>}
+        <p className="mt-0.5 text-xs text-fg-muted">Times are shown on plant time ({displayTimeZone()}).</p>
       </CardHeader>
       <CardContent className="space-y-5">
         <ActionMessages {...msgs.props} />

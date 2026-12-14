@@ -160,8 +160,18 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
     e.preventDefault()
     setError(null)
 
+    // `required` lets spaces through; the server refuses them too (BK-ROOM-02).
+    const name = form.name.trim()
+    const code = form.code.trim()
+    if (!name || !code) {
+      showError(!name && !code ? 'Name and Code are required.' : !name ? 'Name is required.' : 'Code is required.')
+      return
+    }
+
     const payload: RoomCreate = {
       ...form,
+      name,
+      code,
       floor: nullify(form.floor as string | undefined),
       area: nullify(form.area as string | undefined),
       open_time_start: nullify(form.open_time_start as string | undefined),
@@ -220,7 +230,6 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
           type="submit"
           form={formId}
           disabled={isPending}
-          onClick={handleSubmit}
           loading={isPending}
         >
           {isEdit ? 'Save Changes' : 'Create Room'}

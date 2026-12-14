@@ -337,18 +337,22 @@ function TraceView({ material }: { material: string }) {
                     <span className="text-xs font-normal text-danger-fg">— the two balances never agree in this window</span>
                   )}
                 </p>
-                <Button variant="link" type="button" onClick={() => jumpTo(divIndex)} disabled={divIndex < 0}
-                  className="text-left text-sm text-danger-fg"
-                  title={divIndex >= 0 ? 'Show this movement in the table below' : undefined}>
-                  {div.summary}
-                </Button>
+                {/* The summary is plain text so it wraps; a Shell button never
+                    wraps and ran off a phone screen (ISS-0420). */}
+                <p className="break-words text-sm text-danger-fg">
+                  {div.summary}{' '}
+                  <Button variant="link" type="button" onClick={() => jumpTo(divIndex)} disabled={divIndex < 0}
+                    className="text-danger-fg"
+                    title={divIndex >= 0 ? 'Show this movement in the table below' : undefined}>
+                    Show in table
+                  </Button>
+                </p>
                 {div.main && (
-                  <p className="text-xs text-danger-fg">
-                    Largest unmatched since then:{' '}
+                  <p className="break-words text-xs text-danger-fg">
+                    Largest unmatched since then: {div.main.summary}{' '}
                     <Button variant="link" type="button" onClick={() => jumpTo(mainIndex)} disabled={mainIndex < 0}
-                      className="text-left"
                       title={mainIndex >= 0 ? 'Show this document in the table below' : undefined}>
-                      {div.main.summary}
+                      Show in table
                     </Button>
                   </p>
                 )}
