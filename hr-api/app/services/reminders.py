@@ -1,4 +1,4 @@
-"""Reminders (PRD §12, PR-CYC-23, PR-TRK-03; UAT round 1, answer B).
+"""Reminders (PRD §12, PR-CYC-23, PR-TRK-03; UAT round 1, answers A and B).
 
 hr-api sends no e-mail itself: a task whose notified_at is set back to NULL is
 e-mailed again by epms's task notifier, with the same recipient rules,
@@ -16,7 +16,12 @@ after midnight). Each Monday:
   ("before", "overdue", "before:<date>", "week:<week>") neither block nor
   trigger a Monday reminder;
 - HR's one task counting every overdue review (or one stuck on an inactive
-  reviewer, PR-ORG-06) is re-sent while there are any.
+  reviewer, PR-ORG-06) is re-sent while there are any;
+- each department manager with overdue reviews in their department has one
+  task counting them (no names), re-sent while there are any and completed when
+  there are none. It is created without an e-mail on other days, so its e-mail
+  is the Monday summary. A manager without an active sign-in gets none; HR's
+  task already counts those reviews.
 
 The hr_settings row reminder_days is no longer read (nothing is sent "N days
 before" any more); the row is left in place.
@@ -24,22 +29,27 @@ before" any more); the row is left in place.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.models.external import Task
+from app.models.external import Task, User
 from app.models.performance import HrReminder, HrReview, HrReviewRound
 from app.services.access import HR_ROLE
+from app.services.tasks import PERSONAL_ROLE
 
 HR_DOC_TYPES = ("hr_review", "hr_cycle")
 OVERDUE_DOC_TYPE = "hr_overdue"
 OVERDUE_TYPE = "chase_overdue_hr_reviews"
 # The one HR task counting overdue reviews hangs on a fixed document id.
 OVERDUE_DOC_ID = uuid.UUID("5f1b2c3d-0000-4000-8000-0000000000a1")
+# A department manager's weekly count (tasks.document_type is 10 characters).
+DEPT_DOC_TYPE = "hr_deptdue"
+DEPT_TYPE = "chase_dept_overdue_hr_reviews"
 WINDOW_DAYS = 7
 
 
@@ -92,6 +102,10 @@ def overdue_title(late: set, stuck: set) -> str:
     return f"Overdue performance reviews: {len(late)}"
 
 
+def dept_overdue_title(n: int) -> str:
+    return f"Overdue performance reviews in your department: {n}"
+
+
 async def sync_overdue_task(db: AsyncSession, today: date) -> int:
     """HR's one task while any review is overdue, or stuck on a reviewer whose
     sign-in is inactive (PR-ORG-06), so HR sees those before they are late.
@@ -121,6 +135,50 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
     return n
 
 
+async def dept_overdue_counts(db: AsyncSession, today: date) -> Counter:
+    """Overdue reviews per department manager with an active sign-in, as My
+    team counts them: the manager's own review is not in it."""
+    late = await overdue_reviews(db, today)
+    if not late:
+        return Counter()
+    rows = (await db.execute(
+        select(HrReview.dept_manager_user_id).join(User, User.id == HrReview.dept_manager_user_id)
+        .where(HrReview.id.in_(late), User.is_active.is_(True),
+               HrReview.employee_number != func.coalesce(User.erp_person_code, "")))).scalars().all()
+    return Counter(rows)
+
+
+async def sync_dept_overdue_tasks(db: AsyncSession, today: date) -> int:
+    """One task per department manager while their department has overdue
+    reviews (UAT round 1, answer A). Returns how many managers have one."""
+    counts = await dept_overdue_counts(db, today)
+    open_tasks = (await db.execute(select(Task).where(
+        Task.document_type == DEPT_DOC_TYPE, Task.is_completed.is_(False)))).scalars().all()
+    by_user: dict[uuid.UUID, Task] = {}
+    for task in open_tasks:
+        if task.assigned_user_id in counts and task.assigned_user_id not in by_user:
+            by_user[task.assigned_user_id] = task
+        else:
+            task.is_completed, task.completed_at = True, datetime.now(timezone.utc)
+    monday = today.weekday() == 0
+    for user_id, n in counts.items():
+        task = by_user.get(user_id)
+        if task is None:
+            task = Task(type=DEPT_TYPE, document_type=DEPT_DOC_TYPE, document_id=user_id,
+                        document_number="Department overdue", assigned_role=PERSONAL_ROLE, assigned_user_id=user_id,
+                        title=dept_overdue_title(n), priority="normal",
+                        description="Open My team → Overdue in my department in HR → Performance to see which reviews are late.",
+                        # Other days: in the Task Inbox now, e-mailed on Monday.
+                        notified_at=None if monday else clock.now())
+            db.add(task)
+            await db.flush()
+        else:
+            task.title = dept_overdue_title(n)
+        if monday:
+            await _monday_once(db, task, today)
+    return len(counts)
+
+
 async def run(db: AsyncSession, today: date | None = None) -> dict:
     today = today or clock.today()
     sent = {"monday": 0}
@@ -136,6 +194,7 @@ async def run(db: AsyncSession, today: date | None = None) -> dict:
                 continue
             sent["monday"] += await _monday_once(db, task, today)
     sent["overdue_reviews"] = await sync_overdue_task(db, today)
+    sent["dept_managers"] = await sync_dept_overdue_tasks(db, today)
     return sent
 
 

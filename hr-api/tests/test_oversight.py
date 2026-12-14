@@ -372,3 +372,80 @@ async def test_team_marks_the_overdue_reviews(as_user, people):
     assert items[soon]["as_dept_manager"] and items[soon]["overdue"] is False
     mine = {i["id"]: i for i in (await sup.get(f"{P}/team")).json()["items"]}
     assert mine[late]["overdue"] is True and not mine[late]["as_dept_manager"]   # the same flag for the reviewer
+
+
+async def _dept_tasks(world):
+    await world.db.flush()
+    return (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_deptdue", Task.is_completed.is_(False))
+                                   .execution_options(populate_existing=True))).scalars().all()
+
+
+async def test_a_department_manager_gets_one_weekly_task_counting_overdue_reviews(as_user, people, world):
+    """UAT round 1, answer A: one task per department manager (as My team's
+    "My department"), a count and no names, e-mailed on Mondays while there
+    are any, completed when there are none."""
+    hr = await as_user(people["hr"])
+    # A second department, headed by Eve, with one review that is not overdue.
+    dept2 = uuid.uuid4()
+    await world.run("insert into departments(id, code, name) values (:id, '0200', 'Maintenance')", id=dept2)
+    await world.run("update employees set department_id = :d where employee_number = '000060'", d=dept2)
+    await world.run("insert into org_units(id, department_id, head_employee_id) values (:id, :d, :h)",
+                    id=uuid.uuid4(), d=dept2, h=people["exec"]["employee_id"])
+    monday = _next_monday(clock.today())
+    friday = monday - timedelta(days=3)
+    op = await _probation_due(hr, people, "op", monday - timedelta(days=10))
+    r = await hr.post(f"{P}/reviews/probation", json={"employee_id": str(people["sup"]["employee_id"]),
+                                                       "start_date": (monday - timedelta(days=10, weeks=4)).isoformat(),
+                                                       "reason": "promotion"})
+    assert r.status_code == 201, r.text
+    sup_review = r.json()["id"]
+    await _probation_due(hr, people, "other", monday + timedelta(days=20))     # Eve's department: not overdue
+    await _age_tasks(world)
+
+    sent = await reminders.run(world.db, friday)
+    assert sent["dept_managers"] == 1
+    [task] = await _dept_tasks(world)
+    assert task.assigned_user_id == people["gm"]["id"] and task.assigned_role == "hr_review_person"
+    assert task.type == "chase_dept_overdue_hr_reviews" and task.document_id == people["gm"]["id"]
+    assert task.title == "Overdue performance reviews in your department: 2"     # a count, no names
+    assert task.notified_at is not None                                          # Friday: in the inbox, no e-mail yet
+    assert not [t for t in await _dept_tasks(world) if t.assigned_user_id == people["exec"]["id"]]
+
+    await reminders.run(world.db, monday)
+    [task] = await _dept_tasks(world)
+    assert task.notified_at is None                                              # Monday: e-mailed
+    await world.run("update tasks set notified_at = now()")
+    await reminders.run(world.db, monday)
+    [task] = await _dept_tasks(world)
+    assert task.notified_at is not None                                          # once that Monday
+
+    await hr.post(f"{P}/reviews/{op}/withdraw", json={"reason": "x"})
+    await reminders.run(world.db, monday + timedelta(days=1))
+    [same] = await _dept_tasks(world)
+    assert same.id == task.id and same.title == "Overdue performance reviews in your department: 1"
+    assert same.notified_at is not None                                          # Tuesday: no e-mail
+
+    await hr.post(f"{P}/reviews/{sup_review}/withdraw", json={"reason": "x"})
+    assert (await reminders.run(world.db, monday + timedelta(days=2)))["dept_managers"] == 0
+    assert await _dept_tasks(world) == []
+    closed = (await world.db.execute(sa.select(Task).where(Task.id == task.id)
+                                     .execution_options(populate_existing=True))).scalar_one()
+    assert closed.is_completed
+
+
+async def test_a_department_manager_without_an_active_sign_in_gets_no_task(as_user, people, world):
+    """HR's own overdue task still counts the review; the manager's closes."""
+    hr = await as_user(people["hr"])
+    today = clock.today()
+    await _probation_due(hr, people, "op", today - timedelta(days=5))
+    await _age_tasks(world)
+    sent = await reminders.run(world.db, today)
+    assert sent["dept_managers"] == 1 and len(await _dept_tasks(world)) == 1
+    await world.run("update users set is_active = false where id = :i", i=people["gm"]["id"])
+    sent = await reminders.run(world.db, today)
+    assert sent["dept_managers"] == 0 and sent["overdue_reviews"] == 1
+    assert await _dept_tasks(world) == []
+    # A review with no department manager at all (nobody heads the department).
+    await world.run("update hr_reviews set dept_manager_user_id = null")
+    await world.run("update users set is_active = true where id = :i", i=people["gm"]["id"])
+    assert (await reminders.run(world.db, today))["dept_managers"] == 0
