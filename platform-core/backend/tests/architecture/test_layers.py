@@ -104,6 +104,8 @@ def test_no_zone_less_date_sql_in_platform_source():
 
 # Every caller of data.unscoped() (the reviewed opt-out from statement filters, §4.4 Statement coverage).
 UNSCOPED_CALLERS = {
+    "platform_core/services/idempotency.py",  # SET LOCAL lock_timeout: a setting, reads no table
+    "tests/data/test_scope.py",  # the admission beside the raw-SQL refusal
     "tests/spikes/test_spike1_uow_filter.py",
     "tests/spikes/test_review_regressions.py",
 }
@@ -119,6 +121,17 @@ def unscoped_callers(root: Path) -> set[str]:
         if calls_of(f, "unscoped"):
             out.add(rel)
     return out
+
+
+def test_only_domain_data_filters_claims_the_filter_suspension_token():
+    callers = set()
+    for f in BACKEND.rglob("*.py"):
+        rel = str(f.relative_to(BACKEND))
+        if ".venv" in rel or rel in (MARKER_HOME, "platform_core/data/__init__.py") or rel.startswith("tests/architecture/"):
+            continue
+        if "claim_suspension_token" in f.read_text():
+            callers.add(rel)
+    assert callers == {"platform_core/domain/data_filters.py"}
 
 
 def test_unscoped_callers_are_listed():

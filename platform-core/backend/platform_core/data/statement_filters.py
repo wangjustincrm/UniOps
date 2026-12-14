@@ -50,7 +50,7 @@ class _Scopes:
     """Scopes keyed by Table object or by bare table name. A schema-qualified table whose bare name is not
     scoped is refused unless its schema is allowed (fail closed: the filter cannot tell what it is)."""
 
-    def __init__(self, scopes: Mapping[Any, ScopeBuilder], allowed_schemas: frozenset[str]):
+    def __init__(self, scopes: Mapping[Any, ScopeBuilder], allowed_schemas: frozenset[str] | None):
         self.by_obj = {k: v for k, v in scopes.items() if not isinstance(k, str)}
         self.by_name = {k: v for k, v in scopes.items() if isinstance(k, str)}
         self.by_name.update({k.name: v for k, v in self.by_obj.items()})
@@ -59,7 +59,8 @@ class _Scopes:
     def builder(self, target: Any) -> ScopeBuilder | None:
         base = _base_table(target)
         found = self.by_obj.get(base) or self.by_name.get(base.name)
-        if found is None and getattr(base, "schema", None) and base.schema not in self.allowed_schemas:
+        if (found is None and self.allowed_schemas is not None and getattr(base, "schema", None)
+                and base.schema not in self.allowed_schemas):
             raise PlatformError("data.schema_refused")
         return found
 
@@ -74,12 +75,13 @@ def refuse_raw_sql(stmt: Any) -> None:
 
 
 def scope_statement(stmt: Any, scopes: Mapping[Any, ScopeBuilder], *,
-                    allowed_schemas: frozenset[str] = frozenset()) -> Any:
+                    allowed_schemas: frozenset[str] | None = frozenset()) -> Any:
     """Return ``stmt`` with the scope criterion of every scoped table added at each level that reads it.
 
     ``scopes`` maps a Table (or a bare table name) to a builder that receives the FROM object (the table or its
     alias) and returns the criterion on that object's columns. SELECT levels are narrowed through FROM
-    inspection; UPDATE and DELETE are narrowed on their target table and on every extra FROM table their WHERE
+    inspection (``allowed_schemas=None``: a table that has no scope is simply left alone; a set: a schema-qualified
+    table outside it is refused, fail closed); UPDATE and DELETE are narrowed on their target table and on every extra FROM table their WHERE
     or SET clauses reference (UPDATE ... FROM, DELETE ... USING). Raw text anywhere is refused.
     """
     refuse_raw_sql(stmt)

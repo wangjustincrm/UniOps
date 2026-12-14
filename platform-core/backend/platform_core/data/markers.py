@@ -48,6 +48,25 @@ def forged(options: Mapping[str, Any]) -> str | None:
     return None
 
 
+_SUSPENSION_TOKEN = object()
+_suspension_claimed = False
+
+
+def claim_suspension_token() -> object:
+    """The token that suspends a data filter. The first call returns it; any later call is refused
+    (``data.filter_token_claimed``). Only ``domain.data_filters`` calls it, at import (architecture test)."""
+    global _suspension_claimed
+    if _suspension_claimed:
+        from platform_core.kernel import PlatformError
+        raise PlatformError("data.filter_token_claimed")
+    _suspension_claimed = True
+    return _SUSPENSION_TOKEN
+
+
+def is_suspension_token(token: object) -> bool:
+    return token is _SUSPENSION_TOKEN
+
+
 def seen_options() -> dict[str, Any]:
     return {SEEN_KEY: _SEEN_TOKEN}
 

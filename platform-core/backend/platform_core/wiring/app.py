@@ -22,14 +22,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from platform_core.access import EffectivePermissions, PermissionChecker, PermissionDef
 from platform_core.auditing import AuditSink, AuditWriter, HistoryHook, HistoryWriter
-from platform_core.data import (ConstraintCode, ConstraintCodes, UnitOfWorkFactory, default_data_hooks, make_engine,
-                                make_sessionmaker)
+from platform_core.data import (ConstraintCode, ConstraintCodes, DataFilterDef, UnitOfWorkFactory, default_data_hooks,
+                                make_engine, make_sessionmaker, scoped_classes)
 from platform_core.http import (ActorTags, AuthSettings, CorrelationMiddleware, HttpRuntime, ModuleRuntime,
                                 PlatformRouter, Principal, RequestContexts, app_config_router, auth_router,
                                 build_openapi, health_router, include_api, install_problem_handlers, openapi_json)
 from platform_core.query import DEFAULT_PAGE_SIZE
 from platform_core.identity import Csrf, OidcClient, OidcSettings, SessionConfig, Sessions, UserNames
 from platform_core.kernel import Clock, ConfigError, Locale, SystemClock
+from platform_core.records import ScopePolicy, UowView
 from platform_core.services import Connection, IntegrationService, ServiceDeps, connect
 
 
@@ -43,6 +44,10 @@ class ModuleDef:
     permissions: Sequence[PermissionDef] = ()
     provides: Mapping[type, type[IntegrationService]] = field(default_factory=dict)  # protocol → implementation
     uses: Mapping[type, Sequence[str]] = field(default_factory=dict)  # other modules' protocol → methods called
+    base: type | None = None  # the module's declarative Base: what it maps (scope check, wiring report)
+    # which rows of its Scoped records an actor may read or change; required when it maps one (AllScope() = all rows)
+    scope_policy: ScopePolicy | None = None
+    data_filters: Sequence[DataFilterDef] = ()  # the module's own filters, beside the platform's soft delete
 
 
 @dataclass(frozen=True)
@@ -81,6 +86,43 @@ class Wiring:
         perms = [*PLATFORM_PERMISSIONS, *(p for m in self.modules for p in m.permissions)]
         return build_openapi(app.state.route_metas, service_name=self.settings.service_name,
                              api_prefix=self.settings.api_prefix, compat=self.settings.compat, permissions=perms)
+
+
+class CheckerPermissions:
+    """``PermissionCheck`` for data and domain over the app's permission checker (the UoW's actor)."""
+
+    def __init__(self, checker: PermissionChecker):
+        self.checker = checker
+
+    async def has(self, uow: UowView, key: str) -> bool:
+        return await self.checker.has(uow.ctx.actor, key)
+
+    async def denied(self, uow: UowView, action: str, safe: Mapping[str, Any]) -> None:
+        await self.checker.sink.audit(uow.ctx, action=action, result="denied", safe_meta=safe)
+
+
+def check_modules(modules: Sequence[ModuleDef]) -> None:
+    """Refuses to start (``scope.policy_missing``) when a module maps a Scoped record and names no policy: a missing
+    policy must never mean "every row"."""
+    missing = [m.name for m in modules if m.base is not None and scoped_classes(m.base) and m.scope_policy is None]
+    if missing:
+        raise ConfigError("scope.policy_missing", {"modules": ",".join(missing)})
+
+
+def check_app(app: FastAPI) -> list[dict[str, Any]]:
+    """The wiring report: per module, its Scoped records, its scope policy, its filters and its unit of work hooks."""
+    wiring: Wiring = app.state.wiring
+    out = []
+    for m in wiring.modules:
+        uows = wiring.runtime.modules[m.name].uows
+        out.append({
+            "module": m.name,
+            "scoped": sorted(c.__name__ for c in scoped_classes(m.base)) if m.base is not None else [],
+            "scope_policy": type(m.scope_policy).__name__ if m.scope_policy is not None else None,
+            "filters": [f.name for f in uows.statement_filters] + list(uows.data_filters.names),
+            "hooks": [h.name for h in uows.hooks],
+        })
+    return out
 
 
 def connect_modules(modules: Sequence[ModuleDef], runtimes: Mapping[str, ModuleRuntime],
@@ -124,12 +166,15 @@ def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
                           Csrf(settings.base_url, settings.allowed_origins), contexts,
                           ActorTags(settings.actor_tag_key or secrets.token_bytes(32)))
     names = UserNames(platform)
+    check_modules(modules)
+    permissions = CheckerPermissions(checker)
     runtimes: dict[str, ModuleRuntime] = {}
     connections: dict[str, dict[type, Connection]] = {m.name: {} for m in modules}
     for m in modules:
         engine = engine_for(m.name, settings.module_database_urls.get(m.name, settings.database_url))
         uows = UnitOfWorkFactory(make_sessionmaker(engine), [*default_data_hooks(), HistoryHook(), HistoryWriter(),
-                                                                AuditWriter()])
+                                                                AuditWriter()],
+                                 data_filters=m.data_filters, scope_policy=m.scope_policy, permissions=permissions)
         runtimes[m.name] = ModuleRuntime(m.name, uows, ServiceDeps(
             checker, names, ConstraintCodes(m.constraint_codes), connections[m.name]))
     connect_modules(modules, runtimes, connections)
@@ -176,4 +221,4 @@ def create_app(settings: AppSettings, modules: Sequence[ModuleDef], *,
     return app
 
 
-__all__ = ["AppSettings", "ModuleDef", "Wiring", "create_app"]
+__all__ = ["AppSettings", "CheckerPermissions", "ModuleDef", "Wiring", "check_app", "check_modules", "create_app"]

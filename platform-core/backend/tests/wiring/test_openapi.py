@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from ..conftest import run_manage
+from ..conftest import db_url, run_manage
 
 BAD_URL = "postgresql+asyncpg://nobody:x@127.0.0.1:1/none"
 
@@ -255,3 +255,18 @@ def test_a_personal_field_is_published_masked_with_its_reveal_key_and_reveal_is_
     assert reveal["requestBody"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/RevealIn"}
     assert reveal["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/RevealOut"}
     assert set(reveal["responses"]) >= {"401", "403", "404", "422"}
+
+
+def test_the_wiring_report_names_each_modules_records_policy_filters_and_hooks():
+    """check_app: what each module's unit of work runs. No module is Scoped yet (row scope rules wait for the owner),
+    so none names a policy; every one runs the data filters, the scope filter and the write guard."""
+    from apps import modules
+    from platform_core.wiring import AppSettings, check_app, create_app
+    report = {r["module"]: r for r in check_app(create_app(AppSettings(database_url=db_url(), base_url="https://x.test"),
+                                                           modules()))}
+    assert sorted(report) == ["catalog", "notes", "requests", "sales"]
+    for r in report.values():
+        assert (r["scoped"], r["scope_policy"]) == ([], None)
+        assert r["filters"][:2] == ["platform.data_filters", "platform.scope"] and "platform.soft_delete" in r["filters"]
+        assert {"platform.scope_write", "platform.scope_backstop", "platform.soft_delete_guard",
+                "platform.audit_writer"} <= set(r["hooks"])

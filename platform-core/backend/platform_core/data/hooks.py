@@ -10,7 +10,7 @@ from platform_core.kernel import BusinessError
 from platform_core.records import UowView
 
 from .append_only import AppendOnly
-from .entity import Audited, CreationAudited, HasCreationTime, stamp_actor
+from .entity import Audited, CreationAudited, HasCreationTime, SoftDelete, stamp_actor
 from .markers import integrity_options
 
 BEFORE_FLUSH = range(10, 41)
@@ -74,6 +74,15 @@ class ProvenanceHook(HookBase):
             if isinstance(obj, Audited) and session.is_modified(obj, include_collections=False):
                 obj.updated_at = uow.now
                 obj.updated_by, obj.updated_by_kind = by, kind
+            if isinstance(obj, SoftDelete):
+                hist = inspect(obj).attrs["deleted_at"].history
+                if hist.has_changes():
+                    was = hist.deleted[0] if hist.deleted else None
+                    if was is None and obj.deleted_at is not None:  # soft delete: the UoW's instant, its actor
+                        obj.deleted_at = uow.now
+                        obj.deleted_by, obj.deleted_by_kind = by, kind
+                    elif obj.deleted_at is None:  # restored
+                        obj.deleted_by, obj.deleted_by_kind = None, None
 
 
 def changed_columns(obj: Any) -> set[str]:
@@ -97,6 +106,18 @@ class AppendOnlyGuard(HookBase):
                 illegal = changed_columns(obj) - type(obj).mutable_columns()
                 if illegal:
                     raise BusinessError("record.append_only", {"table": obj.__tablename__, "op": "update"})
+
+
+class SoftDeleteGuard(HookBase):
+    """Rank 20: a SoftDelete row is removed by setting ``deleted_at`` (``Repository.delete``), never by a DELETE."""
+
+    name = "platform.soft_delete_guard"
+    rank = 20
+
+    def before_flush(self, uow: UowView) -> None:
+        for obj in uow.session.deleted:
+            if isinstance(obj, SoftDelete):
+                raise BusinessError("record.hard_delete_refused", {"table": obj.__tablename__})
 
 
 class PartVersionHook(HookBase):
@@ -136,4 +157,4 @@ class PartVersionHook(HookBase):
 
 
 def default_data_hooks() -> list[HookBase]:
-    return [ProvenanceHook(), AppendOnlyGuard(), PartVersionHook()]
+    return [ProvenanceHook(), AppendOnlyGuard(), SoftDeleteGuard(), PartVersionHook()]

@@ -76,6 +76,35 @@ class StatementFilter(Protocol):
     def apply(self, stmt: Any, uow: UowView, options: Mapping[str, Any]) -> Any: ...
 
 
+class ScopePolicy(Protocol):
+    """Which rows of a Scoped record type an actor may read, write or delete (CORE_DESIGN §4.4; M1 §2.1).
+
+    Implemented above data (access, or an application); data's ``ScopeFilter`` and write guard call it. ``builder``
+    returns a function of the FROM object (table or alias) giving the criterion on that object's columns, or None
+    for "every row" for this model and action. Actions: ``read``, ``write``, ``delete``."""
+
+    def builder(self, uow: UowView, model: type, action: str) -> Any: ...
+
+
+class PermissionCheck(Protocol):
+    """Whether the UoW's actor holds a permission key; used by data and domain without importing access.
+    ``denied`` records a refusal where a rollback cannot take it back (the audit sink's own transaction)."""
+
+    async def has(self, uow: UowView, key: str) -> bool: ...
+
+    async def denied(self, uow: UowView, action: str, safe: Mapping[str, Primitive]) -> None: ...
+
+
+class SystemOnlyPermissions:
+    """The default when nothing is wired: only the SYSTEM actor holds anything (fail closed)."""
+
+    async def has(self, uow: UowView, key: str) -> bool:
+        return str(uow.ctx.actor.kind.value) == "system"
+
+    async def denied(self, uow: UowView, action: str, safe: Mapping[str, Primitive]) -> None:
+        return None  # nothing wired to write to
+
+
 class SeedContributor(Protocol):
     key: str
 

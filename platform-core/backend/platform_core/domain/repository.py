@@ -1,9 +1,10 @@
 """ReadOnlyRepository and Repository (M1 §2.7; CORE §4.4a), stage-1 subset.
 
 Load and save aggregates through the UoW's guarded session; never commit; no business rules.
-Built in stage 1: ``query``, ``find``, ``get``, ``get_page``, ``get_count``, ``get_for`` (lock + version),
-``insert``, ``update``. Scope (``RecordAccess``, backstop), data filters, details loading and delete arrive with
-their stages; ``get_for`` keeps its final signature so callers do not change.
+Built: ``query``, ``find``, ``get``, ``get_page``, ``get_count``, ``get_for`` (lock, scope, version),
+``insert``, ``update``, ``delete``. Every read goes through the unit of work's filters (soft delete, row scope),
+so a row the actor may not see is "not found" (404) exactly like a missing one. ``get_for`` adds the 403 for a row
+the actor may read but not change (``scope.action_denied``).
 """
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from typing import Any, ClassVar, Generic, TypeVar, final
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import selectinload
 
-from platform_core.data import Entity, UnitOfWork, Versioned
-from platform_core.kernel import BusinessError, NotFound, PlatformError, bound_args
+from platform_core.data import AppendOnly, Entity, Scoped, SoftDelete, UnitOfWork, Versioned, in_scope
+from platform_core.kernel import BusinessError, NotFound, PermissionDenied, PlatformError, bound_args
 
 TEntity = TypeVar("TEntity")
 TKey = TypeVar("TKey")
@@ -49,7 +50,7 @@ class ReadOnlyRepository(Generic[TEntity, TKey]):
         if not (isinstance(entity, type) and issubclass(entity, Entity) and hasattr(entity, "__table__")):
             raise TypeError(f"{cls.__name__}: repository.not_entity ({entity!r})")
         cls.entity, cls.key_type = entity, key_type
-        for name in ("get_for", "insert", "update"):
+        for name in ("get_for", "insert", "update", "delete"):
             if name in cls.__dict__ and cls is not Repository:
                 raise TypeError(f"{cls.__name__}: repository.final_override ({name})")
 
@@ -103,7 +104,8 @@ class ReadOnlyRepository(Generic[TEntity, TKey]):
 class Repository(ReadOnlyRepository[TEntity, TKey]):
     @final
     async def get_for(self, key: TKey, action: str = "write", *, version: int | None, lock: bool = True) -> TEntity:
-        """The row to change: ``SELECT … FOR UPDATE``; 404 ``record.not_found``; Versioned: 422
+        """The row to change: ``SELECT … FOR UPDATE``; 404 ``record.not_found`` (missing or not visible); 403
+        ``scope.action_denied`` when visible but outside the scope of ``action``; Versioned: 422
         ``record.version_required`` without a version, 409 ``record.stale_version`` on a different one."""
         stmt = self.query().where(*self._key_clause(key))
         if lock:
@@ -111,6 +113,10 @@ class Repository(ReadOnlyRepository[TEntity, TKey]):
         entity = (await self.session.scalars(stmt)).one_or_none()
         if entity is None:
             raise NotFound("record.not_found")
+        if action != "read" and isinstance(entity, Scoped):
+            if not await in_scope(self.uow, entity, action):
+                raise PermissionDenied("scope.action_denied")
+            self.uow.items["scope_checked"].append((type(entity), entity.get_keys(), action))
         if isinstance(entity, Versioned):
             if version is None:
                 raise BusinessError("record.version_required", field="version")
@@ -129,6 +135,19 @@ class Repository(ReadOnlyRepository[TEntity, TKey]):
         if auto_save:
             await self.uow.flush()
         return entity
+
+    @final
+    async def delete(self, entity: TEntity, *, auto_save: bool = False) -> None:
+        """Removes a row loaded by ``get_for(..., "delete")``: a SoftDelete row gets ``deleted_at`` (who and when are
+        stamped by the unit of work), any other is deleted; an append-only row never (``record.append_only``)."""
+        if isinstance(entity, AppendOnly):
+            raise BusinessError("record.append_only", {"table": entity.__tablename__, "op": "delete"})
+        if isinstance(entity, SoftDelete):
+            entity.deleted_at = self.uow.now
+        else:
+            await self.session.delete(entity)
+        if auto_save:
+            await self.uow.flush()
 
 
 def sort_columns(entity: type, fields: Sequence[tuple[str, bool]]) -> list[Any]:

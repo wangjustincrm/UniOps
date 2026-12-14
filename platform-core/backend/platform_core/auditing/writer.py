@@ -11,7 +11,7 @@ from __future__ import annotations
 from platform_core.data import HookBase, stamp_actor
 from platform_core.records import AuditEntry, UowView
 
-from .models import AuditLog
+from .models import AuditLog, SecurityEvent
 
 
 class AuditWriter(HookBase):
@@ -32,3 +32,6 @@ class AuditWriter(HookBase):
                 action=entry.action, ref_type=entry.ref.type if entry.ref else None,
                 ref_id=entry.ref.id if entry.ref else None, result=entry.result,
                 safe_meta=dict(entry.safe)))
+            if entry.security_kind is not None:  # e.g. scope_bypass: also a security event, in the same transaction
+                uow.session.add(SecurityEvent(actor_id=actor_id, actor_kind=kind, kind=entry.security_kind,
+                                              safe_meta={"action": entry.action, **dict(entry.safe)}))

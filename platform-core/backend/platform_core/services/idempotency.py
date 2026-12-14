@@ -30,7 +30,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Mapped, mapped_column
 
 from platform_core.auditing import PlatformBase
-from platform_core.data import Entity, HasCreationTime, UnitOfWork, stamp_actor
+from platform_core.data import Entity, HasCreationTime, UnitOfWork, stamp_actor, unscoped
 from platform_core.kernel import BusinessError, Conflict
 
 IDEMPOTENCY_HEADER = HEADER = "Idempotency-Key"
@@ -112,7 +112,7 @@ class Keyed:
         """None: this request is the first and goes on. ``Stored``: an earlier success to replay."""
         session = uow.session
         id_hash = self._id_hash(uow)
-        await session.execute(text(f"SET LOCAL lock_timeout = '{WAIT}'"))
+        await session.execute(unscoped(text(f"SET LOCAL lock_timeout = '{WAIT}'"), "idempotency lock timeout"))
         try:
             await session.execute(delete(T).where(T.id_hash == id_hash, T.created_at < uow.now - RETENTION))
             inserted = (await session.execute(
@@ -123,7 +123,7 @@ class Keyed:
             if getattr(exc.orig, "sqlstate", None) == "55P03" or "lock timeout" in str(exc.orig).lower():
                 raise InProgress() from None
             raise
-        await session.execute(text("SET LOCAL lock_timeout = DEFAULT"))
+        await session.execute(unscoped(text("SET LOCAL lock_timeout = DEFAULT"), "idempotency lock timeout"))
         if inserted is not None:
             return None
         row = (await session.execute(select(T.request_hash, T.operation_id, T.status, T.result_ref, T.outcomes)

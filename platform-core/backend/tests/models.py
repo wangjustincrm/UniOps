@@ -9,8 +9,8 @@ from decimal import Decimal
 from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from platform_core.data import (AppendOnly, AuditedAggregateRoot, Deactivatable, Entity, HasCreationTime, PartOf,
-                                make_library_base, relationship)
+from platform_core.data import (AppendOnly, AuditedAggregateRoot, Deactivatable, Entity, FullAuditedAggregateRoot,
+                                HasCreationTime, PartOf, Scoped, make_library_base, relationship)
 from platform_core.records import FieldDef, FieldKind, Record, RecordKind
 
 SpikeBase = make_library_base(None)  # public schema: the M0 spike tests address tables by bare name
@@ -88,9 +88,32 @@ CritRow.__fields__ = {
     "currency": FieldDef("currency", FieldKind.TEXT),
 }
 
+class ScopedDoc(AuditedAggregateRoot[int], Scoped, SpikeBase):
+    """Row scope tests: rows belong to a unit; the test policies decide which units an actor reads and writes."""
+
+    __tablename__ = "scoped_doc"
+    unit_id: Mapped[int] = mapped_column(Integer, index=True)
+    title: Mapped[str] = mapped_column(String(100))
+    lines: Mapped[list["ScopedLine"]] = relationship("ScopedLine")
+
+
+class ScopedLine(HasCreationTime, Entity[int], SpikeBase):
+    __tablename__ = "scoped_line"
+    doc_id: Mapped[int] = mapped_column(ForeignKey("scoped_doc.id"), index=True)
+    qty: Mapped[int] = mapped_column(Integer)
+
+
+ScopedLine.__part_of__ = PartOf(ScopedDoc, "doc_id")
+
+
+class SoftThing(FullAuditedAggregateRoot[int], SpikeBase):
+    __tablename__ = "soft_thing"
+    name: Mapped[str] = mapped_column(String(50))
+
+
 SCOPED_TABLES = ("spike_doc", "spike_note")
-ALL_TABLES = ("spike_crit_row", "spike_event", "spike_note", "spike_line", "spike_entry", "spike_uuid_thing", "spike_natural_thing",
+ALL_TABLES = ("scoped_line", "scoped_doc", "soft_thing", "spike_crit_row", "spike_event", "spike_note", "spike_line", "spike_entry", "spike_uuid_thing", "spike_natural_thing",
               "spike_doc")
 
-__all__ = ["SpikeDoc", "SpikeNote", "SpikeLine", "SpikeEntry", "UuidThing", "NaturalThing", "SpikeEvent",
+__all__ = ["ScopedDoc", "ScopedLine", "SoftThing", "SpikeDoc", "SpikeNote", "SpikeLine", "SpikeEntry", "UuidThing", "NaturalThing", "SpikeEvent",
            "SpikeBase", "datetime", "uuid"]

@@ -13,14 +13,17 @@ from .entity import (AggregateRoot, Audited, AuditedAggregateRoot, AuditedEntity
                      CreationAudited, CreationAuditedAggregateRoot, CreationAuditedEntity, Entity, FullAudited,
                      FullAuditedAggregateRoot, FullAuditedEntity, HasCreationTime, PartitionedEntity, SoftDelete,
                      actor_id_column, actor_kind_column, stamp_actor)
-from .hooks import (AppendOnlyGuard, HookBase, PartVersionHook, ProvenanceHook, changed_columns,
+from .data_filters import SOFT_DELETE_FILTER, DataFilterDef, DataFilterSet, FilterState
+from .hooks import (AppendOnlyGuard, HookBase, PartVersionHook, ProvenanceHook, SoftDeleteGuard, changed_columns,
                     default_data_hooks, phase_of)
 from .integrity import IntegrityReads
 from .items import AppendList, Items
 from .keys import JS_MAX, external_ref_column, uuid7
 from .lifecycle import Deactivatable
-from .markers import is_integrity, is_unscoped, unscoped
+from .markers import claim_suspension_token, is_integrity, is_unscoped, unscoped
 from .parts import HasLineNo, PartOf, lines_of
+from .scope import (SCOPE_FILTER, AllScope, ScopeFilter, ScopeWriteBackstop, ScopeWriteGuard, Scoped, in_scope,
+                    scoped_classes, scoped_root)
 from .placeholders import TODAY, PlaceholderDef, resolve_placeholders
 from .statement_filters import SAFE_LITERALS, ScopeBuilder, TextRefused, refuse_raw_sql, scope_statement
 from .time_guard import check_zone_safe, naive_timestamp_columns
@@ -40,4 +43,6 @@ __all__ = [
     "compile_criteria", "default_data_hooks", "make_base", "make_engine", "make_sessionmaker",
     "naive_timestamp_columns", "phase_of", "refuse_raw_sql", "relationship", "resolve_placeholders", "run_checks",
     "scope_statement", "unresolved", "uuid7", "is_integrity", "is_unscoped", "unscoped",
+    "AllScope", "claim_suspension_token", "DataFilterDef", "DataFilterSet", "FilterState", "SCOPE_FILTER", "SOFT_DELETE_FILTER", "ScopeFilter",
+    "ScopeWriteBackstop", "ScopeWriteGuard", "Scoped", "SoftDeleteGuard", "in_scope", "scoped_classes", "scoped_root",
 ]

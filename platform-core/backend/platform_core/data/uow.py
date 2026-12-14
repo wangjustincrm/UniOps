@@ -19,9 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.expression import (ReleaseSavepointClause, RollbackToSavepointClause, SavepointClause)
 
 from platform_core.kernel import BusinessError, ExecutionContext, PlatformError
-from platform_core.records import SessionHook, StatementFilter
+from platform_core.records import PermissionCheck, ScopePolicy, SessionHook, StatementFilter, SystemOnlyPermissions
 
 from .append_only import append_only_class
+from .data_filters import SOFT_DELETE_FILTER, DataFilterDef, DataFilterSet, FilterState
 from .hooks import phase_of
 from .integrity import IntegrityReads
 from .items import Items
@@ -48,7 +49,20 @@ _open_uow: ContextVar["UnitOfWork | None"] = ContextVar("platform_open_uow", def
 class UnitOfWorkFactory:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], hooks: Sequence[SessionHook] = (), *,
                  statement_filters: Sequence[StatementFilter] = (), max_rounds: int = 10,
-                 max_events: int = 10_000, time_guard: bool = True):
+                 max_events: int = 10_000, time_guard: bool = True, data_filters: Sequence[DataFilterDef] = (),
+                 scope_policy: ScopePolicy | None = None, permissions: PermissionCheck | None = None):
+        """Every unit of work runs the data filters (soft delete first, then ``data_filters``). With a
+        ``scope_policy``, the scope filter and the write guard narrow and check Scoped rows; without one they
+        refuse every Scoped table (data/scope.py)."""
+        from .scope import ScopeFilter, ScopeWriteBackstop, ScopeWriteGuard
+        for d in data_filters:
+            if d.name.startswith("platform."):
+                raise PlatformError("filter.name_reserved", {"name": d.name})
+        self.data_filters = DataFilterSet([SOFT_DELETE_FILTER, *data_filters])
+        self.scope_policy = scope_policy
+        self.permissions: PermissionCheck = permissions or SystemOnlyPermissions()
+        builtin: list[StatementFilter] = [self.data_filters, ScopeFilter()]
+        hooks = [*hooks, ScopeWriteGuard(), ScopeWriteBackstop()]
         names: set[str] = set()
         by_phase: dict[str, list[SessionHook]] = {p: [] for p in ("before_flush", "after_flush", "before_commit",
                                                                   "after_commit")}
@@ -66,7 +80,12 @@ class UnitOfWorkFactory:
         self.hooks: tuple[SessionHook, ...] = tuple(sorted(hooks, key=lambda h: (h.rank, h.name)))
         self.phases = {k: tuple(v) for k, v in by_phase.items()}
         self.consumers = tuple(h for h in self.hooks if tuple(getattr(h, "consumes", ())))
-        self.statement_filters = tuple(statement_filters)
+        filter_names = [f.name for f in (*builtin, *statement_filters)]
+        if len(set(filter_names)) != len(filter_names):
+            raise PlatformError("filter.duplicate", {"names": ",".join(sorted(filter_names))})
+        self.statement_filters = (*builtin, *statement_filters)
+        # what disable() may suspend: every data filter by name, and the scope filter when attached
+        self.filter_names = (*self.data_filters.names, *(("platform.scope",) if scope_policy is not None else ()))
         self.max_rounds = max_rounds
         self.max_events = max_events
         self.time_guard = time_guard
@@ -99,6 +118,7 @@ class UnitOfWork:
         self.ctx = ctx
         self.now: datetime = now.astimezone(UTC)  # read once per UoW
         self.items = Items()
+        self.filter_state = FilterState(factory.filter_names)
         self._cursors: dict[tuple[str, str], int] = {}
         self.session: AsyncSession = None  # type: ignore[assignment]
         self.state: Literal["new", "open", "committed", "rolled_back", "closed"] = "new"
@@ -111,7 +131,16 @@ class UnitOfWork:
         self._token: Token[UnitOfWork | None] | None = None
         self._outer: UnitOfWork | None = None  # the caller's, when opened with join="other_module"
 
-    # ── lifecycle (owner only) ────────────────────────────────────────────────────────────────────
+    @property
+    def filters(self) -> frozenset[str]:
+        """The attached filters that are on now (suspended ones left out)."""
+        return self.filter_state.active()
+
+    @property
+    def permissions(self) -> PermissionCheck:
+        return self.factory.permissions
+
+        # ── lifecycle (owner only) ────────────────────────────────────────────────────────────────────
     @property
     def is_owner(self) -> bool:
         return True
