@@ -9,7 +9,7 @@ from app.platform.bulk_actions import Action, ActionRegistry, refusal
 from app.platform.commands import ANY_VERSION
 from app.platform.errors import BusinessError
 from app.services.outbound.generated import came_to
-from app.services.inventory.transfer_views import MANAGE, TransferRepository, TransferService, not_on_hold
+from app.services.inventory.transfer_views import CREATE, MANAGE, TransferRepository, TransferService, not_on_hold
 
 
 async def ready_check(uow, t: Transfer) -> BusinessError | None:  # noqa: ARG001
@@ -45,7 +45,8 @@ async def resend_run(uow, t: Transfer, data, ctx) -> None:  # noqa: ARG001
 
 
 TRANSFER_ACTIONS = ActionRegistry(TransferRepository, [
-    Action("ready", label="Ready to send", permission=MANAGE, check=ready_check, run=ready_run, context=True, bulk=False,
+    # Ready to send: sales.transfer.create (the Sales Clerk sends what it made; user 2026-12-14). The rest: the operator's.
+    Action("ready", label="Ready to send", permission=CREATE, check=ready_check, run=ready_run, context=True, bulk=False,
            sends="the 943, on the next pass"),
     Action("resend", label="Resend 943", permission=MANAGE, check=resend_check, check_context=True, run=resend_run, context=True, bulk=False,
            sends="a new 943 (a new control number) to the warehouse"),

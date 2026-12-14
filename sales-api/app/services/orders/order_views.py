@@ -43,6 +43,7 @@ from app.domain.order_payment import PAYMENT_STATUSES
 from app.platform.uow import Savepoint
 from app.platform.clock import clock
 from app.services.orders.order_columns import ORDER_COLUMNS
+from app.services.orders.own_orders import CREATE, made_by, own_cancel_open, own_order_refusal
 from app.services.system.record_files import RECORDS, TIMELINES, timeline_of
 from app.domain.orders import HOLD_REASONS, ORDER_STATES, SHOPIFY_FINANCIAL_STATUSES, SHOPIFY_FULFILLMENT_STATUSES, SOURCE_TYPES
 from app.domain.row_matching import identifiers, line_identifiers
@@ -142,7 +143,8 @@ class OrderRepository(Repository[Order]):
     # Shown, never sorted or filtered by, and why (the list guard: tests/test_list_display_only.py).
     display_only = {"shipping_method": "the source's shipping method, free text",
                     "status_detail_kind": "how the Detail column looks (a client column)",
-                    "auto_settlement_label": "worked out when read", "auto_settled_on": "worked out when read"}
+                    "auto_settlement_label": "worked out when read", "auto_settled_on": "worked out when read",
+                    "mine": "whether the reader created it: worked out for each reader (own_orders.py)"}
     # Its own Order ref is a link too (to the order's tab), as an order ref is in every other list (user 2026-11-27).
     refs = {"parent_order_id": Ref("sales.order"), "source_reference": Ref("sales.order", "id")}
     # The online buyer's key (sales37): filters the orders of one customer — personal data, so only for those who may
@@ -392,6 +394,7 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
     def to_read(self, o: Order) -> OrderRead:
         out = OrderRead.model_validate(o, from_attributes=True)
         out.order_state = order_state(o.fulfillment_status, o.invoice_status)
+        out.mine = made_by(o, self.uow.actor)
         facts = status_facts(o)
         d = display(facts)
         out.order_status, out.on_hold_reason, out.order_status_label = d.order_status, d.on_hold_reason, d.label
@@ -426,6 +429,7 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
             documents=[OrderDocumentRead(**d._asdict()) for d in docs],
             shipments=shipments,
             cancellable=can_cancel(o.fulfillment_status),
+            own_cancel=can_cancel(o.fulfillment_status) and await own_cancel_open(self.uow, o),
             send_940=send_940_action(o.fulfillment_status, source_type=o.source_type, historical=o.historical,
                                      has_945=bool(shipments)),
             hold_exits=hold_exits(o.fulfillment_status, o.fulfillment_status_before_hold,
@@ -814,7 +818,9 @@ def manual_address(a: dict | None) -> dict:
 
 class ManualOrderService(Service):
     """FR-OB-19a. Draft is never eligible; Submit makes it Pending and it
-    follows the same flows as any other order. Every step is audited."""
+    follows the same flows as any other order. Every step is audited.
+    sales.order.create (user 2026-12-14; included in sales.order.operate): the Sales Clerk makes manual orders and
+    edits its own drafts (own_orders.py); Submit and Cancel draft are the order's record actions."""
     parameters_of = Order  # its bodies are an order's (ship_to.phone, notes …): masked in the audit log
 
     def __init__(self, uow) -> None:
@@ -854,7 +860,7 @@ class ManualOrderService(Service):
                                    weight_lb=(Decimal(qty_ea) * Decimal(w)).quantize(Decimal("0.01")) if qty_ea and w is not None else None))
         return out
 
-    @requires(OPERATE)
+    @requires(CREATE)
     async def preview(self, lines: list[ManualLineIn]) -> list[LinePreview]:
         """The entry screen's EA preview, before saving."""
         return await self._preview(lines)
@@ -866,7 +872,7 @@ class ManualOrderService(Service):
                           problem=p.problem)
                 for i, p in enumerate(previews, start=1)]
 
-    @requires(OPERATE)
+    @requires(CREATE)
     async def create(self, data: ManualOrderIn) -> Order:
         p = await self._partner(data.partner_code)
         self.uow.set_reason("manual order: create draft")
@@ -896,9 +902,11 @@ class ManualOrderService(Service):
         check_version(o, version, "this order")
         return o
 
-    @requires(OPERATE)
+    @requires(CREATE)
     async def update(self, id: int, data: ManualOrderIn, version: int | None) -> Order:
         o = await self._draft(id, version)
+        if no := await own_order_refusal(self.uow, o):  # sales.order.create alone: the person's own draft
+            raise no
         p = await self._partner(data.partner_code)
         self.uow.set_reason("manual order: edit draft")
         o.partner_code, o.source_order_number = p.code, data.customer_reference
@@ -941,7 +949,7 @@ class ManualOrderService(Service):
         await self.s.flush()
         return o
 
-    @requires(OPERATE)
+    @requires(CREATE)
     async def reorder(self, source_id: int) -> Order:
         """Reorder for this customer (user 2026-11-19): a Draft manual order copied from any order — its ship-to,
         contact and carrier, its Order ref as the customer's reference, a note, a link back — with no lines; a person

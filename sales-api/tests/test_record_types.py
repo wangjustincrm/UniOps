@@ -166,7 +166,8 @@ def test_sales_permissions_are_the_keys_identity_seeds():
     F0.2 replaces this with the permission provider and its drift test."""
     assert SALES_PERMISSIONS == frozenset({
         "sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage",
-        "sales.inventory.adjust", "sales.config", "sales.file.retry", "sales.settle", "sales.customer.read"})
+        "sales.inventory.adjust", "sales.config", "sales.file.retry", "sales.settle", "sales.customer.read",
+        "sales.order.create", "sales.transfer.create"})
 
 
 # Every state machine sits on a registered record (F4's Stateful will bind through the record type).

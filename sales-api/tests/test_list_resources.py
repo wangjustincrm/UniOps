@@ -25,7 +25,7 @@ NOT_MOUNTED = {ShadowMatchService: "the shadow comparison: read through the save
 def lists():
     out = set()
     names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
-    assert len(names) == 66, names
+    assert len(names) == 67, names
     for name in names:
         mod = importlib.import_module(name)
         out |= {c for _, c in inspect.getmembers(mod, inspect.isclass)

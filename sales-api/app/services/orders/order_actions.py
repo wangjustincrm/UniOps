@@ -27,11 +27,13 @@ from app.services.invoicing.invoice_views import InvoiceService
 from app.services.orders.order_holds import OPERATE, OrderActions, cancel_refusal, reopen_refusal, shadow_refusal
 from app.services.orders.order_payment import ORDER_ACTIONS as PAYMENT_ACTIONS
 from app.services.orders.order_views import ManualOrderService, OrderRepository, OrderService
+from app.services.orders.own_orders import CREATE, own_order_refusal
 from app.services.orders.orders import BarcodeLookup, OrderSync
 
 
-async def cancel_check(uow, o: Order) -> BusinessError | None:  # noqa: ARG001
-    return shadow_refusal(o) or cancel_refusal(o)
+async def cancel_check(uow, o: Order) -> BusinessError | None:
+    # sales.order.create alone: only a manual order the person created, before any 940 of it reached the warehouse.
+    return shadow_refusal(o) or cancel_refusal(o) or await own_order_refusal(uow, o, cancel=True)
 
 
 async def cancel_run(uow, o: Order, data, ctx) -> None:  # noqa: ARG001
@@ -128,8 +130,8 @@ def _draft(o: Order) -> BusinessError | None:
     return None if o.fulfillment_status == F.DRAFT.value else BusinessError("order.not_draft", f"not a draft (it is {o.fulfillment_status})")
 
 
-async def draft_check(uow, o: Order) -> BusinessError | None:  # noqa: ARG001
-    return _draft(o)
+async def draft_check(uow, o: Order) -> BusinessError | None:
+    return _draft(o) or await own_order_refusal(uow, o)  # sales.order.create alone: the person's own draft
 
 
 async def submit_run(uow, o: Order, data: Any) -> None:  # noqa: ARG001
@@ -194,7 +196,9 @@ ORDER_ACTIONS = ActionRegistry(OrderRepository, [
     Action("confirm_delivery", label="Confirm delivery", permission=OPERATE, input=ConfirmDelivery, check=confirm_check, run=confirm_run,
            context=True, also=lambda d: [INVOICE_MANAGE] if d.send else [], sends="each invoice that is then Ready, when asked"),
     # One at a time (user 2026-11-24): each is a decision about one order.
-    Action("cancel", label="Cancel order", permission=OPERATE, check=cancel_check, run=cancel_run, context=True, bulk=False, reason="required",
+    # Cancel, Submit and Cancel draft: sales.order.create (an operator holds it through sales.order.operate); the check
+    # keeps a person without sales.order.operate to their own manual orders (own_orders.py, user 2026-12-14).
+    Action("cancel", label="Cancel order", permission=CREATE, check=cancel_check, run=cancel_run, context=True, bulk=False, reason="required",
            confirm="It is Sales' own record: nothing is written to Shopify, the warehouse or a partner."),
     Action("reopen", label="Reopen order", permission=OPERATE, check=reopen_check, check_context=True, run=reopen_run, context=True, bulk=False,
            reason="required", confirm="It goes back to Review and waits there: nothing is sent until it is re-checked."),
@@ -215,6 +219,6 @@ ORDER_ACTIONS = ActionRegistry(OrderRepository, [
            bulk=False, reason="required", sends="a new 940 to the warehouse, in place of the live one",
            confirm="The live 940 is marked Replaced and a new 940 with a new control number is sent. The warehouse then holds two 940s for "
                    "this order: make sure they cancel the first."),
-    Action("submit_draft", label="Submit", permission=OPERATE, check=draft_check, run=submit_run, bulk=False),
-    Action("cancel_draft", label="Cancel draft", permission=OPERATE, check=draft_check, run=cancel_draft_run, bulk=False),
+    Action("submit_draft", label="Submit", permission=CREATE, check=draft_check, run=submit_run, bulk=False),
+    Action("cancel_draft", label="Cancel draft", permission=CREATE, check=draft_check, run=cancel_draft_run, bulk=False),
 ])

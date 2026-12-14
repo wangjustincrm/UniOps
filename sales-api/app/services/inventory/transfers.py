@@ -120,7 +120,7 @@ class Transfers:
         self.shadow = shadow  # the shadow-run matcher (ShadowRun), set by the runtime
         self.clock = clock
 
-    # ── a person's actions (the service checks sales.transfer.manage) ────────
+    # ── a person's actions (the service checks sales.transfer.create or .manage) ────────
     async def create(self, uow, *, from_id: int, to_id: int, lines: list[dict[str, Any]], notes: str | None) -> Transfer:
         s = uow.session
         await self._check(s, from_id, to_id, lines)

@@ -60,6 +60,9 @@ class OrderRead(MaskedRead):
     delivery_due_date: date | None = None  # the requested date; dc routing: do-not-deliver-after
     fulfillment_status: str
     invoice_status: str
+    # A manual order this person created (user 2026-12-14): what a Sales Clerk (sales.order.create alone) may change —
+    # its draft, and Cancel order before a 940 reaches the warehouse (app/services/orders/own_orders.py). By the service.
+    mine: bool = False
     order_state: str = ""           # internal (D17): what eligibility reads; filled by the service
     # What people see (app/domain/order_status.py, filled by the service): the Status, On
     # Hold's reason, the label of both, the Short shipped mark and the Detail with its time.
@@ -384,6 +387,8 @@ class OrderDetail(OrderRead):
     documents: list[OrderDocumentRead] = []
     shipments: list[ShipmentRead] = []
     cancellable: bool = False                # Cancel order is offered
+    # …and to whom holds sales.order.create alone (a Sales Clerk): a manual order they created, no 940 at the warehouse
+    own_cancel: bool = False
     send_940: str | None = None              # Send 940 offers "send" / "replace"; nothing once it shipped
     hold_exits: list[str] = []               # where Release hold can take it (none: not On Hold, or a shadow order)
     later_945: Later945 | None = None        # the second 945 that waits for a decision

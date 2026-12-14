@@ -6,11 +6,19 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import settings
+from app.core.permissions import SALES_PERMISSION_DEFINITIONS
 from app.core.deps import get_uow_factory
 from app.main import app
 from app.runtime import build_runtime, get_runtime
 from tests.conftest import make_token
 from tests.test_orders import env, shopify_order  # noqa: F401 — env is a fixture
+
+def holds(keys: set[str], key: str) -> bool:
+    """A key granted, or held through a broader key that includes it (check_permission's included_in, user 2026-12-14:
+    an operator holds sales.order.create through sales.order.operate). The parent chain is not applied here."""
+    d = SALES_PERMISSION_DEFINITIONS.get(key)
+    return key in keys or any(b in keys for b in (d.included_in if d else ()))
+
 
 GRANTS = {"op": {"sales.read", "sales.order.operate"}, "cfg": {"sales.read", "sales.config"}, "reader": {"sales.read"}}
 
@@ -25,7 +33,7 @@ OPERATOR, CONFIG, READER, NOBODY = as_("op"), as_("cfg"), as_("reader"), as_("re
 @pytest_asyncio.fixture
 async def api(env):  # noqa: F811
     async def matrix(session, actor, key):  # noqa: ARG001
-        return key in GRANTS.get(actor.role or "", set())
+        return holds(GRANTS.get(actor.role or "", set()), key)
     env.factory.permissions = matrix
     runtime = build_runtime(settings, env.factory, shopify=env.shop)
     app.dependency_overrides[get_uow_factory] = lambda: env.factory

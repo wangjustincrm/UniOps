@@ -16,7 +16,8 @@ from app.platform.seeds import SEED_CONTRIBUTORS, seed_plan
 from app.services.config.features import DEFINITIONS as FEATURE_DEFINITIONS
 
 IDENTITY = Path(__file__).resolve().parents[2] / "identity-api" / "alembic" / "versions"
-SEED_FILES = ("0023_sales_perms.py", "0027_sales_settle.py", "0028_sales_customer_read.py", "0029_sales_customer_grants.py")
+SEED_FILES = ("0023_sales_perms.py", "0027_sales_settle.py", "0028_sales_customer_read.py", "0029_sales_customer_grants.py",
+              "0030_sales_roles.py")
 
 
 def seeded_keys(sources: list[str]) -> dict[str, tuple[str, int]]:
@@ -41,7 +42,7 @@ def code_keys() -> dict[str, tuple[str, int]]:
 
 def test_the_code_s_keys_are_identity_s_seeded_keys():
     seeded = seeded_keys([(IDENTITY / f).read_text() for f in SEED_FILES])
-    assert len(seeded) == 9
+    assert len(seeded) == 11
     assert drift(code_keys(), seeded) == []
 
 
@@ -125,6 +126,26 @@ async def test_check_permission_needs_the_parent_too(identity):
     assert await deps.check_permission(None, _actor(), "sales.order.operate")
 
 
+async def test_a_narrow_key_is_held_through_its_broad_key_and_not_the_other_way(identity):
+    """The clerk's keys (user 2026-12-14) are included in the operator's: whoever operates passes where they are asked,
+    granted or not; holding the narrow key alone gives nothing of the broad one."""
+    assert {d.key: d.included_in for d in SALES_PERMISSION_DEFINITIONS if d.included_in} == {
+        "sales.order.create": ("sales.order.operate",), "sales.transfer.create": ("sales.transfer.manage",)}
+    identity |= {"sales.read", "sales.order.operate"}
+    assert await deps.check_permission(None, _actor(), "sales.order.create")
+    assert not await deps.check_permission(None, _actor(), "sales.transfer.create")  # only its own broad key includes it
+    clerk = _Held({"sales.read", "sales.order.create", "sales.transfer.create"})
+    identity.clear()
+    identity |= clerk
+    assert await deps.check_permission(None, _actor(), "sales.order.create")
+    assert await deps.check_permission(None, _actor(), "sales.transfer.create")
+    assert not await deps.check_permission(None, _actor(), "sales.order.operate")
+    assert not await deps.check_permission(None, _actor(), "sales.transfer.manage")
+    identity.clear()
+    identity |= {"sales.order.operate"}  # the broad key without sales.read counts for nothing, nor does what it includes
+    assert not await deps.check_permission(None, _actor(), "sales.order.create")
+
+
 async def test_check_permission_denies_an_unknown_key_and_an_external_principal(identity):
     identity |= {"sales.read", "sales.nope"}
     assert await deps.check_permission(None, _actor(), "sales.read")
@@ -152,7 +173,7 @@ def test_sales_seeds_declare_its_permissions_record_types_and_settings():
         by_kind.setdefault(i.kind, []).append(i.key)
     assert by_kind["permission"] == ["sales.read", "sales.order.operate", "sales.file.retry", "sales.transfer.manage",
                                      "sales.inventory.adjust", "sales.invoice.manage", "sales.config", "sales.settle",
-                                     "sales.customer.read"]
+                                     "sales.customer.read", "sales.order.create", "sales.transfer.create"]
     assert "sales.order" in by_kind["record_type"] and "sales.lot" in by_kind["record_type"]
     assert any(k.startswith("feature.") for k in by_kind["setting"])
 

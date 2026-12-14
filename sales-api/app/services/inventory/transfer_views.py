@@ -1,5 +1,6 @@
-"""The transfer endpoints' service: sales.read to look, sales.transfer.manage
-for every change. The work is in app/services/transfers.py."""
+"""The transfer endpoints' service: sales.read to look; sales.transfer.create to make a transfer, edit its draft and
+send it (Ready to send: the Sales Clerk's part, user 2026-12-14; included in sales.transfer.manage); sales.transfer.manage
+for every other change (amend, resolve, cancel, resend, release). The work is in app/services/transfers.py."""
 from __future__ import annotations
 
 from sqlalchemy import exists, select
@@ -25,6 +26,7 @@ from app.schemas.transfers import ReceiptRead, ReceiptRowRead, TransferDetail, T
 
 READ = "sales.read"
 MANAGE = "sales.transfer.manage"
+CREATE = "sales.transfer.create"
 
 
 class TransferRepository(Repository[Transfer]):
@@ -110,13 +112,13 @@ class TransferService(ReadOnlyService[Transfer, TransferRead]):
             control=doc.st02 if doc else None, status_before_hold=t.status_before_hold,
             documents=await documents_of(s, "transfer", id), timeline=await timeline_of(s, "transfer", id))
 
-    @requires(MANAGE)
+    @requires(CREATE)
     async def create(self, transfers, body) -> TransferDetail:
         t = await transfers.create(self.uow, from_id=body.from_warehouse_id, to_id=body.to_warehouse_id,
                                    lines=[x.model_dump() for x in body.lines], notes=body.notes)
         return await self._detail_after(t.id)
 
-    @requires(MANAGE)
+    @requires(CREATE)
     async def update(self, transfers, id: int, body, version: int | None) -> TransferDetail:
         await transfers.update(self.uow, id, version=version, from_id=body.from_warehouse_id, to_id=body.to_warehouse_id,
                                lines=[x.model_dump() for x in body.lines], notes=body.notes)
