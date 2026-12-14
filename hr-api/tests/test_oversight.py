@@ -473,6 +473,28 @@ async def test_a_department_manager_gets_one_weekly_task_counting_overdue_review
     assert closed.is_completed
 
 
+async def test_a_department_manager_s_own_overdue_review_is_not_in_their_count(as_user, people, world):
+    """As on My team, the manager's own review is not theirs to chase: it is left
+    out of their count, while another employee's overdue review is counted."""
+    hr = await as_user(people["hr"])
+    today = clock.today()
+    own = await _probation_due(hr, people, "gm", today - timedelta(days=5))
+    other = await _probation_due(hr, people, "op", today - timedelta(days=5))
+    # The head's own review has no department manager when it starts; give it
+    # one (e.g. the review started before they headed the department).
+    await world.run("update hr_reviews set dept_manager_user_id = :u", u=people["gm"]["id"])
+    await _age_tasks(world)
+    assert (await reminders.run(world.db, today))["dept_managers"] == 1
+    [task] = await _dept_tasks(world)
+    assert task.assigned_user_id == people["gm"]["id"]
+    assert task.title == "Overdue performance reviews in your department: 1"     # op's, not their own
+    await hr.post(f"{P}/reviews/{other}/withdraw", json={"reason": "x"})
+    sent = await reminders.run(world.db, today)
+    assert sent["dept_managers"] == 0 and sent["overdue_reviews"] == 1            # only their own is left: HR's count has it
+    assert await _dept_tasks(world) == []
+    assert own
+
+
 async def test_a_department_manager_without_an_active_sign_in_gets_no_task(as_user, people, world):
     """HR's own overdue task still counts the review; the manager's closes."""
     hr = await as_user(people["hr"])
