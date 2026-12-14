@@ -163,6 +163,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": true,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": "catalog.category",
       "enum": null,
       "list": {
@@ -198,6 +199,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -225,6 +227,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -254,6 +257,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -281,6 +285,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -308,6 +313,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -335,6 +341,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -362,6 +369,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 2000,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -389,6 +397,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 1000,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -421,6 +430,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -448,6 +458,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 2000,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -475,6 +486,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -502,6 +514,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -529,6 +542,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -556,6 +570,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": false,
       "maxLength": 32,
+      "precision": null,
       "ref": null,
       "enum": [
         {
@@ -603,6 +618,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -630,6 +646,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": true,
       "nullable": false,
       "maxLength": 200,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -662,6 +679,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -689,6 +707,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -716,6 +735,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -743,6 +763,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -807,6 +828,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
           "required": true,
           "nullable": false,
           "maxLength": 200,
+          "precision": null,
           "ref": null,
           "enum": null,
           "list": {
@@ -839,6 +861,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
           "required": false,
           "nullable": false,
           "maxLength": null,
+          "precision": null,
           "ref": null,
           "enum": null,
           "list": {
@@ -866,6 +889,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
           "required": false,
           "nullable": false,
           "maxLength": null,
+          "precision": null,
           "ref": null,
           "enum": null,
           "list": {
@@ -893,6 +917,10 @@ export const requestsRequest: ResourceDef<RequestDto> = {
           "required": true,
           "nullable": false,
           "maxLength": null,
+          "precision": [
+            13,
+            3
+          ],
           "ref": null,
           "enum": null,
           "list": {
@@ -925,6 +953,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
           "required": false,
           "nullable": false,
           "maxLength": null,
+          "precision": null,
           "ref": "requests.request",
           "enum": null,
           "list": {
@@ -952,6 +981,7 @@ export const requestsRequest: ResourceDef<RequestDto> = {
           "required": true,
           "nullable": false,
           "maxLength": 20,
+          "precision": null,
           "ref": null,
           "enum": null,
           "list": {

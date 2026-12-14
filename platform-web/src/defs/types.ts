@@ -16,6 +16,8 @@ export interface FieldMeta {
   readonly required: boolean
   readonly nullable: boolean
   readonly maxLength: number | null
+  /** DECIMAL, MONEY, QTY, PERCENT: the column's [digits, decimals] (contract §12.4); null when it has none. */
+  readonly precision: readonly [number, number] | null
   readonly ref: string | null
   /** The values of an ENUM field with their message keys. */
   readonly enum: readonly { readonly value: string; readonly labelKey: string }[] | null

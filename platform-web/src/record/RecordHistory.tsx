@@ -38,13 +38,16 @@ export interface RecordHistoryProps<TRecord extends RecordEnvelope> {
   readonly api: { readonly history: (id: never, query?: ListQuery, options?: SendOptions) => Promise<Paged<HistoryEntry>> }
   readonly record: TRecord
   readonly pageSize?: number
+  /** In a tab that already says "History": the heading is kept for screen readers only. */
+  readonly inTab?: boolean
 }
 
 const OPS = new Set(['create', 'update', 'delete'])
 const LIFECYCLE = new Set(['deactivate', 'reactivate'])
 
-export function RecordHistory<TRecord extends RecordEnvelope>({ resource, api, record, pageSize = 20 }: RecordHistoryProps<TRecord>) {
+export function RecordHistory<TRecord extends RecordEnvelope>({ resource, api, record, pageSize = 20, inTab = false }: RecordHistoryProps<TRecord>) {
   const t = useT()
+  const headingClass = inTab ? 'visually-hidden' : undefined
   const read = api.history as (id: string | number, query?: ListQuery, options?: SendOptions) => Promise<Paged<HistoryEntry>>
   const pages = useInfiniteQuery({
     queryKey: [resource.key, 'history', String(record.id), record.version ?? null],
@@ -76,12 +79,12 @@ export function RecordHistory<TRecord extends RecordEnvelope>({ resource, api, r
     return c.truncated && c[side] != null ? `${text}…` : text
   }
 
-  if (pages.isPending) return <section className="record-history"><h2>{t('platform.history.title')}</h2><p>{t('platform.list.loading')}</p></section>
-  if (pages.isError) return <section className="record-history"><h2>{t('platform.history.title')}</h2><Notice tone="error">{t('platform.history.failed')}</Notice></section>
+  if (pages.isPending) return <section className="record-history"><h2 className={headingClass}>{t('platform.history.title')}</h2><p>{t('platform.list.loading')}</p></section>
+  if (pages.isError) return <section className="record-history"><h2 className={headingClass}>{t('platform.history.title')}</h2><Notice tone="error">{t('platform.history.failed')}</Notice></section>
   const entries = pages.data.pages.flatMap((p) => p.items)
   return (
     <section className="record-history" aria-labelledby={`history-${resource.key}`}>
-      <h2 id={`history-${resource.key}`}>{t('platform.history.title')}</h2>
+      <h2 id={`history-${resource.key}`} className={headingClass}>{t('platform.history.title')}</h2>
       {entries.length === 0 ? <p>{t('platform.history.empty')}</p> : (
         <ol className="history-list">
           {entries.map((e) => (

@@ -146,7 +146,7 @@ function fieldsOf(schemaName) {
     const f = fieldsSrc[name]
     if (!schemas.FieldKind.enum.includes(f.kind)) fail('codegen.enum_invalid', `${schemaName}.${name}.kind ${f.kind}`)
     fields[name] = { name: f.name, kind: f.kind, role: f.role, labelKey: f.labelKey, required: f.required,
-      nullable: f.nullable, maxLength: f.maxLength, ref: f.ref, enum: f.enum,
+      nullable: f.nullable, maxLength: f.maxLength, precision: f.precision ?? null, ref: f.ref, enum: f.enum,
       list: f.list && { sort: f.list.sort, filter: f.list.filter, search: f.list.search, visible: f.list.visible },
       ops: f.ops, form: f.form && { on: f.form.on }, writable: f.writable, system: f.system,
       sensitivity: f.sensitivity, maskable: f.maskable, reveal: f.reveal }

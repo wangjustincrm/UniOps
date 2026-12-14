@@ -1,22 +1,25 @@
 // F5 `ListView` (FE §4.5.2): one mounted instance of a placement. Search, sort and page live in the instance, so two
 // instances of the same placement with the same fixed values never share them (A-7). Sorting, search and paging are
 // offered only where the generated `source` allows them. Columns and row actions other modules added are shown to who
-// holds their permission; an added column loads after the list, in one request per page of rows.
+// holds their permission; an added column loads after the list, in one request per page of rows. With `record`, a
+// row's first column opens the record in a sheet beside the list (the Sales rule of 2026-11-03): previous / next go
+// through the page's rows, the chosen tab is kept, and a page list keeps the open record in its URL (`open`).
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 
 import type { FieldKind, ResourceDef } from '../defs/types'
 import type { ListQuery } from '../transport/send'
 import { useT } from '../i18n/messages'
 import { useHolds } from '../session/session'
-import { Button, ChoiceField, DataTable, Dialog, Link, Notice, Search, type DataTableColumn } from '../ui'
+import { Button, ChoiceField, DataTable, Dialog, Link, Notice, OpenLink, Search, Sheet, type DataTableColumn } from '../ui'
+import { RecordSheetHostContext, type RecordSheetHost } from '../record/RecordView'
 import { recordKeys } from './keys'
 import type { AddedColumn, RowAction } from './extension'
 import { relatedQuery } from './relation'
 import { fieldText } from '../record/value'
 import { fixedFilter, type FixedProps, type ListPlacement } from './placement'
 import { FilterBar } from './FilterBar'
-import { fromParams, ruleText, sortText, useListState, type ListState } from './state'
+import { fromParams, ruleText, sortText, toParams, useListState, type ListState } from './state'
 
 /** Numbers line up by their digits; the field's kind decides, so no list says it again. */
 const NUMBERS: readonly FieldKind[] = ['INT', 'DECIMAL', 'MONEY', 'QTY', 'PERCENT']
@@ -33,6 +36,9 @@ interface InstanceProps<TRecord, P extends string> {
   readonly selectedKey?: string | null
   readonly onSelect?: (row: TRecord) => void
   readonly autoFocusSearch?: boolean
+  /** `row: "open"` placements: the record's view (a `RecordView`) for the sheet a row opens. Without it, a row links
+   *  to the list's `rowHref`. */
+  readonly record?: (id: string) => ReactNode
 }
 
 export type ListViewProps<TRecord, P extends string = never> = InstanceProps<TRecord, P> & FixedProps<P>
@@ -44,13 +50,14 @@ export function ListView<TRecord, P extends string = never>({ fixed, ...props }:
   return <ListInstance key={`${props.placement.id}|${JSON.stringify(filter)}`} {...props} filter={filter} />
 }
 
-function ListInstance<TRecord, P extends string>({ placement, label, toolbar, selectedKey, onSelect, autoFocusSearch, filter }:
+function ListInstance<TRecord, P extends string>({ placement, label, toolbar, selectedKey, onSelect, autoFocusSearch, record, filter }:
   InstanceProps<TRecord, P> & { readonly filter: readonly string[] }) {
   const t = useT()
   const { list } = placement
   const res = list.resource
   const selects = placement.row === 'select'
   if (selects !== Boolean(onSelect)) throw new Error(`view.row_use: ${placement.id} is "${placement.row}"`)
+  if (selects && record) throw new Error(`view.row_use: ${placement.id} is "select"`)
   const first = res.source.defaultSort[0]
   const defaults: ListState = { q: '', page: 1, size: placement.pageSize, filters: [],
     sort: first ? { column: first.field, direction: first.desc ? 'descending' : 'ascending' } : undefined }
@@ -89,9 +96,26 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
     align: NUMBERS.includes(res.fields[name].kind) ? 'end' : 'start',
     render: (row) => {
       const text = fieldText(res.fields[name], row, t)
-      return i === 0 && !selects && list.rowHref ? <Link href={list.rowHref(row)}>{text}</Link> : text
+      if (i !== 0 || selects) return text
+      if (record) return <OpenLink href={openHref(row)} onOpen={() => openRecord(rowKey(row))}>{text}</OpenLink>
+      return list.rowHref ? <Link href={list.rowHref(row)}>{text}</Link> : text
     },
   })
+  // the open record: a link's address (a new tab opens the same list with the record), and the sheet's host
+  const openHref = (row: TRecord) => placement.state === 'url'
+    ? `${window.location.pathname}?${toParams({ ...state, open: rowKey(row) }, defaults).toString()}`
+    : list.rowHref?.(row) ?? '#'
+  const openRecord = (key: string) => setState({ ...state, open: key })
+  const closeRecord = () => { const { open: _closed, ...rest } = state; setState(rest) }
+  const [tab, setTab] = useState<string | undefined>(undefined)
+  const at = state.open === undefined ? -1 : ids.indexOf(state.open)
+  const host: RecordSheetHost = {
+    close: closeRecord, tab, onTabChange: setTab,
+    ...(at > 0 ? { prev: () => openRecord(ids[at - 1]) } : {}),
+    ...(at >= 0 && at < ids.length - 1 ? { next: () => openRecord(ids[at + 1]) } : {}),
+    ...(at >= 0 ? { position: { index: at + 1, total: ids.length } } : {}),
+    ...(at >= 0 && list.rowHref ? { pageHref: list.rowHref(rows[at]) } : {}),
+  }
   const columns = order.map((c, i) => (typeof c === 'string' ? ownColumn(c, i) : addedColumn(c)))
   const actions = selects ? [] : placement.actions.filter((a) => holds(a.permission))
   const [acting, setActing] = useState<{ action: RowAction<TRecord>; row: TRecord } | null>(null)
@@ -141,6 +165,13 @@ function ListInstance<TRecord, P extends string>({ placement, label, toolbar, se
             onChange={(v) => change({ size: Number(v) })} />
         ) : null}
       </nav>}
+      {record && !selects ? (
+        <Sheet isOpen={state.open !== undefined} onOpenChange={(o) => { if (!o) closeRecord() }}>
+          <RecordSheetHostContext.Provider value={host}>
+            {state.open !== undefined ? <Fragment key={state.open}>{record(state.open)}</Fragment> : null}
+          </RecordSheetHostContext.Provider>
+        </Sheet>
+      ) : null}
       {acting ? (
         <Dialog title={`${t(acting.action.label)}: ${nameOf(acting.row)}`} isOpen onOpenChange={() => setActing(null)}>
           <acting.action.content row={acting.row} close={() => setActing(null)} />

@@ -87,6 +87,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": true,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": "catalog.category",
       "enum": null,
       "list": {
@@ -121,6 +122,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -148,6 +150,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -175,6 +178,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -202,6 +206,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -229,6 +234,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 500,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -261,6 +267,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -288,6 +295,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -315,6 +323,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -342,6 +351,7 @@ export const notesCategoryNote: ResourceDef<CategoryNoteDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {

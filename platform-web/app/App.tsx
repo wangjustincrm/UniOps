@@ -14,7 +14,7 @@ import type { AppConfigOut } from './gen/types.gen'
 import { MESSAGES } from './messages'
 import { CategoryComparePage } from './pages/CategoryComparePage'
 import { CategoryPage } from './pages/CategoryPage'
-import { CustomerPage } from './pages/CustomerPage'
+import { CustomerPage, CustomerView } from './pages/CustomerPage'
 import { RequestPage } from './pages/RequestPage'
 import { requestPagePlacement, requestPath } from './requests'
 import { customerPagePlacement } from './sales'
@@ -109,7 +109,7 @@ export function App() {
                       <ListPage placement={requestPagePlacement} form={requestForm} newLabel="requests.request.new"
                         onCreated={(r) => void navigate(requestPath(r.id))} />} />
                     <Route path="/requests/:id" element={<RequestPage form={requestForm} />} />
-                    <Route path="/sales/customers" element={<ListPage placement={customerPagePlacement} />} />
+                    <Route path="/sales/customers" element={<ListPage placement={customerPagePlacement} record={(id) => <CustomerView id={id} />} />} />
                     <Route path="/sales/customers/:id" element={<CustomerPage />} />
                     <Route path="*" element={<p>{MESSAGES['app.not_found']}</p>} />
                   </Routes>

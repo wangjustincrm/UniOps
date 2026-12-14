@@ -9,7 +9,8 @@ import * as library from './index'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 /** Exports that start with a capital letter but draw nothing of their own. */
-const NOT_VISUAL = ['ApiProblem', 'ClientRefusal', 'SessionStore', 'PlatformProvider', 'MessagesProvider', 'RouterProvider']
+const NOT_VISUAL = ['ApiProblem', 'ClientRefusal', 'SessionStore', 'PlatformProvider', 'MessagesProvider', 'RouterProvider',
+  'RecordSheetHostContext']
 
 it('every visual component of the public entry is shown', () => {
   const components = Object.keys(library).filter((n) => /^[A-Z][a-z]/.test(n) && !NOT_VISUAL.includes(n)).sort()

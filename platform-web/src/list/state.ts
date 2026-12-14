@@ -18,6 +18,8 @@ export interface ListState {
   readonly page: number
   readonly size: number
   readonly filters: readonly FilterRule[]
+  /** The record the list opened in its sheet (a page list: `open` in the URL, so a link opens it too). */
+  readonly open?: string
 }
 
 export type StateMode = 'local' | 'url'
@@ -37,6 +39,7 @@ export function toParams(s: ListState, defaults: ListState): URLSearchParams {
   if (s.page > 1) p.set('page', String(s.page))
   if (s.size !== defaults.size) p.set('size', String(s.size))
   for (const r of s.filters) p.append('filter', ruleText(r))
+  if (s.open) p.set('open', s.open)
   return p
 }
 
@@ -47,6 +50,7 @@ export function fromParams(p: URLSearchParams, res: ResourceDef, filterable: rea
   const sortRaw = p.get('sort') ?? ''
   const sortField = sortRaw.replace(/^-/, '')
   const filters: FilterRule[] = []
+  const open = p.get('open')
   for (const raw of p.getAll('filter')) {
     const [field, op, ...rest] = raw.split(':')
     const meta = res.fields[field]
@@ -63,6 +67,7 @@ export function fromParams(p: URLSearchParams, res: ResourceDef, filterable: rea
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     size: res.source.limits.pageSizes.includes(size) ? size : defaults.size,
     filters,
+    ...(open && open.length <= MAX_KEY ? { open } : {}),
   }
 }
 
@@ -77,6 +82,7 @@ export function controlsOf(meta: FieldMeta): readonly { readonly op: FilterOp; r
 }
 
 const MAX_Q = 200  // contract §6.2 maxQ
+const MAX_KEY = 200
 const NUMBER_TEXT = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/
 const DAY_TEXT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 

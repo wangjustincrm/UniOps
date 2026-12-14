@@ -1,7 +1,7 @@
 // The component gallery: every shared component, live, in the states a reviewer needs to see. It imports the
 // library's public entry only, so what is shown here is what an app gets.
 import {
-  Button, ChoiceField, DataTable, defineListExtension, Dialog, extendPlacement, InputField, Link, ListPage, ListView, MessagesProvider, Notice, PickerDialog, RecordActions, RecordDetails, RecordForm, RecordHistory, RecordLines, RefPicker, RouterProvider,
+  Button, ChoiceField, DataTable, defineListExtension, Dialog, extendPlacement, InputField, Link, ListPage, ListView, MessagesProvider, Notice, PageHeader, PickerDialog, RecordActions, RecordDetails, RecordForm, RecordHistory, RecordLines, RecordView, RefPicker, RouterProvider,
   Search, TextField, useRecord, useRelated, type RefValue, type RowActionProps, type SortDescriptor,
 } from '@platform/web'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -237,9 +237,29 @@ export const SECTIONS: readonly Section[] = [
       <Demo name="Waiting, written by you" note="Nobody decides their own request."><RequestDemo id="mine" /></Demo>
       <Demo name="A hidden value" note="Personal values come hidden. Who holds the permission gets a Show button that asks the server, which checks and records it; the value is not kept. The sample has no session, so no button."><RecordDetails resource={salesCustomer} record={sampleCustomer} fields={['name', 'email', 'phone', 'orderCount']} /></Demo>
     </> },
+  { id: 'record-view', title: 'A record, opened by its list', about: 'A row opens its record in a sheet beside the list: previous and next (or J and K) go through the rows, the chosen tab is kept, Escape closes it and focus goes back to the row. The same view is the record\'s own page. Its key numbers are tiles; its sections are tabs.',
+    shows: ['RecordView', 'Sheet', 'SheetTitle', 'Tabs', 'Facts', 'OpenLink', 'PageHeader'],
+    body: () => <>
+      <Demo name="A list that opens its record" note="Click a code."><ListView placement={pagePlacement} label="Categories (sheet)" record={(id) => <SampleView id={id} />} /></Demo>
+      <Demo name="The same view as a page"><SampleView id={String(sampleRecord.id)} /></Demo>
+      <Demo name="A page header"><PageHeader title="Customers" description="Made by their orders; read only." actions={<Button variant="secondary">Export</Button>} /></Demo>
+    </> },
   { id: 'page', title: 'A whole page', about: 'Heading, list, and a button that creates, from one line in the app.', shows: ['ListPage'],
     body: () => <Demo name="Categories"><ListPage placement={openPagePlacement} form={sampleForm} newLabel="catalog.category.new" onCreated={() => {}} /></Demo> },
 ]
+
+/** A record in the standard view: tiles, then tabs. */
+function SampleView({ id }: { id: string }) {
+  return (
+    <RecordView title={`Category ${id.slice(-3)}`} subtitle="Sample record"
+      facts={[{ label: 'Orders', value: '1,500' }, { label: 'Net spent', value: '1,267.50', hint: 'CAD' },
+        { label: 'Currencies', value: '2', hint: 'more than one', tone: 'warning' }]}
+      tabs={[
+        { id: 'details', label: 'sales.customer.tab.details', render: () => <RecordDetails resource={catalogCategory} record={sampleRecord} fields={['code', 'name', 'active']} /> },
+        { id: 'orders', label: 'sales.customer.orders', count: 3, render: () => <p>Three orders.</p> },
+      ]} />
+  )
+}
 
 /** Phone samples: shown in a 360-pixel frame by phone.html, because the styles answer to the window's width. */
 function Phone() {

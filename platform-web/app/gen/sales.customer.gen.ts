@@ -79,6 +79,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -106,6 +107,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -133,6 +135,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -160,6 +163,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 3,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -191,6 +195,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 255,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -218,6 +223,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -254,6 +260,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -281,6 +288,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -317,6 +325,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 120,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -348,6 +357,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -377,6 +387,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 255,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -404,6 +415,10 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": [
+        14,
+        2
+      ],
       "ref": null,
       "enum": null,
       "list": {
@@ -440,6 +455,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -476,6 +492,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 60,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -503,6 +520,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 40,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -530,6 +548,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -557,6 +576,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": 64,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -584,6 +604,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": true,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
@@ -611,6 +632,7 @@ export const salesCustomer: ResourceDef<CustomerDto> = {
       "required": false,
       "nullable": false,
       "maxLength": null,
+      "precision": null,
       "ref": null,
       "enum": null,
       "list": {
