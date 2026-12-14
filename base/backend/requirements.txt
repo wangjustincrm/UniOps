@@ -1,0 +1,8 @@
+# uniops_base: the same pins as sales-api, where it comes from
+fastapi==0.115.6
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+psycopg2-binary==2.9.10
+pydantic==2.10.3
+python-multipart==0.0.20
+httpx==0.28.1

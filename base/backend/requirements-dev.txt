@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest==8.3.4
+pytest-asyncio==0.24.0
+# the test doubles (tests/doubles: Sales' email and SFTP adapters) import these
+asyncssh==2.18.0
+aiosmtplib==3.0.2

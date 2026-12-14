@@ -1,0 +1,12 @@
+[project]
+name = "uniops-base"
+version = "0.1.0"
+description = "UniOps base: entities and mixins, records, unit of work, services, list engine, data filter, audit, outbox, jobs, settings, features (extracted from sales-api/app/platform)"
+requires-python = ">=3.12"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["uniops_base*"]

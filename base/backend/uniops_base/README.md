@@ -1,0 +1,99 @@
+# `app/platform` — back-end foundation
+
+The base classes this service is built on (design `docs/superpowers/specs/2026-10-23-order-bridge-design.md` §13). The Sales module uses them first; whether they move into a shared package is decided after go-live (§14.7).
+
+## Layers of this service
+
+```
+app/api           HTTP endpoints — thin; a write request commits by itself, once, when its endpoint returned (`routes`)
+app/services      application services (use cases); declare and check their permissions
+app/schemas       DTOs (pydantic): shape only — types, lengths, required fields
+app/domain        business rules and the status machines
+app/models        SQLAlchemy models (sales_* tables)
+app/integrations  outside systems: SFTP, external email, X12, the shared EPMS tasks table
+app/platform      this folder: generic base classes, no business or integration knowledge
+app/core, app/db  settings, auth dependencies, engine/session
+```
+
+One-way: `platform` imports nothing else of `app`; `integrations` may import `platform`, never `domain`, `services` or `api`. `tests/platform/test_one_way_dependency.py` enforces both, each with a positive half.
+
+## Transaction contract (one transaction per operation)
+
+- Only the **outermost caller** commits: the HTTP write route (`routes.Router`: once, when its endpoint returned and before the answer is built — not in `get_uow`, which never commits; an endpoint itself never does, unless it says why: `own_commit`) or a job's unit (`pipeline.isolated` — one unit per connection, document or order, FR-OB-50).
+- Services, record actions (`run_action`) and the step functions a job runs **never commit**; they flush at most. A service that calls another passes its unit of work along.
+- The single exception is the outbox worker: it commits the claim (IN_FLIGHT) and the outcome in two transactions of its own, for at-most-once.
+- `tests/platform/test_transactions_and_authorization.py` proves that an operation failing in its second service leaves no row, audit row or outbox row, that a command alone commits nothing, and that nothing is kept twice; `tests/test_write_routes.py` holds every mounted write route to it, and `tests/platform/test_write_routes.py` proves the route.
+
+## Authorization at the service
+
+Each service declares its keys — `read_permission` / `write_permission` on CRUD services, `permission` on a record action (`Action`), `@requires(key)` on any other method — and checks them itself before it reads or writes anything (`authorization.authorize`), so a job or another service calling it is gated the same way. The system actor passes only where `system_allowed = True` / `@requires(key, system=True)` says so. Routers enforce nothing of their own. The unit of work factory carries the checker (`permissions=`); the business code wires the UniOps role matrix there.
+
+## Rules
+
+- **One-way dependency.** Nothing here imports business code (`app.*` outside `uniops_base`). `tests/platform/test_one_way_dependency.py` walks the AST of every module and fails on such an import. It also has a positive test proving the checker catches one.
+- **No business names.** No partner, order, document-type, table or switch names appear here. Table names, the task prefix, the document type and the outbound switch names are passed in by the business code. The same test checks for them.
+- **Extraction** means moving the folder, adding a package manifest and changing the imports. No code inside the folder changes.
+
+## Modules
+
+| Module | What it gives |
+| --- | --- |
+| `errors` | `BusinessError(code, message, details)` (409), `InvalidInput` (422), `NotFound` (the one 404, `entity.not_found`: a guard refuses one made by hand); `install_error_handlers(app)` → `{"error": {code, message, details}}`; a request the schemas refuse → `request.invalid` (422) with `details.errors` = `[{field, message}]` and `details.field`; 500 with a correlation id |
+| `actors` | `Actor(user_id, name, role)`, `SYSTEM_ACTOR`, `actor_from_token(payload)` |
+| `authorization` | `authorize(uow, key, system=)`, `@requires(key, system=)`, `PermissionDenied` (403), `PermissionChecker` |
+| `entities` | mixins `Entity`, `CreationAudited`, `Audited`, `Versioned` (optimistic lock), `SoftDeletable` (available, unused in v1; `partial_unique`), `Deactivatable` |
+| `values` | `Quantity.to_base/to_ea(UnitTable)` (raises `MissingConversion` / `FractionalQuantity`, never defaults to 1), `Money` (full precision; `rounded`, `line_total`, `total`; refuses mixed currencies and floats) |
+| `query` | `QuerySpec`, `SortKey`, `Filter`, `FilterRule`, `Page`; `query_spec` FastAPI dependency (`?page&page_size≤200&sort=a,-b&search&filter=f:op:v&include_historical`) |
+| `repository` | `Repository[T]`: `get(for_update)`, `list(spec, open_work=)`, `add`, `soft_delete`; whitelisted sort/filter keys, historical exclusion, stable paging. No `delete` |
+| `uow` | `SqlAlchemyUnitOfWork` / `UnitOfWorkFactory(session_factory, handlers=, audit=, permissions=)`: commit = flush, then the in-transaction event handlers, repeated while handlers raise more (at most 10 rounds), then COMMIT; leaving without commit rolls back. `Savepoint`: a part undone with the events it raised |
+| `events` | `DomainEvent`, `StatusChanged`, `EventBuffer`, `HandlerRegistry` |
+| `audit` | `AuditTrail(model).attach(session)`: fills created/updated by from the actor; writes one row per change of an `Audited` entity (`AuditRecordMixin` columns) |
+| `state` | `StateMachine(table, name, field=, initial=, holds=)`: `can`, `pairs`, `transition` (raises `state.invalid_transition`, emits `StatusChanged`); hold states remember `<field>_before_hold` |
+| `services` | `ReadOnlyService`, `CrudService` (create / update with `exclude_unset` and version / deactivate; hooks `validate_create`, `before_update`, `after_delete`; `export_csv`; `import_csv` validates every row and is then all-or-nothing, with a `dry_run` plan; the key column is never an update field, a jsonb cell exports as JSON; a CRUD write's audit rows carry the operation — `create`, `update`, `deactivate`, `import.csv` — as their reason unless the caller set one). All check their declared keys first |
+| `routes` | `Router` (an `APIRouter` whose writes commit by themselves: after the endpoint returned, before the answer is built; nothing on an error; a read never), `own_commit(reason)`: a route that decides for itself and says why |
+| `resource` | `Resource(path=, get=, detail=, suggest=, export=, history=, attachments=, files=, actions=, computed=, …)`: what a list offers, declared once on its service; three levels, field by field: `ResourceOptions` → a base class → the service. `/meta` says it (`capabilities`) |
+| `crud_router` | `resource_router(ServiceClass, uow=, custom=)` — every route the service's `resource` declares: list, meta, suggest, export.csv, import.csv, record actions, history, files; then `custom` (the list's hand-written routes); then GET /{id} (or its detail) and, for a `CrudService`, create, update, deactivate. No permission check of its own; each write commits by itself |
+| `parts` | `PartOf(Root, "fk")` on a part's model: a part made, changed (by its real history) or deleted moves its root's version and updated_* — once per root and flush, never a root made in the same transaction; the root is locked first (`commands.lock`: locked and read again), the tests refuse a part written before (`tests/root_locks.py`); no bulk SQL on a part (`tests/test_parts.py`). `made`: what this transaction made. A part without `Audited`'s columns says which of its rows the audit keeps: `__audited_rows__` |
+| `clock` | `clock()` (`now`, `today`, `to_business`, `at`, `normalize`), `FixedClock`, `business_date_sql` / `business_time_sql`: one now and one business day (`ClockOptions`) |
+| `settings_group`, `settings_router` | `SettingsGroup` (a settings form: its fields, permissions, checks, path) and `settings_router(Group, uow=)`: its GET and PUT |
+| `files` | `read_upload(file, limit)`: what a person sends, read bounded; `FileResult`, `content_disposition(name)`: a file's name may hold any character (RFC 5987) |
+| `outbox` | `Outbox(model)`: `add`, `requeue`, `waiting` (is an effect of these kinds still under way for this entity: pending, sending, unknown); `OutboxWorker(outbox, kinds, uow_factory)`; `RetryPolicy`, `ONCE`, `retry_while_not_accepted(n, backoff)`; `NotAccepted`, `AcceptedThenFailed`; `OutboxRecordMixin` |
+| `registry` | `Registry[K, V]` for strategy lookup (parsers, builders, senders) |
+| `guard` | `GuardedGateway(inner, settings=, guarded={method: switch}, reads=, allow=, summarise=, on_refused=)` — an allow-list, the only reader of the outbound switches; `Suppressed`, `Refused`. It knows no integration: each integration module supplies its own write/read lists |
+| `pipeline` | `Step`, `CycleContext`, `StepResult`, `isolated(unit, fn, uow_factory=, log=)` (a job's unit boundary: commits the unit, or rolls it back and reports; never re-raises), `run_steps` |
+| `jobs` | `ScheduledJob` (advisory lock, RUNNING row with heartbeat, stale closure, interval/pause read every tick; `tick` = `claim` + `execute`, so a "Run now" claims in the request and runs in the background; an optional `scope` makes single flight per (job, scope); hooks `due` — when an unforced claim runs — and `on_closed`), `RunRecordMixin` (with `scope`), `Background` (`spawn` / `drain`) |
+| `settings_registry` | `Setting(key, default, parse, validate)`, `SettingsRegistry(model)` with a short-lived cache; `SettingRecordMixin` |
+| `container` | `gateway(settings, real=, fake=, guarded=)` — fake in the test environment, real behind the guard elsewhere |
+| `records` | `Record` (class keywords `record_type=`, `label=`, `read=`, `write=`, `parent=`, `key_field=`), `RecordType`, `RECORD_TYPES`, `Capability` (`configure` at class creation, `finalize` from `finalize_record_types()`), `validate_record_types(types, known_permissions)` |
+| `record_events` | `RecordEvents(buffer).attach(session)`: `RecordCreated` / `RecordUpdated` (the changed field names) / `RecordDeleted` for every record flushed through a unit of work; the unit attaches it itself |
+| `permissions` | `PermissionDefinitionProvider`, `PermissionDefinitions(providers, known_features=)`: groups, a parent tree, `requires_feature`, `external`; `is_granted(key, granted=, feature_on=, external=)` — an unknown key or a broken chain denies |
+| `record_refs` | `StoredRef(table, column, ALIAS \| TABLE, aliases=)`, `RECORD_REFS`: what a stored (type, id) value means — a fixed word per record type, or the record type's table name; `record_type_for`, `alias_of`, `tables_of` (one table, one record type) |
+| `record_access` | `RecordAccess(types, visible=)` / `RECORD_ACCESS`: the read contract — `may_read(uow, key, id, by_pk=)` checks the type's read and its parents' (403), then the row and its parents there and visible (one 404 for hidden and missing); `may_write` (unused until F0.3); `visible_ids`. `visible` is the data-scope hook, `unrestricted` until F0.3 |
+| `tree` | `Hierarchical` (a type that is a tree of itself: `parent_id`, `path` "/1/4/17/", `depth`; not `parent=`, which joins two types), `Classified(classified={name: column})` (a record filed under trees; one record may be in several). `add`, `move` (under the tree's advisory lock; a move under itself or below is `tree.cycle`), `check_can_archive`, `path_problems`, `rebuild_paths`; in SQL `under`, `child_of`, `rollup` (a fact counted once at every node above it), `rollup_level` / `rollup_total` (one level of it with sums of the records' own measures, and its total). Text paths, no ltree (PostgreSQL 15) |
+| `seeds` | `SeedItem`, `SeedContributor`, `SEED_CONTRIBUTORS`, `seed_plan(contributors)`: what a fresh database needs, declared; nothing here writes |
+
+## How another module would adopt these (the user, 2026-11-30: built for any module, used by Sales only for now)
+
+Nothing in these modules names Sales: each takes the module's own data as input. Sales' wiring lives in `app/core` and `app/models` only, and is the worked example.
+
+- **Record** — the module's models inherit `Record` and declare a key with its own prefix (`epms.purchase_order`, never a table name) plus the module's read/write permission keys. It gets a registered `RecordType` per model: links, references, record events and, later, access rules work on it with no further code. Sales: the class lines in `app/models/*`.
+- **Record events** — nothing to declare: a model that is a record and is written through the platform unit of work raises `RecordCreated` / `RecordUpdated` / `RecordDeleted`. The module subscribes with `HandlerRegistry.on(RecordEvent, handler)` when it wants them. Writes outside a unit of work (raw SQL, bulk statements) raise none.
+- **Permission provider** — the module writes one `PermissionDefinitionProvider` with its group and key tree and builds `PermissionDefinitions([provider], known_features=…)`; its `check_permission` asks `is_granted` with a `granted` callback to identity. It gets parent-before-child, feature and external rules, and an unknown key denied. Each key still ships as an identity migration; a drift test keeps both equal. Sales: `app/core/permissions.py`, `app/core/deps.py`.
+- **Children and stored references** — a child record says `parent=` and `parent_key=` (or has `__part_of__`); a column that names a record of any type is declared once in `RECORD_REFS`. Whatever is read about one record by (type, id) — its files, history, links — first asks `RECORD_ACCESS.may_read`. The module gets parent-follows access, one 404 for hidden and missing, and a single place where data scope will plug in. Sales: `app/core/record_refs.py`, `services/record_files.py`, `CrudService.history`.
+- **Trees** — a type that is a tree of itself inherits `Hierarchical` (its nodes are created with `tree.add` and moved with `tree.move`, never by writing `path`); a record filed under a tree inherits `Classified` and names the column per tree. It gets subtree conditions (`under`, `child_of`) for lists, reports and later access rules, and roll-ups that count a record once per node. Proven on a generated tree of eMaint's shape (7,143 nodes, 52,005 multi-asset links): `tests/platform/test_tree.py`.
+- **Seeds** — the module registers one `SeedContributor` in `SEED_CONTRIBUTORS` listing its permission keys, record types and settings as `SeedItem`s. It gets one `seed_plan` for a test database or a dev server, with a (kind, key) declared twice refused. Sales: `app/core/seeds.py`.
+
+## Retry policy per outbox kind (product owner, 2026-10-27)
+
+- **File puts and API writes** use `ONCE`. A failure marks the row FAILED and calls `on_failed`; only a person retries, through `requeue`. On a manual retry the effect gets `ctx.manual=True`, so it can read the remote state first and write only what is missing.
+- **External email** uses `retry_while_not_accepted(n)`. It is retried only on `NotAccepted`. On `AcceptedThenFailed` the row is DONE and the email is never resent.
+
+Moved out to `app/integrations/` (STEP 1, 2026-10-29): `sftp` and `email` (protocols, fakes, guarded/read lists, summaries), `x12`, `epms_tasks` (the shared Task Inbox table and `TaskService`).
+
+## Third-party dependencies
+
+SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI. The real gateways will add asyncssh (SFTP), httpx (HTTP APIs) and aiosmtplib (email) when they are built in later phases.
+
+## Tests
+
+`tests/platform/` runs only in a throwaway container against a database whose name ends in `_test`, using its own `pt_` tables. Never run it with the host `.env`.
