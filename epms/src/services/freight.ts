@@ -161,6 +161,9 @@ export interface FreightLine {
   cost_center_name: string | null
   department_name: string | null
   match_status: MatchStatus
+  /** FRT-007: a person changed the line. Shown next to the status, which keeps
+   *  what the matcher found (Billed before stays undecided) — ISS-0420 A6. */
+  set_by_hand?: boolean
   /**
    * Billed before (duplicate_billing): display text, not a date — every other
    * finalised invoice that billed the shipment and the total there, e.g.
@@ -264,7 +267,9 @@ export interface FreightInvoiceCreateBody {
   lines: FreightLineIn[]
 }
 
-/** Any field sent marks the line "manual" server-side (crud.update_line). */
+/** Any field sent marks the line set by hand server-side; a cost center or a
+ *  shipment / line link is also a decision ("manual"), an amount or tax alone
+ *  keeps the matcher's status (crud.update_line, ISS-0420 A6). */
 export interface FreightLineUpdateBody {
   cost_center_id?: string
   shipment_id?: string

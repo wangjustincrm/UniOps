@@ -205,6 +205,8 @@ class FreightLineResponse(BaseModel):
     cost_center_name: str | None = None
     department_name: str | None = None
     match_status: str
+    # FRT-007: a person changed the line; shown next to match_status (ISS-0420 A6).
+    set_by_hand: bool = False
     # For duplicate_billing: where the shipment was billed before, as display
     # text — every other finalised invoice and the total there, e.g.
     # "X, Z ($15.00)" (ISS-0294). Not a date despite the name (kept for

@@ -574,8 +574,15 @@ async def _lines(db: AsyncSession, invoice_id: uuid.UUID) -> list[FreightInvoice
         .order_by(FreightInvoiceLine.sort_order))).scalars().all())
 
 
+def _held(ln: FreightInvoiceLine) -> bool:
+    """A line a person has changed (FRT-007): Auto-match never changes it
+    (FRT-006). "manual" is a decision; set_by_hand also covers a change that
+    kept the matcher's finding, e.g. a new amount on a Billed before line."""
+    return ln.match_status == "manual" or bool(ln.set_by_hand)
+
+
 async def auto_match(db: AsyncSession, inv: Invoice) -> None:
-    """Design §6. Idempotent; never touches a line a human has decided (manual)."""
+    """Design §6. Idempotent; never touches a line a human has changed (_held)."""
     carrier = await get_carrier(db, inv.freight_carrier_id)
     lines = await _lines(db, inv.id)
     nos = {n for ln in lines for n in (ln.package_tracking_nos or [])}
@@ -591,13 +598,13 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
     # follows a shipment without taking it from that shipment's own line
     # (FRT-006, ISS-0294).
     claimed: set[uuid.UUID] = {ln.shipment_id for ln in lines
-                               if ln.match_status == "manual" and ln.charge_type == "shipment"
+                               if _held(ln) and ln.charge_type == "shipment"
                                and ln.shipment_id}
     project_cc = await project_cost_center_id(db)
     by_date: dict = defaultdict(list)
 
     for ln in lines:
-        if ln.match_status == "manual":
+        if _held(ln):
             if ln.charge_type == "shipment" and ln.cost_center_id:
                 by_date[ln.ship_date].append(ln)
             continue
@@ -610,7 +617,7 @@ async def auto_match(db: AsyncSession, inv: Invoice) -> None:
             ln.cost_center_id, ln.match_status = None, "unmatched"
 
     for ln in lines:
-        if ln.match_status == "manual" or ln.charge_type not in ("pickup", "fee"):
+        if _held(ln) or ln.charge_type not in ("pickup", "fee"):
             continue
         anchor = None
         if ln.charge_type == "pickup" and ln.ship_date:
@@ -749,6 +756,10 @@ async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, pa
         raise FreightError(409, "Reopen the invoice before changing its lines")
     data = payload.model_dump(exclude_unset=True)
     was_project = ln.match_status == "project"
+    # Only the amount / tax changed: the matcher's finding stands (a Billed
+    # before line is still undecided, a project line still unconfirmed) — the
+    # line is only marked set by hand (FRT-007, ISS-0420 A6).
+    decided = not set(data) <= {"amount", "tax_amount"}
     if data.get("clear_shipment"):
         ln.shipment_id = None
     if data.get("clear_link"):
@@ -794,10 +805,11 @@ async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, pa
         if data.get("cost_center_id"):
             # A cost center sent with the new numbers is the matcher's decision.
             ln.cost_center_id, ln.match_status = data["cost_center_id"], "manual"
-    else:
+    elif decided:
         # Linking a project shipment only pre-fills its cost center — it still
         # waits for the matcher to confirm (any cost_center_id sent confirms).
-        # Editing only the amount / tax of such a line does not confirm it either.
+        # Editing only the amount / tax of a line confirms nothing: its status
+        # stays as the matcher left it (ISS-0420 A6).
         if data.get("cost_center_id") or ln.shipment_id is None:
             still_project = False
         elif data.get("shipment_id"):
@@ -805,6 +817,8 @@ async def update_line(db: AsyncSession, inv: Invoice, ln: FreightInvoiceLine, pa
         else:
             still_project = was_project
         ln.match_status = "project" if still_project else "manual"
+    if data:
+        ln.set_by_hand = True  # FRT-007: any change marks the line
     # Lines that follow this one (pickups linked to it) follow its cost centre —
     # not to "none" when new numbers left the line without one (ISS-0297): they
     # follow again once a cost center is chosen for it.

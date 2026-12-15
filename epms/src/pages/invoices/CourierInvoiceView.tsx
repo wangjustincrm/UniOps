@@ -487,6 +487,8 @@ function LineRow({
         <MatchBadge status={l.match_status} previouslyBilledOn={l.previously_billed_on}
           // Only the long Billed before label wraps, so the table fits its card (ISS-0310).
           className={l.match_status === 'duplicate_billing' ? 'whitespace-normal' : undefined} />
+        {/* Changed by hand, but the matcher's finding above still stands (FRT-007, ISS-0420 A6). */}
+        {l.set_by_hand && l.match_status !== 'manual' && <div className="mt-1"><MatchBadge status="manual" /></div>}
         {l.linked_line_id && <div className="mt-1 text-2xs text-fg-muted">Follows line #{lineNo.get(l.linked_line_id) ?? '?'}</div>}
         {l.shipment_project_info && (
           <div className="mt-1 max-w-48 text-2xs text-fg-secondary">
