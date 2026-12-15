@@ -1,5 +1,6 @@
 /** Typed React Query hooks for vms-api + epms-api directory. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { detailText } from '@uniops/shell'
 import { api, epmsApi } from '@/lib/api'
 
 // ── Types (mirror vms-api Pydantic schemas) ─────────────────────────────────-
@@ -537,7 +538,7 @@ export function useUploadVisitAttachment(visitId: string) {
       })
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-        throw new Error(err.detail ?? `HTTP ${resp.status}`)
+        throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
       }
       return resp.json() as Promise<VisitAttachment>
     },
@@ -567,7 +568,7 @@ export async function openAttachment(att: VisitAttachment): Promise<void> {
     })
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-      throw new Error(err.detail ?? `HTTP ${resp.status}`)
+      throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
     }
     const url = URL.createObjectURL(await resp.blob())
     if (win) win.location.href = url
@@ -606,7 +607,7 @@ export async function downloadReport(
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `HTTP ${resp.status}`)
+    throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
   }
   const blob = await resp.blob()
   const filename = `vms-${kind}-${dateFrom}-${dateTo}.csv`

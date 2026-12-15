@@ -31,7 +31,7 @@ import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 
-import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
+import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, detailText } from '@uniops/shell'
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
@@ -1760,7 +1760,7 @@ function InvoiceAttachments({
       )
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        throw new Error(err.detail ?? `Upload failed (${res.status})`)
+        throw new Error(detailText(err.detail, `Upload failed (${res.status})`))
       }
       await queryClient.invalidateQueries({ queryKey: ['invoice-attachments', invoiceId] })
     } catch (err) {

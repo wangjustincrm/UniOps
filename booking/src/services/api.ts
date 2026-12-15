@@ -7,7 +7,8 @@
  * All paths here must include /api/v1 explicitly.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, detailText, getToken } from '@/lib/api'
+import { detailText } from '@uniops/shell'
+import { api, getToken } from '@/lib/api'
 import { todayISO } from '@/lib/utils'
 import type {
   AdminBookingFilters,

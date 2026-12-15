@@ -208,6 +208,17 @@ describe('rules-guard', () => {
     expect(n("} catch (e) {\n  setMsg(e instanceof Error ? e.message : 'Failed')\n}")).toBe(0)
   })
 
+  it('UI-ERR-002: a server detail becomes text through the Shell detailText (ISS-0420 B4)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.detailHits(src) as Hit[]).length
+    expect(n('throw new Error(err.detail ?? `HTTP ${res.status}`)')).toBe(1)
+    expect(n("if (Array.isArray(detail)) {\n  return detail.map((d: any) => d.msg).join('; ')\n}")).toBe(1)
+    expect(n("} else if (Array.isArray(err.detail) && err.detail.length > 0) {\n  detail = err.detail.map((e) => e.msg)\n}")).toBe(1)
+    expect(n('throw new Error(detailText(err.detail, `HTTP ${res.status}`))')).toBe(0)
+    // a list that is not a server detail is fine
+    expect(n('if (Array.isArray(detail.locked)) setLocked(detail.locked)')).toBe(0)
+  })
+
   it('UI-BTN-004: the Shell size sets the height of buttons and one-line fields (ISS-0350)', async () => {
     const guard = await load()
     const n = (src: string) => (guard.heightHits(src) as Hit[]).length

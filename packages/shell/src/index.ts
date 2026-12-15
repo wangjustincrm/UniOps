@@ -7,6 +7,7 @@ export { TabHost } from './tab/TabHost'
 export { TabBar } from './tab/TabBar'
 export { TabQueryScope, TabRefreshButton, TabStrip, createTabClient, withTabRefresh } from './tab/TabQueryScope'
 export { TabRouterSync } from './tab/TabRouterSync'
+export { NoRouteMatched } from './tab/RouteRenderer'
 export { useTabDirty } from './tab/useTabDirty'
 export { useTabSaved } from './tab/TabPane'
 export { useReplaceTab } from './tab/useReplaceTab'
@@ -45,7 +46,7 @@ export {
 // Role display names (PORTAL.md §4.2), the same in every module's header.
 export { ROLE_LABELS, roleLabel } from './lib/roles'
 
-export { errorText } from './lib/errors'
+export { errorText, detailText } from './lib/errors'
 
 export { THEMES, getTheme, getThemeChoice, getSystemTheme, setTheme, setSystemTheme, useTheme, DEFAULT_THEME, THEME_COOKIE, THEME_DEFAULT_COOKIE, type ThemeDef, type ThemeState } from './theme/theme'
 

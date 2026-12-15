@@ -1,3 +1,7 @@
+import { detailText } from '@uniops/shell'
+
+/** The Shell helper, re-exported for the booking services that import it from here. */
+export { detailText }
 // In dev: Vite proxy routes /api → http://localhost:8010 (no CORS).
 // In prod: set VITE_API_URL to the absolute booking-api URL.
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || ''
@@ -20,23 +24,6 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * The server's `detail` as one sentence. FastAPI sends a list of
- * {loc, msg} objects for a field that fails validation; put straight into an
- * Error it read "[object Object]" (ISS-0407).
- */
-export function detailText(detail: unknown, fallback: string): string {
-  if (typeof detail === 'string' && detail) return detail
-  if (!Array.isArray(detail)) return fallback
-  const lines = detail.flatMap((d: { loc?: unknown[]; msg?: unknown } | null) => {
-    if (typeof d?.msg !== 'string') return []
-    const msg = d.msg.replace(/^Value error, /, '')
-    const field = d.loc?.filter((p) => typeof p === 'string' && p !== 'body').pop()
-    const label = typeof field === 'string' ? field.replace(/_/g, ' ') : ''
-    return [label ? `${label[0].toUpperCase()}${label.slice(1)}: ${msg}` : msg]
-  })
-  return lines.join('; ') || fallback
-}
 
 export function getToken(): string | null {
   try {

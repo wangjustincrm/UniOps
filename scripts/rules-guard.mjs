@@ -44,6 +44,10 @@
  *   UI-ERR-001  An error becomes text through errorText from @uniops/shell:
  *               no module helper of its own whose body is
  *               `err instanceof …Error ? err.message : fallback`. (ISS-0350)
+ *   UI-ERR-002  A server `detail` becomes text through detailText from
+ *               @uniops/shell: no module copy that turns a FastAPI 422 list
+ *               into text, and no `new Error(x.detail ?? …)` that shows a list
+ *               as "[object Object]". (ISS-0407, ISS-0420 B4)
  *   UI-BTN-004  A button or one-line field takes its height from the Shell
  *               size (xs / sm / md …): no h-[…px] / min-h-[…px] on a Button,
  *               IconButton, Select, Input or SearchInput. (ISS-0350; MRP's
@@ -320,6 +324,20 @@ export function errorHelperHits(src) {
   const out = []
   for (const m of src.matchAll(ERR_HELPER)) {
     out.push({ line: lineOf(src, m.index), text: `own error-to-text helper "${m[1] || m[2]}": use errorText from @uniops/shell` })
+  }
+  return out
+}
+
+/** UI-ERR-002 hits in one source: a server detail turned into text by hand. */
+const RAW_DETAIL = /new[ \t]+Error\(\s*[\w$.]*\bdetail[ \t]*\?\?/g
+const OWN_DETAIL = /Array\.isArray\(\s*(?:[\w$]+\.)*detail\s*\)[\s\S]{0,400}?\.msg\b/g
+export function detailHits(src) {
+  const out = []
+  for (const m of src.matchAll(RAW_DETAIL)) {
+    out.push({ line: lineOf(src, m.index), text: 'server detail put straight into an Error (a 422 list shows "[object Object]"): use detailText from @uniops/shell' })
+  }
+  for (const m of src.matchAll(OWN_DETAIL)) {
+    out.push({ line: lineOf(src, m.index), text: 'own copy that turns a FastAPI 422 list into text: use detailText from @uniops/shell' })
   }
   return out
 }
@@ -707,6 +725,7 @@ export function check() {
       }
       for (const h of pagerHits(src)) hits.push({ rule: 'UI-PAG-001', file: rel(f), ...h })
       for (const h of errorHelperHits(src)) hits.push({ rule: 'UI-ERR-001', file: rel(f), ...h })
+      for (const h of detailHits(src)) hits.push({ rule: 'UI-ERR-002', file: rel(f), ...h })
       for (const h of messageHits(src)) hits.push({ rule: 'UI-MSG-001', file: rel(f), ...h })
       for (const h of shellCopyHits(src, shellNames)) {
         const key = h.fn ? `${rel(f)}:${h.fn}` : null
@@ -747,7 +766,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TAB-002, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TAB-002, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

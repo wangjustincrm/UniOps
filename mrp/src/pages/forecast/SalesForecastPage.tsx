@@ -848,7 +848,7 @@ export default function SalesForecastPage() {
       // Verbatim: the 409 body here is exactly what decision D11 wants a
       // human to read (e.g. "<code> already has forecast rows — merge them
       // by hand first") — errorText/ApiError already carry FastAPI's `detail`
-      // through as-is (see lib/api.ts's detailToMessage), so this is not a
+      // through as-is (see detailText in @uniops/shell), so this is not a
       // generic "bind failed" fallback overwriting it.
       setBindError(errorText(err, 'Could not bind this intent product — please retry.', isApiError))
     } finally {

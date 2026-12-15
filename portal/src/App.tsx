@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
+import { NoRouteMatched } from '@uniops/shell'
+import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/auth'
 import { AssistantMount } from '@/components/AssistantMount'
@@ -126,7 +128,17 @@ export default function App() {
           <Route path="/mdm/staff/nc-todo" element={<ProtectedRoute><StaffNcTodo /></ProtectedRoute>} />
           <Route path="/mdm/staff/:id" element={<ProtectedRoute><StaffDetail /></ProtectedRoute>} />
           <Route path="/logout" element={<LogoutPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* An unknown URL says so instead of jumping to the home page
+              (PORTAL UI-TAB-004, ISS-0420 A23). */}
+          <Route path="*" element={(
+            <ProtectedRoute>
+              <PortalPageLayout activeKey="">
+                <NoRouteMatched>
+                  <p className="mt-2"><Link to="/" className="text-primary-600 hover:underline">Go to the Portal home page</Link></p>
+                </NoRouteMatched>
+              </PortalPageLayout>
+            </ProtectedRoute>
+          )} />
         </Routes>
         {/* Inside the Router: it reads the location. Outside Routes so it
             survives navigation rather than remounting per page. */}

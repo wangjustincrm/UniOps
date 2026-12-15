@@ -5,7 +5,7 @@
  * unauthorized users see a clean message instead of a stack of 403s.
  */
 import { useState } from 'react'
-import { Button, ClampText, FormField, Input, Pagination, Select, Spinner, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage } from '@uniops/shell'
+import { Button, ClampText, FormField, Input, Pagination, Select, Spinner, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage, detailText } from '@uniops/shell'
 import {
   Download, FileSearch, Filter, AlertCircle,
 } from 'lucide-react'
@@ -101,7 +101,7 @@ export default function AuditLogPage() {
     })
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}))
-      setExportError(`Could not export: ${detail.detail ?? res.statusText}`)
+      setExportError(`Could not export: ${detailText(detail.detail, res.statusText)}`)
       return
     }
     const blob = await res.blob()
