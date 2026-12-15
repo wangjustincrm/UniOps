@@ -166,7 +166,7 @@ function Grid({ ariaLabel, rows, columns, rowHeader, renderCell, cellLabel, cell
           {visible.map((v) => (
             <Row key={v.row.id} v={v} columns={columns} expanded={expanded} toggleGroup={toggleGroup} renderCell={renderCell}
               cellLabel={cellLabel} cellClassName={cellClassName} focus={focus} selected={selected} tab={tab} refOf={ref}
-              onMouseDown={onCellMouseDown} />
+              onMouseDown={onCellMouseDown} onFocus={(row, col) => setFocus({ row, col })} />
           ))}
         </tbody>
       </table>
@@ -174,12 +174,14 @@ function Grid({ ariaLabel, rows, columns, rowHeader, renderCell, cellLabel, cell
   )
 }
 
-function Row({ v, columns, expanded, toggleGroup, renderCell, cellLabel, cellClassName, focus, selected, tab, refOf, onMouseDown }: {
+function Row({ v, columns, expanded, toggleGroup, renderCell, cellLabel, cellClassName, focus, selected, tab, refOf, onMouseDown, onFocus }: {
   v: VisibleRow; columns: MatrixColumn[]; expanded: ReadonlySet<string>; toggleGroup: (id: string) => void
   renderCell: MatrixGridProps['renderCell']; cellLabel: MatrixGridProps['cellLabel']; cellClassName: MatrixGridProps['cellClassName']
   focus: { row: string; col: string | null }; selected: (row: string, col: string) => boolean
   tab: (row: string, col: string | null) => number; refOf: (row: string, col: string | null) => (el: HTMLElement | null) => void
   onMouseDown: (e: MouseEvent, row: string, col: string | null) => void
+  /** A cell took the focus (Tab back into the grid, a click, a test): it becomes the one tab stop. */
+  onFocus: (row: string, col: string | null) => void
 }) {
   const { row, depth } = v
   const group = !!row.children?.length
@@ -190,7 +192,7 @@ function Row({ v, columns, expanded, toggleGroup, renderCell, cellLabel, cellCla
       className={cn('border-b border-neutral-100 align-top', group && 'bg-neutral-50')}>
       <th role="rowheader" scope="row" tabIndex={tab(row.id, null)} ref={refOf(row.id, null)}
         colSpan={row.line ? columns.length + 1 : undefined}
-        onMouseDown={(e) => onMouseDown(e, row.id, null)}
+        onMouseDown={(e) => onMouseDown(e, row.id, null)} onFocus={(e) => { if (e.target === e.currentTarget) onFocus(row.id, null) }}
         className={cn('py-2 pr-3 text-left font-medium', ring, row.line && 'font-normal text-neutral-500')}
         style={{ paddingLeft: `${depth * 1.25}rem` }}>
         <span className="inline-flex items-start gap-1">
@@ -211,6 +213,7 @@ function Row({ v, columns, expanded, toggleGroup, renderCell, cellLabel, cellCla
         return (
           <td key={c.id} role="gridcell" tabIndex={tab(row.id, c.id)} ref={refOf(row.id, c.id)} aria-label={cellLabel(row, c)}
             aria-selected={sel || undefined} onMouseDown={(e) => onMouseDown(e, row.id, c.id)}
+            onFocus={(e) => { if (e.target === e.currentTarget) onFocus(row.id, c.id) }}
             className={cn('px-2 py-1.5', ring, sel && 'bg-primary-50 ring-1 ring-inset ring-primary-300', cellClassName?.(row, c))}>
             {renderCell({ row, column: c, depth, group, focused: focus.row === row.id && focus.col === c.id, selected: sel, compact: false })}
           </td>

@@ -1,0 +1,266 @@
+import { Check, Link2, Lock, Minus } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { cn } from '../lib/cn'
+import { Checkbox } from '../primitives/Checkbox'
+import { ChipPopover } from '../primitives/ChipPopover'
+import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitives/MatrixGrid'
+import { Popover } from '../primitives/Popover'
+import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleType, Verb } from './client'
+import {
+  COLUMNS, VERB_LABEL, entityKeys, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeOf, scopeValue, scopeWords, setScope, templates,
+  toggleKeys, type ColId, type Draft, type KeyInfo,
+} from './accessModel'
+
+/** What a row of the matrix is. */
+export type RowRef =
+  | { kind: 'module'; m: AccessModule }
+  | { kind: 'entity'; m: AccessModule; e: AccessEntity }
+  | { kind: 'key'; m: AccessModule; k: AccessMoreKey }
+
+export interface AccessView {
+  rows: MatrixRow[]
+  refs: Map<string, RowRef>
+}
+
+const FieldsLater = () => (
+  <span title="Field permissions come later (P1.2 L2)" aria-label="Fields: later"
+    className="ml-2 rounded border border-dashed border-neutral-300 px-1.5 text-[11px] font-normal text-neutral-400">Fields (later)</span>
+)
+
+/** The matrix's rows: modules → entities (a child type a line under its parent), the Security & system groups → their
+ *  keys. `keep` filters entities and keys (a module stays while any of its rows does). */
+export function accessRows(read: AccessRead, keep: (ref: RowRef) => boolean = () => true): AccessView {
+  const refs = new Map<string, RowRef>()
+  const rows: MatrixRow[] = []
+  for (const m of read.modules) {
+    const kids: MatrixRow[] = []
+    if (m.system || m.entities.length === 0) {
+      for (const k of m.more) {
+        const ref: RowRef = { kind: 'key', m, k }
+        if (!keep(ref)) continue
+        refs.set(`k:${k.key}`, ref)
+        kids.push({ id: `k:${k.key}`, label: k.key_label, content: <span style={{ paddingLeft: `${k.depth}rem` }}>{k.key_label}</span> })
+      }
+    } else {
+      for (const e of m.entities) {
+        const ref: RowRef = { kind: 'entity', m, e }
+        if (!keep(ref)) continue
+        refs.set(`e:${e.record_type}`, ref)
+        kids.push({ id: `e:${e.record_type}`, label: e.label, content: <>{e.label}<FieldsLater /></> })
+        e.children.forEach((c, i) => kids.push({ id: `c:${e.record_type}:${i}`, label: c, line: true, note: `follows ${e.label}` }))
+      }
+    }
+    if (!kids.length) continue
+    refs.set(`m:${m.name}`, { kind: 'module', m })
+    rows.push({ id: `m:${m.name}`, label: m.label, note: m.system ? 'Security & system' : undefined, children: kids })
+  }
+  return { rows, refs }
+}
+
+export function keysAt(ref: RowRef, col: ColId): string[] {
+  if (ref.kind === 'module') return moduleKeys(ref.m, col)
+  if (ref.kind === 'entity') return entityKeys(ref.e, col)
+  return col === 'access' ? [ref.k.key] : []
+}
+
+function Box({ state, locked, onClick }: { state: boolean | 'mixed'; locked?: boolean; onClick?: () => void }) {
+  return (
+    <button type="button" tabIndex={-1} aria-hidden onClick={onClick} disabled={!onClick}
+      className={cn('flex h-4 w-4 shrink-0 items-center justify-center rounded border',
+        state ? 'border-primary-600 bg-primary-600 text-white' : 'border-neutral-300 bg-white', !onClick && 'cursor-default',
+        locked && !state && 'border-dashed')}>
+      {state === 'mixed' ? <Minus className="h-3 w-3" /> : state ? <Check className="h-3 w-3" /> : null}
+    </button>
+  )
+}
+
+const sourceWords = (s: AccessSource) => s.kind === 'direct' ? 'given directly'
+  : s.kind === 'org_unit' ? `${s.role_label} via ${s.org_unit_name}` : `${s.role_label}`
+
+export interface AccessMatrixProps {
+  read: AccessRead
+  types: DataRuleType[]
+  idx: Map<string, KeyInfo>
+  draft: Draft
+  /** Absent: read-only (a person, a unit's keys, Compare). */
+  onDraft?: (d: Draft, skipped: number) => void
+  /** "Conditions…" (or Enter on a scope that is more than a template). */
+  onOpenPanel?: (recordType: string) => void
+  refusals?: AccessRefusal[]
+  /** The rows to show (filters). */
+  view: AccessView
+  /** A tint and words per cell beside the draft's (Compare). */
+  extra?: (ref: RowRef, col: ColId) => { className?: string; words?: string; node?: ReactNode } | null
+  ariaLabel: string
+}
+
+/** The role screen's matrix (role-management-ux.md §1–§3): per entity, a key box per verb (shared keys linked), the View
+ *  rows as a chip, More per module, and the Security & system keys; module rows roll their entities up. Space gives or
+ *  takes the cell's keys (a module's: every one you may), Enter opens its chip. Read-only for a person or a unit's keys. */
+export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, refusals = [], view, extra, ariaLabel }: AccessMatrixProps) {
+  const [openChip, setOpenChip] = useState<string | null>(null)
+  const keysEditable = !!onDraft && !read.locks.keys
+  const typeOf = (rt: string) => types.find((t) => t.key === rt)
+  const refusedKey = (k: string) => refusals.find((r) => refusalId(r) === `key:${k}` || r.part === 'keys')
+  const toggle = (keys: string[]) => {
+    if (!keysEditable || !keys.length) return
+    const r = toggleKeys(idx, draft, keys)
+    onDraft!(r.draft, r.skipped)
+  }
+  const stateOf = (keys: string[]) => rollUp(keys.map((k) => isGiven(idx, draft, k)))
+  const changed = (ref: RowRef, col: ColId) => keysAt(ref, col).some((k) => k in draft.keys)
+    || (ref.kind === 'entity' && col === 'view' && ref.e.record_type in draft.scopes)
+  const refused = (ref: RowRef, col: ColId) => keysAt(ref, col).some((k) => refusedKey(k))
+    || (ref.kind === 'entity' && col === 'view' && refusals.some((r) => refusalId(r) === `scope:${ref.e.record_type}`))
+
+  const cellWords = (row: MatrixRow, col: { id: string; label: string }): string => {
+    const ref = view.refs.get(row.id)
+    if (!ref) return `${row.label}, ${col.label}: nothing here`
+    const c = col.id as ColId
+    const keys = keysAt(ref, c)
+    const parts: string[] = []
+    if (!keys.length) parts.push(ref.kind === 'entity' && c !== 'more' ? 'not offered here' : 'nothing here')
+    else {
+      const s = stateOf(keys)
+      parts.push(s === 'mixed' ? 'some given' : s ? 'given' : 'not given')
+      if (ref.kind === 'entity' && c !== 'access' && c !== 'more') {
+        const cell = ref.e.cells[c as Verb]!
+        if (cell.shared_with?.length) parts.push(`one permission with ${cell.shared_with.map((v) => VERB_LABEL[v]).join(' and ')}: ${cell.key_label}`)
+        if (ref.e.scope && isGiven(idx, draft, cell.key)) {
+          parts.push(c === 'view' ? `rows: ${scopeWords(scopeOf(ref.e, draft), typeOf(ref.e.record_type), read.owner)}` : c === 'create' ? '' : 'rows same as View')
+        }
+        if (cell.sources?.length) parts.push(`from ${cell.sources.map(sourceWords).join(', ')}`)
+        if (cell.lock && !isGiven(idx, draft, cell.key)) parts.push(`locked: ${cell.lock.message}`)
+      }
+      if (ref.kind === 'key' && ref.k.lock && !isGiven(idx, draft, ref.k.key)) parts.push(`locked: ${ref.k.lock.message}`)
+    }
+    if (changed(ref, c)) parts.push('changed, not saved')
+    if (refused(ref, c)) parts.push('refused')
+    const x = extra?.(ref, c)
+    if (x?.words) parts.push(x.words)
+    return `${row.label}, ${col.label}: ${parts.filter(Boolean).join('. ')}`
+  }
+
+  const render = (row: MatrixRow, colId: ColId, compact: boolean): ReactNode => {
+    const ref = view.refs.get(row.id)
+    if (!ref) return null
+    const keys = keysAt(ref, colId)
+    const x = extra?.(ref, colId)
+    if (colId === 'more' && ref.kind === 'module' && keys.length) return <More m={ref.m} {...{ idx, draft, keysEditable, toggle, openChip, setOpenChip }} />
+    if (!keys.length) return <span className="text-neutral-400">—</span>
+    const s = stateOf(keys)
+    const lockedAll = keys.every((k) => !isGiven(idx, draft, k) && !mayGive(idx, k))
+    const box = <Box state={s} locked={lockedAll || !keysEditable} onClick={keysEditable ? () => toggle(keys) : undefined} />
+    if (ref.kind !== 'entity' || colId === 'access') return <span className="flex items-center gap-1">{box}{lockedAll && keysEditable && <Lock aria-hidden className="h-3 w-3 text-neutral-400" />}{x?.node}</span>
+    const cell = ref.e.cells[colId as Verb]!
+    const on = isGiven(idx, draft, cell.key)
+    const scope = ref.e.scope
+    const type = typeOf(ref.e.record_type)
+    let rows: ReactNode = null
+    if (scope && on && colId === 'view') {
+      const st = scopeOf(ref.e, draft)
+      const ts = templates(type, scope.yours)
+      const id = `e:${ref.e.record_type}`
+      const scopeLock = !onDraft ? null : scope.lock?.message ?? null
+      rows = (
+        <ChipPopover label={`${ref.e.label}, View rows: ${scopeWords(st, type, read.owner, ts)}`} tabIndex={-1}
+          open={openChip === id} onOpenChange={(o) => setOpenChip(o ? id : null)} lockedReason={scopeLock}
+          value={scopeValue(st, ts)}
+          choices={onDraft ? [{ value: 'none', label: read.owner === 'org_unit' ? 'Adds nothing' : 'None' }, { value: 'all', label: 'All' },
+            ...ts.map((t) => ({ value: t.value, label: t.label }))] : []}
+          onChoose={(v) => {
+            if (!onDraft) return
+            const t = ts.find((x) => x.value === v)
+            onDraft(setScope(ref.e, draft, t ? { mode: 'conditions', condition: t.condition } : { mode: v as 'all' | 'none', condition: null }), 0)
+          }}
+          more={onDraft && onOpenPanel ? { label: 'Conditions…', onSelect: () => onOpenPanel(ref.e.record_type) } : undefined}
+          extra={!onDraft ? <ReadOnlyScope e={ref.e} type={type} owner={read.owner} /> : undefined}
+          tone={st.mode === 'all' ? 'border-success-200 bg-success-50 text-success-800' : st.mode === 'conditions' ? 'border-primary-200 bg-primary-50 text-primary-800' : undefined}>
+          {scopeWords(st, type, read.owner, ts)}
+        </ChipPopover>
+      )
+    } else if (scope && on && colId !== 'create') {
+      rows = <span className="text-xs text-neutral-500">Same as View</span>
+    }
+    return (
+      <span className={cn('flex min-w-0 items-center gap-1.5', compact && 'flex-wrap')}>
+        {box}
+        {cell.shared_with?.length ? <span title={`One permission: ${cell.key_label} (also ${cell.shared_with.map((v) => VERB_LABEL[v]).join(', ')})`}>
+          <Link2 aria-hidden className="h-3 w-3 text-neutral-400" /></span> : null}
+        {cell.lock && !on && onDraft && <span title={cell.lock.message}><Lock aria-hidden className="h-3 w-3 text-neutral-400" /></span>}
+        {rows}
+        {x?.node}
+      </span>
+    )
+  }
+
+  const onOpen = ({ row, col }: MatrixCell) => {
+    const ref = view.refs.get(row)
+    if (!ref) return
+    if (ref.kind === 'module' && col === 'more' && ref.m.more.length) setOpenChip(`more:${ref.m.name}`)
+    if (ref.kind === 'entity' && col === 'view' && ref.e.scope && isGiven(idx, draft, ref.e.cells.view!.key)) {
+      const st = scopeOf(ref.e, draft)
+      const ts = templates(typeOf(ref.e.record_type), ref.e.scope.yours)
+      if (onDraft && onOpenPanel && !ref.e.scope.lock && scopeValue(st, ts) === 'conditions') onOpenPanel(ref.e.record_type)
+      else setOpenChip(`e:${ref.e.record_type}`)
+    }
+  }
+
+  return (
+    <MatrixGrid ariaLabel={ariaLabel} rowHeader="Entity" rows={view.rows} columns={COLUMNS}
+      renderCell={({ row, column, compact }) => render(row, column.id as ColId, compact)}
+      cellLabel={cellWords}
+      cellClassName={(row, col) => {
+        const ref = view.refs.get(row.id)
+        if (!ref) return undefined
+        if (refused(ref, col.id as ColId)) return 'bg-danger-50'
+        if (changed(ref, col.id as ColId)) return 'bg-warning-50'
+        return extra?.(ref, col.id as ColId)?.className
+      }}
+      onToggle={({ row, col }) => { const ref = view.refs.get(row); if (ref) toggle(keysAt(ref, col as ColId)) }}
+      onOpen={onOpen} />
+  )
+}
+
+/** A module's More: "n of m", opening its keys as boxes. */
+function More({ m, idx, draft, keysEditable, toggle, openChip, setOpenChip }: {
+  m: AccessModule; idx: Map<string, KeyInfo>; draft: Draft; keysEditable: boolean; toggle: (keys: string[]) => void
+  openChip: string | null; setOpenChip: (id: string | null) => void
+}) {
+  const id = `more:${m.name}`
+  const on = m.more.filter((k) => isGiven(idx, draft, k.key)).length
+  return (
+    <Popover open={openChip === id} onOpenChange={(o) => setOpenChip(o ? id : null)} className="w-72"
+      trigger={<button type="button" tabIndex={-1} aria-label={`${m.label}, More: ${on} of ${m.more.length}`}
+        className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-xs text-neutral-700">{on} of {m.more.length}</button>}>
+      <ul className="flex flex-col gap-1 p-1 text-sm">
+        {m.more.map((k) => (
+          <li key={k.key}>
+            <Checkbox checked={isGiven(idx, draft, k.key)} onCheckedChange={() => toggle([k.key])}
+              disabled={!keysEditable || (!isGiven(idx, draft, k.key) && !mayGive(idx, k.key))}
+              label={<>{k.key_label}{k.lock && !isGiven(idx, draft, k.key) && <span className="text-xs text-neutral-500"> · {k.lock.message}</span>}</>} />
+          </li>
+        ))}
+      </ul>
+    </Popover>
+  )
+}
+
+/** A read-only scope's detail: the rows in words, and for a person each source that gives them. */
+function ReadOnlyScope({ e, type, owner }: { e: AccessEntity; type: DataRuleType | undefined; owner: AccessRead['owner'] }) {
+  const sources = e.scope?.sources
+  if (!sources) return <p className="p-2 text-xs text-neutral-600">Rows: {scopeWords(savedScope(e), type, owner)}</p>
+  return (
+    <ul className="flex flex-col gap-1 p-2 text-xs text-neutral-700">
+      {sources.map((s, i) => (
+        <li key={i}>
+          <span className="font-medium">{sourceWords(s)}</span>
+          {s.role_zone && <span> · only from {s.role_zone}{s.counts_here === false ? ' (not from here)' : ''}</span>}
+          {': '}
+          {s.kind === 'direct' ? 'gives no rows' : scopeWords(savedScope({ ...e, scope: { ...e.scope!, blocks: s.blocks } }), type, 'role')}
+        </li>
+      ))}
+      {e.scope?.direct_only && <li className="text-warning-700">Given directly only: this gives no rows.</li>}
+    </ul>
+  )
+}

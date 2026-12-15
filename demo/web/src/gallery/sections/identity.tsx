@@ -15,7 +15,8 @@ export const identity: GallerySection = {
   title: 'Users, roles and units',
   intro: "The base's identity screens, for any module: createIdentityClient over the module's own API client, then the "
     + 'two pages in its menu. Try your own roles (refused), the Auditor role (a key you do not hold) and the Clerk role; '
-    + "open a role's Permissions (ABP's permission editor) or a person's Permissions (keys from roles are locked). "
+    + "open a role's Access (the matrix: Space gives a key, the change bar saves with a reason; the permission tree is under "
+    + "Advanced: all keys) or a person's Permissions (keys from roles are locked). "
     + "Organization units: North gives Clerk to everyone below it (Dana, in Toronto); try East (your own unit, refused) "
     + 'or giving a unit the Auditor role (a key you do not hold).',
   shows: ['UsersPage', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner'],
@@ -26,7 +27,7 @@ export const identity: GallerySection = {
           <Sample name="UsersPage" use="Who may sign in; a person's roles and permissions on the record's tabs (not your own)">
             <UsersPage client={galleryIdentity} />
           </Sample>
-          <Sample name="RolesPage" use="Roles: Properties (Default), Permissions in the permission editor; Retire, never delete">
+          <Sample name="RolesPage" use="Roles: Properties, Access (the matrix with zone and Default, one Save with a reason); Retire, never delete">
             <RolesPage client={galleryIdentity} />
           </Sample>
           <Sample name="ImpersonationBanner" use="While a Login-as session lasts: AppShell's banner, above every screen; it cannot be dismissed">

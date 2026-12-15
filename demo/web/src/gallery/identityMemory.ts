@@ -5,6 +5,7 @@
 // joins or leaves a unit, and a unit gets or loses a role, only by someone holding every key that gives — R7/R8/R9).
 // Nothing goes over the network.
 import { createIdentityClient, type PermissionChanges, type PermissionGroup, type PermissionNode, type RoleRead, type UserRead, type UserRoleGrant } from '@uniops/base-ui'
+import { accessMemory } from './accessMemory'
 import { orgUnitMemory } from './orgUnitMemory'
 
 const AT = '2026-11-02T15:00:00Z'
@@ -108,6 +109,8 @@ function get(path: string): unknown {
   if (p === '/identity/data-rules/types') return []  // data access (P1.2): no entity opts in in the gallery
   const cells = p.match(/^\/identity\/(roles|org-units)\/(\d+)\/data-rules$/)
   if (cells) return { owner: cells[1] === 'roles' ? 'role' : 'org_unit', owner_id: Number(cells[2]), owner_label: '', owner_active: true, cells: [] }
+  const acc = access.get(p)
+  if (acc) return acc
   const tree = p.match(/^\/identity\/org-units\/(rules|children|search|paths)$/)
   if (tree) return treeGet(tree[1], new URLSearchParams(q))
   const unitSub = p.match(/^\/identity\/org-units\/(\d+)\/(members|roles)$/)
@@ -154,8 +157,13 @@ function post(path: string, body?: unknown): unknown {
 }
 
 const ZONES = ['intranet', 'vpn']  // placeholders: the gallery's network zones
+const access = accessMemory({ TREE, roles, roleKeys, held, refused: (c, m, d) => new Refused(c, m, d), zones: ZONES,
+  unitRoles, unitName: (id) => units.find((u) => u.id === id)!.name, userName: (id) => users.find((u) => u.id === id)!.display_name,
+  userSources: (id) => userPermissions(id).keys })
 
 function patch(path: string, body: unknown): unknown {
+  const acc = access.patch(path, body)
+  if (acc) return acc
   const zone = path.match(/^\/identity\/roles\/(\d+)\/zone$/)
   if (zone) {
     const role = roles.find((r) => r.id === Number(zone[1]))!

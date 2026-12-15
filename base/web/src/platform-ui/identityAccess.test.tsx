@@ -1,0 +1,246 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { describe, expect, it, vi } from 'vitest'
+import { NoticeScope, PermissionProvider, type AccessRead, type DataRuleType, type IdentityClient, type RuleNode } from './index'
+import { AccessScreen } from './identity/AccessScreen'
+import { RoleAccessTab } from './identity/RoleAccessTab'
+import { changeLines, keyIndex, setKeys, templates, toPatch, EMPTY_DRAFT } from './identity/accessModel'
+
+// The role screen's matrix (role-management-ux.md, option C) over a fake client: the read drawn as a grid (shared keys
+// linked, a child as a line, Fields reserved, Security & system at the end), Space and Enter, locks, the View chip and
+// its side panel, the change bar's one save (a reason, the version), the server's refusals marked, zone and Default, a
+// unit's screen (keys read-only, rows only), and Advanced: all keys.
+
+function wrap(ui: React.ReactNode, can: (k: string) => boolean = () => true) {
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <PermissionProvider can={can}><NoticeScope>{ui}</NoticeScope></PermissionProvider>
+  </QueryClientProvider>)
+}
+
+const OWN: RuleNode = { field: 'owner_id', op: 'eq', value: { var: 'me.user_id' } }
+const TYPES: DataRuleType[] = [{ key: 'contacts.contact', label: 'Contact', module: 'contacts', actions: [], fields: [
+  { name: 'owner_id', label: 'Owner', kind: 'person', tree: null, ops: ['eq', 'in', 'is_empty'], choices: [],
+    variables: [{ name: 'me.user_id', label: 'Me', many: false, ops: ['eq', 'in'] }] },
+  { name: 'org_unit_id', label: 'Unit', kind: 'tree', tree: 'identity.org_unit', ops: ['eq', 'in', 'under', 'is_empty'], choices: [],
+    variables: [{ name: 'me.org_units', label: 'My organization units', many: true, ops: ['in', 'under'] }] },
+  { name: 'city', label: 'City', kind: 'text', tree: null, ops: ['contains', 'eq', 'in', 'is_empty', 'starts_with'], choices: [], variables: [] },
+] }]
+const block = (mode: 'all' | 'conditions', condition: RuleNode | null) => ({ id: 1, mode, condition, label: null,
+  created_at: '2026-12-15T10:00:00Z', created_by_name: 'SYSTEM', revoked_at: null, revoked_by_name: null })
+const key = (k: string, label: string, given: boolean, extra: object = {}) =>
+  ({ key: k, key_label: label, given, parent: null, lock: null, ...extra })
+const READ_C = key('contacts.read', 'View contacts', true)
+const MANAGE = key('contacts.manage', 'Add and change contacts', false, { parent: 'contacts.read' })
+
+function read(over: Partial<AccessRead> = {}): AccessRead {
+  return {
+    owner: 'role', owner_id: 3, owner_label: 'Contacts reader', owner_key: 'contacts_reader', owner_active: true, version: 3,
+    zone: null, is_default: false, system: false, zones: ['intranet'], locks: { keys: null, zone: null, default: null },
+    scopes_shown: true, unknown: [],
+    modules: [
+      { name: 'contacts', label: 'Contacts', system: false, entities: [
+        { record_type: 'contacts.company', label: 'Company', children: [], scope: null, cells: {
+          view: { ...READ_C, shared_with: ['export'] }, create: { ...MANAGE, shared_with: ['edit', 'delete'] },
+          edit: { ...MANAGE, shared_with: ['create', 'delete'] }, delete: { ...MANAGE, shared_with: ['create', 'edit'] },
+          export: { ...READ_C, shared_with: ['view'] } } },
+        { record_type: 'contacts.contact', label: 'Contact', children: ['Contact note'], cells: {
+          view: { ...READ_C, shared_with: ['export'] }, create: { ...MANAGE, shared_with: ['edit', 'delete'] },
+          edit: { ...MANAGE, shared_with: ['create', 'delete'] }, delete: { ...MANAGE, shared_with: ['create', 'edit'] },
+          export: { ...READ_C, shared_with: ['view'] } },
+          scope: { mode: 'conditions', blocks: [block('conditions', OWN)], lock: null, yours: { all: true, conditions: [] },
+            later: ['delete', 'edit', 'export'] } },
+      ], more: [{ ...key('contacts.import', 'Import contacts', false, { parent: 'contacts.read',
+        lock: { code: 'not_held', message: 'you don’t hold “Import contacts”, so you can’t give it' } }), depth: 1 }] },
+      { name: 'identity', label: 'Users and roles', system: true, entities: [], more: [
+        { ...key('identity.users.read', 'View users', false), depth: 0 },
+        { ...key('identity.users.impersonate', 'Log in as', false, { parent: 'identity.users.read',
+          lock: { code: 'feature_off', message: 'Login-as is off on this server' } }), depth: 1 },
+      ] },
+    ],
+    ...over,
+  }
+}
+
+function client(over: Partial<IdentityClient> = {}, r: AccessRead = read()) {
+  return {
+    access: vi.fn(async () => r),
+    dataRuleTypes: vi.fn(async () => TYPES),
+    previewDataCell: vi.fn(async () => ({ rows: 40, of: 120 })),
+    changeRoleAccess: vi.fn(async () => r),
+    changeUnitAccess: vi.fn(async () => r),
+    permissionTree: vi.fn(async () => []),
+    rolePermissions: vi.fn(async () => ({ role_id: 3, role_active: true, role_zone: null, keys: ['contacts.read'], history: [] })),
+    network: vi.fn(async () => ({ zones: [] })),
+    ...over,
+  } as unknown as IdentityClient
+}
+
+const cell = (name: RegExp) => screen.getByRole('gridcell', { name })
+const press = (el: HTMLElement, k: string) => { act(() => el.focus()); fireEvent.keyDown(el, { key: k }) }
+const bar = () => screen.getByRole('region', { name: 'Unsaved changes' })
+async function saveWith(reason: string) {
+  fireEvent.change(within(bar()).getByRole('textbox', { name: /Reason/ }), { target: { value: reason } })
+  await act(async () => { fireEvent.click(within(bar()).getByRole('button', { name: 'Save' })) })
+}
+
+describe('accessModel', () => {
+  const idx = keyIndex(read())
+  it('gives a key with its parent, takes one with its children, and leaves a locked one', () => {
+    const taken = setKeys(idx, EMPTY_DRAFT, ['contacts.read'], false).draft
+    expect(taken.keys).toEqual({ 'contacts.read': false })  // contacts.manage was not given: nothing to take
+    const given = setKeys(idx, taken, ['contacts.manage'], true)
+    expect(given.draft.keys).toEqual({ 'contacts.manage': true })  // its parent back as it was
+    expect(setKeys(idx, EMPTY_DRAFT, ['contacts.import', 'identity.users.read'], true)).toMatchObject({ skipped: 1,
+      draft: { keys: { 'identity.users.read': true } } })
+  })
+  it('makes templates from the fields, and your own conditions when you see only some rows', () => {
+    expect(templates(TYPES[0]).map((t) => t.label)).toEqual(['Own', 'My unit and below', 'Own or my unit'])
+    const narrow = templates(TYPES[0], { all: false, conditions: [{ field: 'city', op: 'eq', value: 'Toronto' }] })
+    expect(narrow.at(-1)!.label).toBe('Yours: City is "Toronto"')
+  })
+  it('says the draft in words and sends it as one change', () => {
+    const d = { ...setKeys(idx, EMPTY_DRAFT, ['contacts.manage'], true).draft, zone: 'intranet', isDefault: true,
+      scopes: { 'contacts.contact': { mode: 'all' as const, condition: null } } }
+    expect(changeLines(read(), idx, d, TYPES).map((l) => l.text)).toEqual([
+      'Give “Add and change contacts” (Company › Create · Edit · Delete)', 'Contact › View rows: Own → All',
+      'Counts from: anywhere → intranet only', 'Default: given to every new user'])
+    expect(toPatch(d)).toEqual({ keys: { add: ['contacts.manage'], remove: [] }, zone: 'intranet', is_default: true,
+      scopes: [{ record_type: 'contacts.contact', action: 'read', mode: 'all', condition: null }] })
+  })
+})
+
+describe('the role screen', () => {
+  it('draws the matrix: modules, entities, linked keys, a child line, Fields reserved, Security & system last', async () => {
+    wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
+    const grid = await screen.findByRole('grid', { name: 'Contacts reader: access' })
+    expect(within(grid).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      ['Entity', 'Access', 'View', 'Create', 'Edit', 'Delete', 'Export', 'More'])
+    expect(cell(/^Contact, Edit: not given\. one permission with Create and Delete: Add and change contacts$/)).toBeInTheDocument()
+    expect(cell(/^Contact, View: given\. one permission with Export: View contacts\. rows: Own$/)).toBeInTheDocument()
+    expect(screen.getByRole('rowheader', { name: /Contact note.*follows Contact/ })).toBeInTheDocument()
+    expect(within(grid).getAllByLabelText('Fields: later')).toHaveLength(2)
+    const rows = within(grid).getAllByRole('rowheader').map((r) => r.textContent)
+    expect(rows.at(-3)).toMatch(/Users and roles.*Security & system/)
+    expect(cell(/^Log in as, Access: not given\. locked: Login-as is off on this server$/)).toBeInTheDocument()
+    expect(cell(/^Contacts, More: not given$/)).toHaveTextContent('0 of 1')
+    expect(cell(/^Company, Edit/)).toHaveTextContent('')  // no rows to choose: Company has no scope
+    expect(within(cell(/^Contact, Edit/)).queryByText('Same as View')).toBeNull()  // not given: no rows
+  })
+
+  it('Space gives a key (every cell it covers follows), the bar says it, Save sends it once with the reason and the version', async () => {
+    const c = client()
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    press(cell(/^Contact, Edit/), ' ')
+    expect(cell(/^Contact, Create: given/)).toHaveAccessibleName(/changed, not saved/)
+    expect(cell(/^Company, Delete: given/)).toBeInTheDocument()  // one key, every cell
+    expect(within(cell(/^Contact, Edit/)).getByText('Same as View')).toBeInTheDocument()
+    expect(bar()).toHaveTextContent('Give “Add and change contacts”')
+    await saveWith('desk needs it')
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, { reason: 'desk needs it', base_version: 3, keys: { add: ['contacts.manage'], remove: [] } })
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull())
+  })
+
+  it('a module’s Access gives every key you may and says how many were left locked', async () => {
+    wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    press(cell(/^Contacts, Access: some given/), ' ')
+    expect(bar()).toHaveTextContent('1 unsaved change')  // contacts.manage; Import is locked
+    expect(cell(/^Contacts, More: not given/)).toBeInTheDocument()
+    press(cell(/^Log in as, Access/), ' ')
+    expect(bar()).toHaveTextContent('1 unsaved change')  // deny: a locked key stays
+    press(cell(/^View users, Access/), ' ')
+    expect(bar()).toHaveTextContent('2 unsaved changes')  // admit
+  })
+
+  it('Enter opens the View chip: a template or All goes into the draft; Conditions… opens the side panel', async () => {
+    const c = client()
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    press(cell(/^Contact, View/), 'Enter')  // a template: the chip
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'All' }))
+    expect(bar()).toHaveTextContent('Contact › View rows: Own → All')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, View rows: All/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Conditions…' }))
+    const panel = screen.getByRole('complementary', { name: 'Contact · View rows' })
+    expect(screen.getByRole('grid')).toBeInTheDocument()  // the matrix stays
+    fireEvent.click(within(panel).getByRole('button', { name: 'Own or my unit' }))
+    expect(await within(panel).findByText(/As you: this shows 40 of the 120/)).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
+    expect(bar()).toHaveTextContent('Contact › View rows: Own → Own or my unit')
+    await saveWith('wider')
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, expect.objectContaining({ scopes: [{ record_type: 'contacts.contact', action: 'read',
+      mode: 'conditions', condition: { any: [OWN, { field: 'org_unit_id', op: 'under', value: { var: 'me.org_units' } }] } }] }))
+  })
+
+  it('an unfinished condition is said and not applied', async () => {
+    wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, View rows: Own/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Conditions…' }))
+    const panel = screen.getByRole('complementary')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Condition' }))
+    expect(within(panel).getByText('Every line needs a value.')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Apply' })).toBeDisabled()
+  })
+
+  it('marks the cells the server refused and keeps the changes (nothing saved)', async () => {
+    const refused = Object.assign(new Error('refused'), { body: { error: { code: 'role_access.refused', message: 'nothing was saved',
+      details: { cells: [{ part: 'key', key: 'contacts.manage', code: 'role.permission_escalation', message: 'you cannot give a permission you do not hold: contacts.manage' }] } } } })
+    const c = client({ changeRoleAccess: vi.fn(async () => { throw refused }) })
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    press(cell(/^Contact, Edit/), ' ')
+    await saveWith('try it')
+    expect(bar()).toHaveTextContent('1 unsaved change, 1 refused')
+    expect(bar()).toHaveTextContent('refused: you cannot give a permission you do not hold')
+    expect(cell(/^Contact, Edit: given.*refused$/)).toBeInTheDocument()
+  })
+
+  it('zone and Default are part of the same change', async () => {
+    const c = client()
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('checkbox', { name: /Default role/ }))
+    expect(bar()).toHaveTextContent('Default: given to every new user')
+    await saveWith('everyone')
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, { reason: 'everyone', base_version: 3, is_default: true })
+  })
+
+  it('read-only without the manage key: Space changes nothing, the reason is said', async () => {
+    const r = read({ locks: { keys: { code: 'no_manage', message: 'you may not change roles' }, zone: null, default: null } })
+    wrap(<AccessScreen client={client({}, r)} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    expect(screen.getByText(/you may not change roles/)).toBeInTheDocument()
+    press(cell(/^Contact, Edit/), ' ')
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
+  })
+
+  it('Advanced: all keys shows the permission tree behind a link', async () => {
+    wrap(<RoleAccessTab client={client()} roleId={3} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Advanced: all keys' }))
+    expect(await screen.findByRole('textbox', { name: 'Search permissions' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the matrix' }))
+    expect(await screen.findByRole('grid')).toBeInTheDocument()
+  })
+})
+
+describe("a unit's screen", () => {
+  it("shows its roles' keys read-only and saves only its rows", async () => {
+    const r = read({ owner: 'org_unit', owner_id: 5, owner_label: 'North', version: 2, roles: [{ id: 3, label: 'Contacts reader' }],
+      locks: { keys: { code: 'by_roles', message: 'a unit’s permissions are its roles’' }, zone: null, default: null } })
+    r.modules[0].entities[1].scope = { ...r.modules[0].entities[1].scope!, mode: 'none', blocks: [] }
+    const c = client({}, r)
+    wrap(<AccessScreen client={c} owner="org_unit" ownerId={5} />)
+    await screen.findByRole('grid', { name: 'North: access' })
+    expect(screen.getByText(/its roles’ permissions \(Contacts reader\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Default role/ })).toBeNull()
+    press(cell(/^Contact, Edit/), ' ')
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()  // keys: read-only
+    fireEvent.click(screen.getByRole('button', { name: /Contact, View rows: Adds nothing/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Own' }))
+    await saveWith('north desk')
+    expect(c.changeUnitAccess).toHaveBeenCalledWith(5, { reason: 'north desk', base_version: 2,
+      scopes: [{ record_type: 'contacts.contact', action: 'read', mode: 'conditions', condition: OWN }] })
+  })
+})

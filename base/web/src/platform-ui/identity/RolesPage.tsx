@@ -5,8 +5,7 @@ import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { Badge } from '../primitives/shell'
 import { IDENTITY_ERRORS, type IdentityClient, type RoleCreate, type RoleRead, type RoleUpdate } from './client'
-import { DataAccessTab } from './DataAccessTab'
-import { RolePermissionsTab } from './RolePermissionsTab'
+import { RoleAccessTab } from './RoleAccessTab'
 
 const col = columnsOf<RoleRead>()
 const description = z.string().trim().max(1000).nullable().optional()
@@ -33,8 +32,8 @@ const columns: ColumnDef<RoleRead, unknown>[] = [
     cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Retired'}</Badge> },
 ]
 
-/** Roles: create, rename, mark Default, retire (a retired role grants nothing and is never brought back). Its permissions are on the
- *  record's Permissions tab, as the modules define them. Any module mounts it with its own identity client. */
+/** Roles: create, rename, mark Default, retire (a retired role grants nothing and is never brought back). What it gives is on the record's
+ *  Access tab (the matrix; the permission tree under Advanced). Any module mounts it with its own identity client. */
 export function RolesPage({ client }: { client: IdentityClient }) {
   return (
     <CrudPage<RoleRead, RoleCreate, RoleUpdate>
@@ -43,11 +42,10 @@ export function RolesPage({ client }: { client: IdentityClient }) {
       fields={fields} immutableOnEdit={['key']} deactivateLabel="Retire"
       emptyValues={{ key: '', label: '', description: '', is_default: false }}
       toFormValues={(r) => ({ ...r, description: r.description ?? '' })}
-      errorMessages={IDENTITY_ERRORS} openAfterCreate="permissions"
+      errorMessages={IDENTITY_ERRORS} openAfterCreate="access"
       recordTitle={(r) => r.label} recordSubtitle={(r) => r.key}
       detailTabs={(r, details) => [{ ...details, label: 'Properties' },
-        { id: 'permissions', label: 'Permissions', render: () => <RolePermissionsTab client={client} roleId={r.id} /> },
-        { id: 'data-access', label: 'Data access', render: () => <DataAccessTab client={client} owner="role" ownerId={r.id} /> }]}
+        { id: 'access', label: 'Access', render: () => <RoleAccessTab client={client} roleId={r.id} /> }]}
     />
   )
 }

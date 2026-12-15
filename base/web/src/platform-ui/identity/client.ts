@@ -148,6 +148,64 @@ export interface DataCells { owner: DataRuleOwner; owner_id: number; owner_label
 export interface DataCellChange { mode: CellMode; condition: RuleNode | null; reason: string }
 export interface DataPreview { rows: number; of: number }
 
+// ── the role screen's one matrix (role-management-ux.md) ──
+export type Verb = 'view' | 'create' | 'edit' | 'delete' | 'export'
+export type AccessOwner = 'role' | 'org_unit' | 'user'
+/** Why you cannot change something, before you try (the server still decides on save). */
+export interface AccessLock { code: string; message: string }
+export interface AccessSource {
+  kind: 'direct' | 'role' | 'org_unit'; role_id?: number | null; role_label: string | null; role_zone: string | null
+  org_unit_id?: number | null; org_unit_name?: string | null
+  /** A person's matrix: whether this source counts from where you are now. */
+  counts_here?: boolean
+}
+export interface AccessKeyCell {
+  key: string; key_label: string; given: boolean; parent: string | null
+  /** Why you cannot give it (taking a given key away needs no lock). */
+  lock: AccessLock | null
+  /** The other verbs this key also gives (one permission, two cells). */
+  shared_with?: Verb[]
+  /** A unit's or a person's matrix: where the key comes from. */
+  sources?: AccessSource[]
+}
+export interface AccessMoreKey extends AccessKeyCell { depth: number }
+export interface AccessScope {
+  mode: CellMode; blocks: DataRuleBlock[]; lock: AccessLock | null
+  /** Your own Read of the type: All, or the conditions you may start from. */
+  yours?: { all: boolean; conditions: RuleNode[] }
+  /** The verbs whose rows follow View until P1.2 slice 2. */
+  later: string[]
+  /** A person's matrix: each source that gives View, with its rows; direct_only: only a direct key (no rows). */
+  sources?: (AccessSource & { blocks: DataRuleBlock[] })[]
+  direct_only?: boolean
+}
+export interface AccessEntity {
+  record_type: string; label: string; children: string[]
+  cells: Record<Verb, AccessKeyCell | null>
+  /** The View rows of an entity that opted in to data rules (null: no rows to choose). */
+  scope: AccessScope | null
+}
+export interface AccessModule { name: string; label: string; system: boolean; entities: AccessEntity[]; more: AccessMoreKey[] }
+export interface AccessRead {
+  owner: AccessOwner; owner_id: number; owner_label: string; owner_key: string; owner_active: boolean; version: number
+  zone?: string | null; is_default?: boolean; system?: boolean; zones: string[]
+  locks: { keys: AccessLock | null; zone: AccessLock | null; default: AccessLock | null }
+  scopes_shown: boolean; modules: AccessModule[]; unknown: string[]
+  roles?: { id: number; label: string }[]
+}
+export interface ScopeChange { record_type: string; action: 'read'; mode: CellMode; condition: RuleNode | null }
+export interface RoleAccessChange {
+  reason: string; base_version: number; keys?: PermissionChanges; scopes?: ScopeChange[]
+  /** Sent: changed (null: anywhere). */
+  zone?: string | null
+  is_default?: boolean
+}
+/** One refused part of a save (role_access.refused's details.cells). */
+export interface AccessRefusal {
+  part: 'key' | 'keys' | 'scope' | 'zone' | 'default'; key?: string; record_type?: string; action?: string
+  code: string; message: string; details?: Record<string, unknown>
+}
+
 /** The identity screens send deltas (PATCH): the module's client must offer `patch` (createHttpClient does). */
 export type IdentityHttp = HttpClient & { patch: NonNullable<HttpClient['patch']> }
 
@@ -195,6 +253,16 @@ export function createIdentityClient(http: IdentityHttp) {
     /** "As you": how many of the rows you can see this block shows. */
     previewDataCell: (owner: DataRuleOwner, id: number, recordType: string, mode: CellMode, condition: RuleNode | null) =>
       http.post<DataPreview>('/identity/data-rules/preview', { owner, owner_id: id, record_type: recordType, mode, condition }),
+    /** The role screen's matrix: a role's, a unit's or a person's access in one read. */
+    access: (owner: AccessOwner, id: number) =>
+      http.get<AccessRead>(`/identity/${owner === 'role' ? 'roles' : owner === 'org_unit' ? 'org-units' : 'users'}/${id}/access`),
+    /** A role's whole change as one (keys, rows, zone, Default), with a reason and the version it started from. */
+    changeRoleAccess: (id: number, change: RoleAccessChange) => http.patch<AccessRead>(`/identity/roles/${id}/access`, change),
+    changeUnitAccess: (id: number, change: { reason: string; base_version: number; scopes: ScopeChange[] }) =>
+      http.patch<AccessRead>(`/identity/org-units/${id}/access`, change),
+    /** A new role with the same keys, zone and rows (never Default). */
+    cloneRole: (id: number, body: { key: string; label: string; reason: string }) =>
+      http.post<{ id: number; key: string; label: string; version: number }>(`/identity/roles/${id}/clone`, body),
   }
 }
 export type IdentityClient = ReturnType<typeof createIdentityClient>
@@ -243,4 +311,8 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'data_rule.owner_inactive': 'A retired role or an archived unit is not changed.',
   'data_rule.action_later': 'Edit, Delete and Export follow Read for now.',
   'data_rule.reason_required': 'Say why.',
+  'role_access.refused': 'Nothing was saved: the refused changes are marked.',
+  'role_access.nothing': 'Nothing changed.',
+  'reason.required': 'Say why (a few words).',
+  'entity.stale': 'Someone else changed this meanwhile: it was read again; look and change it again.',
 }

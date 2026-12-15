@@ -144,7 +144,9 @@ class RoleAccessService(Service):
 
     async def _key_cell(self, key: str, given: bool, locked: dict[str, str] | None,
                         sources: Any = None) -> dict[str, Any]:
+        d = self.definitions.get(key)
         cell: dict[str, Any] = {"key": key, "key_label": self._label(key), "given": given,
+                                "parent": d.parent if d else None,
                                 "lock": locked if locked is not None else await self._give_lock(key)}
         if sources is not None:
             cell["sources"] = sources.get(key, [])
@@ -164,7 +166,7 @@ class RoleAccessService(Service):
             more = []
             for d in rest:
                 more.append({**await self._key_cell(d.key, d.key in given, keys_lock if ro else None, sources),
-                             "parent": d.parent, "depth": len(self.definitions.chain(d.key)) - 1})
+                             "depth": len(self.definitions.chain(d.key)) - 1})
             if not ents:
                 if more:
                     system.append({"name": name, "label": label, "system": True, "entities": [], "more": more})
