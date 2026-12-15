@@ -10,6 +10,9 @@ USERS_ROLES = "identity.users.roles"
 USERS_PERMISSIONS = "identity.users.permissions"
 ROLES_READ = "identity.roles.read"
 ROLES_MANAGE = "identity.roles.manage"
+ORG_UNITS_READ = "identity.org_units.read"
+ORG_UNITS_MANAGE = "identity.org_units.manage"
+ORG_UNITS_MEMBERS = "identity.org_units.members"
 
 
 class IdentityPermissions(PermissionDefinitionProvider):
@@ -21,3 +24,6 @@ class IdentityPermissions(PermissionDefinitionProvider):
         users.child(USERS_PERMISSIONS, "Grant and revoke a person's own permissions", sort=4)
         roles = g.add(ROLES_READ, "View roles, their permissions and the permission list", sort=5)
         roles.child(ROLES_MANAGE, "Create, rename and retire roles; set their permissions and the Default flag", sort=6)
+        units = g.add(ORG_UNITS_READ, "View organization units, their members and roles", sort=7)
+        units.child(ORG_UNITS_MANAGE, "Add, rename, move and archive organization units; assign their roles", sort=8)
+        units.child(ORG_UNITS_MEMBERS, "Add and remove the members of organization units", sort=9)

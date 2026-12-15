@@ -113,10 +113,12 @@ class ChangePermissions(BaseModel):
 
 
 class KeySource(BaseModel):
-    kind: str                   # "direct" | "role"
+    kind: str                   # "direct" | "role" | "org_unit"
     role_id: int | None = None
     role_label: str | None = None
     role_zone: str | None = None  # the role counts only from this network zone (None: anywhere)
+    org_unit_id: int | None = None    # kind "org_unit": the unit that carries the role (theirs or one above it)
+    org_unit_name: str | None = None
 
 
 class NetworkInfo(BaseModel):
@@ -174,3 +176,65 @@ class PermissionGroupOut(BaseModel):
     name: str
     label: str
     permissions: list[PermissionNode]
+
+
+# ── organization units (P1.1b slice 3) ───────────────────────────────────────
+class OrgUnitMemberGrant(GrantRow):
+    """A person in a unit (seen from the unit, or from the person)."""
+    org_unit_id: int
+    org_unit_code: str | None
+    org_unit_name: str
+    org_unit_path: str              # "North › Toronto": the unit and the units above it
+    org_unit_active: bool
+    user_id: int
+    user_login: str
+    user_name: str
+    user_active: bool
+
+
+class OrgUnitRoleGrant(GrantRow):
+    role_id: int
+    role_key: str
+    role_label: str
+    role_active: bool
+    role_zone: str | None
+
+
+class InheritedRole(BaseModel):
+    """A role a unit above gives to this unit's members (Q2)."""
+    org_unit_id: int
+    org_unit_name: str
+    role_id: int
+    role_label: str
+    role_zone: str | None
+
+
+class OrgUnitMembers(BaseModel):
+    org_unit_id: int
+    org_unit_active: bool
+    live: list[OrgUnitMemberGrant]
+    history: list[OrgUnitMemberGrant]
+
+
+class OrgUnitRoles(BaseModel):
+    org_unit_id: int
+    org_unit_active: bool
+    live: list[OrgUnitRoleGrant]
+    history: list[OrgUnitRoleGrant]
+    inherited: list[InheritedRole]  # what its members also hold through the units above
+
+
+class UserOrgUnits(BaseModel):
+    user_id: int
+    live: list[OrgUnitMemberGrant]
+    history: list[OrgUnitMemberGrant]
+
+
+class AddMember(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: int
+
+
+class JoinOrgUnit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org_unit_id: int

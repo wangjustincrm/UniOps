@@ -16,8 +16,21 @@ from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import key_sources
-from uniops_base.identity.models import Role, RolePermission, User, UserPermission, UserRole
+from uniops_base.identity.org_units import ancestor_ids, check_holds, membership_keys, self_refused
+from uniops_base.identity.models import (
+    OrgUnit,
+    OrgUnitMember,
+    OrgUnitRole,
+    Role,
+    RolePermission,
+    User,
+    UserPermission,
+    UserRole,
+)
 from uniops_base.identity.permissions import (
+    ORG_UNITS_MANAGE,
+    ORG_UNITS_MEMBERS,
+    ORG_UNITS_READ,
     ROLES_MANAGE,
     ROLES_READ,
     USERS_MANAGE,
@@ -26,9 +39,16 @@ from uniops_base.identity.permissions import (
     USERS_ROLES,
 )
 from uniops_base.identity.schemas import (
+    AddMember,
     ChangePermissions,
     GrantRole,
+    InheritedRole,
+    JoinOrgUnit,
     KeySource,
+    OrgUnitMemberGrant,
+    OrgUnitMembers,
+    OrgUnitRoleGrant,
+    OrgUnitRoles,
     PermissionGrant,
     RoleCreate,
     RolePermissions,
@@ -40,6 +60,7 @@ from uniops_base.identity.schemas import (
     UserPermissions,
     UserRead,
     UserRoleGrant,
+    UserOrgUnits,
     UserRoles,
     UserUpdate,
 )
@@ -291,7 +312,8 @@ class GrantService(Service):
             if src.kind == "direct":
                 k.direct_grant_id = src.grant_id
             k.sources.append(KeySource(kind=src.kind, role_id=src.role_id, role_label=src.role_label,
-                                       role_zone=src.role_zone))
+                                       role_zone=src.role_zone, org_unit_id=src.org_unit_id,
+                                       org_unit_name=src.org_unit_name))
         history = []
         for r in rows:
             d = self.definitions.get(r.permission_key)
@@ -396,6 +418,159 @@ class GrantService(Service):
         self._revoke(row)
         await self.s.flush()
         return await self._user_roles(user_id)
+
+    # ── organization units: members and roles (P1.1b slice 3; the rules: org_units.py) ─────────
+    async def _paths(self, units: Iterable[OrgUnit]) -> dict[int, str]:
+        ids = {i for u in units for i in ancestor_ids(u)}
+        names = dict((await self.s.execute(select(OrgUnit.id, OrgUnit.name).where(OrgUnit.id.in_(ids)))).all()) \
+            if ids else {}
+        return {u.id: " › ".join(names.get(i, "…") for i in ancestor_ids(u)) for u in units}
+
+    async def _members(self, where: Any) -> list[OrgUnitMemberGrant]:
+        rows = (await self.s.execute(
+            select(OrgUnitMember, OrgUnit, User).join(OrgUnit, OrgUnit.id == OrgUnitMember.org_unit_ref)
+            .join(User, User.id == OrgUnitMember.user_ref).where(where)
+            .order_by(OrgUnitMember.created_at.desc(), OrgUnitMember.id.desc()))).all()
+        paths = await self._paths([u for _, u, _ in rows])
+        return [OrgUnitMemberGrant(org_unit_id=u.id, org_unit_code=u.code, org_unit_name=u.name,
+                                   org_unit_path=paths[u.id], org_unit_active=u.active, user_id=p.id,
+                                   user_login=p.login, user_name=p.display_name, user_active=p.active, **_grant(m))
+                for m, u, p in rows]
+
+    async def _unit_members(self, unit: OrgUnit) -> OrgUnitMembers:
+        out = await self._members(OrgUnitMember.org_unit_ref == unit.id)
+        return OrgUnitMembers(org_unit_id=unit.id, org_unit_active=unit.active,
+                              live=[g for g in out if g.revoked_at is None], history=out)
+
+    async def _user_units(self, user_id: int) -> UserOrgUnits:
+        out = await self._members(OrgUnitMember.user_ref == user_id)
+        return UserOrgUnits(user_id=user_id, live=[g for g in out if g.revoked_at is None], history=out)
+
+    @requires(ORG_UNITS_READ)
+    async def org_unit_members(self, unit_id: int) -> OrgUnitMembers:
+        return await self._unit_members(await self._get(OrgUnit, unit_id))
+
+    @requires(USERS_READ)
+    async def user_org_units(self, user_id: int) -> UserOrgUnits:
+        await self._get(User, user_id)
+        return await self._user_units(user_id)
+
+    def _not_own_units(self, user: User) -> None:
+        if user.user_id == self.actor.user_id:
+            raise self_refused()
+
+    async def _holds_membership(self, unit: OrgUnit) -> None:
+        await check_holds(self, await membership_keys(self.s, unit), "org_unit_member.escalation",
+                          "a member holds every role of this unit and of the units above it")
+
+    async def _add_member(self, unit_id: int, user_id: int) -> None:
+        user = await self._get(User, user_id, lock=True)  # one change of a person's units at a time
+        self._not_own_units(user)
+        unit = await self._get(OrgUnit, unit_id)
+        if not unit.active:
+            raise BusinessError("org_unit.archived", "an archived unit takes no members")
+        live = await self.s.scalar(select(func.count()).select_from(OrgUnitMember).where(
+            OrgUnitMember.org_unit_ref == unit_id, OrgUnitMember.user_ref == user_id,
+            OrgUnitMember.revoked_at.is_(None)))
+        if live:
+            raise BusinessError("org_unit_member.held", "this person is already in this unit")
+        await self._holds_membership(unit)  # R8
+        self.audit_reason("add org unit member")
+        self.s.add(OrgUnitMember(org_unit_ref=unit_id, user_ref=user_id))
+        await self.s.flush()
+
+    async def _remove_member(self, grant_id: int, *, unit_id: int | None = None, user_id: int | None = None) -> int:
+        row = await self._get(OrgUnitMember, grant_id, lock=True)
+        if (unit_id is not None and row.org_unit_ref != unit_id) or (user_id is not None and row.user_ref != user_id):
+            raise NotFound("OrgUnitMember", grant_id)
+        self._not_own_units(await self._get(User, row.user_ref, lock=True))
+        if row.revoked_at is not None:
+            raise BusinessError("org_unit_member.revoked", "this membership is already ended")
+        await self._holds_membership(await self._get(OrgUnit, row.org_unit_ref))  # R8
+        self.audit_reason("remove org unit member")
+        self._revoke(row)
+        await self.s.flush()
+        return row.org_unit_ref
+
+    @requires(ORG_UNITS_MEMBERS)
+    async def add_org_unit_member(self, unit_id: int, data: AddMember) -> OrgUnitMembers:
+        await self._add_member(unit_id, data.user_id)
+        return await self._unit_members(await self._get(OrgUnit, unit_id))
+
+    @requires(ORG_UNITS_MEMBERS)
+    async def remove_org_unit_member(self, unit_id: int, grant_id: int) -> OrgUnitMembers:
+        await self._remove_member(grant_id, unit_id=unit_id)
+        return await self._unit_members(await self._get(OrgUnit, unit_id))
+
+    @requires(ORG_UNITS_MEMBERS)
+    async def join_org_unit(self, user_id: int, data: JoinOrgUnit) -> UserOrgUnits:
+        await self._add_member(data.org_unit_id, user_id)
+        return await self._user_units(user_id)
+
+    @requires(ORG_UNITS_MEMBERS)
+    async def leave_org_unit(self, user_id: int, grant_id: int) -> UserOrgUnits:
+        await self._remove_member(grant_id, user_id=user_id)
+        return await self._user_units(user_id)
+
+    async def _unit_roles(self, unit: OrgUnit) -> OrgUnitRoles:
+        rows = (await self.s.execute(
+            select(OrgUnitRole, Role).join(Role, Role.id == OrgUnitRole.role_ref)
+            .where(OrgUnitRole.org_unit_ref == unit.id)
+            .order_by(OrgUnitRole.created_at.desc(), OrgUnitRole.id.desc()))).all()
+        out = [OrgUnitRoleGrant(role_id=r.id, role_key=r.key, role_label=r.label, role_active=r.active,
+                                role_zone=r.zone, **_grant(g)) for g, r in rows]
+        above = ancestor_ids(unit, including_self=False)
+        inherited = []
+        if above:
+            for u, r in (await self.s.execute(
+                    select(OrgUnit, Role).join(OrgUnitRole, OrgUnitRole.org_unit_ref == OrgUnit.id)
+                    .join(Role, Role.id == OrgUnitRole.role_ref)
+                    .where(OrgUnit.id.in_(above), OrgUnitRole.revoked_at.is_(None), Role.active)
+                    .order_by(OrgUnit.depth, Role.label))).all():
+                inherited.append(InheritedRole(org_unit_id=u.id, org_unit_name=u.name, role_id=r.id,
+                                               role_label=r.label, role_zone=r.zone))
+        return OrgUnitRoles(org_unit_id=unit.id, org_unit_active=unit.active,
+                            live=[g for g in out if g.revoked_at is None], history=out, inherited=inherited)
+
+    @requires(ORG_UNITS_READ)
+    async def org_unit_roles(self, unit_id: int) -> OrgUnitRoles:
+        return await self._unit_roles(await self._get(OrgUnit, unit_id))
+
+    async def _holds_unit_role(self, role: Role) -> None:
+        await check_holds(self, await self._live_keys(role.id), "org_unit_role.escalation",
+                          "a unit's role is held by every member, now and later")
+
+    @requires(ORG_UNITS_MANAGE)
+    async def add_org_unit_role(self, unit_id: int, data: GrantRole) -> OrgUnitRoles:
+        unit = await self._get(OrgUnit, unit_id, lock=True)  # one change of a unit's roles at a time
+        if not unit.active:
+            raise BusinessError("org_unit.archived", "an archived unit is not given roles")
+        role = await self._get(Role, data.role_id)
+        if not role.active:
+            raise BusinessError("role.retired", "a retired role is not assigned")
+        live = await self.s.scalar(select(func.count()).select_from(OrgUnitRole).where(
+            OrgUnitRole.org_unit_ref == unit_id, OrgUnitRole.role_ref == role.id, OrgUnitRole.revoked_at.is_(None)))
+        if live:
+            raise BusinessError("org_unit_role.held", "this unit already has this role")
+        await self._holds_unit_role(role)  # R7
+        self.audit_reason("assign org unit role")
+        self.s.add(OrgUnitRole(org_unit_ref=unit_id, role_ref=role.id))
+        await self.s.flush()
+        return await self._unit_roles(unit)
+
+    @requires(ORG_UNITS_MANAGE)
+    async def remove_org_unit_role(self, unit_id: int, grant_id: int) -> OrgUnitRoles:
+        unit = await self._get(OrgUnit, unit_id, lock=True)
+        row = await self._get(OrgUnitRole, grant_id, lock=True)
+        if row.org_unit_ref != unit_id:
+            raise NotFound("OrgUnitRole", grant_id)
+        if row.revoked_at is not None:
+            raise BusinessError("org_unit_role.revoked", "this role is already removed from the unit")
+        await self._holds_unit_role(await self._get(Role, row.role_ref))  # R7
+        self.audit_reason("remove org unit role")
+        self._revoke(row)
+        await self.s.flush()
+        return await self._unit_roles(unit)
 
     @requires(ROLES_READ)
     async def read_roles_key(self) -> None:

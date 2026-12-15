@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
 from uniops_base.identity import IdentityBase
-from uniops_base.identity.seed import ensure_role, ensure_user
+from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 
 from demo_app.contacts.models import Contact
 from demo_app.db import DemoBase
@@ -58,7 +58,8 @@ async def create_tables(url: str) -> None:
 
 
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
-              "identity.roles.read", "identity.roles.manage", "contacts.read", "contacts.manage")
+              "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
+              "identity.org_units.members", "contacts.read", "contacts.manage")
 ROLES = {  # key: (label, keys, system, default: given to every new user)
     "admin": ("Administrator", ADMIN_KEYS, True, False),
     "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
@@ -67,7 +68,12 @@ PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
     "ray": ("Ray Reader", ("contacts_reader",)),
     "nia": ("Nia Nobody", ()),
+    "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)
 }
+UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it
+    ("NORTH", "North", None, ("contacts_reader",), ()),
+    ("TOR", "Toronto", "NORTH", (), ("tom",)),
+]
 
 
 async def seed_identity(app) -> None:
@@ -76,6 +82,8 @@ async def seed_identity(app) -> None:
             await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system, default=default)
         for login, (name, roles) in PEOPLE.items():
             await ensure_user(uow.session, login, name, email=f"{login}@example.com", roles=roles)
+        for code, name, parent, roles, members in UNITS:
+            await ensure_org_unit(uow.session, code, name, parent=parent, roles=roles, members=members)
         await uow.commit()
 
 

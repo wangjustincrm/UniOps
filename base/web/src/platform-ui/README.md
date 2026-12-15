@@ -16,10 +16,12 @@ patterns/    composes primitives and resource — ActionButton, ConfirmAction, S
              QueryTable (DataTable ↔ QuerySpec), CrudPage, PermissionGate / useCan, ErrorMessage
              → may import patterns, primitives, resource, lib
 identity/    the base's Users / Roles screens for any module: createIdentityClient(http) (the module's own
-             HttpClient, which needs `patch`), UsersPage / RolesPage ({ client }), IDENTITY_ERRORS ({keys}
+             HttpClient, which needs `patch`), UsersPage / RolesPage / OrgUnitsPage ({ client }; OrgUnitsPage is
+             a TreePage whose `nodeDetail` slot shows a unit's Members and Roles), IDENTITY_ERRORS ({keys}
              filled from the refusal's details); their tabs are internal, among them PermissionEditor (≈ ABP's
              permission dialog: group tabs, search, a parent/child tree, Grant all / Select all in this group,
-             keys you do not hold locked, a person's role keys ticked and locked with the role named)
+             keys you do not hold locked, a person's role and unit keys ticked and locked with the source
+             named; a person's Organization units tab)
              → may import identity, patterns, primitives, resource, lib; no shell, no router
 lib/         cn
 ```

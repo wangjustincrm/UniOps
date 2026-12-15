@@ -47,6 +47,9 @@ up() {
   [ -f "$STATE/pg.pass" ] || od -An -N12 -tx1 /dev/urandom | tr -d ' \n' > "$STATE/pg.pass"
   export POSTGRES_PASSWORD; POSTGRES_PASSWORD="$(cat "$STATE/pg.pass")"
   docker network create "$NET" >/dev/null
+  # DEV ONLY: placeholder zone, and the whole docker network trusted as proxies (Vite forwards the browser's address).
+  # Never copy this to production: there TRUSTED_PROXIES names the edge proxy alone, and trusting a whole subnet lets
+  # any container on it claim any client address.
   export NETWORK_ZONES="${DEMO_NETWORK_ZONES:-intranet=10.10.0.0/16}" TRUSTED_PROXIES
   TRUSTED_PROXIES="$(docker network inspect "$NET" -f '{{range .IPAM.Config}}{{.Subnet}},{{end}}')"
   docker run -d --name "$PG" --network "$NET" -e POSTGRES_PASSWORD -e POSTGRES_DB=base_demo \

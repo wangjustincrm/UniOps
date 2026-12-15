@@ -144,13 +144,15 @@ export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkT
 // exported: their tabs (a person's roles, a role's permissions) are inside them and may be redesigned freely. ─────
 export {
   IDENTITY_ERRORS, createIdentityClient, whyNotFromMe,
-  type GrantRow, type IdentityClient, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
+  type GrantRow, type IdentityClient, type InheritedRole, type OrgUnitMemberGrant, type OrgUnitMembers, type OrgUnitRoleGrant,
+  type OrgUnitRoles, type UserOrgUnits, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
   type PermissionGrant, type PermissionGroup, type PermissionNode, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
   type UserRoles, type UserUpdate,
 } from './identity/client'
 export { UsersPage } from './identity/UsersPage'
 export { RolesPage } from './identity/RolesPage'
+export { OrgUnitsPage } from './identity/OrgUnitsPage'
 
 // ── shell (the app's frame: menu, tabs, header, providers) ───────────────────
 export { AppShell, ShellRoutesContext, useShellRoutes, type AppShellProps, type ShellAccess, type ShellUser, type ShellUserAction } from './shell/AppShell'

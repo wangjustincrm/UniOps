@@ -9,8 +9,9 @@ from typing import Any
 
 from sqlalchemy import select
 
-from uniops_base.identity.models import Role, RolePermission, User, UserRole
+from uniops_base.identity.models import OrgUnit, OrgUnitMember, OrgUnitRole, Role, RolePermission, User, UserRole
 from uniops_base.permissions import PermissionDefinitions
+from uniops_base.tree import add as add_node
 
 
 async def ensure_role(session: Any, definitions: PermissionDefinitions, key: str, keys: Iterable[str], *,
@@ -46,3 +47,30 @@ async def ensure_user(session: Any, login: str, display_name: str, *, email: str
     session.add_all(UserRole(user_ref=user.id, role_ref=r.id) for r in found.values())
     await session.flush()
     return user
+
+
+async def ensure_org_unit(session: Any, code: str, name: str, *, parent: str | None = None,
+                          roles: Iterable[str] = (), members: Iterable[str] = ()) -> OrgUnit:
+    """A unit (by its code) under the unit coded `parent`, with its seeded roles and members, when it does not exist
+    yet; one that exists is left as it is."""
+    unit = await session.scalar(select(OrgUnit).where(OrgUnit.code == code))
+    if unit is not None:
+        return unit
+    above = None
+    if parent is not None:
+        above = await session.scalar(select(OrgUnit).where(OrgUnit.code == parent))
+        if above is None:
+            raise ValueError(f"seed unit {code!r}: no unit {parent!r}")
+    unit = await add_node(session, OrgUnit(kind="unit", code=code, name=name), above.id if above else None)
+    for key in roles:
+        role = await session.scalar(select(Role).where(Role.key == key))
+        if role is None:
+            raise ValueError(f"seed unit {code!r}: no role {key!r}")
+        session.add(OrgUnitRole(org_unit_ref=unit.id, role_ref=role.id))
+    for login in members:
+        user = await session.scalar(select(User).where(User.login == login))
+        if user is None:
+            raise ValueError(f"seed unit {code!r}: no user {login!r}")
+        session.add(OrgUnitMember(org_unit_ref=unit.id, user_ref=user.id))
+    await session.flush()
+    return unit

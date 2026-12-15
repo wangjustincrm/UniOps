@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { PageHeader } from '../primitives/PageHeader'
 import { Sheet } from '../primitives/Sheet'
 import { TreeView, type TreeKind } from '../primitives/TreeView'
 import { useBreakpoint } from '../primitives/useResponsive'
 import { pathText, type FoundNode, type TreeClient, type TreeMeta, type TreeNode } from '../resource/treeClient'
-import { TreeNodePanel } from './TreeNodePanel'
+import { AddChild, TreeNodePanel } from './TreeNodePanel'
 
 export interface TreePageProps {
   title: string
@@ -17,12 +17,14 @@ export interface TreePageProps {
   autoCreatedNote?: string
   /** One line under the title: how the tree is used (the module's words). */
   hint?: string
+  /** What the module shows of the chosen node, below its own fields (e.g. a unit's members and roles). */
+  nodeDetail?: (node: TreeNode) => ReactNode
 }
 
 /** A tree as a page: browsed on the left (lazy, keyboard), the chosen node on the right — its path, its name, what may
  *  be added under it, Move to…, Archive — and the nodes made automatically, to review. On a phone the node opens in a
  *  sheet over the tree. Which kind may sit under which, and what names a node, are the server's (its /rules). */
-export function TreePage({ title, client, kinds, canWrite, autoCreatedNote = 'Made automatically — to review', hint }: TreePageProps) {
+export function TreePage({ title, client, kinds, canWrite, autoCreatedNote = 'Made automatically — to review', hint, nodeDetail }: TreePageProps) {
   const [meta, setMeta] = useState<TreeMeta>()
   const [selected, setSelected] = useState<TreeNode | null>(null)
   const [version, setVersion] = useState(0)
@@ -38,7 +40,10 @@ export function TreePage({ title, client, kinds, canWrite, autoCreatedNote = 'Ma
     loadRules()  // what may be chosen moves with the tree (a partner given its account is no longer offered)
     if (review) loadReview()
   }
-  const panel = selected && <TreeNodePanel key={`${selected.id}:${selected.version ?? ''}:${version}`} client={client} meta={meta} node={selected} kinds={kinds} canWrite={canWrite} onChanged={changed} autoCreatedNote={autoCreatedNote} />
+  const panel = selected && <TreeNodePanel key={`${selected.id}:${selected.version ?? ''}:${version}`} client={client} meta={meta} node={selected} kinds={kinds} canWrite={canWrite} onChanged={changed} autoCreatedNote={autoCreatedNote} detail={nodeDetail?.(selected)} />
+  // The kinds that may sit at the top level, but never one a person does not add (reserved): a first node, a new root.
+  const topKinds = Object.entries(meta?.kinds ?? {}).filter(([k, under]) => under.includes('') && !meta?.reserved?.includes(k)).map(([k]) => k)
+  const [topError, setTopError] = useState<string | null>(null)
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={title} actions={
@@ -66,6 +71,16 @@ export function TreePage({ title, client, kinds, canWrite, autoCreatedNote = 'Ma
             <TreeView aria-label={title} load={client.children} kinds={kinds} selected={selected?.id ?? null} version={version}
               onSelect={setSelected}
               badge={(n) => (n.auto_created ? <span className="flex-none rounded bg-warning-50 px-1 text-xs text-warning-800">to review</span> : null)} />
+          )}
+          {canWrite && !review && topKinds.length > 0 && (
+            <div className="mt-2 px-1">
+              {topError && <p role="alert" className="text-xs text-danger-700">{topError}</p>}
+              <AddChild kinds={topKinds} meta={meta} label={(k) => kinds[k]?.label ?? k} title="Add at the top level"
+                onAdd={async (body) => {
+                  setTopError(null)
+                  try { await client.add({ parent_id: null, ...body }); changed(selected); return true } catch (e) { setTopError(e instanceof Error ? e.message : String(e)); return false }
+                }} />
+            </div>
           )}
         </div>
         {!narrow && <div className="min-w-0 rounded-lg border border-neutral-200 bg-white p-3">{panel ?? <p className="text-sm text-neutral-500">Choose a node.</p>}</div>}

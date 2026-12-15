@@ -11,6 +11,10 @@
   or deleted, only revoked (`revoked_at / revoked_by / revoked_by_name`); granting again makes a new row. The rows
   are the history: who granted (`created_by*`), when (`created_at`), who revoked, when. One live row per pair
   (a partial unique index).
+- `OrgUnit` (P1.1b slice 3): an organization unit, a tree (`Hierarchical`: parent, path, depth). Its `code` is unique
+  and never changed; archived only when nothing active is below it. `OrgUnitMember` / `OrgUnitRole` (retire-only, as
+  the grants above): who is in a unit, which roles a unit gives. A member holds the roles of the unit AND of every
+  unit above it (Q2) — through the same one statement (access.KEY_SOURCES).
 
 The permission keys themselves are not a table: they are the modules' definitions in code (permissions.py). A
 `RolePermission` whose key no module defines any more grants nothing (an unknown key is denied), and the screens show
@@ -24,13 +28,21 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base.entities import Audited, Deactivatable, Versioned
-from uniops_base.identity.permissions import ROLES_MANAGE, ROLES_READ, USERS_MANAGE, USERS_READ
+from uniops_base.identity.permissions import (
+    ORG_UNITS_MANAGE,
+    ORG_UNITS_READ,
+    ROLES_MANAGE,
+    ROLES_READ,
+    USERS_MANAGE,
+    USERS_READ,
+)
 from uniops_base.records import Record
+from uniops_base.tree import Hierarchical
 
 
 class IdentityBase(DeclarativeBase):
@@ -100,3 +112,34 @@ class RolePermission(Revocable, Audited, IdentityBase):
 
     role_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=False, index=True)
     permission_key: Mapped[str] = mapped_column(String(150), nullable=False)
+
+
+class OrgUnit(Record, Hierarchical, Audited, Versioned, Deactivatable, IdentityBase, record_type="identity.org_unit",
+              label="Organization unit", read=ORG_UNITS_READ, write=ORG_UNITS_MANAGE):
+    """A node of the organization (a company, a region, a team). `kind` is always "unit" (the base tree API's kinds);
+    `code` names it everywhere else, so it never changes."""
+    __tablename__ = "identity_org_units"
+    __table_args__ = (UniqueConstraint("code", name="uq_identity_org_units_code"),)
+
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, default="unit", server_default=text("'unit'"))
+    code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+
+class OrgUnitMember(Revocable, Audited, IdentityBase):
+    """A person in a unit: they hold the roles of the unit and of every unit above it (Q2)."""
+    __tablename__ = "identity_org_unit_members"
+    __table_args__ = (_live_unique("uq_identity_org_unit_members_live", "org_unit_ref", "user_ref"),)
+
+    org_unit_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=False, index=True)
+    user_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_users.id"), nullable=False, index=True)
+
+
+class OrgUnitRole(Revocable, Audited, IdentityBase):
+    """A role a unit gives to its members and to the members of every unit below it."""
+    __tablename__ = "identity_org_unit_roles"
+    __table_args__ = (_live_unique("uq_identity_org_unit_roles_live", "org_unit_ref", "role_ref"),)
+
+    org_unit_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=False, index=True)
+    role_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=False, index=True)

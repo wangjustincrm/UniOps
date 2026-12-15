@@ -78,7 +78,7 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 9  # admin 8, contacts reader 1
+                              .where(RolePermission.revoked_at.is_(None))) == 12  # admin 11, contacts reader 1
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
 
 
@@ -129,3 +129,18 @@ async def test_without_network_zones_nobody_administers_and_the_start_says_so(ht
             assert await bare.check_permission(s, replace(ava, network=here), "contacts.read")
     finally:
         await bare.engine.dispose()
+
+
+# ── organization units (P1.1b slice 3) ───────────────────────────────────────
+async def test_a_unit_gives_its_role_to_the_members_below_it(http, demo):
+    assert (await http.get("/me", headers=as_("tom"))).json()["permissions"] == ["contacts.read"]  # via North
+    tom = await _id(demo, User, User.login, "tom")
+    live = (await http.get(f"/identity/users/{tom}/org-units", headers=as_("ava"))).json()["live"]
+    assert [g["org_unit_path"] for g in live] == ["North › Toronto"]
+    r = await http.post(f"/identity/users/{tom}/org-units/{live[0]['id']}/revoke", headers=as_("ava"))
+    assert r.status_code == 200
+    assert (await http.get("/me", headers=as_("tom"))).json()["permissions"] == []  # left the unit: nothing
+    # the units' screens are identity's: from the intranet only
+    r = await http.get("/identity/org-units/children", headers=as_("ava", OUTSIDE))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "auth.network_zone"
+    assert (await http.get("/identity/org-units/children", headers=as_("ava"))).status_code == 200

@@ -24,8 +24,10 @@ export function UserPermissionsTab({ client, user }: { client: IdentityClient; u
   const [draft, setDraft] = useState<Set<string> | null>(null)
   const saved = new Set((perms.data?.keys ?? []).filter((k) => k.direct_grant_id !== null).map((k) => k.key))
   const locked = new Map((perms.data?.keys ?? []).flatMap((k) => {
-    const roles = k.sources.filter((s) => s.kind === 'role')
-      .map((s) => `${s.role_label ?? `role #${s.role_id}`}${s.role_zone ? ` (${s.role_zone} only)` : ''}`)
+    const roles = k.sources.filter((s) => s.kind !== 'direct').map((s) => {
+      const role = `${s.role_label ?? `role #${s.role_id}`}${s.role_zone ? ` (${s.role_zone} only)` : ''}`
+      return s.kind === 'org_unit' ? `${s.org_unit_name ?? 'a unit'} → ${role}` : role  // through a unit: "North → Clerk"
+    })
     return roles.length ? [[k.key, roles] as const] : []
   }))
   const keys = draft ?? saved

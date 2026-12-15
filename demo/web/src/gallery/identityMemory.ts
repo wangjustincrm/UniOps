@@ -1,9 +1,11 @@
 // An in-memory identity back end for the gallery's Users / Roles sample: an HttpClient answering the paths
 // createIdentityClient asks, with the identity service's rules (nobody changes their own roles; a role is granted or
 // revoked only by someone holding all its keys; a key added to a role must be held; a person's direct key is given or
-// taken only by someone holding it; a role's network zone is changed only by someone holding all its keys). Nothing
-// goes over the network.
+// taken only by someone holding it; a role's network zone is changed only by someone holding all its keys; a person
+// joins or leaves a unit, and a unit gets or loses a role, only by someone holding every key that gives — R7/R8/R9).
+// Nothing goes over the network.
 import { createIdentityClient, type PermissionChanges, type PermissionGroup, type PermissionNode, type RoleRead, type UserRead, type UserRoleGrant } from '@uniops/base-ui'
+import { orgUnitMemory } from './orgUnitMemory'
 
 const AT = '2026-11-02T15:00:00Z'
 const stamp = { version: 1, created_at: AT, created_by_name: 'SYSTEM', updated_at: null, updated_by_name: null }
@@ -20,7 +22,8 @@ const roles: RoleRead[] = [
   { id: 3, key: 'auditor', label: 'Auditor', description: 'Closes the books', system: false, is_default: false, zone: null, active: true, ...stamp },
 ]
 const roleKeys = new Map<number, string[]>([
-  [1, ['identity.users.read', 'identity.users.roles', 'identity.roles.read', 'identity.roles.manage', 'shop.read', 'shop.operate']],
+  [1, ['identity.users.read', 'identity.users.roles', 'identity.roles.read', 'identity.roles.manage', 'identity.org_units.read',
+    'identity.org_units.manage', 'identity.org_units.members', 'shop.read', 'shop.operate']],
   [2, ['shop.read', 'shop.operate']],
   [3, ['books.close']],
 ])
@@ -36,6 +39,9 @@ const TREE: (Omit<PermissionGroup, 'permissions'> & { permissions: Node[] })[] =
       { key: 'identity.users.roles', label: "Grant and revoke a person's roles", parent: 'identity.users.read', zones: null, requires_feature: null, children: [] }] },
     { key: 'identity.roles.read', label: 'View roles', parent: null, zones: null, requires_feature: null, children: [
       { key: 'identity.roles.manage', label: 'Manage roles', parent: 'identity.roles.read', zones: null, requires_feature: null, children: [] }] },
+    { key: 'identity.org_units.read', label: 'View organization units', parent: null, zones: null, requires_feature: null, children: [
+      { key: 'identity.org_units.manage', label: 'Manage organization units', parent: 'identity.org_units.read', zones: null, requires_feature: null, children: [] },
+      { key: 'identity.org_units.members', label: "Change a unit's members", parent: 'identity.org_units.read', zones: null, requires_feature: null, children: [] }] },
   ] },
   { name: 'shop', label: 'Shop', permissions: [
     { key: 'shop.read', label: 'View the shop', parent: null, zones: null, requires_feature: null, children: [
@@ -53,15 +59,18 @@ class Refused extends Error {
     this.body = { error: { code, message, details } }
   }
 }
+const ou = orgUnitMemory({ AT, users, roles, roleKeys, refused: (c, m, d) => new Refused(c, m, d), notHeld: (k) => notHeld(k), notHere: () => notHere() })
+const { units, unitsOf, unitRoles, treeGet, orgUnitPost, orgUnitPut, unitMembers, rolesOfUnit, userUnits } = ou
 const direct = new Map<number, string[]>([[2, ['shop.read']]])  // Dana: shop.read given directly, beside her role
 const held = () => new Set([...grants.filter((g) => g.user === 1 && !g.revoked_at).flatMap((g) => roleKeys.get(g.role_id) ?? []),
-  ...(direct.get(1) ?? [])])
+  ...(direct.get(1) ?? []), ...unitsOf(1).flatMap((u) => unitRoles(u.id).flatMap((r) => roleKeys.get(r.role_id) ?? []))])
 const withHeld = (ns: Node[]): PermissionNode[] => ns.map((n) => ({ ...n, held: held().has(n.key), children: withHeld(n.children) }))
 const label = (key: string) => {
   const find = (ns: Node[]): Node | undefined => ns.flatMap((n) => [n, ...n.children]).find((n) => n.key === key)
   return TREE.map((g) => find(g.permissions)).find(Boolean)?.label ?? null
 }
-type Source = { kind: 'direct' | 'role'; role_id: number | null; role_label: string | null; role_zone: string | null }
+type Source = { kind: 'direct' | 'role' | 'org_unit'; role_id: number | null; role_label: string | null; role_zone: string | null
+  org_unit_id?: number; org_unit_name?: string }
 function userPermissions(id: number) {
   const keys = new Map<string, { key: string; label: string | null; direct_grant_id: number | null; sources: Source[] }>()
   const add = (key: string, src: Source) => {
@@ -73,6 +82,12 @@ function userPermissions(id: number) {
   for (const key of direct.get(id) ?? []) add(key, { kind: 'direct', role_id: null, role_label: null, role_zone: null })
   for (const g of grants.filter((x) => x.user === id && !x.revoked_at)) {
     for (const key of roleKeys.get(g.role_id) ?? []) add(key, { kind: 'role', role_id: g.role_id, role_label: g.role_label, role_zone: roles.find((r) => r.id === g.role_id)?.zone ?? null })
+  }
+  for (const u of unitsOf(id)) {
+    for (const r of unitRoles(u.id)) {
+      const carrier = units.find((x) => x.id === r.unit)!
+      for (const key of roleKeys.get(r.role_id) ?? []) add(key, { kind: 'org_unit', role_id: r.role_id, role_label: r.role_label, role_zone: r.role_zone, org_unit_id: carrier.id, org_unit_name: carrier.name })
+    }
   }
   return { user_id: id, user_active: true, keys: [...keys.values()].sort((a, b) => a.key.localeCompare(b.key)), history: [] }
 }
@@ -89,8 +104,12 @@ function mayChange(userId: number, roleId: number) {
 const notHere = (): never => { throw new Refused('gallery.not_available', 'Users and roles are not created or edited in the gallery') }
 
 function get(path: string): unknown {
-  const p = path.split('?')[0]
-  const m = p.match(/^\/identity\/(users|roles)(?:\/(\w+))?(?:\/(\w+))?$/)
+  const [p, q = ''] = path.split('?')
+  const tree = p.match(/^\/identity\/org-units\/(rules|children|search|paths)$/)
+  if (tree) return treeGet(tree[1], new URLSearchParams(q))
+  const unitSub = p.match(/^\/identity\/org-units\/(\d+)\/(members|roles)$/)
+  if (unitSub) return unitSub[2] === 'members' ? unitMembers(Number(unitSub[1])) : rolesOfUnit(Number(unitSub[1]))
+  const m = p.match(/^\/identity\/(users|roles)(?:\/(\w+))?(?:\/([\w-]+))?$/)
   if (p === '/me') return { user_id: ME, name: 'You (gallery)', permissions: [...held()] }
   if (p === '/identity/network') return { zones: ZONES }
   if (p === '/identity/permissions') return TREE.map((g) => ({ ...g, permissions: withHeld(g.permissions) }))
@@ -100,6 +119,7 @@ function get(path: string): unknown {
   if (id === undefined) return { items: rows, total: rows.length }
   if (id === 'meta') return META
   if (sub === 'roles') return userRoles(Number(id))
+  if (sub === 'org-units') return userUnits(Number(id))
   if (sub === 'permissions' && kind === 'users') return userPermissions(Number(id))
   if (sub === 'audit') return []
   if (sub === 'permissions') return { role_id: Number(id), role_active: true, role_zone: roles.find((r) => r.id === Number(id))?.zone ?? null, keys: roleKeys.get(Number(id)) ?? [], history: [] }
@@ -107,6 +127,8 @@ function get(path: string): unknown {
 }
 
 function post(path: string, body?: unknown): unknown {
+  const unit = orgUnitPost(path, body)
+  if (unit !== undefined) return unit
   const grant = path.match(/^\/identity\/users\/(\d+)\/roles$/)
   if (grant) {
     const [userId, roleId] = [Number(grant[1]), (body as { role_id: number }).role_id]
@@ -167,6 +189,6 @@ const later = <T,>(f: () => unknown) => new Promise<T>((res, rej) => setTimeout(
 export const galleryIdentity = createIdentityClient({
   get: <T,>(path: string) => later<T>(() => get(path)),
   post: <T,>(path: string, body?: unknown) => later<T>(() => post(path, body)),
-  put: <T,>() => later<T>(notHere),
+  put: <T,>(path: string, body?: unknown) => later<T>(() => orgUnitPut(path, body)),
   patch: <T,>(path: string, body: unknown) => later<T>(() => patch(path, body)),
 })

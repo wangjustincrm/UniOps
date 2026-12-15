@@ -313,24 +313,43 @@ Nothing demo-specific goes into base.
 The requirement: some parts, systems or pages are usable **only from our intranet**. The design adds one more input to
 the gate, which is the network the request comes from, and composes it where the gate already composes everything else.
 
-### 10.1 Configuration: named zones, not hard-coded
+### 10.1 Configuration: named zones, decided by entry point and address (as built in slice 2)
 
-`BaseApp(network=NetworkConfig(...))`, built by the composition root from the environment:
+The controller's adjustment (2026-12-15): a zone is decided mainly by **which entry point** the request came through,
+with the CIDR check as a second condition. `BaseApp(network=ZoneResolver(...))` (uniops_base/network.py), built by the
+composition root from the environment. BaseApp uses only its `names` and `resolve(scope)`, so another resolver can take
+its place.
 
-- **`zones: dict[str, list[CIDR]]`**, e.g. `intranet = 10.10.0.0/16 + <the VPN range>`. From env
-  `NETWORK_ZONES="intranet=10.10.0.0/16,10.8.0.0/24;office=10.10.20.0/24"`. A zone name is `[a-z][a-z0-9_]*`.
-- **`trusted_proxies: list[CIDR]`**: the edge (the reverse proxy that terminates TLS). From env `TRUSTED_PROXIES`.
-  Empty means no proxy is trusted.
+- **Several independent zones** (`intranet`, `vpn`, ...). The VPN is not folded into the intranet; a role names one.
+  A zone name is `[a-z][a-z0-9_]*`. Each `Zone` has:
+  - `cidrs` (optional): the client's address is in one. From env
+    `NETWORK_ZONES="intranet=10.10.0.0/16;office=10.10.20.0/24"`;
+  - `ingress` (optional): the entry point the trusted edge stamps in **`X-Uniops-Ingress`** (e.g. `internal`). From env
+    `NETWORK_ZONE_INGRESS`. The edge must **overwrite** the header, never append; a value given twice is unknown (no
+    zone);
+  - `require`: `all` (the default: every condition the zone has) or `any`. From env `NETWORK_ZONE_REQUIRE`.
+  - A zone with CIDRs only is the simple mode (the demo, most tests).
+- **`TRUSTED_PROXIES`**: the edge (the reverse proxy that terminates TLS). Empty means no proxy is trusted.
+  `EDGE_ADDRESSES`: the router's inside address(es).
+- **Headers from an untrusted peer**: X-Forwarded-For and X-Uniops-Ingress are ignored, logged as a warning (logger
+  `uniops_base.network`) and kept with the request's audit row (`extra.network_ignored`). Base has no SecurityEvent
+  producer; a module's refusal listener reads `uow.actor.network`.
 - **Checked at start** (the app refuses to start, never guesses):
-  - a CIDR that does not parse;
-  - an empty zone;
-  - a zone name a permission definition, a module or a role names but the config does not define. Definitions and
-    modules are checked at start; a role's zone is checked when it is saved (`role.zone_unknown`).
-  - **the hairpin guard**: a zone that contains a trusted proxy address, or an `edge_addresses` entry (the router's
-    inside address). See §10.3.
-
-The demo's config has `intranet = 127.0.0.0/8, 172.16.0.0/12` (its containers), so the zone can be tried on one
-machine.
+  - a bad name, a CIDR that does not parse, a zone with no condition, a bad entry-point name or `require`;
+  - a zone named by code (a permission definition or a module) but not configured, when zones are configured. A role's
+    zone is checked when it is saved (`role.zone_unknown`). No zones configured at all: a warning naming the keys held
+    by nobody;
+  - **the hairpin guard** (§10.3): a zone whose CIDRs contain a trusted proxy, an edge address, or a **Docker bridge /
+    gateway range seen on the machine** (`observed_ranges`: inside a container, every route of its routing table; on a
+    host, only the `docker*` / `br-*` interfaces, since the host's own LAN may be the intranet).
+  - Consequence for N5: if the edge proxy sits inside the staff range (e.g. 10.10.0.0/16 holding the proxy), the
+    intranet's CIDRs must be listed around it (the staff subnets), or the intranet given by `ingress` + subnets.
+- A role's zone is set by its own endpoint, **`PATCH /identity/roles/{id}/zone`** (the generic Roles form has no
+  access to the configuration). `GET /identity/network` lists the configured names (behind `identity.roles.read`).
+  `RolePermissions.role_zone` carries it to the Permissions tab.
+- `/me`'s `network` is `{ip, ingress, zones}`; `auth.network_zone` details are `{permission, zones, ip, ingress}`.
+- Audit: `AuditLogInfo.network_zones` and the `AuditLogMixin.network_zones` column. Base and the demo have no
+  request-log table using the mixin yet, so nothing is migrated.
 
 ### 10.2 Resolution: once per request, in one place
 
@@ -441,12 +460,19 @@ The guards:
   - `SecurityEvent` carries `zones` in `detail`;
   - an `auth.network_zone` refusal is a security event like any refusal.
 
-### 10.8 The demo: faking the client IP in dev only
+### 10.8 The demo: faking the client IP in dev only (as built in slice 2)
+
+Placeholders only, set in `demo/dev.sh` and `demo/backend/scripts/test.sh` (`NETWORK_ZONES=intranet=10.10.0.0/16`).
+The demo stays CIDR-only. The identity module has an `intranet` floor.
 
 The demo's `DevSignIn` (already refused unless `DEMO_DEV_IDENTITY=1`) also honours **`X-Demo-Client-IP`**. It is
-passed to the resolver as if it were the socket peer, so the trusted-proxy rules still apply. The header picker in
-the page gains "Network: intranet / outside". **Nothing in base reads that header.** A test proves that the base
-resolver ignores it and that the demo app refuses to start with it when `DEMO_DEV_IDENTITY` is not set.
+passed to the resolver as if it were the socket peer, so the trusted-proxy rules still apply. The header picker
+"Network (demo)" offers "Intranet (10.10.1.5)", "Outside (203.0.113.9)" and "Real address (as the server sees it)" (no
+header). **Nothing in base reads that header.** A test proves that the base resolver ignores it and that the demo app
+refuses to start with it when `DEMO_DEV_IDENTITY` is not set.
+
+**Dev only:** `dev.sh` trusts its whole docker network subnet as proxies (Vite forwards the browser's address with
+`xfwd`). That setting must never be copied to production: there, `TRUSTED_PROXIES` names the edge proxy alone.
 
 ### 10.9 Tests (a deny and an admit for each)
 
@@ -497,38 +523,24 @@ ABP has no network condition on permissions; IP restrictions there are middlewar
 - **N6:** should `/me` and `auth.network_zone` show the IP the server saw? The proposal is yes (it is what makes the
   hairpin diagnosable). It is the person's own address.
 
-### 10.12 As built in slice 2, and the entry-point adjustment (2026-12-15)
+## 11. As built in slice 3: organization units (2026-12-15)
 
-The controller's adjustment, before the code was committed: a zone is decided mainly by **which entry point** the
-request came through, with the CIDR check as a second condition.
+Where the build differs from §1–§7, or adds to them:
 
-- **`ZoneResolver`** (uniops_base/network.py) replaces the `NetworkConfig` of §10.1. BaseApp uses only its `names` and
-  `resolve(scope)`, so another resolver can take its place. Each `Zone` has:
-  - `cidrs` (optional): the client's address is in one;
-  - `ingress` (optional): the entry point the trusted edge stamps in **`X-Uniops-Ingress`** (e.g. `internal`). The
-    edge must **overwrite** the header, never append; a value given twice is unknown (no zone);
-  - `require`: `all` (the default: every condition the zone has) or `any`.
-  - From env: `NETWORK_ZONES` (CIDRs), `NETWORK_ZONE_INGRESS`, `NETWORK_ZONE_REQUIRE`, `TRUSTED_PROXIES`,
-    `EDGE_ADDRESSES`. A zone with CIDRs only is the simple mode (the demo, most tests).
-- **Headers from an untrusted peer**: X-Forwarded-For and X-Uniops-Ingress are ignored, logged as a warning (logger
-  `uniops_base.network`) and kept with the request's audit row (`extra.network_ignored`). Base still has no
-  SecurityEvent producer; a module's refusal listener reads `uow.actor.network`.
-- **Start-up guards** (refused): a bad name, a zone with no condition, a bad entry-point name or `require`, a zone
-  whose CIDRs contain a trusted proxy, an edge address, or a **Docker bridge / gateway range seen on the machine**
-  (`observed_ranges`: inside a container every route of its routing table; on a host only the `docker*` / `br-*`
-  interfaces, since the host's own LAN may be the intranet); a zone named by code but not configured (when zones are
-  configured). No zones configured at all: a warning naming the keys held by nobody.
-  - Consequence for N5: if the edge proxy sits inside the staff range (e.g. 10.10.0.0/16 holding the proxy), the
-    intranet's CIDRs must be listed around it (the staff subnets), or the intranet given by `ingress` + subnets.
-- **Several independent zones** (`intranet`, `vpn`, ...): the VPN is not folded into the intranet; a role names one.
-- A role's zone is set by its own endpoint, **`PATCH /identity/roles/{id}/zone`** (the generic Roles form has no
-  access to the configuration); `GET /identity/network` lists the configured names (behind `identity.roles.read`);
-  `RolePermissions.role_zone` carries it to the Permissions tab.
-- `/me`'s `network` is `{ip, ingress, zones}`; `auth.network_zone` details are `{permission, zones, ip, ingress}`.
-- Audit: `AuditLogInfo.network_zones` and the `AuditLogMixin.network_zones` column; base and the demo have no
-  request-log table using the mixin yet, so nothing is migrated.
-- The demo (§10.8 changed): placeholders only, set in `demo/dev.sh` and `demo/backend/scripts/test.sh`
-  (`NETWORK_ZONES=intranet=10.10.0.0/16`; dev.sh trusts its own docker network, where Vite forwards the browser's
-  address with `xfwd`). The identity module has an `intranet` floor. The header picker "Network (demo)" offers
-  "Intranet (10.10.1.5)", "Outside (203.0.113.9)" and "Real address (as the server sees it)" (no header). The demo
-  stays CIDR-only.
+- **Code**: `varchar(40)` (not 50), required, upper case, unique (`uq_identity_org_units_code`) and fixed after
+  creation, through the tree API's `coded` rule (`tree.code_required`, `tree.duplicate`, `tree.code_fixed`). `kind` is
+  a column fixed to `unit` (the tree API needs one).
+- **The gate**: `KEY_SOURCES` gained the third branch of §2, with `role_zone` applied to OU rows exactly as to direct
+  roles (one statement; `held_keys` == the editor's sources, tested).
+- **R9** is computed at role level: the keys of the roles of (old ancestors, without the OU itself) Δ (the new parent's
+  line). It is required even when the subtree has no members today (the roles reach every member added later).
+- **Added: the archive guard.** Archiving or restoring an OU with live members in it needs every key its roles give
+  (`org_unit.archive_escalation`), and R1 applies to archive too (`org_unit.self` when your own unit is in it).
+- **Errors on add**: `org_unit.archived` (no members or roles on an archived OU), `org_unit_member.held`,
+  `org_unit_member.revoked`, `org_unit_role.held`, `org_unit_role.revoked`.
+- **UI**: an OU source shows its carrier unit ("from North → Clerk") in a person's Permissions tab. `TreePage` gained a
+  `nodeDetail` slot (the Members / Roles tabs) and an "Add at the top level" form. A coded kind with any code (null
+  choices) now gets a typed code input. The tree panel shows the server's own message, not `IDENTITY_ERRORS`. Moving an
+  OU to the top level is not offered by the tree picker (the API allows it).
+- **Demo**: Tom (not Ray) is the member in Toronto: North gives "Contacts reader". Ray's revoke tests rely on him
+  losing `contacts.read`.

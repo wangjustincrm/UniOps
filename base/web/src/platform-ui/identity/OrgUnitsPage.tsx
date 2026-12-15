@@ -1,0 +1,118 @@
+import { Building2 } from 'lucide-react'
+import { useState } from 'react'
+import { ActionButton } from '../patterns/ActionButton'
+import { useCan } from '../patterns/permissions'
+import { QueryState } from '../patterns/QueryState'
+import { TreePage } from '../patterns/TreePage'
+import { useLookup } from '../patterns/useRecord'
+import type { ColumnDef } from '../primitives/DataTable'
+import { Cluster, Stack } from '../primitives/Layout'
+import { LocalTable } from '../primitives/LocalTable'
+import { Select } from '../primitives/Select'
+import { Tabs } from '../primitives/Tabs'
+import { Text } from '../primitives/Text'
+import type { QuerySpec } from '../resource/querySpec'
+import type { TreeNode } from '../resource/treeClient'
+import { GrantHistory } from './GrantHistory'
+import { IDENTITY_ERRORS, type IdentityClient, type OrgUnitMemberGrant, type OrgUnitRoleGrant, type OrgUnitRoles } from './client'
+
+const KINDS = { unit: { label: 'Organization unit', icon: <Building2 aria-hidden className="h-4 w-4" /> } }
+const ACTIVE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'label' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
+const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
+const OWN_UNITS_REASON = 'You cannot change your own organization units; another administrator has to.'
+
+/** Organization units (≈ ABP's): a tree of units, each with its members and its roles. A member holds the roles of
+ *  their unit and of every unit above it. Adding or removing a member, a unit's role, moving or archiving a unit is
+ *  refused by the server unless you hold every permission it gives or takes (and never on your own memberships). */
+export function OrgUnitsPage({ client }: { client: IdentityClient }) {
+  const canWrite = useCan('identity.org_units.manage')
+  return (
+    <TreePage title="Organization units" client={client.orgUnits} kinds={KINDS} canWrite={canWrite}
+      hint="A member holds the roles of their unit and of every unit above it."
+      nodeDetail={(node) => <OrgUnitDetail key={node.id} client={client} node={node} />} />
+  )
+}
+
+function OrgUnitDetail({ client, node }: { client: IdentityClient; node: TreeNode }) {
+  const members = useLookup(['identity', 'org-unit-members', node.id], () => client.orgUnitMembers(node.id))
+  const roles = useLookup(['identity', 'org-unit-roles', node.id], () => client.orgUnitRoles(node.id))
+  return (
+    <Tabs ariaLabel={`${node.name ?? 'Unit'}: members and roles`} defaultValue="members" items={[
+      { value: 'members', label: 'Members', count: members.data?.live.length,
+        content: <QueryState q={members}>{(d) => <Members client={client} unitId={node.id} live={d.live} history={d.history} active={d.org_unit_active} />}</QueryState> },
+      { value: 'roles', label: 'Roles', count: roles.data?.live.length,
+        content: <QueryState q={roles}>{(d) => <Roles client={client} unitId={node.id} data={d} />}</QueryState> },
+    ]} />
+  )
+}
+
+function Members({ client, unitId, live, history, active }: {
+  client: IdentityClient; unitId: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[]; active: boolean
+}) {
+  const people = useLookup(['identity', 'users', 'active'], () => client.users.list(ACTIVE_PEOPLE))
+  const me = useLookup(['identity', 'me'], client.me)
+  const [pick, setPick] = useState<string | null>(null)
+  const ownRow = (userId: number) => (people.data?.items ?? []).some((p) => p.id === userId && p.user_id === me.data?.user_id)
+  const inIt = new Set(live.map((g) => g.user_id))
+  const options = (people.data?.items ?? []).filter((p) => !inIt.has(p.id)).map((p) => ({ value: String(p.id), label: p.display_name }))
+  const own = pick !== null && ownRow(Number(pick))
+  const columns: ColumnDef<OrgUnitMemberGrant, unknown>[] = [
+    { id: 'who', header: 'Member', cell: ({ row }) => `${row.original.user_name} (${row.original.user_login})` },
+    { id: 'remove', header: '', cell: ({ row }) => (
+      <ActionButton size="sm" variant="secondary" permission="identity.org_units.members" errorMessages={IDENTITY_ERRORS}
+        disabled={ownRow(row.original.user_id)} disabledReason={OWN_UNITS_REASON}
+        done="Removed" onAction={() => client.removeOrgUnitMember(unitId, row.original.id)}>Remove</ActionButton>
+    ) },
+  ]
+  return (
+    <Stack gap={3}>
+      <LocalTable<OrgUnitMemberGrant> ariaLabel="Members" columns={columns} rows={live} rowKey={(r) => r.id} emptyTitle="No members" />
+      {active && (
+        <Cluster gap={2}>
+          <Select aria-label="Person to add" value={pick} placeholder="Add a person…" className="w-64" options={options} onChange={setPick} />
+          <ActionButton size="sm" permission="identity.org_units.members" disabled={pick === null || own}
+            disabledReason={own ? OWN_UNITS_REASON : 'Pick a person first.'} errorMessages={IDENTITY_ERRORS} done="Added"
+            onAction={async () => { await client.addOrgUnitMember(unitId, Number(pick)); setPick(null) }}>Add</ActionButton>
+        </Cluster>
+      )}
+      <GrantHistory<OrgUnitMemberGrant> label="Member history" rows={history}
+        what={{ id: 'who', header: 'Member', cell: ({ row }) => row.original.user_name }} />
+    </Stack>
+  )
+}
+
+const zoneNote = (zone: string | null) => (zone ? ` (${zone} only)` : '')
+
+function Roles({ client, unitId, data }: { client: IdentityClient; unitId: number; data: OrgUnitRoles }) {
+  const choices = useLookup(['identity', 'roles', 'active'], () => client.roles.list(ACTIVE))
+  const [pick, setPick] = useState<string | null>(null)
+  const has = new Set(data.live.map((g) => g.role_id))
+  const options = (choices.data?.items ?? []).filter((r) => !has.has(r.id)).map((r) => ({ value: String(r.id), label: r.label }))
+  const columns: ColumnDef<OrgUnitRoleGrant, unknown>[] = [
+    { id: 'role', header: 'Role', cell: ({ row }) => `${row.original.role_label}${zoneNote(row.original.role_zone)}${row.original.role_active ? '' : ' (retired: gives nothing)'}` },
+    { id: 'remove', header: '', cell: ({ row }) => (
+      <ActionButton size="sm" variant="secondary" permission="identity.org_units.manage" errorMessages={IDENTITY_ERRORS}
+        done="Removed" onAction={() => client.removeOrgUnitRole(unitId, row.original.id)}>Remove</ActionButton>
+    ) },
+  ]
+  return (
+    <Stack gap={3}>
+      <LocalTable<OrgUnitRoleGrant> ariaLabel="Roles of this unit" columns={columns} rows={data.live} rowKey={(r) => r.id} emptyTitle="No roles of its own" />
+      {data.inherited.length > 0 && (
+        <Text size="sm" tone="muted">
+          Also, from the units above: {data.inherited.map((i) => `${i.role_label}${zoneNote(i.role_zone)} (from ${i.org_unit_name})`).join(', ')}.
+        </Text>
+      )}
+      {data.org_unit_active && (
+        <Cluster gap={2}>
+          <Select aria-label="Role to give the unit" value={pick} placeholder="Give a role…" className="w-64" options={options} onChange={setPick} />
+          <ActionButton size="sm" permission="identity.org_units.manage" disabled={pick === null} disabledReason="Pick a role first."
+            errorMessages={IDENTITY_ERRORS} done="Given"
+            onAction={async () => { await client.addOrgUnitRole(unitId, Number(pick)); setPick(null) }}>Give</ActionButton>
+        </Cluster>
+      )}
+      <GrantHistory<OrgUnitRoleGrant> label="Role history" rows={data.history}
+        what={{ id: 'role', header: 'Role', cell: ({ row }) => row.original.role_label }} />
+    </Stack>
+  )
+}

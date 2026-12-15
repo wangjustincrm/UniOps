@@ -2,6 +2,7 @@
 // and who is asking (/me). One factory over the module's own HttpClient, so the paths are relative to its base.
 import type { WhyNot } from '../patterns/permissions'
 import { createResourceClient, type HttpClient } from '../resource/ResourceClient'
+import { createTreeClient } from '../resource/treeClient'
 
 // Mirrors uniops_base/identity/schemas.py.
 export interface UserRead {
@@ -63,8 +64,12 @@ export interface PermissionNode {
 }
 /** A delta: keys to grant, keys to revoke; every other key is untouched. */
 export interface PermissionChanges { add: string[]; remove: string[] }
-/** Where a person's key comes from: a direct grant, or a role (counting only from `role_zone`, when it has one). */
-export interface KeySource { kind: 'direct' | 'role'; role_id: number | null; role_label: string | null; role_zone: string | null }
+/** Where a person's key comes from: a direct grant, a role, or a role of an organization unit they are in or below
+ *  (`org_unit_*`: the unit carrying the role). A role counts only from `role_zone`, when it has one. */
+export interface KeySource {
+  kind: 'direct' | 'role' | 'org_unit'; role_id: number | null; role_label: string | null; role_zone: string | null
+  org_unit_id?: number | null; org_unit_name?: string | null
+}
 export interface UserKey { key: string; label: string | null; direct_grant_id: number | null; sources: KeySource[] }
 export interface UserPermissions { user_id: number; user_active: boolean; keys: UserKey[]; history: PermissionGrant[] }
 export interface PermissionGroup { name: string; label: string; permissions: PermissionNode[] }
@@ -88,6 +93,22 @@ export function whyNotFromMe(me: Pick<IdentityMe, 'network' | 'elsewhere'>): Why
   }
 }
 
+/** A person in an organization unit (seen from the unit, or from the person). */
+export interface OrgUnitMemberGrant extends GrantRow {
+  org_unit_id: number; org_unit_code: string | null; org_unit_name: string
+  /** "North › Toronto": the unit and the units above it. */
+  org_unit_path: string; org_unit_active: boolean
+  user_id: number; user_login: string; user_name: string; user_active: boolean
+}
+export interface OrgUnitRoleGrant extends GrantRow { role_id: number; role_key: string; role_label: string; role_active: boolean; role_zone: string | null }
+/** A role a unit above gives to this unit's members. */
+export interface InheritedRole { org_unit_id: number; org_unit_name: string; role_id: number; role_label: string; role_zone: string | null }
+export interface OrgUnitMembers { org_unit_id: number; org_unit_active: boolean; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
+export interface OrgUnitRoles {
+  org_unit_id: number; org_unit_active: boolean; live: OrgUnitRoleGrant[]; history: OrgUnitRoleGrant[]; inherited: InheritedRole[]
+}
+export interface UserOrgUnits { user_id: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
+
 /** The identity screens send deltas (PATCH): the module's client must offer `patch` (createHttpClient does). */
 export type IdentityHttp = HttpClient & { patch: NonNullable<HttpClient['patch']> }
 
@@ -109,6 +130,17 @@ export function createIdentityClient(http: IdentityHttp) {
     userRoles: (id: number) => http.get<UserRoles>(`/identity/users/${id}/roles`),
     grantRole: (id: number, roleId: number) => http.post<UserRoles>(`/identity/users/${id}/roles`, { role_id: roleId }),
     revokeRole: (id: number, grantId: number) => http.post<UserRoles>(`/identity/users/${id}/roles/${grantId}/revoke`),
+    /** The organization units as a tree (the base tree API). */
+    orgUnits: createTreeClient(http, '/identity/org-units'),
+    orgUnitMembers: (id: number) => http.get<OrgUnitMembers>(`/identity/org-units/${id}/members`),
+    addOrgUnitMember: (id: number, userId: number) => http.post<OrgUnitMembers>(`/identity/org-units/${id}/members`, { user_id: userId }),
+    removeOrgUnitMember: (id: number, grantId: number) => http.post<OrgUnitMembers>(`/identity/org-units/${id}/members/${grantId}/revoke`),
+    orgUnitRoles: (id: number) => http.get<OrgUnitRoles>(`/identity/org-units/${id}/roles`),
+    addOrgUnitRole: (id: number, roleId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles`, { role_id: roleId }),
+    removeOrgUnitRole: (id: number, grantId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles/${grantId}/revoke`),
+    userOrgUnits: (id: number) => http.get<UserOrgUnits>(`/identity/users/${id}/org-units`),
+    joinOrgUnit: (id: number, unitId: number) => http.post<UserOrgUnits>(`/identity/users/${id}/org-units`, { org_unit_id: unitId }),
+    leaveOrgUnit: (id: number, grantId: number) => http.post<UserOrgUnits>(`/identity/users/${id}/org-units/${grantId}/revoke`),
   }
 }
 export type IdentityClient = ReturnType<typeof createIdentityClient>
@@ -125,6 +157,16 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'role.default_escalation': 'A default role is given to every new user, so only someone holding all its permissions makes it default. You do not hold: {keys}.',
   'role.zone_escalation': "Changing where a role counts changes what its holders may do, so it needs every permission of the role. You do not hold: {keys}.",
   'role.zone_unknown': 'This network zone is not configured.',
+  'org_unit.self': 'You cannot change your own organization units, nor move or archive a unit you are in; another administrator has to.',
+  'org_unit.archived': 'This organization unit is archived.',
+  'org_unit_member.held': 'This person is already in this unit.',
+  'org_unit_member.revoked': 'This membership has already ended.',
+  'org_unit_member.escalation': 'A member holds every role of this unit and of the units above it, so you must hold all their permissions. You do not hold: {keys}.',
+  'org_unit_role.held': 'This unit already has this role.',
+  'org_unit_role.revoked': 'This role was already removed from the unit.',
+  'org_unit_role.escalation': "A unit's role is held by every member, now and later, so you must hold all its permissions. You do not hold: {keys}.",
+  'org_unit.move_escalation': 'This move changes what the members below it hold. You do not hold: {keys}.',
+  'org_unit.archive_escalation': 'This changes what its members hold. You do not hold: {keys}.',
   'permission.add_and_remove': 'A permission cannot be both added and removed: {keys}.',
   'user_permission.self': 'You cannot change your own permissions; another administrator has to.',
   'user_permission.escalation': "You can only give or take away a person's permissions you hold yourself. You do not hold: {keys}.",

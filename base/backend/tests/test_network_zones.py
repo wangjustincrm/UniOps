@@ -141,8 +141,9 @@ async def test_a_key_from_an_unzoned_role_or_a_direct_grant_still_counts_from_ou
     assert r.status_code == 200, r.text
     sources = {k["key"]: k["sources"] for k in r.json()["keys"]}
     assert {"kind": "role", "role_id": await role_id(app, "clerk_in"), "role_label": "Clerk in",
-            "role_zone": "intranet"} in sources["shop.read"]
-    assert {"kind": "direct", "role_id": None, "role_label": None, "role_zone": None} in sources["shop.read"]
+            "role_zone": "intranet", "org_unit_id": None, "org_unit_name": None} in sources["shop.read"]
+    assert {"kind": "direct", "role_id": None, "role_label": None, "role_zone": None,
+            "org_unit_id": None, "org_unit_name": None} in sources["shop.read"]
     assert (await me(http, "cal", OUTSIDE))["permissions"] == ["shop.read"]
 
 

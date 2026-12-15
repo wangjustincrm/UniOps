@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, Cluster, RolesPage, Select, Text, ToastProvider, UsersPage, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, Cluster, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { api, identity, type Me } from './api'
@@ -22,6 +22,7 @@ const PAGES: ShellPage[] = [
   // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} />, section: 'Administration' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
+  { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
   // Every base-ui component live; needs no permission (in-memory data only).
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', element: <Gallery />, section: 'Base UI' },
 ]

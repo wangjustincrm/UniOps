@@ -3,6 +3,7 @@
 export const PEOPLE = [
   { login: 'ava', name: 'Ava Admin', note: 'administrator' },
   { login: 'ray', name: 'Ray Reader', note: 'contacts reader' },
+  { login: 'tom', name: 'Tom Toronto', note: 'contacts reader through North' },
   { login: 'nia', name: 'Nia Nobody', note: 'no roles' },
 ] as const
 export type Login = (typeof PEOPLE)[number]['login']

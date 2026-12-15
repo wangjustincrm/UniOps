@@ -6,18 +6,25 @@ from typing import Any
 from fastapi import Depends
 
 from uniops_base.identity.schemas import (
+    AddMember,
     ChangePermissions,
     GrantRole,
+    JoinOrgUnit,
     PermissionGroupOut,
     NetworkInfo,
+    OrgUnitMembers,
+    OrgUnitRoles,
     RolePermissions,
     RoleRead,
     RoleZone,
+    UserOrgUnits,
     UserPermissions,
     UserRoles,
 )
 from uniops_base.identity.services import GrantService
+from uniops_base.identity.org_units import OrgUnitTree
 from uniops_base.routes import Router
+from uniops_base.tree_api import tree_router
 
 
 def identity_router(app: Any) -> Router:
@@ -74,4 +81,46 @@ def identity_router(app: Any) -> Router:
     async def revoke_role(id: int, grant_id: int, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).revoke_role(id, grant_id)
 
+    # ── organization units: members and roles (the tree itself: org_units_router) ──
+    @r.get("/org-units/{id}/members", response_model=OrgUnitMembers)
+    async def org_unit_members(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).org_unit_members(id)
+
+    @r.post("/org-units/{id}/members", response_model=OrgUnitMembers)
+    async def add_org_unit_member(id: int, data: AddMember, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).add_org_unit_member(id, data)
+
+    @r.post("/org-units/{id}/members/{grant_id}/revoke", response_model=OrgUnitMembers)
+    async def remove_org_unit_member(id: int, grant_id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).remove_org_unit_member(id, grant_id)
+
+    @r.get("/org-units/{id}/roles", response_model=OrgUnitRoles)
+    async def org_unit_roles(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).org_unit_roles(id)
+
+    @r.post("/org-units/{id}/roles", response_model=OrgUnitRoles)
+    async def add_org_unit_role(id: int, data: GrantRole, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).add_org_unit_role(id, data)
+
+    @r.post("/org-units/{id}/roles/{grant_id}/revoke", response_model=OrgUnitRoles)
+    async def remove_org_unit_role(id: int, grant_id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).remove_org_unit_role(id, grant_id)
+
+    @r.get("/users/{id}/org-units", response_model=UserOrgUnits)
+    async def user_org_units(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).user_org_units(id)
+
+    @r.post("/users/{id}/org-units", response_model=UserOrgUnits)
+    async def join_org_unit(id: int, data: JoinOrgUnit, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).join_org_unit(id, data)
+
+    @r.post("/users/{id}/org-units/{grant_id}/revoke", response_model=UserOrgUnits)
+    async def leave_org_unit(id: int, grant_id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).leave_org_unit(id, grant_id)
+
     return r
+
+
+def org_units_router(app: Any) -> Router:
+    """The units as a tree, by the base tree API (browse, search, add, rename, move, archive): /identity/org-units."""
+    return tree_router(OrgUnitTree, uow=app.get_uow, prefix="/identity/org-units", tags=["identity"])

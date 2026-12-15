@@ -2,8 +2,8 @@
 revoked grant, a retired role or a deactivated person counts on the next request).
 
 - `grants` is BaseApp's `grants` callable: a key counts when a live source of the active person names it — a direct
-  grant or a live grant of an active role (KEY_SOURCES, the one place). BaseApp then applies the definitions (a child
-  only with its parent, features, unknown keys denied). There is no
+  grant, a live grant of an active role, or a role of a unit they are in or below (KEY_SOURCES, the one place).
+  BaseApp then applies the definitions (a child only with its parent, features, unknown keys denied). There is no
   built-in administrator: a key nobody was granted is held by nobody.
 - `principal(session, ...)` resolves the person the sign-in names (by `login` today; OIDC's issuer + subject in
   P1.3) to an `Actor`, and refuses an unknown or deactivated person (401). The sign-in adapter calls it per request.
@@ -23,23 +23,37 @@ from uniops_base.errors import BusinessError
 
 # THE one place an actor's keys come from (P1.1b §2): every live source, one row per (key, source). `held_keys` is its
 # distinct keys (what the gate counts); `key_sources` is the same rows for the screens. Nothing else computes keys.
-#   direct — a live grant of the key to the person (identity_user_permissions)
-#   role   — a live grant of an active role whose live grants name the key; `role_zone`: the network zone the role
-#            counts from (None: anywhere). held_keys keeps a role row only when the request is in that zone.
-# Only an active person holds anything.
+#   direct   — a live grant of the key to the person (identity_user_permissions)
+#   role     — a live grant of an active role whose live grants name the key
+#   org_unit — a live membership of an active unit whose units above are all active too; the roles assigned (live) to
+#              that unit or to any unit above it (Q2), active, whose live grants name the key. `org_unit_*`: the unit
+#              that carries the role.
+# `role_zone`: the network zone the role counts from (None: anywhere); held_keys keeps a role or org-unit row only when
+# the request is in that zone. Only an active person holds anything.
 KEY_SOURCES = text("""
 SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label,
-       NULL::text AS role_zone
+       NULL::text AS role_zone, NULL::int AS org_unit_id, NULL::text AS org_unit_name
 FROM identity_users u
 JOIN identity_user_permissions up ON up.user_ref = u.id AND up.revoked_at IS NULL
 WHERE u.user_id = :uid AND u.active
 UNION ALL
-SELECT rp.permission_key, 'role', NULL, r.id, r.label, r.zone
+SELECT rp.permission_key, 'role', NULL, r.id, r.label, r.zone, NULL, NULL
 FROM identity_users u
 JOIN identity_user_roles ur ON ur.user_ref = u.id AND ur.revoked_at IS NULL
 JOIN identity_roles r ON r.id = ur.role_ref AND r.active
 JOIN identity_role_permissions rp ON rp.role_ref = r.id AND rp.revoked_at IS NULL
 WHERE u.user_id = :uid AND u.active
+UNION ALL
+SELECT rp.permission_key, 'org_unit', NULL, r.id, r.label, r.zone, ou.id, ou.name
+FROM identity_users u
+JOIN identity_org_unit_members m ON m.user_ref = u.id AND m.revoked_at IS NULL
+JOIN identity_org_units mine ON mine.id = m.org_unit_ref AND mine.active
+JOIN identity_org_units ou ON mine.path LIKE ou.path || '%' AND ou.active
+JOIN identity_org_unit_roles our ON our.org_unit_ref = ou.id AND our.revoked_at IS NULL
+JOIN identity_roles r ON r.id = our.role_ref AND r.active
+JOIN identity_role_permissions rp ON rp.role_ref = r.id AND rp.revoked_at IS NULL
+WHERE u.user_id = :uid AND u.active
+  AND NOT EXISTS (SELECT 1 FROM identity_org_units up_ WHERE mine.path LIKE up_.path || '%' AND NOT up_.active)
 """)
 
 PERSON_BY_LOGIN = text("SELECT user_id, display_name, login, active FROM identity_users WHERE login = :login")
@@ -54,7 +68,8 @@ async def key_sources(session: Any, user_id: uuid.UUID) -> list[Any]:
 
 
 def counts_from(row: Any, zones: frozenset[str]) -> bool:
-    """Whether a source row counts for a request in `zones`: a direct grant always; a role's only from its zone."""
+    """Whether a source row counts for a request in `zones`: a direct grant always; a role's (given to the person or
+    through a unit) only from its zone."""
     return row.role_zone is None or row.role_zone in zones
 
 
