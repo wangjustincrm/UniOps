@@ -24,6 +24,16 @@ function historyText(h: { field: string; old_value: string | null; new_value: st
   }
 }
 
+/** History "By": the person who made the change (EMPLOYEES.md §3 History), with
+ * where it came from. Follow ADP and an applied import are recorded as import
+ * changes but carry the HR user who clicked (ISS-0420); "ADP import" alone only
+ * when no user is recorded. */
+function historyBy(h: { from_import: boolean; by: string | null; reason: string | null }): string {
+  if (!h.from_import) return h.by ?? '—'
+  if (!h.by) return 'ADP import'
+  return `${h.by} (${h.reason?.startsWith('Follow ADP') ? 'Follow ADP' : 'ADP import'})`
+}
+
 interface Difference { field: string; label: string; employee: string | null; user: string | null; value: unknown }
 interface HistoryRow {
   field: string; old_value: string | null; new_value: string | null; reason: string | null
@@ -154,10 +164,10 @@ export default function StaffDetail() {
       />
 
       {leaving && (
-        <Card inset className="mb-4 flex flex-wrap items-center gap-3 p-3">
-          <label className="text-sm text-fg-secondary">Left on <Input type="date" className="ml-1" value={leftOn} onChange={(ev) => setLeftOn(ev.target.value)} /></label>
+        <Card inset className="mb-4 flex flex-wrap items-end gap-3 p-3">
+          <FormField label="Left on"><Input type="date" value={leftOn} onChange={(ev) => setLeftOn(ev.target.value)} /></FormField>
           {e.user?.is_active && (
-            <label className="flex items-center gap-1.5 text-sm text-fg-secondary">
+            <label className="flex items-center gap-1.5 pb-2 text-sm text-fg-secondary">
               <Checkbox checked={deactivate} onChange={(ev) => setDeactivate(ev.target.checked)} />
               Also deactivate their user ({e.user.email})
             </label>
@@ -362,7 +372,7 @@ export default function StaffDetail() {
                     <Td><ClampText>{text.field}</ClampText></Td>
                     <Td><ClampText>{text.from}</ClampText></Td>
                     <Td><ClampText>{text.to}</ClampText></Td>
-                    <Td><ClampText>{h.from_import ? 'ADP import' : h.by ?? '—'}</ClampText></Td>
+                    <Td><ClampText>{historyBy(h)}</ClampText></Td>
                   </Tr>
                 )
               })}

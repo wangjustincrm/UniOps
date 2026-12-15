@@ -40,6 +40,9 @@ Db = Annotated[AsyncSession, Depends(get_db)]
 _NUMBER = r"^\d{6}$"
 PayType = Literal["hourly", "salaried"]
 PAY_TYPE_LABEL = {"hourly": "Hourly", "salaried": "Salaried"}
+# As the Staff page shows them (portal staff/shared.tsx); ISS-0420.
+STATUS_LABEL = {"active": "Active", "on_leave": "On Leave", "left": "Left"}
+SOURCE_LABEL = {"adp": "ADP", "non_adp": "Non-ADP"}
 PREVIEW_MAX_AGE = timedelta(hours=24)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -253,7 +256,8 @@ async def export_staff(db: Db, _: ViewDep, filters: Annotated[dict, Depends(_fil
         "UniOps Department", "Status", "Source", "Hire Date", "Pay Type", "Manager", "User", "NC State",
     ], [[
         r["employee_number"], r["display_name"], r["payroll_name"], r["work_email"], r["job_title"],
-        r["adp_department"], r["department_name"], r["status"], r["source"],
+        r["adp_department"], r["department_name"],
+        STATUS_LABEL.get(r["status"], r["status"]), SOURCE_LABEL.get(r["source"], r["source"]),
         r["hire_date"] and date.fromisoformat(r["hire_date"]), PAY_TYPE_LABEL.get(r["pay_type"]),
         "Yes" if r["is_manager"] else None,
         r["user"]["email"] if r["user"] else None, r["nc_state"],

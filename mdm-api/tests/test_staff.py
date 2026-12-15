@@ -540,6 +540,21 @@ async def test_exports_are_workbooks(client, nc):
 
 
 @pytest.mark.asyncio
+async def test_staff_export_shows_labels_not_codes(client, db_session, nc):
+    """ISS-0420: Status and Source as the page shows them; Pay Type already was.
+    Dates stay ISO date cells (EMPLOYEES.md NFR-004)."""
+    from openpyxl import load_workbook
+    await do_import(client, roster(row()))
+    b = await employee(db_session, "000052")
+    await client.patch(f"/mdm/v1/staff/{b.id}", json={"status": "on_leave"})
+    book = load_workbook(io.BytesIO((await client.get("/mdm/v1/staff/export")).content))
+    rows = list(book.active.values)
+    header, first = rows[0], rows[1]
+    assert first[header.index("Status")] == "On Leave"
+    assert first[header.index("Source")] == "ADP"
+
+
+@pytest.mark.asyncio
 async def test_unlinked_users_lists_active_users_without_an_employee(client, db_session, nc):
     await add_user(db_session)
     await add_user(db_session, email="huang@example.com", code="000700")
@@ -926,6 +941,23 @@ async def test_import_holds_differences_until_someone_decides(client, db_session
     e = await employee(db_session)
     assert e.job_title == "Director" and e.adp_pending is None
     assert (await client.get("/mdm/v1/staff?adp_differs=true")).json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_follow_adp_history_rows_all_say_follow_adp(client, db_session, nc):
+    """ISS-0420: every row Follow ADP writes (department too) carries the reason,
+    so the History "By" column can name the HR user rather than "ADP import"."""
+    finance, sales = await dept(db_session), await dept(db_session, "0110", "Sales")
+    await map_dept(db_session, "Finance", finance)
+    await map_dept(db_session, "Sales", sales)
+    nc.append(person())
+    await do_import(client, roster(row()))
+    await do_import(client, roster(row(title="Director", dept="Sales")), roster_date="2026-11-15")
+    await follow(client)
+    e = await employee(db_session)
+    detail = (await client.get(f"/mdm/v1/staff/{e.id}")).json()
+    followed = [h for h in detail["history"] if h["from_import"] and h["reason"] == "Follow ADP"]
+    assert {h["field"] for h in followed} >= {"job_title", "adp_department", "department_id"}
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Upload } from 'lucide-react'
 import { mdmApi, mdmDownload, mdmUpload } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
-import { FIELD_LABEL, StaffShell } from './shared'
+import { FIELD_LABEL, StaffShell, fieldValue } from './shared'
 
 import { Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 interface Change { field: string; old: string | null; new: string | null }
@@ -65,7 +65,7 @@ function Groups({ view, onConvert }: { view: ImportView; onConvert?: (id: string
         <ul className="space-y-1">
           {g('changed').map((i) => (
             <li key={i.employee_number!}>{person(i)}
-              {i.changes?.map((c) => <div key={c.field} className="pl-4 text-xs text-fg-muted">{FIELD_LABEL[c.field] ?? c.field}: {c.old ?? '—'} → {c.new ?? '—'}</div>)}
+              {i.changes?.map((c) => <div key={c.field} className="pl-4 text-xs text-fg-muted">{FIELD_LABEL[c.field] ?? c.field}: {fieldValue(c.field, c.old)} → {fieldValue(c.field, c.new)}</div>)}
             </li>
           ))}
         </ul>

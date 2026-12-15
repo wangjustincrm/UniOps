@@ -67,8 +67,36 @@ async def _finish_approved(db: AsyncSession, item: dict, actor_id: uuid.UUID, to
             PurchaseAgreement.id == doc_id))).scalar_one_or_none()
         if agr is not None and agr.status == "active":
             await on_agreement_active(db, agr)
-    # OA claims, VMS visits and budget plans: their post-approval work lives in
+    elif doc_type in _OA_CLAIMS or doc_type.startswith("cfm_"):
+        # The reimbursement task is approval-api's own hook, already run; the
+        # claim PDF is made by expense-api's action endpoint (OA PDF-001), so
+        # it is asked for here (ISS-0420).
+        spawn(_claim_pdf(doc_id, number), name=f"claim_pdf:{number}")
+    # VMS visits and budget plans: their post-approval work lives in
     # approval-api's own hooks, which the realignment already ran.
+
+
+_OA_CLAIMS = ("exp", "mil", "trv", "tra")
+
+
+async def _claim_pdf(doc_id: uuid.UUID, number: str) -> None:
+    """File the PDF of an OA claim the realignment approved: expense-api's
+    Regenerate PDF, called with this service's token. Best-effort, as at a
+    normal approval: the approval stands; Regenerate PDF on the claim retries."""
+    import httpx
+
+    from app.core.config import settings
+    from app.services.service_token import mint_service_token
+
+    url = f"{settings.EXPENSE_API_URL}/api/v1/expenses/{doc_id}/regenerate-pdf"
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(url, headers={"Authorization": f"Bearer {mint_service_token()}"})
+        if not resp.is_success:
+            logger.warning("claim PDF after workflow realignment failed for %s: %s %s",
+                           number, resp.status_code, resp.text[:200])
+    except httpx.HTTPError as exc:
+        logger.warning("claim PDF after workflow realignment failed for %s: %s", number, exc)
 
 
 def summarize(result: dict) -> str:

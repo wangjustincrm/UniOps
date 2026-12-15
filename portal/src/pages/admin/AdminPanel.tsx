@@ -11,6 +11,7 @@ import { usePortalBrand } from '@/hooks/useBranding'
 import { encodeSession, epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
 import { cn, formatDateTime, setDisplayTimeZone } from '@/lib/utils'
 import { parseEmailList } from '@/lib/emailList'
+import { userResyncMessage } from '@/lib/routingResync'
 import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { UnitsOfMeasure } from './UnitsOfMeasure'
 import { NcSyncSection } from './nc-sync/NcSyncSection'
@@ -198,7 +199,9 @@ function CompanySettings() {
   const dlg = useConfirmDialog()
   const { data: cfg, isLoading } = useConfig()
   const save = useSaveConfig()
-  const [form, setForm] = useState({ name: '', tagline: '', delivery_address: '' })
+  // tagline: undefined = not touched; '' = cleared (the Portal then shows its
+  // built-in tagline, LP-003; a blank module tagline uses the Portal one, §5.2).
+  const [form, setForm] = useState<{ name: string; tagline?: string; delivery_address: string }>({ name: '', delivery_address: '' })
   const [timeZone, setTimeZone] = useState<string | undefined>(undefined) // undefined = not touched
   const [defaultTheme, setDefaultTheme] = useState<string | undefined>(undefined) // undefined = not touched
   const [logoDataUrl, setLogoDataUrl] = useState<string | null | undefined>(undefined) // undefined = not touched
@@ -213,9 +216,9 @@ function CompanySettings() {
 
   const values = cfg ? {
     name:             form.name             || cfg.name,
-    tagline:          form.tagline          || cfg.tagline,
+    tagline:          form.tagline          ?? cfg.tagline,
     delivery_address: form.delivery_address || cfg.delivery_address,
-  } : form
+  } : { ...form, tagline: form.tagline ?? '' }
 
   const currentLogo     = logoDataUrl  !== undefined ? logoDataUrl  : cfg?.logo_data_url  ?? null
   const currentFileName = logoFileName !== undefined ? logoFileName : cfg?.logo_file_name ?? null
@@ -366,11 +369,11 @@ function SecuritySettings() {
   const { data: cfg, isLoading } = useConfig()
   const save = useSaveConfig()
   const [mfa, setMfa] = useState<boolean | null>(null)
-  const [expiry, setExpiry] = useState<string>('')
+  const [expiry, setExpiry] = useState<string | undefined>(undefined) // undefined = not touched; '' = never (PWD-002)
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
 
   const mfaVal = mfa ?? cfg?.mfa_enabled ?? false
-  const expiryVal = expiry !== '' ? expiry : (cfg?.password_expiry_days?.toString() ?? '')
+  const expiryVal = expiry ?? (cfg?.password_expiry_days?.toString() ?? '')
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -546,6 +549,8 @@ export function UserManagement() {
   const dlg = useConfirmDialog()
   const userFormId = useId()
   const [listError, setListError] = useState('')
+  // What the last save did to documents awaiting approval (ROLE-004).
+  const [listNotice, setListNotice] = useState<ReturnType<typeof userResyncMessage>>(null)
   const qc = useQueryClient()
 
   // ── Filters + pagination ──
@@ -622,11 +627,15 @@ export function UserManagement() {
   }
 
   const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault(); setError(''); setSaving(true)
+    e.preventDefault(); setError(''); setSaving(true); setListNotice(null)
     try {
       const body: any = { email: form.email, full_name: form.full_name, role: form.role, department_id: form.department_id || null, supervisor_id: form.supervisor_id || null, is_active: form.is_active, teams_account: form.teams_account || null }
       if (modal?.mode === 'create') { body.password = form.password; body.erp_person_code = form.erp_person_code.trim(); await epmsApi.post('/users', body) }
-      else { if (form.password) body.password = form.password; body.erp_person_code = form.erp_person_code.trim(); await epmsApi.patch(`/users/${modal?.user?.id}`, body) }
+      else {
+        if (form.password) body.password = form.password; body.erp_person_code = form.erp_person_code.trim()
+        const res = await epmsApi.patch<{ routing_resync?: string | null }>(`/users/${modal?.user?.id}`, body)
+        setListNotice(userResyncMessage(res?.routing_resync))
+      }
       qc.invalidateQueries({ queryKey: ['portal-users'] })
       qc.invalidateQueries({ queryKey: ['staff'] })
       closeModal()
@@ -737,6 +746,7 @@ export function UserManagement() {
       </div>
 
       {listError && <div className="mb-4"><ActionMessage tone="error" onDismiss={() => setListError('')}>{listError}</ActionMessage></div>}
+      {listNotice && <div className="mb-4"><ActionMessage tone={listNotice.tone} onDismiss={() => setListNotice(null)}>{listNotice.text}</ActionMessage></div>}
       {dlg.dialog}
 
       {/* Import result */}
@@ -845,7 +855,7 @@ export function UserManagement() {
                   {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </Select>
               </FormField>
-              <FormField label="Supervisor">
+              <FormField label="Supervisor" className="col-span-2">
                 <Select value={form.supervisor_id} onChange={(e) => setForm((p) => ({ ...p, supervisor_id: e.target.value }))}
                   disabled={!form.department_id}
                   className="w-full">

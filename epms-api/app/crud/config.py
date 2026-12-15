@@ -334,6 +334,15 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
         "Hi {recipient_name},\n\nPayment Application <b>{pa_number}</b> requires your approval.\n\n"
         "<b>Amount:</b> {currency} {amount}\n\n<a href=\"{link}\">Review &amp; Approve PA</a>\n\n{company_name}",
     ),
+    # process_pa (Payment Officer pool): §3.9.2 "Payment ready to process —
+    # PA number, amount, link". It used the generic task_assigned template,
+    # which has no amount (ISS-0420).
+    "pa_process_request": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Process Payment {pa_number}",
+        "Hi {recipient_name},\n\nPayment Application <b>{pa_number}</b> has been fully approved and is ready "
+        "to be paid.\n\n<b>Vendor:</b> {vendor}\n<b>Amount:</b> {currency} {amount}\n\n"
+        "<a href=\"{link}\">Process Payment</a>\n\n{company_name}",
+    ),
     "pa_approved": _DEFAULT_EMAIL_TEMPLATE(
         "Your PA {pa_number} has been approved",
         "Hi {recipient_name},\n\nPayment Application <b>{pa_number}</b> has been approved.\n\n"
@@ -657,11 +666,19 @@ _JSONB_FIELDS = frozenset({
 })
 
 
+CLEARABLE_FIELDS = frozenset({"logo_data_url", "logo_file_name", "password_expiry_days"})
+
+
 async def update(
     db: AsyncSession, cfg: CompanyConfig, payload: ConfigUpdate, actor_id: uuid.UUID
 ) -> CompanyConfig:
-    fields = payload.model_dump(exclude_none=True)
+    # Only what the caller sent. None is skipped (as before), except for the
+    # fields where blank is a setting of its own: no logo, never expire
+    # (PORTAL.md PWD-002, §5.2; ISS-0420).
+    fields = payload.model_dump(exclude_unset=True)
     for field, value in fields.items():
+        if value is None and field not in CLEARABLE_FIELDS:
+            continue
         if field == "notification_settings" and isinstance(value, dict):
             # 浅合并:Portal 与 EPMS 两个客户端 PATCH 同一个 /config,各自只提交
             # 自己那几个键。整块替换会让 Portal 保存通知表单时把 EPMS 写的

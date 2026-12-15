@@ -8,6 +8,27 @@ from app.core.config import settings
 _log = logging.getLogger(__name__)
 
 
+async def effective_workflow(key: str, bearer_token: str) -> list[dict]:
+    """The chain the engine walks for `key` (GET /workflows/{key}): the stored
+    one, or the engine's built-in default when Approval Workflows was never
+    saved for it (ISS-0420). [] when the engine cannot answer — callers then
+    keep their old behaviour."""
+    url = f"{settings.approval_engine_url}/workflows/{key}"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(url, headers={"Authorization": f"Bearer {bearer_token}"})
+    except httpx.HTTPError as exc:
+        _log.warning("outbound | service=approval-api | workflows/%s | error=%s", key, exc)
+        return []
+    if not resp.is_success:
+        _log.info("outbound | service=approval-api | workflows/%s | status=%d", key, resp.status_code)
+        return []
+    try:
+        return list(resp.json().get("steps") or [])
+    except (ValueError, AttributeError):
+        return []
+
+
 async def delegate_action(
     doc_type: str,
     doc_id: str,

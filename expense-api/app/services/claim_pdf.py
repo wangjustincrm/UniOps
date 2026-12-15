@@ -32,7 +32,7 @@ def pdf_filename(claim: ExpenseClaim) -> str:
     return f"{claim.claim_number}.pdf"
 
 
-async def approval_trail(db, claim: ExpenseClaim) -> list[dict]:
+async def approval_trail(db, claim: ExpenseClaim, token: str | None = None) -> list[dict]:
     """The approval record printed on the PDF, in order:
 
     "Submitted" (the last submission — the comment typed there is often the
@@ -48,7 +48,7 @@ async def approval_trail(db, claim: ExpenseClaim) -> list[dict]:
     Source is the shared approval_events table — the same one the claim's
     Approval Timeline and Approval Status read (expenses._shared_approval_events).
     """
-    from app.api.v1.expenses import _action_key, _get_workflow_defs, _shared_approval_events, _workflow_key
+    from app.api.v1.expenses import _shared_approval_events, claim_workflow_steps
 
     events = await _shared_approval_events(db, claim.id)
     submits = [e for e in events if e.action == "submit"]
@@ -65,8 +65,7 @@ async def approval_trail(db, claim: ExpenseClaim) -> list[dict]:
         if e.action == "approve":
             approved_by_step[e.step_idx] = e     # ascending → the last one wins
 
-    wf = await _get_workflow_defs(db)
-    steps = wf.get(_action_key(claim.claim_type)) or wf.get(_workflow_key(claim.claim_type)) or []
+    steps = await claim_workflow_steps(db, claim.claim_type, token)
     for i, step in enumerate(steps):
         label = step.get("label") or step.get("role") or f"Step {i + 1}"
         ev = approved_by_step.pop(i, None)
@@ -140,13 +139,13 @@ async def cfm_form(db, claim: ExpenseClaim) -> tuple[str | None, list[tuple[str,
     return (form.name if form else None), out
 
 
-async def render(db, claim: ExpenseClaim) -> bytes:
+async def render(db, claim: ExpenseClaim, token: str | None = None) -> bytes:
     if claim.claim_type == "TRA":
         approvals = await _tra_approvals(db, claim)
         return await asyncio.get_running_loop().run_in_executor(
             None, lambda: build_travel_application_pdf(claim, approvals=approvals))
 
-    approvals = await approval_trail(db, claim)
+    approvals = await approval_trail(db, claim, token)
     company_name = await _company_name(db)
     form_name, cfm_fields = None, None
     if claim.claim_type.upper().startswith("CFM"):
@@ -167,7 +166,7 @@ async def attach_pdf(db, claim: ExpenseClaim, token: str) -> dict:
     Upload happens before anything is deleted, so a file-api failure leaves the
     previous PDF in place. Raises RuntimeError when file-api refuses.
     """
-    data = await render(db, claim)
+    data = await render(db, claim, token)
     filename = pdf_filename(claim)
     storage_key = await attachment_helper.upload_to_file_server(
         data, filename, "application/pdf",

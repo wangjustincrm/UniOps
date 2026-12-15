@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.core.deps import BearerTokenDep, CurrentUserDep, SessionDep
+from app.core.deps import BearerTokenDep, CurrentUserDep, SessionDep, UserOrEpmsServiceDep
 from app.crud import expense as expense_crud
 from app.schemas.expense import (
     ApprovalEventResponse,
@@ -87,6 +87,21 @@ async def _get_workflow_defs(db) -> dict:
     """Read action_key → steps[] from the EPMS company_config mirror (best-effort)."""
     cfg = await _get_company_config(db)
     return (cfg.workflow_defs or {}) if cfg else {}
+
+
+async def claim_workflow_steps(db, claim_type: str, token: str | None = None) -> list[dict]:
+    """The approval chain of a claim type (OA.md §7.6): the stored one, as
+    before; when none is stored, the engine's built-in default, asked of
+    approval-api — the engine runs that chain then, so the Approval Status card
+    and the PDF must show it too (ISS-0420). Without a token, or when
+    approval-api cannot answer: no steps, as before."""
+    from app.services import approval_client
+
+    wf = await _get_workflow_defs(db)
+    steps = wf.get(_action_key(claim_type)) or wf.get(_workflow_key(claim_type)) or []
+    if steps or not token:
+        return steps
+    return await approval_client.effective_workflow(_action_key(claim_type), token)
 
 
 async def _user_role_codes(db, user_id: uuid.UUID, base_role: str) -> set[str]:
@@ -722,20 +737,30 @@ async def can_regenerate_pdf(db, claim, user: dict) -> bool:
 
 @router.post("/{claim_id}/regenerate-pdf")
 async def regenerate_claim_pdf(claim_id: uuid.UUID, db: SessionDep,
-                               user: CurrentUserDep, token: BearerTokenDep):
+                               user: UserOrEpmsServiceDep, token: BearerTokenDep):
     """(Re)generate the claim's PDF and (re)attach it as <claim_number>.pdf.
 
     Backfills claims approved before PDFs existed, retries one whose
     approval-time generation failed, and refreshes it after a name or
     workflow-label change. Replaces the earlier file; never adds a second.
+
+    Also called by epms-api with its service token for a claim an Approval
+    Workflows save approved (WF-P-009 (e), ISS-0420); see
+    deps.get_user_or_epms_service.
     """
     claim = await expense_crud.get_by_id(db, claim_id)
     if not claim:
         raise HTTPException(status_code=404, detail="Expense claim not found")
-    if not await can_regenerate_pdf(db, claim, user):
+    from_epms = user.get("type") == "service"
+    if not from_epms and not await can_regenerate_pdf(db, claim, user):
         raise HTTPException(status_code=403, detail="Not authorized to regenerate this document")
     if claim.claim_type != "TRA" and claim.status not in claim_pdf.PDF_STATUSES:
         raise HTTPException(status_code=409, detail="The PDF is only available once the claim is approved")
+    if from_epms:
+        # epms-api's token would file the PDF under EPMS; this service's own
+        # token keeps it an OA file.
+        from app.services.service_token import mint_service_token
+        token = mint_service_token()
     try:
         return await claim_pdf.attach_pdf(db, claim, token)
     except RuntimeError as exc:
@@ -931,7 +956,8 @@ class ApprovalStepOut(BaseModel):
 
 
 @router.get("/{claim_id}/approval-status", response_model=list[ApprovalStepOut])
-async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: CurrentUserDep):
+async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: CurrentUserDep,
+                              token: BearerTokenDep):
     """Approval chain for a claim: each workflow step + who approved / who is pending.
 
     Steps come from company_config.workflow_defs (the configured chain); states are
@@ -948,8 +974,7 @@ async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: Current
     if not await _can_view_claim(db, claim, uuid.UUID(user["sub"]), user.get("role", "")):
         raise HTTPException(status_code=403, detail="Not authorized to view this expense claim")
 
-    wf = await _get_workflow_defs(db)
-    steps = wf.get(_action_key(claim.claim_type)) or wf.get(_workflow_key(claim.claim_type)) or []
+    steps = await claim_workflow_steps(db, claim.claim_type, token)
 
     events = list((await db.execute(
         sa_select(AEM).where(AEM.document_id == claim_id).order_by(AEM.created_at.asc())

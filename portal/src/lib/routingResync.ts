@@ -16,6 +16,22 @@ export interface RoutingResync {
 
 const docs = (n: number) => `${n} ${n === 1 ? 'document' : 'documents'} awaiting approval`
 
+/**
+ * A user save's `routing_resync` (epms-api PATCH /users/{id}: "ok: 3
+ * document(s) re-synced" or "failed: …"), as one message for the users list
+ * (PORTAL.md ROLE-004, ISS-0420). Null when the save re-routed nothing because
+ * no routing field changed.
+ */
+export function userResyncMessage(r?: string | null): { tone: 'success' | 'warning'; text: string } | null {
+  if (!r) return null
+  const ok = /^ok: (\d+) /.exec(r)
+  if (ok) return { tone: 'success', text: `User saved. ${ok[1]} document(s) awaiting approval were re-routed.` }
+  return {
+    tone: 'warning',
+    text: 'User saved, but documents already awaiting approval could not be re-routed. Please contact IT.',
+  }
+}
+
 export function routingSavedMessage(r?: RoutingResync): { tone: 'success' | 'warning'; text: string } {
   // An older service sends no result: say only what is known.
   if (!r) return { tone: 'success', text: 'Approval routing saved.' }

@@ -134,6 +134,8 @@ services:
       IDENTITY_API_URL: http://identity-api:8009
       MDM_API_URL: http://mdm-api:8002
       MDM_API_TIMEOUT_SECONDS: "30"
+      # PDF of an OA claim approved by an Approval Workflows save (ISS-0420).
+      EXPENSE_API_URL: http://expense-api:8006
       # NC65 read-only connection for the NC Purchase Sync page — same NC65_*
       # root-.env values finance-api uses. Missing = feature hidden.
       NC_HOST: ${NC65_HOST:-}

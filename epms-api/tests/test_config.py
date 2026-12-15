@@ -73,6 +73,31 @@ async def test_update_security_settings(admin_client):
 
 
 @pytest.mark.asyncio
+async def test_blank_clears_expiry_logo_and_tagline(admin_client):
+    """ISS-0420: blank Password Expiry means never (PWD-002), Remove logo removes
+    it, an emptied tagline stays empty (§5.2). Other fields sent as null are
+    still ignored, and a field not sent is left alone."""
+    await admin_client.patch(CONFIG_URL, json={
+        "name": "Clear Corp", "tagline": "Old line", "password_expiry_days": 45,
+        "logo_data_url": "data:image/png;base64,AAAA", "logo_file_name": "logo.png",
+    })
+    r = await admin_client.patch(CONFIG_URL, json={
+        "password_expiry_days": None, "logo_data_url": None, "logo_file_name": None,
+        "tagline": "", "name": None,
+    })
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["password_expiry_days"] is None
+    assert data["logo_data_url"] is None
+    assert data["logo_file_name"] is None
+    assert data["tagline"] == ""
+    assert data["name"] == "Clear Corp"          # null on a required field: ignored
+
+    r = await admin_client.patch(CONFIG_URL, json={"mfa_enabled": True})
+    assert r.json()["password_expiry_days"] is None   # not sent: unchanged
+
+
+@pytest.mark.asyncio
 async def test_update_workflow_config(admin_client):
     # over_budget_mode lives on BudgetAdminConfig — see test_update_budget_admin_config.
     r = await admin_client.patch(CONFIG_URL, json={
