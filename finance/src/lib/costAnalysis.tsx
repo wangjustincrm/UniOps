@@ -94,11 +94,12 @@ export function OpenPeriodBadge() {
   )
 }
 
-export function useSyncStatus() {
+export function useSyncStatus(enabled = true) {
   return useQuery({
     queryKey: ['cost-analysis-status'],
     queryFn: () => financeApi.get<SyncStatus>('/cost-analysis/status'),
     refetchInterval: (q) => (q.state.data?.current_run ? 3000 : false),
+    enabled,
   })
 }
 

@@ -19,6 +19,7 @@ from app.core.read_authz import authorize_finance_read
 from app.db.base import get_db
 from app.models.nc_ap import DISMISS_REASONS
 from app.services import ap_ledger_health as svc
+from app.services.nc_ap_mirror import mirror_state
 
 router = APIRouter(prefix="/ap-ledger-health", tags=["ap-ledger-health"])
 
@@ -53,7 +54,9 @@ async def _authorize_judgement(db: AsyncSession, user: dict) -> tuple[uuid.UUID,
 
 @router.get("/summary")
 async def summary(user: CurrentUser, db: AsyncSession = Depends(get_db)):
-    return await svc.summary(db)
+    data = await svc.summary(db)
+    data["mirror"] = await mirror_state(db)   # FIN-SYNC-34
+    return data
 
 
 @router.get("/abandoned")

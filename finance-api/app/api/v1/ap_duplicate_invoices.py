@@ -16,6 +16,7 @@ from app.core.read_authz import authorize_finance_read
 from app.db.base import get_db
 from app.models.nc_ap import DUP_REVIEW_REASONS
 from app.services import ap_duplicate_invoices as svc
+from app.services.nc_ap_mirror import mirror_state
 
 router = APIRouter(prefix="/ap-duplicate-invoices", tags=["ap-duplicate-invoices"])
 
@@ -37,9 +38,11 @@ async def report(user: CurrentUser,
     if kind is not None and kind not in svc.KINDS:
         raise HTTPException(status_code=422, detail=f"kind must be one of {list(svc.KINDS)}")
     flag = {"no": False, "yes": True, "all": None}[reviewed]
-    return await svc.report(db, kind=kind, reviewed=flag, currency=currency or None,
+    data = await svc.report(db, kind=kind, reviewed=flag, currency=currency or None,
                             q=(q or "").strip() or None, limit=limit, offset=offset,
                             sort=sort, dir=dir)
+    data["mirror"] = await mirror_state(db)   # FIN-SYNC-34
+    return data
 
 
 @router.get("/reasons")

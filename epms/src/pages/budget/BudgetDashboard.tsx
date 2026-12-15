@@ -231,9 +231,14 @@ export default function BudgetDashboard() {
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <Select value={fiscalYear} onChange={(e) => setFiscalYear(Number(e.target.value))}
-           >
+        <div className="flex flex-wrap items-center gap-2">
+          {/* shrink-0: on a phone the row wraps instead of squeezing the year
+              to nothing (ISS-0420). With no years configured (BCFG-001) the
+              selector says so rather than showing an empty box. */}
+          <Select value={yearOptions.length === 0 ? '' : fiscalYear}
+                  onChange={(e) => setFiscalYear(Number(e.target.value))}
+                  disabled={yearOptions.length === 0} className="shrink-0">
+            {yearOptions.length === 0 && <option value="">No fiscal year configured</option>}
             {yearOptions.map((y) => <option key={y} value={y}>FY {y}</option>)}
           </Select>
           {(visibleCCs.length > 1 || (!isFullAccess && visibleCCs.length >= 1)) && (
@@ -375,7 +380,9 @@ export default function BudgetDashboard() {
             <div className="border-b border-line px-4 py-3 text-center text-sm text-fg-muted">{noPlanMessage}</div>
           )}
           <div className="max-h-[70vh] overflow-auto">
-          <Table density="compact" className="table-fixed">
+          {/* min width: below it the box scrolls sideways instead of squeezing
+              twelve months into a phone screen (ISS-0420). */}
+          <Table density="compact" className="table-fixed min-w-[72rem]">
             <colgroup>
               <col className="w-[15%] min-w-[160px]" />
               {MONTHS.map((m) => <col key={m} />)}

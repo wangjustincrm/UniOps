@@ -14,6 +14,7 @@ import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, der
 import type { TabMeta } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
 import { BUDGET_CONFIG_ROLES, FACTOR_LIBRARY_ROLES } from '@/lib/budgetConfigAccess'
+import { useSyncStatus } from '@/lib/costAnalysis'
 
 // List, detail and report tabs re-read their data when the user comes back to
 // them and get a Refresh button beside the tab bar, as in every module
@@ -44,7 +45,8 @@ const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'h
 // module landing page (see `firstVisible` below), so AP stays first.
 // `roles` (optional) narrows an item further to users whose PRIMARY role is one
 // of these, for pages that gate on the role themselves rather than on a key.
-interface NavItem { label: string; href: string; icon: LucideIcon; permission?: string; roles?: readonly string[] }
+/** needsNc: hidden when the server reports no NC connection (FR-FA-11). */
+interface NavItem { label: string; href: string; icon: LucideIcon; permission?: string; roles?: readonly string[]; needsNc?: boolean }
 interface NavSection { title: string; items: NavItem[] }
 
 const NAV: NavSection[] = [
@@ -106,14 +108,16 @@ const NAV: NavSection[] = [
   },
   {
     // Unit costs and margins: its own Access Control key, not view_finance.
+    // Built entirely on the NC cost mirror, so the whole section is hidden
+    // when no NC connection is configured (FR-FA-11, ISS-0420).
     title: 'AI Financial Analysis',
     items: [
-      { label: 'Gross Margin', href: '/finance/analysis/margin', icon: PieChart, permission: 'finance.analysis.view' },
-      { label: 'Cost Anomalies', href: '/finance/analysis/anomalies', icon: Activity, permission: 'finance.analysis.view' },
-      { label: 'Cost Chain', href: '/finance/analysis/chain', icon: Network, permission: 'finance.analysis.view' },
-      { label: 'Batch Cost', href: '/finance/analysis/batches', icon: Boxes, permission: 'finance.analysis.view' },
-      { label: 'Standard Cost', href: '/finance/analysis/standard', icon: Ruler, permission: 'finance.analysis.view' },
-      { label: 'Material Cost Trace', href: '/finance/analysis/trace', icon: GitBranch, permission: 'finance.analysis.view' },
+      { label: 'Gross Margin', href: '/finance/analysis/margin', icon: PieChart, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Cost Anomalies', href: '/finance/analysis/anomalies', icon: Activity, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Cost Chain', href: '/finance/analysis/chain', icon: Network, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Batch Cost', href: '/finance/analysis/batches', icon: Boxes, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Standard Cost', href: '/finance/analysis/standard', icon: Ruler, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Material Cost Trace', href: '/finance/analysis/trace', icon: GitBranch, permission: 'finance.analysis.view', needsNc: true },
     ],
   },
   {
@@ -151,11 +155,16 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
   const perms = useRolePermissions().data?.permissions
   const userRole = useAuthStore((s) => s.user?.role ?? null)
 
+  // FR-FA-11: hide the NC-backed pages only on a definite "not configured";
+  // while the status loads or if it fails, they stay (the page says why).
+  const canViewAnalysis = userRole === 'system_admin' || !!perms?.['finance.analysis.view']
+  const ncConfigured = useSyncStatus(canViewAnalysis).data?.configured
   const sections = NAV
     .map((section) => ({
       title: section.title,
       items: section.items
         .filter((item) => isNavItemVisible(item, userRole, perms))
+        .filter((item) => !(item.needsNc && ncConfigured === false))
         .map(({ label, href, icon: Icon }) => ({ label, href, icon: <Icon className="h-4 w-4" /> })),
     }))
     .filter((section) => section.items.length > 0)

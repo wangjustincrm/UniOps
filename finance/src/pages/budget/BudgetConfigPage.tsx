@@ -195,16 +195,16 @@ function CompanyConfigSection() {
 
   useEffect(() => {
     if (!cfg?.budget_admin_config) return
-    // Merge stored partial onto defaults so legacy rows missing the new
-    // available_fiscal_years field still render a sensible editor state.
+    // Merge stored partial onto defaults. The year list is shown as stored:
+    // an empty (or missing) list is the real "no fiscal years" state that
+    // blocks plan creation (BCFG-001, ISS-0420), not a cue to show defaults.
     const stored = cfg.budget_admin_config
     setForm({
       ...DEFAULT_BUDGET_ADMIN_CONFIG,
       ...stored,
-      available_fiscal_years:
-        Array.isArray(stored.available_fiscal_years) && stored.available_fiscal_years.length > 0
-          ? [...stored.available_fiscal_years].sort((a, b) => a - b)
-          : DEFAULT_AVAILABLE_FISCAL_YEARS,
+      available_fiscal_years: Array.isArray(stored.available_fiscal_years)
+        ? [...stored.available_fiscal_years].sort((a, b) => a - b)
+        : [],
     })
   }, [cfg?.budget_admin_config])
 

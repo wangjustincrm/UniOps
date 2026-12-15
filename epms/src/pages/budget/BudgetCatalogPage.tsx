@@ -9,6 +9,7 @@ import {
   useImportBudget,
 } from '@/hooks/useBudget'
 import type { ApiBudgetL1, ApiBudgetAccount } from '@/services/budget'
+import { CODE_HINT, CODE_PATTERN } from './catalogCode'
 import { useAuthStore } from '@/stores/auth.store'
 import { BUDGET_BASE } from '@/lib/api'
 import { FactorConfigPanel } from './FactorConfigPanel'
@@ -409,10 +410,13 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
         </Button>
       </>}>
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <FormField label="Code (immutable after creation)" required>
+        {/* "\-": browsers compile `pattern` with the v flag, where a bare "-"
+            at the end of a class is invalid and the whole check is silently
+            dropped — the server's 422 was then all the user saw (ISS-0420). */}
+        <FormField label="Code (immutable after creation)" required hint={CODE_HINT}>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT" maxLength={20} required
-            pattern="[A-Za-z0-9_-]+" title="A-Z, 0-9, underscore, dash" />
+            pattern={CODE_PATTERN} title={CODE_HINT} />
         </FormField>
         <FormField label="Name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Marketing" required />
@@ -490,10 +494,10 @@ function AccountFormModal({
         </Button>
       </>}>
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <FormField label="Code (immutable after creation)" required>
+        <FormField label="Code (immutable after creation)" required hint={CODE_HINT}>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT-001" maxLength={50} required
-            pattern="[A-Za-z0-9_-]+" />
+            pattern={CODE_PATTERN} title={CODE_HINT} />
         </FormField>
         <FormField label="Name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Digital Advertising" required />

@@ -119,8 +119,9 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
                 <span>
                   <span className="font-medium">Incremental</span>
                   <span className="block text-xs text-fg-muted">
-                    Import only vouchers that are new in NC (by source pk, creationtime watermark).
-                    Existing vouchers are never touched.
+                    Imports vouchers that are new in NC since the last run, and re-imports vouchers
+                    NC has edited since then, so their number, date, lines and amounts follow NC.
+                    Their bank reconciliation matches are re-attached, except in finalized periods.
                   </span>
                 </span>
               </label>
@@ -130,7 +131,7 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
                 <span>
                   <span className="font-medium">Full reload</span>
                   <span className="block text-xs text-fg-muted">
-                    Delete ALL NC-sourced vouchers (~39.8k) and re-import everything.
+                    Delete ALL NC-sourced vouchers and re-import everything.
                   </span>
                 </span>
               </label>

@@ -11,6 +11,7 @@ rather than a hand-edited spreadsheet. A stricter gate here would only mean
 finance_manager reaches the same end via CSV while the sync button 403s.
 """
 import asyncio
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -22,6 +23,9 @@ from app.db.base import get_db
 from app.models.coa import ChartOfAccount, CoaAuxItem
 from app.models.coa_sync import CoaSyncRun
 from app.services import nc_coa_sync as svc
+from app.services.nc_errors import shown_error
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/coa-sync", tags=["coa-sync"])
 
@@ -62,7 +66,7 @@ async def _read_db_state(db: AsyncSession) -> tuple[list[dict], list[dict]]:
     return db_accounts, db_aux
 
 
-async def _build_or_503():
+async def _build_or_503(user: dict):
     loop = asyncio.get_running_loop()
     try:
         extract = await loop.run_in_executor(None, _fetch)
@@ -70,7 +74,10 @@ async def _build_or_503():
     except svc.NcMappingError as e:
         raise HTTPException(status_code=503, detail=str(e)) from None
     except Exception as e:                       # oracledb / network
-        raise HTTPException(status_code=503, detail=f"NC read failed: {e}") from None
+        # The driver text goes to the log; the screen gets a sentence (ISS-0420).
+        logger.warning("NC chart-of-accounts read failed: %s", e)
+        raise HTTPException(status_code=503,
+                            detail=shown_error(f"NC read failed: {e}", user)) from None
 
 
 @router.get("/status")
@@ -91,7 +98,7 @@ async def status(user: CurrentUser, db: AsyncSession = Depends(get_db)):
                 "accounts_deactivated": last.accounts_deactivated,
                 "aux_items_inserted": last.aux_items_inserted,
                 "aux_items_deleted": last.aux_items_deleted,
-                "error": last.error,
+                "error": shown_error(last.error, user),
             }
     return {
         "can_sync": can_sync,
@@ -106,7 +113,7 @@ async def status(user: CurrentUser, db: AsyncSession = Depends(get_db)):
 async def preview(user: CurrentUser, db: AsyncSession = Depends(get_db)):
     await _require_manage(db, user)
     _require_configured()
-    nc_accounts, nc_aux = await _build_or_503()
+    nc_accounts, nc_aux = await _build_or_503(user)
     db_accounts, db_aux = await _read_db_state(db)
     d = svc.diff(nc_accounts, db_accounts)
     ad = svc.diff_aux(nc_aux, db_aux)
@@ -141,7 +148,7 @@ async def apply(user: CurrentUser, db: AsyncSession = Depends(get_db)):
     await _require_manage(db, user)
     _require_configured()
     # Re-read NC and recompute: never let the client tell the server what to write.
-    nc_accounts, nc_aux = await _build_or_503()
+    nc_accounts, nc_aux = await _build_or_503(user)
     db_accounts, db_aux = await _read_db_state(db)
     d = svc.diff(nc_accounts, db_accounts)
     ad = svc.diff_aux(nc_aux, db_aux)

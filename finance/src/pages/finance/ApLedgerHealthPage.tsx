@@ -34,6 +34,7 @@ import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 import { BillEvidence, type JvMatch, type OtherCurrencyBill } from '@/components/ap/BillEvidence'
+import { MirrorBanner, type MirrorState } from '@/components/ap/MirrorBanner'
 
 const PAGE_SIZE = 100
 /** Bulk "Ignore all matching" refuses more than this many (ap_ledger_health.dismiss_matching). */
@@ -64,7 +65,7 @@ interface CcyRow {
   currency: string; consistent: Side; inconsistent: Side
   ignored: Ignored; abandoned: Abandoned
 }
-interface SummaryResp { currencies: CcyRow[] }
+interface SummaryResp { currencies: CcyRow[]; mirror?: MirrorState }
 
 /** A bill whose invoice number matched the search box. */
 interface InvoiceHit {
@@ -1172,13 +1173,18 @@ export default function ApLedgerHealthPage() {
       subtitle="Where NC's open balance and its own billed-minus-paid disagree"
     >
       <div className="mx-auto max-w-7xl">
+        <MirrorBanner mirror={summary?.mirror} />
         <div className="mb-5 rounded-lg border border-line bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-fg-secondary">
+          {/* "Healthy" is a statement about the mirror's figures: never made
+              before the mirror has synced at all (FIN-SYNC-34, ISS-0420). */}
+          {summary?.mirror?.synced_at && (
           <p className="mb-1.5">
             Counting only the documents NC <strong>approved</strong>, the subledger is healthy — the open
             balance and billed-minus-paid agree to the cent for almost every supplier. That is the
             figure the cash-flow forecast is built on, and this page exists to keep it honest: any
             supplier where the two start to disagree shows up here.
           </p>
+          )}
           <p className="text-fg-muted">
             Documents NC never approved are <strong>excluded</strong> and are not work: none of them has
             an approved payment against it, so no money ever moved. They are listed only so the

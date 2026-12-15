@@ -548,11 +548,15 @@ function AccountRow({ planId, row, editable, onOpenBreakdown }: AccountRowProps)
           {row.decomposition_enabled ? (
             <Button variant="subtle" size="xs"
               onClick={() => onOpenBreakdown(m)}
-              className="w-full justify-end text-right font-mono"
+              className="w-full min-w-0 justify-end text-right font-mono"
               title="Edit factor breakdowns"
             >
               <Lock className="h-3 w-3 text-fg-faint shrink-0" />
-              {formatAmount(row.months[m] ?? 0, 'CAD')}
+              {/* A long amount is cut with "…" (full figure on hover) rather
+                  than running over the lock (ISS-0420). */}
+              <span className="min-w-0 truncate" title={formatAmount(row.months[m] ?? 0, 'CAD')}>
+                {formatAmount(row.months[m] ?? 0, 'CAD')}
+              </span>
             </Button>
           ) : (
             <CellInput

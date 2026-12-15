@@ -422,19 +422,21 @@ export default function JournalVouchersPage() {
                           row whose useful content is Summary, and AP / AR / GL
                           is what finance reads anyway. */}
                       <Td className="text-xs text-fg-muted">
+                        {/* Each name wraps to two lines, full text on hover,
+                            instead of being cut to one (ISS-0420). */}
                         {v.nc_prepared_name || v.nc_checked_name ? (
                           <>
-                            <span className="block truncate text-fg-secondary"
-                                  title={v.nc_prepared_name ?? undefined}>
+                            <ClampText className="text-fg-secondary"
+                                       title={v.nc_prepared_name ?? undefined}>
                               {v.nc_prepared_name || '—'}
-                            </span>
-                            <span className="block truncate"
-                                  title={[v.nc_checked_name, v.nc_manager_name]
-                                    .filter(Boolean).join(' · ') || undefined}>
+                            </ClampText>
+                            <ClampText
+                                       title={[v.nc_checked_name, v.nc_manager_name]
+                                         .filter(Boolean).join(' · ') || undefined}>
                               {v.nc_checked_name === v.nc_manager_name
                                 ? (v.nc_checked_name || '—')
                                 : [v.nc_checked_name, v.nc_manager_name].filter(Boolean).join(' · ') || '—'}
-                            </span>
+                            </ClampText>
                           </>
                         ) : '—'}
                       </Td>

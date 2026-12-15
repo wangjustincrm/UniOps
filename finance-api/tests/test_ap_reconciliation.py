@@ -65,6 +65,36 @@ async def _rows(client, category):
             for i in (await _get(client, "items", category=category))["items"]}
 
 
+# ── mirror freshness (FIN-SYNC-34, ISS-0420) ─────────────────────────────────
+
+async def test_every_ap_mirror_page_carries_the_last_sync(client, db_session):
+    """AP Reconciliation, AP Subledger Health and AP Duplicate Invoices all say
+    when the NC mirror last synced — and say "never" rather than nothing."""
+    from app.models.nc_ap import NcApSyncRun
+
+    async def mirrors():
+        out = []
+        for path in ("/finance/v1/ap-recon/summary", "/finance/v1/ap-ledger-health/summary",
+                     "/finance/v1/ap-duplicate-invoices"):
+            r = await client.get(path, headers=_h())
+            assert r.status_code == 200, (path, r.text)
+            out.append(r.json()["mirror"])
+        return out
+
+    before = await mirrors()
+    if any(m["synced_at"] is not None for m in before):
+        pytest.skip("this database already holds a successful AP sync run")
+    assert all(m["synced_at"] is None and m["stale"] is True for m in before)
+
+    done = datetime(2026, 9, 2, 6, 0, tzinfo=timezone.utc)
+    db_session.add(NcApSyncRun(mode="incremental", status="success",
+                               started_at=done - timedelta(minutes=5), finished_at=done,
+                               tie_out_ok=True))
+    await db_session.flush()
+    for m in await mirrors():
+        assert m["synced_at"] == done.isoformat() and m["tie_out_ok"] is True
+
+
 # ── currencies ───────────────────────────────────────────────────────────────
 
 async def test_summary_has_one_total_per_currency(client, db_session):

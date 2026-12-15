@@ -276,7 +276,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
       bodyClassName="p-0"
       footer={<>
         <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button type="submit" form={formId} disabled={createMut.isPending}>
+        <Button type="submit" form={formId} disabled={createMut.isPending || yearOptions.length === 0}>
           <Save className="h-4 w-4" />
           {createMut.isPending ? 'Creating…' : 'Create & Open'}
         </Button>
@@ -294,12 +294,12 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Fiscal Year <span className="text-danger-fg">*</span></label>
             <Select value={year} onChange={(e) => setYear(Number(e.target.value))}
-             >
+              disabled={yearOptions.length === 0}>
               {yearOptions.map((y) => <option key={y} value={y}>FY {y}</option>)}
             </Select>
             {yearOptions.length === 0 && (
               <p className="text-2xs text-warning-fg">
-                No fiscal years configured — ask an admin to add at least one year in Portal → Budget Config.
+                No fiscal year is configured. Ask your administrator.
               </p>
             )}
           </div>

@@ -28,6 +28,7 @@ import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
+import { MirrorBanner, type MirrorState } from '@/components/ap/MirrorBanner'
 
 const PAGE_SIZE = 50
 /** GET /ap-duplicate-invoices sort keys (finance-api ap_duplicate_invoices.FINDING_SORT). */
@@ -61,7 +62,7 @@ interface Finding {
   bill_nos: string[]; reviewed: boolean; review: Review | null; reopened: boolean
   bills: Bill[]
 }
-interface Resp { summary: Record<Kind, KindSummary>; total: number; findings: Finding[] }
+interface Resp { summary: Record<Kind, KindSummary>; total: number; findings: Finding[]; mirror?: MirrorState }
 interface Reason { code: string; label: string }
 
 const KIND_ORDER: Kind[] = ['exact', 'amount_differs', 'pending']
@@ -295,6 +296,7 @@ export default function ApDuplicateInvoicesPage() {
       subtitle="Invoice numbers NC has on more than one payable"
     >
       <div className="mx-auto max-w-7xl">
+        <MirrorBanner mirror={data?.mirror} />
         <div className="mb-5 rounded-lg border border-line bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-fg-secondary">
           <p className="mb-1.5">
             A vendor&rsquo;s invoice number must be unique. NC does not check it, so the same invoice

@@ -194,9 +194,44 @@ async def _plan_exists_message(db: AsyncSession, existing: BudgetPlan) -> str:
             f"open it from the Budget Plans list and continue there.")
 
 
+NO_FISCAL_YEAR = "No fiscal year is configured. Ask your administrator."
+
+
+async def configured_fiscal_years(db: AsyncSession) -> set[int] | None:
+    """Budget Config's available fiscal years (BCFG-001), read from EPMS's
+    company_config row in the shared database. None = there is no such table
+    or row to read (budget-api on its own, e.g. its tests): nothing to check.
+    A row whose list is empty or missing = no years at all."""
+    if (await db.execute(text("SELECT to_regclass('company_config')"))).scalar() is None:
+        return None
+    row = (await db.execute(
+        text("SELECT budget_admin_config FROM company_config LIMIT 1"))).first()
+    if row is None:
+        return None
+    cfg = row[0]
+    if isinstance(cfg, str):
+        import json
+        cfg = json.loads(cfg)
+    years = cfg.get("available_fiscal_years") if isinstance(cfg, dict) else None
+    if not isinstance(years, list):
+        return set()
+    return {int(y) for y in years if isinstance(y, int) or (isinstance(y, str) and y.isdigit())}
+
+
 async def create_plan(
     db: AsyncSession, payload: PlanCreate, actor_id: uuid.UUID,
 ) -> BudgetPlan:
+    # BPLAN-003: the year must be one of Budget Config's available years —
+    # the New Plan list offers only those, so this catches stale pages and
+    # direct calls (ISS-0420).
+    years = await configured_fiscal_years(db)
+    if years is not None and payload.fiscal_year not in years:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            NO_FISCAL_YEAR if not years else
+            f"FY {payload.fiscal_year} is not an available fiscal year. "
+            "Ask your administrator to add it in Budget Config.",
+        )
     existing = await get_current_plan(db, payload.cost_center_id, payload.fiscal_year)
     if existing:
         raise HTTPException(
