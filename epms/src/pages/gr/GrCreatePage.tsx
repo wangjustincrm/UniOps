@@ -236,6 +236,9 @@ export default function GrCreatePage() {
     if (!storageLocation.trim() && isPhysicalGr(selectedPo.type)) errs.push('location')
     if (receivedLines.length === 0) errs.push('noLines')
     lineItems.forEach((l, i) => {
+      // GR-L-001: Qty Received must be >= 0. A negative line was left out of
+      // the save while the rest went through (ISS-0421).
+      if (l.qty_received < 0) errs.push(`qty${i}`)
       if (l.qty_received > 0 && (l.condition === 'discrepancy' || l.condition === 'damaged') && !l.discrepancy_notes?.trim()) errs.push(`notes${i}`)
     })
     if (needsOverReason && !overReceiptReason.trim()) errs.push('overReason')
@@ -730,7 +733,7 @@ function LineRow({
               placeholder="0"
               error={!!qtyError} warning={!!over} inputSize="sm" className="w-20 text-right font-mono"
             />
-            {qtyError && <span className="text-2xs text-danger-fg">Required</span>}
+            {qtyError && <span className="text-2xs text-danger-fg">Cannot be negative</span>}
             {over && <span className="text-2xs text-warning-fg">Over open qty</span>}
           </div>
         </Td>

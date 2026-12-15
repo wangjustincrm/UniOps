@@ -315,11 +315,15 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
         "<a href=\"{link}\">Review PO</a>\n\n{company_name}",
     ),
     # ── PA ────────────────────────────────────────────────────────────────────
+    # 2026-12-15 (ISS-0413): {gr_number} printed the PO number. The goods are
+    # named by PO; the GR line shows the invoice's GR number(s).
     "create_pa_reminder": _DEFAULT_EMAIL_TEMPLATE(
-        "Action Required: Create Payment Application for {gr_number}",
-        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and GR <b>{gr_number}</b> is complete.\n"
+        "Action Required: Create Payment Application for {po_number}",
+        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and the goods for "
+        "PO <b>{po_number}</b> have been received.\n"
         "Please create a Payment Application to proceed with vendor payment.\n\n"
-        "<b>Vendor:</b> {vendor}\n<b>Invoice Amount:</b> {currency} {amount}\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Goods Receipt:</b> {gr_number}\n"
+        "<b>Invoice Amount:</b> {currency} {amount}\n\n"
         "<a href=\"{link}\">Create Payment Application</a>\n\n{company_name}",
     ),
     "confirm_receipt": _DEFAULT_EMAIL_TEMPLATE(
@@ -500,6 +504,20 @@ _SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS: dict = {
     ),
 }
 
+# Further superseded copies of keys that already have an entry above (the
+# dict holds one per key). Same rule: only a verbatim match is upgraded.
+_OLDER_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS: dict[str, list] = {
+    # 2026-12-15 (ISS-0413): the {currency} copy of 2026-12-11, which still said
+    # "GR {gr_number} is complete" with the PO number in {gr_number}.
+    "create_pa_reminder": [_DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Create Payment Application for {gr_number}",
+        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and GR <b>{gr_number}</b> is complete.\n"
+        "Please create a Payment Application to proceed with vendor payment.\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Invoice Amount:</b> {currency} {amount}\n\n"
+        "<a href=\"{link}\">Create Payment Application</a>\n\n{company_name}",
+    )],
+}
+
 _P = lambda **kw: {k: kw.get(k, False) for k in PERMISSION_KEYS}  # noqa: E731
 
 # Defaults follow PRD §1.3 visibility table. view_* default True means the role
@@ -643,6 +661,11 @@ async def get_or_create(db: AsyncSession) -> CompanyConfig:
             for k, old_default in _SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS.items()
             if k in existing and existing[k] == old_default
         }
+        upgrades.update({
+            k: _DEFAULT_EMAIL_TEMPLATES[k]
+            for k, olds in _OLDER_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS.items()
+            if k in existing and existing[k] in olds
+        })
         if missing or upgrades:
             cfg.email_templates = {**existing, **missing, **upgrades}
             flag_modified(cfg, "email_templates")

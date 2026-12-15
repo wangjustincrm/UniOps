@@ -412,3 +412,77 @@ async def test_stored_cad_defaults_upgrade_but_a_customised_one_is_kept():
         async with session_module.AsyncSessionLocal() as db:
             await db.execute(sa_update(CompanyConfig).values(email_templates=before))
             await db.commit()
+
+
+# ── ISS-0413: "GR PO-… is complete" ──────────────────────────────────────────
+
+async def test_create_pa_email_names_the_gr_not_the_po(mails):
+    """The invoice's matched GR number(s) go on the GR line; the PO number is
+    named as the PO, never as the GR."""
+    async with session_module.AsyncSessionLocal() as db:
+        owner = await _user(db, "Owen Owner")
+        v, _, po = await _usd_world(db, owner)
+        inv = _invoice(v, po, owner, "339", gr_number="GR-REAL-0001, GR-REAL-0002")
+        db.add(inv)
+        await db.flush()
+        await _send(db, Task(
+            type="create_pa", document_type="po", document_id=po.id, document_number=po.number,
+            assigned_role="requester", assigned_user_id=owner.id, title="T",
+            vendor=v.name, amount=po.total, notify_vars={"invoice_number": inv.internal_ref}))
+    [(_, subject, body)] = _mine(mails, owner)
+    assert subject == f"Action Required: Create Payment Application for {po.number}"
+    assert f"the goods for PO <b>{po.number}</b> have been received" in body
+    assert "<b>Goods Receipt:</b> GR-REAL-0001, GR-REAL-0002" in body
+    assert f"GR <b>{po.number}</b>" not in body
+
+
+async def test_create_pa_email_falls_back_to_the_pos_live_grs(mails):
+    async with session_module.AsyncSessionLocal() as db:
+        owner = await _user(db, "Owen Owner")
+        v, pr, po = await _usd_world(db, owner)
+        for n, status in (("GR-LIVE-1", "confirmed"), ("GR-DEAD-1", "cancelled")):
+            db.add(GoodsReceipt(number=f"{n}-{uuid.uuid4().hex[:4]}", title="D", po_id=po.id,
+                                po_number=po.number, pr_id=pr.id, pr_number=pr.number,
+                                vendor_id=v.id, vendor_name=v.name, gr_type="goods",
+                                procurement_type=3, created_by=owner.id, status=status))
+        inv = _invoice(v, po, owner, "339")          # matched with no GR recorded on it
+        db.add(inv)
+        await db.flush()
+        await _send(db, Task(
+            type="create_pa", document_type="po", document_id=po.id, document_number=po.number,
+            assigned_role="requester", assigned_user_id=owner.id, title="T",
+            vendor=v.name, amount=po.total, notify_vars={"invoice_number": inv.internal_ref}))
+    [(_, _, body)] = _mine(mails, owner)
+    assert "<b>Goods Receipt:</b> GR-LIVE-1-" in body
+    assert "GR-DEAD-1" not in body and f"GR <b>{po.number}</b>" not in body
+
+
+async def test_create_pa_template_upgrade_keeps_an_edited_copy():
+    """Both earlier unedited copies move to the ISS-0413 text; an edited one stays."""
+    from sqlalchemy import update as sa_update
+    from app.crud.config import (
+        _DEFAULT_EMAIL_TEMPLATES, _OLDER_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS,
+        _SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS, get_or_create)
+    from app.models.config import CompanyConfig
+    k = "create_pa_reminder"
+    new = _DEFAULT_EMAIL_TEMPLATES[k]
+    assert "GR <b>{gr_number}</b> is complete" not in new["body"]
+    mine = {"subject": "Ours", "body": "GR {gr_number} done, pay {currency} {amount}"}
+    async with session_module.AsyncSessionLocal() as db:
+        before = dict((await get_or_create(db)).email_templates or {})
+        await db.commit()
+    try:
+        for stored, want in ((_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS[k], new),
+                             (_OLDER_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS[k][0], new),
+                             (mine, mine)):
+            async with session_module.AsyncSessionLocal() as db:
+                await db.execute(sa_update(CompanyConfig).values(
+                    email_templates={**before, k: stored}))
+                await db.commit()
+            async with session_module.AsyncSessionLocal() as db:
+                assert (await get_or_create(db)).email_templates[k] == want
+                await db.commit()
+    finally:
+        async with session_module.AsyncSessionLocal() as db:
+            await db.execute(sa_update(CompanyConfig).values(email_templates=before))
+            await db.commit()

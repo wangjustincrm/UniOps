@@ -29,7 +29,7 @@ from app.core.deps import SessionDep
 from app.core.list_sort import apply_sort, check_sort
 from app.core.permissions import AdminUser, CurrentUser, is_booking_admin
 from app.crud.booking import create_booking_records
-from app.crud.config import get_or_create_config
+from app.crud.config import effective_rules, get_or_create_config
 from app.models.audit import BookingAuditLog
 from app.models.booking import Booking
 from app.models.room import MeetingRoom
@@ -288,7 +288,7 @@ async def create_booking(
 
     # Duration check
     config = await get_or_create_config(db)
-    cfg_rules: dict = config.rules or {}
+    cfg_rules: dict = effective_rules(config.rules)
     min_dur = cfg_rules.get("min_duration_minutes", 15)
     max_dur = cfg_rules.get("max_duration_minutes", 240)
     advance_days = cfg_rules.get("advance_days", 30)
@@ -750,7 +750,7 @@ async def get_day_summary(
 
     # Config defaults for open hours
     config = await get_or_create_config(db)
-    cfg_rules: dict = config.rules or {}
+    cfg_rules: dict = effective_rules(config.rules)
     open_start = cfg_rules.get("default_open_start", "08:00")
     open_end = cfg_rules.get("default_open_end", "20:00")
 
@@ -930,7 +930,7 @@ async def update_booking_series(
 
     # ── Time validation (if times provided) ──────────────────────────────────
     config = await get_or_create_config(db)
-    cfg_rules: dict = config.rules or {}
+    cfg_rules: dict = effective_rules(config.rules)
     min_dur = cfg_rules.get("min_duration_minutes", 15)
     max_dur = cfg_rules.get("max_duration_minutes", 240)
     default_open_start = cfg_rules.get("default_open_start", "08:00")
@@ -1286,7 +1286,7 @@ async def update_booking(
     if time_or_room_changed:
         # Load config
         config = await get_or_create_config(db)
-        cfg_rules: dict = config.rules or {}
+        cfg_rules: dict = effective_rules(config.rules)
         min_dur = cfg_rules.get("min_duration_minutes", 15)
         max_dur = cfg_rules.get("max_duration_minutes", 240)
         advance_days = cfg_rules.get("advance_days", 30)

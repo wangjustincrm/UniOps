@@ -31,9 +31,11 @@ interface VoucherRow {
 }
 interface VouchersResp { account_code: string; period: string; rows: VoucherRow[] }
 
-export function AccountVouchersModal({ accountCode, period, dimsValues, title,
+export function AccountVouchersModal({ accountCode, period, dimsValues, vouchersPath, title,
                                        includeUnposted = false, onClose, onOpenJv }: {
   accountCode: string; period: string; dimsValues?: string | null
+  /** A ready drill path (with its own query) used instead of the account one. */
+  vouchersPath?: string
   title: string; includeUnposted?: boolean
   onClose: () => void; onOpenJv: (jvId: string) => void
 }) {
@@ -41,8 +43,10 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
     ? `?period=${period}&dims_values=${encodeURIComponent(dimsValues)}`
     : `?period=${period}`) + `&include_unposted=${includeUnposted}`
   const { data, isLoading } = useQuery({
-    queryKey: ['ab-vouchers', accountCode, period, dimsValues ?? '', includeUnposted],
-    queryFn: () => financeApi.get<VouchersResp>(`/gl/account-balance/${accountCode}/vouchers${qs}`),
+    queryKey: ['ab-vouchers', accountCode, period, dimsValues ?? '', vouchersPath ?? '', includeUnposted],
+    queryFn: () => financeApi.get<VouchersResp>(vouchersPath
+      ? `${vouchersPath}&include_unposted=${includeUnposted}`
+      : `/gl/account-balance/${accountCode}/vouchers${qs}`),
   })
   const { rows, sort, onSort } = useSortableRows(data?.rows, {
     date: (r) => r.voucher_date, voucher: (r) => r.jv_number,

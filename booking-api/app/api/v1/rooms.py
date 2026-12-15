@@ -19,7 +19,7 @@ from app.core.config import settings
 from app.core.plant_time import plant_tz
 from app.core.deps import SessionDep
 from app.core.permissions import CurrentUser
-from app.crud.config import get_or_create_config
+from app.crud.config import effective_rules, get_or_create_config
 from app.models.booking import Booking
 from app.models.room import MeetingRoom
 from app.models.user_mirror import User
@@ -344,7 +344,7 @@ async def get_room_detail(
     status_now = compute_room_status(room, bookings_today_all, now)
     next_at = _next_meeting(bookings_week, now)
 
-    rules = (await get_or_create_config(db)).rules or {}
+    rules = effective_rules((await get_or_create_config(db)).rules)
 
     def _hours(own: time | None, rule: str, fallback: str) -> str:
         return own.strftime("%H:%M") if own else (rules.get(rule) or fallback)

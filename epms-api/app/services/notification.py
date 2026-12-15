@@ -144,14 +144,35 @@ async def _money_vars(db: AsyncSession, task: Task, dt: str) -> dict[str, Any]:
              "invoice": Invoice}.get(dt)
     if model is None:
         return {}
+    out: dict[str, Any] = {}
     if task.type == "create_pa" and dt == "po":
         inv = await _invoice_to_pay(db, task)
+        # ISS-0413: {gr_number} fell back to the task's document number, so the
+        # email said "GR PO-… is complete".
+        out["gr_number"] = await _create_pa_gr_numbers(db, task, inv)
         if inv is not None:
-            return {"invoice_number": inv.internal_ref, "currency": inv.currency or "CAD",
+            return {**out, "invoice_number": inv.internal_ref,
+                    "currency": inv.currency or "CAD",
                     "amount": f"{inv.total_amount:.2f}"}
     currency = (await db.execute(
         select(model.currency).where(model.id == task.document_id))).scalar_one_or_none()
-    return {"currency": currency or "CAD"}
+    return {**out, "currency": currency or "CAD"}
+
+
+async def _create_pa_gr_numbers(db: AsyncSession, task: Task, inv) -> str:
+    """The goods receipt(s) behind a create_pa email (ISS-0413): the GRs the
+    invoice is matched to, else the PO's GRs that are not cancelled or
+    rejected, else "—". Never the PO number."""
+    if inv is not None and inv.gr_number:
+        return inv.gr_number
+    from app.models.gr import GoodsReceipt
+    from app.schemas.gr import DEAD_GR_STATUSES
+    numbers = (await db.execute(
+        select(GoodsReceipt.number).where(
+            GoodsReceipt.po_id == task.document_id,
+            GoodsReceipt.status.notin_(DEAD_GR_STATUSES),
+        ).order_by(GoodsReceipt.created_at))).scalars().all()
+    return ", ".join(numbers) or "—"
 
 
 async def _invoice_to_pay(db: AsyncSession, task: Task):

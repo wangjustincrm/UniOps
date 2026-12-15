@@ -20,6 +20,46 @@ import { ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button
 
 // ── Rules card ────────────────────────────────────────────────────────────────
 
+type RuleKey = 'slot_minutes' | 'min_duration_minutes' | 'max_duration_minutes' | 'advance_days'
+  | 'default_open_start' | 'default_open_end'
+
+// Same checks as the server (booking-api crud/config.rules_errors, ISS-0419):
+// an empty or negative value, or Min above Max, made every booking fail.
+const NUM_RULES: { key: RuleKey; label: string; lowest: number }[] = [
+  { key: 'slot_minutes', label: 'Slot Minutes', lowest: 1 },
+  { key: 'min_duration_minutes', label: 'Min Duration (minutes)', lowest: 1 },
+  { key: 'max_duration_minutes', label: 'Max Duration (minutes)', lowest: 1 },
+  { key: 'advance_days', label: 'Advance Booking Days', lowest: 0 },
+]
+const TIME_RULES: { key: RuleKey; label: string }[] = [
+  { key: 'default_open_start', label: 'Default Open Start' },
+  { key: 'default_open_end', label: 'Default Open End' },
+]
+
+function ruleErrors(form: BookingRules): Partial<Record<RuleKey, string>> {
+  const out: Partial<Record<RuleKey, string>> = {}
+  for (const { key, label, lowest } of NUM_RULES) {
+    const v = form[key] as number | null
+    if (v === null || v === undefined || Number.isNaN(v)) out[key] = `${label} is required.`
+    else if (!Number.isInteger(v)) out[key] = `${label} must be a whole number.`
+    else if (v < lowest) out[key] = lowest === 0 ? `${label} cannot be negative.` : `${label} must be at least ${lowest}.`
+  }
+  for (const { key, label } of TIME_RULES) {
+    const v = form[key] as string | null
+    if (!v) out[key] = `${label} is required.`
+    else if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) out[key] = `${label} must be a time (HH:MM).`
+  }
+  const lo = form.min_duration_minutes, hi = form.max_duration_minutes
+  if (!out.min_duration_minutes && !out.max_duration_minutes && lo !== null && hi !== null && lo > hi) {
+    out.min_duration_minutes = 'Min Duration (minutes) cannot be greater than Max Duration (minutes).'
+  }
+  const start = form.default_open_start, end = form.default_open_end
+  if (!out.default_open_start && !out.default_open_end && start && end && start >= end) {
+    out.default_open_start = 'Default Open Start must be before Default Open End.'
+  }
+  return out
+}
+
 interface RulesCardProps {
   rules: BookingRules
   onSave: (rules: BookingRules) => Promise<void>
@@ -33,6 +73,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
   )
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<RuleKey, string>>>({})
 
   useEffect(() => {
     setForm(initialRules)
@@ -50,6 +91,12 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
   async function handleSave() {
     setSuccess(false)
     setError(null)
+    const problems = ruleErrors(form)
+    setFieldErrors(problems)
+    if (Object.keys(problems).length > 0) {
+      setError(Object.values(problems).join(' '))
+      return
+    }
     const emails = emailsRaw
       .split(',')
       .map((e) => e.trim())
@@ -72,7 +119,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
         {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
 
         <div className="grid grid-cols-2 gap-4">
-          <FormField label="Slot Minutes" hint="Meeting start/end granularity">
+          <FormField label="Slot Minutes" hint="Meeting start/end granularity" error={fieldErrors.slot_minutes}>
             <Input
               type="number" min={5} max={60}
               value={form.slot_minutes ?? ''}
@@ -80,7 +127,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
               placeholder="30"
             />
           </FormField>
-          <FormField label="Min Duration (minutes)">
+          <FormField label="Min Duration (minutes)" error={fieldErrors.min_duration_minutes}>
             <Input
               type="number" min={1}
               value={form.min_duration_minutes ?? ''}
@@ -88,7 +135,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
               placeholder="30"
             />
           </FormField>
-          <FormField label="Max Duration (minutes)">
+          <FormField label="Max Duration (minutes)" error={fieldErrors.max_duration_minutes}>
             <Input
               type="number" min={1}
               value={form.max_duration_minutes ?? ''}
@@ -96,7 +143,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
               placeholder="480"
             />
           </FormField>
-          <FormField label="Advance Booking Days" hint="How far ahead users can book">
+          <FormField label="Advance Booking Days" hint="How far ahead users can book" error={fieldErrors.advance_days}>
             <Input
               type="number" min={0}
               value={form.advance_days ?? ''}
@@ -104,14 +151,14 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
               placeholder="30"
             />
           </FormField>
-          <FormField label="Default Open Start">
+          <FormField label="Default Open Start" error={fieldErrors.default_open_start}>
             <Input
               type="time"
               value={form.default_open_start ?? ''}
               onChange={(e) => setStr('default_open_start', e.target.value)}
             />
           </FormField>
-          <FormField label="Default Open End">
+          <FormField label="Default Open End" error={fieldErrors.default_open_end}>
             <Input
               type="time"
               value={form.default_open_end ?? ''}

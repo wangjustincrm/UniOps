@@ -44,8 +44,6 @@ interface Unmapped {
   actual: string; line_count: number
   /** What keeps the line off the grid (ISS-0402): no cost center and/or no budget account. */
   missing?: ('cost_center' | 'budget_account')[]
-  /** Drill filter for the same lines, e.g. "cost_center:none". */
-  dims_values?: string | null
 }
 const MISSING_LABEL: Record<string, string> = { cost_center: 'Cost center', budget_account: 'Budget account' }
 interface GridResp { period: string; categories: Category[]; unmapped: Unmapped[] }
@@ -57,7 +55,16 @@ function money(v: string | number) {
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
-interface Drill { accountCode: string; dimsValues?: string | null; title: string }
+interface Drill { accountCode: string; dimsValues?: string | null; title: string; vouchersPath?: string }
+
+/** The drill of one Exceptions row: exactly the lines counted in it (ISS-0402). */
+function exceptionVouchersPath(u: Unmapped, period: string) {
+  const q = new URLSearchParams({ period, account_code: u.account_code,
+                                  missing: (u.missing ?? ['cost_center']).join(',') })
+  if (u.nc_cc_code != null) q.set('nc_cc_code', u.nc_cc_code)
+  if (u.income_expense_code != null) q.set('income_expense_code', u.income_expense_code)
+  return `/gl/budget-actual-grid/exception-vouchers?${q.toString()}`
+}
 
 export default function BudgetActualPage() {
   const { user } = useAuthStore()
@@ -286,8 +293,8 @@ export default function BudgetActualPage() {
                         <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           <Button variant="link" size="xs"
                                   onClick={() => setDrill({
-                                    accountCode: u.account_code, dimsValues: u.dims_values === undefined ? 'cost_center:none' : (u.dims_values ?? undefined),
-                                    title: `Vouchers — ${u.account_code} · no ${(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m]?.toLowerCase() ?? m).join(' / ')} · ${period}`,
+                                    accountCode: u.account_code, vouchersPath: exceptionVouchersPath(u, period),
+                                    title: `Vouchers — ${u.account_code}${u.income_expense_code ? ` · ${u.income_expense_code}` : ''} · no ${(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m]?.toLowerCase() ?? m).join(' / ')} · ${period}`,
                                   })}>Vouchers</Button>
                         </Td>
                       </Tr>
@@ -305,7 +312,7 @@ export default function BudgetActualPage() {
 
       {drill && (
         <AccountVouchersModal accountCode={drill.accountCode} period={period}
-                              dimsValues={drill.dimsValues} title={drill.title}
+                              dimsValues={drill.dimsValues} vouchersPath={drill.vouchersPath} title={drill.title}
                               includeUnposted={includeUnposted}
                               onClose={() => setDrill(null)} onOpenJv={(id) => setJvId(id)} />
       )}

@@ -464,7 +464,40 @@ async def _ba_unmapped(db: AsyncSession, period: str,
     ISS-0402: this used to list only lines with no cost center that still
     carried an NC cost-center code, so a line with no NC code at all and every
     line without a budget account sat in the totals with no row anywhere.
+
+    A row is (account, NC cost center, income-expense code, missing); its
+    Vouchers drill (`budget_actual_exception_vouchers`) reads the same lines
+    from `_ba_exception_lines`, so the drill lists exactly the lines and the
+    amount of the row.
     """
+    merged: dict[tuple, dict] = {}
+    for key, name, ln, _jv in await _ba_exception_lines(db, period, include_unposted):
+        r = merged.get(key)
+        if r is None:
+            ac, nc, code, missing = key
+            r = merged[key] = {"account_code": ac, "nc_cc_code": nc,
+                               "income_expense_code": code, "income_expense_name": name,
+                               "missing": list(missing), "actual": _ZERO, "line_count": 0}
+        elif r["income_expense_name"] is None and name:
+            r["income_expense_name"] = name
+        r["actual"] += Decimal(ln.local_debit or 0)
+        r["line_count"] += 1
+    for r in merged.values():
+        r["actual"] = _s(r["actual"])
+    return sorted(merged.values(), key=lambda r: (r["account_code"], r["nc_cc_code"] or "",
+                                                  r["income_expense_code"] or ""))
+
+
+async def _ba_exception_lines(db: AsyncSession, period: str,
+                              include_unposted: bool = False,
+                              account_code: str | None = None) -> list:
+    """The lines behind the Exceptions panel, one entry per line:
+    (row key, income-expense name, JournalVoucherLine, JournalVoucher).
+
+    Row key = (account_code, nc_cc_code, income-expense code, missing tuple),
+    where the income-expense code is the budget account's code or, when the
+    NC code has no budget account, the code NC wrote. `account_code` narrows
+    the read to one leaf account (the drill); the rule is the same."""
     from sqlalchemy.orm import aliased
 
     from app.models.mirrors import BudgetAccount
@@ -478,10 +511,12 @@ async def _ba_unmapped(db: AsyncSession, period: str,
     out = []
     for category in BUDGET_ACTUAL_ACCOUNTS:
         subtree = await _subtree_codes(db, category)
-        q = (select(JournalVoucherLine.account_code, JournalVoucherLine.nc_cc_code,
-                    no_cc, acct_id, acct_code, acct_name, dim.value_text,
-                    func.coalesce(func.sum(JournalVoucherLine.local_debit), 0),
-                    func.count())
+        if account_code is not None:
+            if account_code not in subtree:
+                continue
+            subtree = {account_code}
+        q = (select(JournalVoucherLine, JournalVoucher,
+                    no_cc, acct_id, acct_code, acct_name, dim.value_text)
              .join(JournalVoucher, JournalVoucherLine.jv_id == JournalVoucher.id)
              .outerjoin(BudgetAccount,
                         JournalVoucherLine.income_expense_item_id == BudgetAccount.id)
@@ -492,41 +527,34 @@ async def _ba_unmapped(db: AsyncSession, period: str,
                      JournalVoucher.fiscal_period == period,
                      JournalVoucherLine.account_code.in_(subtree),
                      or_(no_cc, acct_id.is_(None)))
-              .group_by(JournalVoucherLine.account_code, JournalVoucherLine.nc_cc_code,
-                        no_cc, acct_id, acct_code, acct_name, dim.value_text))
-        for ac, nc, missing_cc, aid, iec, ien, nc_io, dr, n in (await db.execute(q)).all():
+              .order_by(JournalVoucher.voucher_date, JournalVoucher.jv_number,
+                        JournalVoucherLine.id))
+        for ln, jv, missing_cc, aid, iec, ien, nc_io in (await db.execute(q)).all():
             # Same recognition as the grid: either code naming a policy item.
             if any(c.startswith(p) for p in EXCLUDED_IO_PREFIXES for c in (nc_io, iec) if c):
                 continue
-            missing = [m for m, yes in (("cost_center", missing_cc),
-                                        ("budget_account", aid is None)) if yes]
-            # The drill shows the same lines: no cost center and/or no item.
-            # Inside 6603 the account itself is the budget line, so the account
-            # alone already selects them. An item that is set but not mapped
-            # cannot be named here, so the drill then shows the whole account.
-            dims = []
-            if missing_cc:
-                dims.append("cost_center:none")
-            if aid is None and ac not in fn_codes and not nc_io:
-                dims.append("income_expense_item:none")
-            out.append({"account_code": ac, "nc_cc_code": nc,
-                        "income_expense_code": iec or nc_io, "income_expense_name": ien,
-                        "missing": missing, "dims_values": ",".join(dims) or None,
-                        "actual": _s(Decimal(dr)), "line_count": int(n)})
-    # Rows of one (account, NC cost center, item, missing) merged: the NC
-    # income-expense text can split a group the screen shows as one row.
-    merged: dict[tuple, dict] = {}
-    for r in out:
-        key = (r["account_code"], r["nc_cc_code"], r["income_expense_code"],
-               tuple(r["missing"]))
-        if key in merged:
-            m = merged[key]
-            m["actual"] = _s(Decimal(m["actual"]) + Decimal(r["actual"]))
-            m["line_count"] += r["line_count"]
-        else:
-            merged[key] = r
-    return sorted(merged.values(), key=lambda r: (r["account_code"], r["nc_cc_code"] or "",
-                                                  r["income_expense_code"] or ""))
+            missing = tuple(m for m, yes in (("cost_center", missing_cc),
+                                             ("budget_account", aid is None)) if yes)
+            out.append(((ln.account_code, ln.nc_cc_code, iec or nc_io, missing),
+                        ien, ln, jv))
+    return out
+
+
+async def budget_actual_exception_vouchers(db: AsyncSession, period: str,
+                                           account_code: str, nc_cc_code: str | None,
+                                           income_expense_code: str | None,
+                                           missing: tuple,
+                                           include_unposted: bool = False) -> dict:
+    """Vouchers drill of ONE Exceptions-panel row (ISS-0402): exactly the
+    lines counted in that row, so their debits add up to the row's Actual.
+    Same response shape as `account_vouchers`."""
+    want = (account_code, nc_cc_code, income_expense_code, tuple(missing))
+    coa = await _coa_map(db)
+    rows = [_voucher_row(ln, jv, coa)
+            for key, _name, ln, jv in await _ba_exception_lines(
+                db, period, include_unposted, account_code=account_code)
+            if key == want]
+    return {"account_code": account_code, "period": period, "rows": rows}
 
 
 async def budget_actual_grid(db: AsyncSession, period: str, budget_lookup: dict,
@@ -1123,20 +1151,23 @@ async def account_vouchers(db: AsyncSession, account_code: str, period: str,
         for d, v in dims_values.items():
             col = reg[d][0]
             q = q.where(col.is_(None) if v is None else col == v)
-    rows = []
-    for ln, jv in (await db.execute(q)).all():
-        acct = coa.get(ln.account_code)
-        rows.append({
-            "jv_id": str(jv.id), "jv_number": jv.jv_number,
-            "voucher_date": jv.voucher_date.isoformat(),
-            "account_code": ln.account_code,
-            "account_name": acct.name if acct else None,
-            "summary": ln.summary or jv.summary,
-            "local_debit": str(ln.local_debit), "local_credit": str(ln.local_credit),
-            "posted": jv.status == POSTED,
-            "cost_center_id": str(ln.cost_center_id) if ln.cost_center_id else None,
-            "source_doc_type": jv.source_doc_type,
-            "source_doc_id": str(jv.source_doc_id) if jv.source_doc_id else None,
-            "source_doc_number": jv.source_doc_number,
-        })
+    rows = [_voucher_row(ln, jv, coa) for ln, jv in (await db.execute(q)).all()]
     return {"account_code": account_code, "period": period, "rows": rows}
+
+
+def _voucher_row(ln, jv, coa: dict) -> dict:
+    """One drill row (account_vouchers / budget_actual_exception_vouchers)."""
+    acct = coa.get(ln.account_code)
+    return {
+        "jv_id": str(jv.id), "jv_number": jv.jv_number,
+        "voucher_date": jv.voucher_date.isoformat(),
+        "account_code": ln.account_code,
+        "account_name": acct.name if acct else None,
+        "summary": ln.summary or jv.summary,
+        "local_debit": str(ln.local_debit), "local_credit": str(ln.local_credit),
+        "posted": jv.status == POSTED,
+        "cost_center_id": str(ln.cost_center_id) if ln.cost_center_id else None,
+        "source_doc_type": jv.source_doc_type,
+        "source_doc_id": str(jv.source_doc_id) if jv.source_doc_id else None,
+        "source_doc_number": jv.source_doc_number,
+    }

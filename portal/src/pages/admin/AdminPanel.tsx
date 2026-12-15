@@ -997,7 +997,8 @@ function NotificationSettings() {
   const [serviceGrDryRun, setServiceGrDryRun] = useState<boolean | null>(null)
   const [mailboxes, setMailboxes] = useState<Record<string, string> | null>(null)
   const [mailboxError, setMailboxError] = useState<string | null>(null)
-  const [smtp, setSmtp] = useState({ host: '', port: '', user: '', password: '', from: '', use_tls: true })
+  // use_tls null = not touched on this visit: show and keep the saved value (ISS-0414).
+  const [smtp, setSmtp] = useState<{ host: string; port: string; user: string; password: string; from: string; use_tls: boolean | null }>({ host: '', port: '', user: '', password: '', from: '', use_tls: null })
   const [showPwd, setShowPwd] = useState(false)
   const [testEmail, setTestEmail] = useState('')
   const [testing, setTesting] = useState(false)
@@ -1038,7 +1039,8 @@ function NotificationSettings() {
     user:     smtp.user     || cfg?.smtp_user || '',
     password: smtp.password || cfg?.smtp_password || '',
     from:     smtp.from     || cfg?.smtp_from || '',
-    use_tls:  smtp.use_tls  ?? cfg?.smtp_use_tls ?? true,
+    // Not saved yet: off, as the mail service's own default (SMTP_USE_TLS).
+    use_tls:  smtp.use_tls  ?? cfg?.smtp_use_tls ?? false,
   }
 
   const CHANNELS = [
@@ -1081,7 +1083,9 @@ function NotificationSettings() {
         smtp_user: smtpVal.user || null,
         smtp_password: smtpVal.password || null,
         smtp_from: smtpVal.from || null,
-        smtp_use_tls: smtpVal.use_tls,
+        // Sent only when the switch was changed, so saving any other field
+        // never rewrites TLS (ISS-0414).
+        ...(smtp.use_tls !== null ? { smtp_use_tls: smtp.use_tls } : {}),
       })
       setToast({ ok: true, msg: 'Notification settings saved.' })
     } catch (err: any) { setToast({ ok: false, msg: err.message }) }

@@ -117,10 +117,62 @@ async def test_exceptions_list_every_line_the_grid_cannot_place(db_session):
         (None, "101.00", ("cost_center",)),
         (None, "207.00", ("budget_account",)),
     ], key=lambda t: (t[0] or "", t[1]))
-    by_amount = {r["actual"]: r for r in rows}
-    assert by_amount["207.00"]["dims_values"] == "income_expense_item:none"
-    assert by_amount["101.00"]["dims_values"] == "cost_center:none"
     assert sum(r["line_count"] for r in rows) == 3
+    # Each row's Vouchers drill lists exactly its own line (ISS-0402 leftover).
+    for r in rows:
+        d = await ab.budget_actual_exception_vouchers(
+            db_session, "2025-08", r["account_code"], r["nc_cc_code"],
+            r["income_expense_code"], tuple(r["missing"]))
+        assert [x["local_debit"] for x in d["rows"]] == [r["actual"]]
+
+
+# ── ISS-0402 leftover: drill of an unmapped NC income-expense code ───────────
+
+async def test_exception_drill_lists_only_the_rows_lines(client, db_session):
+    cc = await _cc(db_session, "GA-0108", "SC")
+    it, pay = uuid.uuid4(), uuid.uuid4()
+    db_session.add_all([
+        BudgetAccount(id=it, code="CRM003", name="IT General Fee", is_active=True),
+        BudgetAccount(id=pay, code="CRM007", name="Payroll", is_active=True),
+    ])
+    await db_session.flush()
+    # The exception row: an NC code with no budget account, cost center set.
+    for amt in ("10.00", "20.00", "30.00"):
+        await _posted_dim_event(db_session, "6602", amt, cc_id=cc,
+                                value_text="CRM777", period="2025-01")
+    # Same account, other rows / not exceptions: must not be in the drill.
+    await _posted_dim_event(db_session, "6602", "500.00", cc_id=cc, ba_id=it, period="2025-01")
+    await _posted_dim_event(db_session, "6602", "40.00", cc_id=cc,
+                            value_text="CRM888", period="2025-01")
+    await _posted_dim_event(db_session, "6602", "60.00", ba_id=it, period="2025-01")
+    await _posted_dim_event(db_session, "6602", "70.00", ba_id=pay, period="2025-01")
+    await jv_crud.backfill_posted_jvs(db_session)
+
+    rows = (await ab.budget_actual_grid(db_session, "2025-01", {}))["unmapped"]
+    row = next(r for r in rows if r["income_expense_code"] == "CRM777")
+    assert (row["missing"], row["actual"], row["line_count"]) == (
+        ["budget_account"], "60.00", 3)
+
+    r = await client.get("/finance/v1/gl/budget-actual-grid/exception-vouchers",
+                         params={"period": "2025-01", "account_code": "6602",
+                                 "income_expense_code": "CRM777",
+                                 "missing": "budget_account"}, headers=_h())
+    assert r.status_code == 200, r.text
+    got = r.json()["rows"]
+    assert sorted(x["local_debit"] for x in got) == ["10.00", "20.00", "30.00"]
+    assert sum(Decimal(x["local_debit"]) for x in got) == Decimal(row["actual"])
+
+    # The no-cost-center row with a mapped item: its one line, not the payroll one.
+    r = await client.get("/finance/v1/gl/budget-actual-grid/exception-vouchers",
+                         params={"period": "2025-01", "account_code": "6602",
+                                 "income_expense_code": "CRM003",
+                                 "missing": "cost_center"}, headers=_h())
+    assert [x["local_debit"] for x in r.json()["rows"]] == ["60.00"]
+
+    bad = await client.get("/finance/v1/gl/budget-actual-grid/exception-vouchers",
+                           params={"period": "2025-01", "account_code": "6602",
+                                   "missing": "other"}, headers=_h())
+    assert bad.status_code == 422
 
 
 # ── ISS-0402 point 4: Balance Sheet rows left out ────────────────────────────
