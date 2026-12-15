@@ -56,7 +56,7 @@ def _checked_inline(fn) -> bool:
 def _service_modules():
     """Every module under app.services, its subpackages included (short name, module); a blind walk fails here."""
     names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
-    assert len(names) == 68, names
+    assert len(names) == 69, names
     return [(n.rsplit(".", 1)[-1], importlib.import_module(n)) for n in names]
 
 
