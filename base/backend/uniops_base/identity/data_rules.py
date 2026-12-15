@@ -367,31 +367,46 @@ class DataRuleService(Service):
             await check_holds(self, await self._gives(kind, owner), "data_rule.key_escalation",
                               "changing what this unit gives")
 
-    @requires(DATA_RULES_MANAGE)
-    async def set_cell(self, kind: str, owner_id: int, record_type: str, action: str, mode: str,
-                       condition: Any, reason: str) -> dict[str, Any]:
-        """A cell's new state: the live blocks retired and, unless `none`, the new block added — one change."""
+    def _checked(self, record_type: str, action: str, mode: str) -> RecordType:
         rt = self._type(record_type)
         if action not in LIVE_ACTIONS:
             raise BusinessError("data_rule.action_later", f"{action} follows read for now (P1.2 slice 2)",
                                 status_code=422)
         if mode not in ("all", "conditions", "none"):
             raise BusinessError("data_rule.invalid", "mode: all, conditions or none", status_code=422)
+        return rt
+
+    @requires(DATA_RULES_MANAGE)
+    async def set_cell(self, kind: str, owner_id: int, record_type: str, action: str, mode: str,
+                       condition: Any, reason: str) -> dict[str, Any]:
+        """A cell's new state: the live blocks retired and, unless `none`, the new block added — one change."""
+        self._checked(record_type, action, mode)
         if not reason.strip():
             raise BusinessError("data_rule.reason_required", "say why", status_code=422)
+        owner = await self._owner(kind, owner_id, lock=True)
+        await self.apply_cell(kind, owner, record_type, action, mode, condition)
+        self.audit_reason(reason.strip())
+        await self.s.flush()
+        return await self.cells(kind, owner_id)
+
+    async def apply_cell(self, kind: str, owner: Any, record_type: str, action: str, mode: str,
+                         condition: Any) -> None:
+        """The cell change itself, every rule checked, on an owner the caller has locked; the caller holds
+        `identity.data_rules.manage`, gives the reason and flushes (one cell here, or many in the role screen's one
+        change: role_access.py)."""
+        rt = self._checked(record_type, action, mode)
         if mode == "conditions":
             problems = validate(condition, fields_of(rt))
             if problems:
                 raise _invalid(problems)
         else:
             condition = None
-        owner = await self._owner(kind, owner_id, lock=True)
         if not owner.active:
             raise BusinessError("data_rule.owner_inactive", "a retired role or an archived unit is not changed",
                                 status_code=409)
         await self._may_change(kind, owner)
         live = (await self.s.execute(select(DataRule).where(
-            self._owned(kind, owner_id), DataRule.record_type == record_type, DataRule.action == action,
+            self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == action,
             DataRule.revoked_at.is_(None)).with_for_update())).scalars().all()
         wider = [b.id for b in live if not self._admissible(record_type, b.mode, b.condition)]
         if mode != "none" and not self._admissible(record_type, mode, condition):
@@ -400,7 +415,6 @@ class DataRuleService(Service):
             raise BusinessError("data_rule.escalation",
                                 "you see only part of these rows: start from one of your own rules "
                                 "(All of: your rule, and more conditions)", {"blocks": wider}, status_code=403)
-        self.audit_reason(reason.strip())
         now = utc_now()
         for b in live:
             b.revoked_at, b.revoked_by, b.revoked_by_name = now, self.actor.user_id, self.actor.name
@@ -408,8 +422,6 @@ class DataRuleService(Service):
             self.s.add(DataRule(role_ref=owner.id if kind == "role" else None,
                                 org_unit_ref=owner.id if kind == "org_unit" else None,
                                 record_type=record_type, action=action, mode=mode, condition=condition))
-        await self.s.flush()
-        return await self.cells(kind, owner_id)
 
     @requires(DATA_RULES_READ)
     async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any) -> dict[str, Any]:

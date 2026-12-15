@@ -92,3 +92,27 @@ async def test_north_s_cell_and_the_seed_run_again_change_nothing(http, demo):
         live = await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(DataRule.revoked_at.is_(None)))
     assert live == 3  # Administrator All, the reader's, North's (the impersonator gives no contacts.read)
     assert await total(http, "ray") == 40
+
+
+async def test_the_role_matrix_shows_contacts_and_its_one_save_changes_what_ray_sees(http, demo):
+    """The role screen's matrix (role-management-ux.md) over the demo: the Contacts module's entities with their keys,
+    the reader's View rows, and one save (a reason, the version) that changes Ray's contacts like the old cell did."""
+    reader = await _id(demo, Role, Role.key, "contacts_reader")
+    r = await http.get(f"/identity/roles/{reader}/access", headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    data = r.json()
+    contacts = next(m for m in data["modules"] if m["name"] == "contacts")
+    ents = {e["record_type"]: e for e in contacts["entities"]}
+    assert set(ents) >= {"contacts.contact", "contacts.company"}
+    contact = ents[T]
+    assert contact["cells"]["view"]["given"] and not contact["cells"]["edit"]["given"]
+    assert contact["cells"]["edit"]["shared_with"] == ["create", "delete"]  # "Add and change contacts": one key
+    assert contact["scope"]["mode"] == "conditions" and ents["contacts.company"]["scope"] is None  # not opted in
+    assert data["modules"][-1]["system"] is True
+    body = {"reason": "demo: everything", "base_version": data["version"],
+            "scopes": [{"record_type": T, "mode": "all"}]}
+    assert (await http.patch(f"/identity/roles/{reader}/access", json=body, headers=as_("ray"))).status_code == 403
+    r = await http.patch(f"/identity/roles/{reader}/access", json=body, headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    assert await total(http, "ray") == 120
+    assert (await http.patch(f"/identity/roles/{reader}/access", json=body, headers=as_("ava"))).status_code == 409

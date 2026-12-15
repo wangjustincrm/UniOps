@@ -285,3 +285,39 @@ class DataPreview(BaseModel):
     record_type: str = Field(max_length=100)
     mode: Literal["all", "conditions", "none"]
     condition: dict[str, Any] | None = None
+
+
+# ── the role screen's one matrix (role-management-ux.md) ──
+class ScopeChange(BaseModel):
+    """One scope cell's new state (P1.2): which rows the owner gives for the action."""
+    model_config = ConfigDict(extra="forbid")
+    record_type: str = Field(max_length=100)
+    action: Literal["read", "write", "delete", "export"] = "read"
+    mode: Literal["all", "conditions", "none"]
+    condition: dict[str, Any] | None = None
+
+
+class RoleAccessChange(BaseModel):
+    """A role's whole change, saved as one with one reason: keys (a delta), scopes, the zone (sent: changed; null:
+    anywhere) and Default. `base_version`: the role's version the screen started from."""
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(max_length=1000)
+    base_version: int
+    keys: ChangePermissions = ChangePermissions()
+    scopes: list[ScopeChange] = Field(default_factory=list, max_length=200)
+    zone: Annotated[str, StringConstraints(max_length=50)] | None = None
+    is_default: bool | None = None
+
+
+class UnitAccessChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(max_length=1000)
+    base_version: int
+    scopes: list[ScopeChange] = Field(default_factory=list, max_length=200)
+
+
+class RoleClone(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: RoleKey
+    label: Name
+    reason: str = Field(max_length=1000)

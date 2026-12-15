@@ -20,14 +20,18 @@ from uniops_base.identity.schemas import (
     NetworkInfo,
     OrgUnitMembers,
     OrgUnitRoles,
+    RoleAccessChange,
+    RoleClone,
     RolePermissions,
     RoleRead,
     RoleZone,
+    UnitAccessChange,
     UserOrgUnits,
     UserPermissions,
     UserRoles,
 )
 from uniops_base.identity.data_rules import DataRuleService
+from uniops_base.identity.role_access import RoleAccessService, app_entities
 from uniops_base.identity.impersonation import ImpersonationService
 from uniops_base.identity.services import GrantService
 from uniops_base.identity.org_units import OrgUnitTree
@@ -187,5 +191,45 @@ def data_rules_router(app: Any) -> Router:
     @r.post("/data-rules/preview")
     async def preview_data_rule(data: DataPreview, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).preview(data.owner, data.owner_id, data.record_type, data.mode, data.condition)
+
+    return r
+
+
+def role_access_router(app: Any) -> Router:
+    """The role screen's one matrix (role-management-ux.md): a role's, a unit's and a person's access in one read; a
+    role's or a unit's change in one write; a role's clone."""
+    r = Router(prefix="/identity", tags=["identity"])
+    get_uow = app.get_uow
+    labels = {f.name: f.display_name for m in app.modules for f in m.features}
+    cache: dict[str, Any] = {}
+
+    def svc(u: Any) -> RoleAccessService:
+        if "entities" not in cache:  # the record types are all imported once the application runs
+            cache["entities"] = app_entities(app)
+        return RoleAccessService(u, app.permissions, cache["entities"], app.feature_on, app.network.names, labels)
+
+    @r.get("/roles/{id}/access")
+    async def role_access(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).role_access(id)
+
+    @r.patch("/roles/{id}/access")
+    async def change_role_access(id: int, data: RoleAccessChange, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).change_role_access(id, data)
+
+    @r.post("/roles/{id}/clone")
+    async def clone_role(id: int, data: RoleClone, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).clone_role(id, data)
+
+    @r.get("/org-units/{id}/access")
+    async def unit_access(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).unit_access(id)
+
+    @r.patch("/org-units/{id}/access")
+    async def change_unit_access(id: int, data: UnitAccessChange, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).change_unit_access(id, data)
+
+    @r.get("/users/{id}/access")
+    async def user_access(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).user_access(id)
 
     return r
