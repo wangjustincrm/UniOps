@@ -240,3 +240,60 @@ async def test_a_refused_price_does_not_change_an_existing_part(admin_client):
     assert data["updated"] == 0 and len(data["errors"]) == 1
     part = await _by_code(admin_client, "PART-KEEP-1")
     assert float(part["unit_price"]) == 12.5 and part["name"] == "Keep"
+
+# ── ISS-0412 ① ③ ④ ─────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_add_part_saves_the_inactive_choice(admin_client):
+    """① Add Part with Status = Inactive was saved as Active."""
+    part = await _create(admin_client, code="PART-INACT-1", is_active=False)
+    assert part["is_active"] is False
+    got = (await admin_client.get(f"{URL}/{part['id']}")).json()
+    assert got["is_active"] is False
+    # Not sending it still gives an Active part, as before.
+    assert (await _create(admin_client, code="PART-ACT-1"))["is_active"] is True
+
+
+@pytest.mark.asyncio
+async def test_csv_without_a_price_keeps_the_existing_price(admin_client):
+    """③ No unitPrice column, or a blank cell, kept nothing: the price became 0.00."""
+    head = "code,category,name,description,supplier,supplierPartNo,supplierItemId,unitPrice,unit\n"
+    await _import(admin_client, head + "PART-PRICE-1,Seals,P1,,NOK,K1,,12.34,EA\n"
+                                       "PART-PRICE-2,Seals,P2,,NOK,K2,,5.00,EA\n")
+    no_col = "code,category,name,description,supplier,supplierPartNo,supplierItemId,unit\n"
+    data = await _import(admin_client, no_col + "PART-PRICE-1,Seals,P1 renamed,,NOK,K1,,EA\n")
+    assert (data["created"], data["updated"], data["errors"]) == (0, 1, [])
+    p1 = await _by_code(admin_client, "PART-PRICE-1")
+    assert float(p1["unit_price"]) == 12.34 and p1["name"] == "P1 renamed"
+
+    data = await _import(admin_client, head + "PART-PRICE-2,Seals,P2,,NOK,K2,,,EA\n")
+    assert (data["updated"], data["errors"]) == (1, [])
+    assert float((await _by_code(admin_client, "PART-PRICE-2"))["unit_price"]) == 5.0
+
+    # A price that IS given still replaces the old one, 0 included.
+    await _import(admin_client, head + "PART-PRICE-2,Seals,P2,,NOK,K2,,0,EA\n")
+    assert float((await _by_code(admin_client, "PART-PRICE-2"))["unit_price"]) == 0
+
+    # A new part without a price: 0, as before.
+    data = await _import(admin_client, no_col + "PART-PRICE-3,Seals,P3,,NOK,K3,,EA\n")
+    assert data["created"] == 1
+    assert float((await _by_code(admin_client, "PART-PRICE-3"))["unit_price"]) == 0
+
+
+@pytest.mark.asyncio
+async def test_csv_row_without_supplier_part_no_is_refused(admin_client):
+    """④ PRD 3.5: Supplier Part No remains a required field and a CSV column."""
+    head = "code,category,name,description,supplier,supplierPartNo,supplierItemId,unitPrice,unit\n"
+    await _import(admin_client, head + "PART-SPN-2,Seals,Old,,NOK,OLD-NO,,3.00,EA\n")
+    data = await _import(admin_client, head + (
+        "PART-SPN-1,Seals,No supplier no,,NOK,,,1.00,EA\n"
+        "PART-SPN-2,Seals,Blanked,,NOK,  ,,3.00,EA\n"
+        "PART-SPN-3,Seals,Fine,,NOK,OK-3,,1.00,EA\n"))
+    assert (data["created"], data["updated"]) == (1, 0)
+    assert data["errors"] == [
+        "Row 2 (PART-SPN-1): Supplier Part No is empty.",
+        "Row 3 (PART-SPN-2): Supplier Part No is empty.",
+    ]
+    assert await _by_code(admin_client, "PART-SPN-1") is None
+    p2 = await _by_code(admin_client, "PART-SPN-2")
+    assert p2["supplier_part_no"] == "OLD-NO" and p2["name"] == "Old"

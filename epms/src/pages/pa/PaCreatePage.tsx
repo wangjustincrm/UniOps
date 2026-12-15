@@ -32,7 +32,7 @@ import { DerivedPaLinesTable } from './DerivedPaLinesTable'
 import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLinesFromInvoices'
 import { dueWindowViolation, earliestDueGroup, PA_INVOICE_DUE_WINDOW_DAYS } from './invoiceDueWindow'
 import { invoiceClaims } from './invoiceClaims'
-import { defaultPrepaymentApplied, isSettlementOverpaid } from './settlementApplied'
+import { defaultPrepaymentApplied, isAppliedAbovePrepaid, isSettlementOverpaid } from './settlementApplied'
 
 // Invoice multi-select list — shared by the PO route (the PO's invoices) and
 // the agreement route (matched-but-unpaid invoices only). Both routes hand it
@@ -490,6 +490,11 @@ function PoPaCreate() {
     ? linkablePrepayments.filter((p) => p.id !== selectedPrepaymentPa.id && p.status !== 'processed')
     : []
   const prepaidAmount = settlementPool.reduce((sum, p) => sum + Number(p.payment_amount ?? 0), 0)
+  // PP-012: no more than was actually prepaid may be applied. Refused here, with
+  // the limit shown under the field — the amount sent is the amount on screen
+  // (ISS-0430: it used to be lowered quietly on submit).
+  const appliedAbovePrepaid = isSettlementType && settlementPool.length > 0
+    && isAppliedAbovePrepaid(appliedNum, prepaidAmount)
   // Net payable = 全额 − 预付抵扣(余款);非 settlement 类型即全额
   const netPayable   = isSettlementType ? Math.max(grossTotal - appliedNum, 0) : grossTotal
   // Overpaid = more was prepaid than the final value (PP-013) — the applied
@@ -786,6 +791,8 @@ function PoPaCreate() {
         errors.push('Total payment amount must be greater than zero')
       if (isSettlementType && appliedNum > grossTotal + 0.01)
         errors.push('Prepayment applied cannot exceed the invoice total')
+      if (appliedAbovePrepaid)
+        errors.push(`Prepayment applied cannot exceed the amount prepaid on this PO (${formatAmount(prepaidAmount, formCurrency)})`)
       if (receiptOverrideMissing)
         errors.push(
           blockedByCollection
@@ -941,6 +948,7 @@ function PoPaCreate() {
     if (!title.trim() || subtotalNum <= 0 || taxNum < 0 || taxMissing) return
     if (!isSettlementType && netPayable <= 0) return
     if (isSettlementType && (appliedNum > grossTotal + 0.01)) return
+    if (appliedAbovePrepaid) return
     // Same bounds as the on-page message above — sending 120% only bought a
     // second, raw copy of it in a browser pop-up (ISS-0115).
     if (paType === 'prepayment' && (!prepaymentPct || !expectedSettlement || settlementDateInvalid || prepayPctNum <= 0 || prepayPctNum > 100
@@ -992,11 +1000,11 @@ function PoPaCreate() {
         prepayment_pct: paType === 'prepayment' ? parseFloat(prepaymentPct) : undefined,
         expected_settlement_date: paType === 'prepayment' ? expectedSettlement : undefined,
         prepayment_pa_id: isSettlementType ? prepaymentPaId || undefined : undefined,
-        // Cap applied at the actual prepaid amount: you can't apply more prepayment
-        // than the source prepayment PA was worth. Any shortfall (final > prepaid)
+        // Sent as shown: an amount above what was prepaid is refused above
+        // (PP-012, ISS-0430), never lowered here. Any shortfall (final > prepaid)
         // is the remaining balance to pay; any excess prepaid is the overpayment,
         // detected backend-side and routed to a credit-note confirmation.
-        prepayment_applied: isSettlementType ? (Math.min(appliedNum, prepaidAmount) || undefined) : undefined,
+        prepayment_applied: isSettlementType ? (appliedNum || undefined) : undefined,
         line_items: paLineItems,
         notes: notes.trim() || undefined,
         receipt_override: receiptBlocked && receiptOverride,
@@ -1741,10 +1749,16 @@ function PoPaCreate() {
                       onChange={(e) => { setPrepaymentApplied(e.target.value); setAppliedEdited(true) }}
                       placeholder="0.00"
                       className="font-mono"
+                      error={appliedAbovePrepaid}
                     />
                     <p className="text-2xs text-fg-muted">
                       Amount already paid via the prepayment PA. Net payable = total − this.
                     </p>
+                    {appliedAbovePrepaid && (
+                      <p className="text-xs text-danger-fg">
+                        Cannot exceed the amount prepaid on this PO: {formatAmount(prepaidAmount, formCurrency)}.
+                      </p>
+                    )}
                     {isOverpaid && (
                       <p className="text-xs text-warning-fg">
                         Total prepaid {formatAmount(prepaidAmount, formCurrency)} exceeds the final amount — only

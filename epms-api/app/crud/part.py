@@ -1,6 +1,8 @@
 """CRUD operations for Parts Catalog."""
 import uuid
 
+from decimal import Decimal
+
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -106,6 +108,7 @@ async def create(db: AsyncSession, payload: PartCreate) -> Part:
         unit_price=payload.unit_price,
         unit=payload.unit,
         image_data_url=payload.image_data_url,
+        is_active=payload.is_active,
     )
     db.add(part)
     await db.flush()
@@ -156,7 +159,8 @@ async def import_from_csv(db: AsyncSession, rows: list[PartCsvRow]) -> PartImpor
                 supplier=row.supplier,
                 supplier_part_no=row.supplier_part_no,
                 supplier_item_id=row.supplier_item_id,
-                unit_price=row.unit_price,
+                # No price in the file: 0, as Add Part does without one.
+                unit_price=row.unit_price if row.unit_price is not None else Decimal("0"),
                 unit=row.unit,
             )
             db.add(part)
@@ -169,7 +173,10 @@ async def import_from_csv(db: AsyncSession, rows: list[PartCsvRow]) -> PartImpor
             part.supplier = row.supplier
             part.supplier_part_no = row.supplier_part_no
             part.supplier_item_id = row.supplier_item_id
-            part.unit_price = row.unit_price
+            # No price in the file (no column, or a blank cell) keeps the
+            # part's price — it used to be reset to 0.00 (ISS-0412 ③).
+            if row.unit_price is not None:
+                part.unit_price = row.unit_price
             part.unit = row.unit
             updated += 1
 

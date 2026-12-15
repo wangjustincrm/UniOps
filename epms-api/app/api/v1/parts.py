@@ -137,10 +137,14 @@ _CSV_ALIASES = {
 }
 
 
-def _csv_price(raw: str) -> Decimal:
-    """Unit Price of one row: a number, 0 or more (PRD 3.5). Empty is 0."""
+def _csv_price(raw: str) -> Decimal | None:
+    """Unit Price of one row: a number, 0 or more (PRD 3.5). Empty (or no
+    unitPrice column) is None: an existing part keeps its price, a new one
+    gets 0 (ISS-0412 ③)."""
+    if not raw:
+        return None
     try:
-        price = Decimal(raw or "0")
+        price = Decimal(raw)
     except InvalidOperation:
         price = None
     if price is None or not price.is_finite():
@@ -170,6 +174,10 @@ async def import_parts(file: UploadFile, db: SessionDep, _: AdminDep):
         try:
             if not code:
                 raise ValueError("Part Code is empty.")
+            # PRD 3.5: "Supplier Part No remains a required field and a CSV
+            # column" — as on the Add Part form (ISS-0412 ④).
+            if not cell("supplier_part_no"):
+                raise ValueError("Supplier Part No is empty.")
             rows.append(PartCsvRow(
                 code=code,
                 category=cell("category"),

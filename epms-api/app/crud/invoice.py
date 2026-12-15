@@ -1996,7 +1996,22 @@ async def rematch_from_existing(
     # caller refuses an edit that itself changes the currency (ISS-0376).
     result = await match(db, invoice, req, matched_by, check_currency=False)
 
-    if accepted_before and result.status != "matched":
+    if accepted_before and result.status == "matched" and (
+            result.total_amount != total_before or result.variance != variance_before):
+        # INV-3WM-005, read as written (ISS-0425, Cassie 15/12/2026): "If a
+        # later edit changes the total or variance of an accepted invoice, the
+        # acceptance is revoked (note included) and the invoice returns to
+        # exception." Also when the re-match now comes out within tolerance:
+        # the acceptance was given for other numbers, so AP looks again.
+        _revoke_acceptance(result)
+        result.status = "exception"
+        result.exception_reason = (
+            f"The total changed from {total_before:.2f} to {result.total_amount:.2f} "
+            "after the exception was accepted; the acceptance was revoked."
+        )
+        await db.flush()
+        await db.refresh(result)
+    elif accepted_before and result.status != "matched":
         unchanged = (result.status == "exception"
                      and result.total_amount == total_before
                      and result.variance == variance_before)

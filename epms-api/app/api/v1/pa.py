@@ -467,6 +467,32 @@ async def _require_pa_in_scope(db, user: dict, pa) -> None:
         raise HTTPException(status_code=404, detail="PA not found")
 
 
+async def _assert_settlement_applied(
+    db, orig: PaymentApplication, applied: Decimal, gross: Decimal,
+) -> None:
+    """PP-012 for a settlement / balance PA (create, and an edit of a draft):
+    "Prepayment applied may not exceed the total actually prepaid on the PO —
+    the referenced prepayment plus every other processed, settlement-pending
+    prepayment on the PO — and the net payable may not be negative (a credit
+    note is required instead)." `gross` is the PA's total before the deduction."""
+    pool = await pa_crud.settlement_prepayment_pool(db, orig)
+    prepaid_total = sum((p.payment_amount for p in pool), Decimal("0"))
+    if applied > prepaid_total:
+        numbers = ", ".join(p.pa_number for p in pool)
+        raise HTTPException(
+            status_code=422,
+            detail=f"prepayment_applied ({applied}) exceeds the amount actually "
+                   f"prepaid on {numbers} ({prepaid_total}). "
+                   "You cannot apply more prepayment than was paid.",
+        )
+    if gross - applied < Decimal("0"):
+        raise HTTPException(
+            status_code=422,
+            detail="Net payable is negative — prepayment exceeds the final amount. "
+                   "A credit note is required; settle with prepayment_applied ≤ total.",
+        )
+
+
 async def _assert_prepayment_cap(
     db, po: PurchaseOrder, pct: Decimal | None, exclude_id: uuid.UUID | None = None,
 ) -> None:
@@ -976,30 +1002,12 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
                 detail=f"Prepayment PA {in_flight} on this PO is not paid yet. "
                        "Wait until it is paid, or cancel it, before settling.",
             )
-        pool = await pa_crud.settlement_prepayment_pool(db, orig)
-
         # Net payable = full charge − prepayment applied. Must be ≥ 0:
-        # an overpaid prepayment is a credit-note situation, not a negative payment.
-        from decimal import Decimal as _D
-        applied = body.prepayment_applied or _D("0")
-        # Cannot apply more prepayment than was actually prepaid on the PO.
-        prepaid_total = sum((p.payment_amount for p in pool), _D("0"))
-        if applied > prepaid_total:
-            numbers = ", ".join(p.pa_number for p in pool)
-            raise HTTPException(
-                status_code=422,
-                detail=f"prepayment_applied ({applied}) exceeds the amount actually "
-                       f"prepaid on {numbers} ({prepaid_total}). "
-                       "You cannot apply more prepayment than was paid.",
-            )
-        net = (body.subtotal + body.tax_amount + body.shipping_amount
-               + body.other_charges - applied)
-        if net < _D("0"):
-            raise HTTPException(
-                status_code=422,
-                detail="Net payable is negative — prepayment exceeds the final amount. "
-                       "A credit note is required; settle with prepayment_applied ≤ total.",
-            )
+        # an overpaid prepayment is a credit-note situation, not a negative
+        # payment; and no more than was actually prepaid may be applied (PP-012).
+        await _assert_settlement_applied(
+            db, orig, body.prepayment_applied or Decimal("0"),
+            body.subtotal + body.tax_amount + body.shipping_amount + body.other_charges)
 
     else:
         # PP-008: for regular PAs, block if any open prepayment PA exists on this PO
@@ -1233,6 +1241,30 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
     if body.invoice_ids is not None and pa.source not in ("direct", "freight"):
         await _assert_invoices_not_on_other_live_pa(
             db, body.invoice_ids, pa.id, _settled_po_id(pa.pa_type, pa.po_id))
+
+    # ── Settlement / balance: the same PP-012 limits as on create (ISS-0430) ──
+    # Before, an edit could apply more than was prepaid, or leave a negative
+    # net that crud.update quietly saved as 0. Checked when a figure actually
+    # changes, so re-saving an old PA unchanged (e.g. a new title) still works.
+    if (pa.pa_type in ("settlement", "balance") and pa.prepayment_pa_id is not None
+            and pa.agreement_id is None):
+        def _new(field: str) -> Decimal:
+            if field == "prepayment_applied":
+                if field in body.model_fields_set:
+                    return body.prepayment_applied or Decimal("0")
+                return pa.prepayment_applied or Decimal("0")
+            val = getattr(body, field)
+            return val if val is not None else getattr(pa, field)
+
+        money = ("subtotal", "tax_amount", "shipping_amount", "other_charges", "prepayment_applied")
+        old_vals = {f: (getattr(pa, f) or Decimal("0")) for f in money}
+        new_vals = {f: _new(f) for f in money}
+        if new_vals != old_vals:
+            orig = await db.get(PaymentApplication, pa.prepayment_pa_id)
+            if orig is not None:
+                await _assert_settlement_applied(
+                    db, orig, new_vals["prepayment_applied"],
+                    sum((new_vals[f] for f in money[:4]), Decimal("0")))
 
     # ── Prepayment: the pre-tax amount follows the % (ISS-0133) ───────────────
     # The pre-tax amount and the single line are recomputed from the % and the

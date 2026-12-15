@@ -1153,6 +1153,66 @@ def _invoice_money_fields_changed(inv, body: InvoiceUpdate, prev_gr_ids) -> list
     return moved
 
 
+# ── After an edit of the figures: shared by Edit (PATCH) and Tax Lines (PUT) ──
+# INV-3WM-005: "If a later edit changes the total or variance of an accepted
+# invoice, the acceptance is revoked (note included) and the invoice returns
+# to exception." Both routes that change an invoice's figures go through these
+# three helpers, so the rule lives once (rematch_from_existing) — ISS-0425.
+
+def accepted_numbers_of(inv) -> tuple[Decimal, Decimal | None] | None:
+    """(total_amount, variance) of an invoice whose exception was ACCEPTED,
+    taken BEFORE the edit lands (the edit mutates the same row) — see
+    invoice_crud.rematch_from_existing. None when there is no acceptance."""
+    if inv.status == "matched" and inv.exception_resolution == "accepted":
+        return (inv.total_amount, inv.variance)
+    return None
+
+
+async def rematch_after_edit(db, result, user, *, prev_status: str,
+                             accepted_numbers) -> Invoice:
+    """Re-run the match against the invoice's current allocations; an accepted
+    exception whose total or variance moved is revoked there (INV-3WM-005)."""
+    try:
+        result = await invoice_crud.rematch_from_existing(
+            db, result, matched_by=uuid.UUID(user["sub"]), accepted_numbers=accepted_numbers)
+    except invoice_crud.AllocationImbalance as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if result.status != prev_status:
+        # An edit moved the match outcome (e.g. revoked an accepted
+        # exception, or cleared allocations that no longer balance).
+        await _audit_invoice(db, result, user, "rematch_on_edit",
+                             {**_match_target(result), "status": result.status},
+                             before={"status": prev_status})
+    return result
+
+
+async def after_edit_outcome(db, result, *, prev_status: str, actor_id: uuid.UUID) -> None:
+    """Tasks that follow the status an edit left the invoice in."""
+    # An edit can MATCH the invoice: rematch_from_existing calls crud.match()
+    # directly, and match() is where the status is set — every piece of
+    # "the invoice just became matched" bookkeeping lives in the API layer
+    # instead (the match and match-review endpoints), so this route ran none
+    # of it. Same fix as resolve_exception above.
+    #
+    # Gated on the TRANSITION, not on the state. An already-matched invoice
+    # stays matched across an edit, and _create_or_renotify_create_pa re-fires
+    # the "please raise a Payment Application" email whenever it finds an open
+    # task — running that on every edit of a matched invoice would mail the
+    # requester again for each keystroke-level correction. Only a genuine
+    # unmatched/exception -> matched crossing is news.
+    if result.status == "matched" and prev_status != "matched":
+        await _close_open_match_tasks(db, result.id, actor_id)
+        await _on_invoice_matched(db, result)
+
+    # Same call the match and match-review endpoints make, for the same reason:
+    # an edit can land the invoice in "exception" (rematch_from_existing revokes
+    # an acceptance whose numbers moved), and an invoice sitting in exception
+    # with nobody told is the worst of the three outcomes. Also closes a stale
+    # exception task when the edit takes the invoice back OUT of exception.
+    await _sync_exception_task(db, result, result, actor_id)
+    await attach_receipts_task.sync_for_invoice(db, result)
+
+
 @router.patch("/{invoice_id}", response_model=InvoiceResponse)
 async def update_invoice(
     invoice_id: uuid.UUID,
@@ -1221,11 +1281,7 @@ async def update_invoice(
     # rematch_from_existing cannot tell "the figures moved" from "only a note
     # changed" unless it is handed the earlier pair. Only meaningful when there
     # is an accepted exception to preserve — see rematch_from_existing.
-    accepted_numbers = (
-        (inv.total_amount, inv.variance)
-        if inv.status == "matched" and inv.exception_resolution == "accepted"
-        else None
-    )
+    accepted_numbers = accepted_numbers_of(inv)
 
     # INV-004: a new number must not be another invoice's. Compared by key, so
     # re-saving the form unchanged (or re-casing the number) is not "a change"
@@ -1245,17 +1301,8 @@ async def update_invoice(
 
     # Re-run match against current allocations so variance/status reflect edits.
     if prev_po_id is not None or inv.gr_ids:
-        try:
-            result = await invoice_crud.rematch_from_existing(
-                db, result, matched_by=caller_id, accepted_numbers=accepted_numbers)
-        except invoice_crud.AllocationImbalance as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
-        if result.status != prev_status:
-            # An edit moved the match outcome (e.g. revoked an accepted
-            # exception, or cleared allocations that no longer balance).
-            await _audit_invoice(db, result, user, "rematch_on_edit",
-                                 {**_match_target(result), "status": result.status},
-                                 before={"status": prev_status})
+        result = await rematch_after_edit(db, result, user, prev_status=prev_status,
+                                          accepted_numbers=accepted_numbers)
 
     if currency_changed and (po := await invoice_crud.matched_po_in_other_currency(db, result)):
         raise HTTPException(status_code=422, detail=(
@@ -1263,29 +1310,7 @@ async def update_invoice(
             f"matched to purchase orders in its own currency. To change the currency to {result.currency}, "
             "unmatch it from the purchase order first."))
 
-    # An edit can MATCH the invoice: rematch_from_existing calls crud.match()
-    # directly, and match() is where the status is set — every piece of
-    # "the invoice just became matched" bookkeeping lives in the API layer
-    # instead (the match and match-review endpoints), so this route ran none
-    # of it. Same fix as resolve_exception above.
-    #
-    # Gated on the TRANSITION, not on the state. An already-matched invoice
-    # stays matched across an edit, and _create_or_renotify_create_pa re-fires
-    # the "please raise a Payment Application" email whenever it finds an open
-    # task — running that on every edit of a matched invoice would mail the
-    # requester again for each keystroke-level correction. Only a genuine
-    # unmatched/exception -> matched crossing is news.
-    if result.status == "matched" and prev_status != "matched":
-        await _close_open_match_tasks(db, result.id, caller_id)
-        await _on_invoice_matched(db, result)
-
-    # Same call the match and match-review endpoints make, for the same reason:
-    # an edit can land the invoice in "exception" (rematch_from_existing revokes
-    # an acceptance whose numbers moved), and an invoice sitting in exception
-    # with nobody told is the worst of the three outcomes. Also closes a stale
-    # exception task when the edit takes the invoice back OUT of exception.
-    await _sync_exception_task(db, result, result, caller_id)
-    await attach_receipts_task.sync_for_invoice(db, result)
+    await after_edit_outcome(db, result, prev_status=prev_status, actor_id=caller_id)
 
     # Sync the (possibly rematched) invoice to finance once: draft if still
     # unmatched/exception, posted if matched. Fail-open.

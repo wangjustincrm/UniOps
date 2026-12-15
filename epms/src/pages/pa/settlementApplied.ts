@@ -17,3 +17,12 @@ export function defaultPrepaymentApplied(prepaidTotal: number, finalTotal: numbe
 export function isSettlementOverpaid(prepaidTotal: number, finalTotal: number): boolean {
   return finalTotal > 0 && prepaidTotal - finalTotal > 0.01
 }
+
+/** "Prepayment applied" above the total actually prepaid on the PO (PP-012:
+ *  "Prepayment applied may not exceed the total actually prepaid on the PO").
+ *  Refused on the form with a message — before, the form showed a Net Payable
+ *  from the typed amount and quietly sent the prepaid total instead, so the
+ *  saved PA differed from the screen (ISS-0430). Compared to the cent. */
+export function isAppliedAbovePrepaid(applied: number, prepaidTotal: number): boolean {
+  return Math.round(applied * 100) > Math.round(prepaidTotal * 100)
+}
