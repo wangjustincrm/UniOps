@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { z } from 'zod'
-import { Badge, CrudPage, columnsOf, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { Badge, CrudPage, ExplainDialog, columnsOf, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { identity } from '../api'
 import { contactsClient, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
 
 const col = columnsOf<ContactRead>()
@@ -34,9 +36,12 @@ const columns: ColumnDef<ContactRead, unknown>[] = [
 const empty = { name: '', email: '', phone: '', company: '', city: '', active: true }
 const blankToNull = (r: ContactRead) => ({ ...r, phone: r.phone ?? '', company: r.company ?? '', city: r.city ?? '' })
 
-/** Contacts: the demo's first module page, everything from the base's CrudPage. */
+/** Contacts: the demo's first module page, everything from the base's CrudPage; "Who can see this?" in a contact's
+ *  ⋯ (the base's ExplainDialog). */
 export default function ContactsPage() {
+  const [explain, setExplain] = useState<ContactRead | null>(null)
   return (
+    <>
     <CrudPage<ContactRead, ContactCreate, ContactUpdate>
       title="Contacts" singular="contact"
       client={contactsClient} columns={columns}
@@ -46,6 +51,11 @@ export default function ContactsPage() {
       errorMessages={{ 'contact.email_taken': 'A contact with this email already exists.' }}
       recordTitle={(r) => r.name}
       recordSubtitle={(r) => r.email}
+      recordMore={(r) => [{ label: 'Who can see this?…', permission: 'identity.data_rules.read', opensDialog: true,
+        hint: "Why a person can or can't see, edit or export it", onSelect: () => setExplain(r) }]}
     />
+    {explain && <ExplainDialog client={identity} recordType="contacts.contact" recordId={explain.id} recordName={explain.name}
+      onOpenChange={(o) => { if (!o) setExplain(null) }} />}
+    </>
   )
 }

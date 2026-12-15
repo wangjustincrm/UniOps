@@ -110,6 +110,8 @@ export interface OrgUnitMemberGrant extends GrantRow {
   /** "North › Toronto": the unit and the units above it. */
   org_unit_path: string; org_unit_active: boolean
   user_id: number; user_login: string; user_name: string; user_active: boolean
+  /** Manages the unit (and the units below it): the variables "Units I manage" and "People I manage". */
+  manager?: boolean
 }
 export interface OrgUnitRoleGrant extends GrantRow { role_id: number; role_key: string; role_label: string; role_active: boolean; role_zone: string | null }
 /** A role a unit above gives to this unit's members. */
@@ -117,6 +119,30 @@ export interface InheritedRole { org_unit_id: number; org_unit_name: string; rol
 export interface OrgUnitMembers { org_unit_id: number; org_unit_active: boolean; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
 export interface OrgUnitRoles {
   org_unit_id: number; org_unit_active: boolean; live: OrgUnitRoleGrant[]; history: OrgUnitRoleGrant[]; inherited: InheritedRole[]
+}
+/** A typed attribute a unit may carry (a region, …): what a rule's "My unit's …" reads. */
+export interface UnitAttributeType {
+  name: string; label: string; kind: 'tree' | 'text' | 'enum'; tree: string | null; variable: string; variable_label: string
+  choices: RuleChoice[]
+}
+export interface UnitAttributeValueRead {
+  name: string; label: string; kind: string; value: number | string | null; value_label: string | null
+  /** Set on this unit (else from the nearest unit above, `from`). */
+  own: boolean; from: { id: number; name: string | null } | null
+}
+export interface UnitAttributes {
+  org_unit_id: number; org_unit_active: boolean; values: UnitAttributeValueRead[]
+  history: (GrantRow & { name: string; value: number | string | null })[]
+}
+/** "Why can't X see row Y": per source of the key, its blocks and the first part that is false, in words. */
+export interface ExplainBlock { cell: string; label: string | null; mode: string; admits: boolean; why: string | null }
+export interface ExplainSource {
+  kind: 'direct' | 'role' | 'org_unit'; name: string; role_label: string | null; org_unit_name: string | null
+  role_zone: string | null; counts_here: boolean; admits: boolean; blocks: ExplainBlock[]; why?: string
+}
+export interface DataExplanation {
+  person: string; user_id: number; record_type: string; record_label: string; record_id: number; action: ScopeAction
+  key: string; key_label: string; sees: boolean; network: string[]; sources: ExplainSource[]; summary: string
 }
 export interface UserOrgUnits { user_id: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
 
@@ -200,6 +226,8 @@ export interface AccessScope {
 }
 export interface AccessActionScope {
   mode: ScopeMode; blocks: DataRuleBlock[]
+  /** A person's matrix: each source that gives the action's key, with its rows of the action. */
+  sources?: (AccessSource & { blocks: DataRuleBlock[] })[]
   /** Your own cell for the action: All, or the conditions you may start from. */
   yours?: { all: boolean; conditions: RuleNode[] }
 }
@@ -261,6 +289,18 @@ export function createIdentityClient(http: IdentityHttp) {
     orgUnitMembers: (id: number) => http.get<OrgUnitMembers>(`/identity/org-units/${id}/members`),
     addOrgUnitMember: (id: number, userId: number) => http.post<OrgUnitMembers>(`/identity/org-units/${id}/members`, { user_id: userId }),
     removeOrgUnitMember: (id: number, grantId: number) => http.post<OrgUnitMembers>(`/identity/org-units/${id}/members/${grantId}/revoke`),
+    /** Make a member the unit's manager, or not (identity.org_units.members; refused if a rule names the managers'
+     *  variables and you lack All there). */
+    setOrgUnitManager: (id: number, grantId: number, manager: boolean) =>
+      http.put<OrgUnitMembers>(`/identity/org-units/${id}/members/${grantId}/manager`, { manager }),
+    unitAttributeTypes: () => http.get<UnitAttributeType[]>('/identity/unit-attributes'),
+    orgUnitAttributes: (id: number) => http.get<UnitAttributes>(`/identity/org-units/${id}/attributes`),
+    /** A unit's attribute (null: clear it here, so the nearest unit above counts). */
+    setOrgUnitAttribute: (id: number, name: string, value: number | string | null) =>
+      http.put<UnitAttributes>(`/identity/org-units/${id}/attributes/${name}`, { value }),
+    /** Why a person can (not) see, edit, delete or export a row (asked of a row you see, of a person whose keys you hold). */
+    explainDataRule: (userId: number, recordType: string, recordId: number, action: ScopeAction = 'read') =>
+      http.post<DataExplanation>('/identity/data-rules/explain', { user_id: userId, record_type: recordType, record_id: recordId, action }),
     orgUnitRoles: (id: number) => http.get<OrgUnitRoles>(`/identity/org-units/${id}/roles`),
     addOrgUnitRole: (id: number, roleId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles`, { role_id: roleId }),
     removeOrgUnitRole: (id: number, grantId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles/${grantId}/revoke`),
@@ -354,6 +394,11 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'impersonation.data_escalation': 'This person sees rows you do not see yourself, so you cannot log in as them.',
   'data_rule.preview_escalation': 'This person holds permissions you do not hold, so their preview is not shown: {keys}.',
   'data_rule.reason_required': 'Say why.',
+  'org_unit_manager.escalation': "A unit's manager sees rows wherever a rule names the units or people they manage, so only someone who sees all of those rows makes or ends a manager.",
+  'org_unit_attribute.escalation': "Rules read this unit's value (\"My unit's …\"), so only someone who sees all of those rows changes it.",
+  'org_unit_attribute.invalid': 'This value is not one of the choices (or the text is empty or too long).',
+  'org_unit_attribute.unknown': 'This unit attribute does not exist.',
+  'data_rule.explain_escalation': 'This person holds permissions you do not hold, so their access is not explained to you: {keys}.',
   'role_access.refused': 'Nothing was saved: the refused changes are marked.',
   'role_access.nothing': 'Nothing changed.',
   'reason.required': 'Say why (a few words).',

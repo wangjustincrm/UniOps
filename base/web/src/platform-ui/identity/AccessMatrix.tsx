@@ -7,7 +7,7 @@ import { ChipPopover } from '../primitives/ChipPopover'
 import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitives/MatrixGrid'
 import { Popover } from '../primitives/Popover'
 import { SheetWidenContext } from '../primitives/sheetLayer'
-import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleType, ScopeAction, ScopeMode, Verb } from './client'
+import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleBlock, DataRuleType, ScopeAction, ScopeMode, Verb } from './client'
 import {
   COLUMNS, VERB_ACTION, VERB_LABEL, endsSoon, entityKeys, hasScope, rowsOf, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
   scopeWords, setScope, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
@@ -299,12 +299,16 @@ function More({ m, idx, draft, keysEditable, toggle, openChip, setOpenChip }: {
   )
 }
 
-/** A read-only scope's detail: the rows in words, and for a person each source that gives them. */
+/** A read-only scope's detail: the rows in words, and for a person each source that gives them — View's, and Edit's,
+ *  Delete's, Export's per source of their key (a source with no rows of the action: its View rows). */
 function ReadOnlyScope({ e, type, owner, action }: { e: AccessEntity; type: DataRuleType | undefined; owner: AccessRead['owner']; action: ScopeAction }) {
-  const sources = e.scope?.sources
-  if (!sources || action !== 'read') {
+  const sources = action === 'read' ? e.scope?.sources : e.scope?.actions?.[action]?.sources
+  if (!sources) {
     return <p className="p-2 text-xs text-neutral-600">Rows: {scopeWords(savedScope(e, action), type, owner, templates(type, undefined, action))}</p>
   }
+  const words = (blocks: DataRuleBlock[]) => action !== 'read' && blocks.length === 0 ? 'Same as View (its View rows)'
+    : scopeWords(action === 'read' ? savedScope({ ...e, scope: { ...e.scope!, blocks } })
+      : savedScope({ ...e, scope: { ...e.scope!, actions: { [action]: { mode: 'conditions', blocks } } } }, action), type, 'role')
   return (
     <ul className="flex flex-col gap-1 p-2 text-xs text-neutral-700">
       {sources.map((s, i) => (
@@ -312,10 +316,11 @@ function ReadOnlyScope({ e, type, owner, action }: { e: AccessEntity; type: Data
           <span className="font-medium">{sourceWords(s)}</span>
           {s.role_zone && <span> · only from {s.role_zone}{s.counts_here === false ? ' (not from here)' : ''}</span>}
           {': '}
-          {s.kind === 'direct' ? 'gives no rows' : scopeWords(savedScope({ ...e, scope: { ...e.scope!, blocks: s.blocks } }), type, 'role')}
+          {s.kind === 'direct' ? 'gives no rows' : words(s.blocks)}
         </li>
       ))}
-      {e.scope?.direct_only && <li className="text-warning-700">Given directly only: this gives no rows.</li>}
+      {sources.length === 0 && <li>No source gives this permission.</li>}
+      {action === 'read' && e.scope?.direct_only && <li className="text-warning-700">Given directly only: this gives no rows.</li>}
     </ul>
   )
 }

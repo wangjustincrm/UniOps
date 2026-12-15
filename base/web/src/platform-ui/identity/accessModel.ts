@@ -190,7 +190,7 @@ export const yoursOf = (e: AccessEntity, action: ScopeAction = 'read') =>
 
 export interface Template { value: string; label: string; condition: RuleNode }
 /** The ready-made rows of a type, from its fields: Own (a person field is Me), My unit and below (a unit field under
- *  My units), both; for Edit, Delete and Export also "While {label}" per yes/no state field (judged by the row before
+ *  My units), both; My team (own, the people I manage, the units I manage); My unit's region (per tree attribute); for Edit, Delete and Export also "While {label}" per yes/no state field (judged by the row before
  *  the change); and, when you see only part of the rows yourself, your own conditions (what you may start from). */
 export function templates(type: DataRuleType | undefined, yours?: { all: boolean; conditions: RuleNode[] },
   action: ScopeAction = 'read'): Template[] {
@@ -202,6 +202,19 @@ export function templates(type: DataRuleType | undefined, yours?: { all: boolean
   if (own) out.push({ value: 'own', label: 'Own', condition: own })
   if (mine) out.push({ value: 'my-unit', label: 'My unit and below', condition: mine })
   if (own && mine) out.push({ value: 'own-or-unit', label: 'Own or my unit', condition: { any: [own, mine] } })
+  // My team (a manager's): own, owned by the people I manage, or filed under the units I manage.
+  const team = person?.variables.some((v) => v.name === 'me.managed_people')
+    ? { field: person.name, op: 'in', value: { var: 'me.managed_people' } } as RuleNode : null
+  const managed = unit?.variables.some((v) => v.name === 'me.managed_units')
+    ? { field: unit.name, op: 'under', value: { var: 'me.managed_units' } } as RuleNode : null
+  if (team || managed) out.push({ value: 'my-team', label: 'My team', condition: { any: [own, team, managed].filter((c): c is RuleNode => !!c) } })
+  // My unit's region (and any other tree attribute of a unit): the first tree field, this record's or a related one's.
+  for (const f of type?.fields ?? []) {
+    const attr = f.kind === 'tree' ? f.variables.find((v) => v.name.startsWith('me.unit_attr.')) : undefined
+    if (attr && !out.some((t) => t.value === `attr-${attr.name}`)) {
+      out.push({ value: `attr-${attr.name}`, label: `${attr.label[0].toUpperCase()}${attr.label.slice(1)}`, condition: { field: f.name, op: 'under', value: { var: attr.name } } })
+    }
+  }
   if (action !== 'read') {
     for (const f of type?.fields ?? []) {
       if (f.role === 'state' && f.kind === 'bool') out.push({ value: `while-${f.name}`, label: `While ${f.label}`, condition: { field: f.name, op: 'eq', value: true } })

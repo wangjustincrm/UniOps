@@ -28,7 +28,9 @@ a rule field is a `scope` field (whose the row is) or a `state` field (where it 
 check reads a state field as it was before the change. Slice 3: a field of a related record, one hop (`Through`, §4:
 compiled to `fk IN (the related keys whose field matches)`, the related keys read once per request like `under`'s
 subtrees — the related row's own visibility does not apply). Windows, zones and export caps are columns of the stored
-block (identity). The manager variables come in slice 4.
+block (identity). Slice 4: the manager variables (`me.managed_units`, `me.managed_people`: §5.4, a per-unit Manager
+grant in identity) and a unit's typed attributes (`me.unit_attr.<name>`, N1: declared here by the application,
+`unit_attribute`; a unit without the value takes it from the nearest unit above that has one).
 """
 from __future__ import annotations
 
@@ -36,7 +38,7 @@ import json
 import logging
 import uuid
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
@@ -83,11 +85,92 @@ VARIABLES: Mapping[str, Variable] = MappingProxyType({v.name: v for v in (
     Variable("me.user_id", "Me", False, frozenset({"person"}), frozenset({"eq", "in"})),
     Variable("me.org_units", "My organization units", True, frozenset({"tree"}), frozenset({"in", "under"}),
              ORG_UNIT_TREE),
+    # §5.4: the units I manage (a Manager grant), and the live members of those units and of every unit below, plus me
+    Variable("me.managed_units", "Units I manage", True, frozenset({"tree"}), frozenset({"in", "under"}),
+             ORG_UNIT_TREE),
+    Variable("me.managed_people", "People I manage (and me)", True, frozenset({"person"}), frozenset({"in"})),
     Variable("source.org_unit", "The unit that gives the role", False, frozenset({"tree"}),
              frozenset({"eq", "in", "under"}), ORG_UNIT_TREE),
     Variable("today", "Today", False, frozenset({"date", "datetime"}),
              frozenset({"eq", "gt", "gte", "lt", "lte", "between"})),
 )})
+
+
+UNIT_ATTR = "me.unit_attr."
+MANAGER_VARIABLES = frozenset({"me.managed_units", "me.managed_people"})
+ATTR_KINDS = ("tree", "text", "enum")
+
+
+@dataclass(frozen=True)
+class UnitAttribute:
+    """A typed attribute of an organization unit (N1: a unit's region, its cost centre), declared by the application
+    (`unit_attribute`): a node of a tree, a text, or one of some choices. A rule names it as `me.unit_attr.<name>`: the
+    values of the person's units, each unit's own or, when unset, the nearest unit's above it."""
+    name: str
+    label: str
+    kind: str = "tree"
+    tree: str | None = None
+    choices: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def variable(self) -> Variable:
+        ops = frozenset({"in", "under"}) if self.kind == "tree" else frozenset({"eq", "in"})
+        return Variable(f"{UNIT_ATTR}{self.name}", f"My unit's {self.label.lower()}", True, frozenset({self.kind}), ops,
+                        self.tree)
+
+
+_UNIT_ATTRIBUTES: dict[str, UnitAttribute] = {}
+
+
+def unit_attribute(attr: UnitAttribute) -> UnitAttribute:
+    """Declare a unit attribute (at import, beside the models): a name once, a kind among tree / text / enum, a tree
+    for a tree, choices for an enum. The same declaration again is a no-op."""
+    if attr.kind not in ATTR_KINDS:
+        raise TypeError(f"unit attribute {attr.name!r}: kind is one of {ATTR_KINDS}")
+    if (attr.kind == "tree") != (attr.tree is not None) or (attr.kind == "enum") != bool(attr.choices):
+        raise TypeError(f"unit attribute {attr.name!r}: a tree names its tree, an enum its choices (and only they)")
+    if not attr.name.isidentifier():
+        raise TypeError(f"unit attribute {attr.name!r}: a name is an identifier")
+    known = _UNIT_ATTRIBUTES.get(attr.name)
+    if known is not None and known != attr:
+        raise TypeError(f"unit attribute {attr.name!r} is declared twice, differently")
+    _UNIT_ATTRIBUTES[attr.name] = attr
+    return attr
+
+
+def unit_attributes() -> dict[str, UnitAttribute]:
+    return dict(_UNIT_ATTRIBUTES)
+
+
+def variable(name: Any) -> Variable | None:
+    """A variable by name: the fixed ones, and `me.unit_attr.<a declared attribute>`."""
+    if not isinstance(name, str):
+        return None
+    if name.startswith(UNIT_ATTR):
+        attr = _UNIT_ATTRIBUTES.get(name[len(UNIT_ATTR):])
+        return attr.variable if attr is not None else None
+    return VARIABLES.get(name)
+
+
+def all_variables() -> list[Variable]:
+    return [*VARIABLES.values(), *(a.variable for a in _UNIT_ATTRIBUTES.values())]
+
+
+def variables_named(condition: Any) -> set[str]:
+    """Every variable a condition names (what a grant that changes a variable's values must check, §8.5)."""
+    out: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+        elif isinstance(node, dict):
+            if isinstance(node.get("var"), str):
+                out.add(node["var"])
+            for v in node.values():
+                walk(v)
+    walk(condition)
+    return out
 
 
 def _fits(rf: RuleField, v: Variable) -> bool:
@@ -98,7 +181,7 @@ def _fits(rf: RuleField, v: Variable) -> bool:
 
 
 def variables_for(rf: RuleField) -> list[Variable]:
-    return [v for v in VARIABLES.values() if _fits(rf, v)]
+    return [v for v in all_variables() if _fits(rf, v)]
 
 
 @dataclass(frozen=True)
@@ -247,6 +330,9 @@ def check_relations() -> list[str]:
     the kind, and the foreign key points at the related table (when it has a foreign key at all: a type in another
     MetaData, identity's, has none)."""
     problems: list[str] = []
+    for attr in _UNIT_ATTRIBUTES.values():  # N1: a tree attribute's tree is a record type
+        if attr.kind == "tree" and tree_named(attr.tree) is None:
+            problems.append(f"unit attribute {attr.name!r}: the tree {attr.tree!r} is not a record type")
     for rt in rule_types().values():
         for name, rf in fields_of(rt).items():
             th = rf.through
@@ -288,6 +374,20 @@ def action_key(rt: RecordType, action: str) -> str | None:
     """The key an action of the type needs (§3.1): read and export the read key (the export route checks its own key
     too); write and delete the write key (no type declares a delete key of its own yet)."""
     return rt.read if action in ("read", "export") else rt.write
+
+
+def tree_named(key: str | None) -> RecordType | None:
+    """A record type by key, in the global registry or in an opted-in type's (a unit attribute's tree)."""
+    from uniops_base.records import RECORD_TYPES
+    if key is None:
+        return None
+    if key in RECORD_TYPES.keys():
+        return RECORD_TYPES.get(key)
+    for rt in rule_types().values():
+        found = tree_type(rt, key)
+        if found is not None:
+            return found
+    return None
 
 
 def tree_type(rt: RecordType, key: str) -> RecordType | None:
@@ -349,7 +449,7 @@ def _literal(rf: RuleField, v: Any) -> Any:
 
 def _var_ok(rf: RuleField, op: str, operand: dict, p: Problems, path: str) -> None:
     name = operand.get("var")
-    var = VARIABLES.get(name) if isinstance(name, str) else None
+    var = variable(name)
     extra = set(operand) - {"var", "days"}
     if var is None:
         p.add(path, f"unknown variable {name!r}")
@@ -511,10 +611,13 @@ class Bindings:
     zone_of_day: Callable[[date], datetime] | None = None
     # a related atom (related_key) → the related keys it matches, read once per request (§4)
     related: dict[str, frozenset[Any]] = field(default_factory=dict)
+    # §5.4: the units I manage, and the people of those units and below (and me); N1: my units' attributes
+    managed_units: tuple[int, ...] = ()
+    managed_people: tuple[uuid.UUID, ...] = ()
+    unit_attrs: dict[str, tuple[Any, ...]] = field(default_factory=dict)
 
     def for_source(self, units: Iterable[int]) -> Bindings:
-        return Bindings(self.user_id, self.org_units, tuple(units), self.today, self.subtrees, self.zone_of_day,
-                        self.related)
+        return replace(self, source_units=tuple(units))
 
     def below(self, tree: str, ids: Iterable[int]) -> frozenset[int]:
         known = self.subtrees.get(tree, {})
@@ -593,6 +696,12 @@ def _operand(rf: RuleField, op: str, v: Any, b: Bindings) -> list[Any] | Any:
             return list(b.org_units)
         if name == "source.org_unit":
             return list(b.source_units)
+        if name == "me.managed_units":
+            return list(b.managed_units)
+        if name == "me.managed_people":
+            return list(b.managed_people)
+        if isinstance(name, str) and name.startswith(UNIT_ATTR) and variable(name) is not None:
+            return list(b.unit_attrs.get(name[len(UNIT_ATTR):], ()))
         if name == "today":
             return _day(b, v, rf)
         raise Broken(f"variable {name!r}")
@@ -697,3 +806,54 @@ def compile_block(mode: str, condition: Any, rt: RecordType, b: Bindings) -> Con
     except Broken as e:
         log.warning("data rule on %s is broken (%s): it denies", rt.key, e)
         return FALSE
+
+
+# ── the explainer's walk (§10): the same compiler, node by node ─────────────
+OP_WORDS: Mapping[str, str] = MappingProxyType({
+    "eq": "is", "in": "is one of", "under": "is under", "contains": "contains", "starts_with": "starts with",
+    "is_empty": "is empty", "gt": "is more than", "gte": "is at least", "lt": "is less than", "lte": "is at most",
+    "between": "is between"})
+
+
+@dataclass(frozen=True)
+class Miss:
+    """Why one node is false for a row: the atom (field, op, operand) and, for `not`, that it matched."""
+    field: str | None
+    op: str | None
+    value: Any
+    negated: bool = False
+    broken: str | None = None
+
+
+def why_not(condition: Any, model: type, fields: Mapping[str, RuleField], b: Bindings, row: Any) -> list[Miss]:
+    """Why a condition is false for a row (empty: it is true): the first false part of an `all`, every part of an
+    `any` (none matched), a `not` whose inside matched, an atom that did not — each judged by compile_condition's
+    Python side, the same as the data filter's (never a second implementation)."""
+    def truth(node: Any) -> bool | None:
+        try:
+            return compile_condition(node, model, fields, b).admits(row)
+        except Broken:
+            return None
+
+    def walk(node: Any, negated: bool) -> list[Miss]:
+        t = truth(node)
+        if t is None:
+            return [Miss(None, None, None, broken="a part of this rule names something that no longer exists")]
+        if t != negated:  # true (or, under a NOT, false): nothing to explain here
+            return []
+        if "all" in node or "any" in node:
+            parts = node.get("all") if "all" in node else node.get("any")
+            conj = ("all" in node) != negated  # De Morgan: a negated any is an all
+            out: list[Miss] = []
+            for c in parts:
+                m = walk(c, negated)
+                if m and conj:
+                    return m
+                out += m
+            return out
+        if "not" in node:
+            return walk(node["not"], not negated)
+        return [Miss(node.get("field"), node.get("op"), node.get("value"), negated)]
+    if not isinstance(condition, dict):
+        return [Miss(None, None, None, broken="not a condition")]
+    return walk(condition, False)

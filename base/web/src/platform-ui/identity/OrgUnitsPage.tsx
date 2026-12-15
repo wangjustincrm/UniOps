@@ -11,19 +11,24 @@ import { LocalTable } from '../primitives/LocalTable'
 import { Select } from '../primitives/Select'
 import { Tabs } from '../primitives/Tabs'
 import { Text } from '../primitives/Text'
+import { Input } from '../primitives/shell'
 import type { QuerySpec } from '../resource/querySpec'
 import type { TreeNode } from '../resource/treeClient'
 import { AccessScreen } from './AccessScreen'
 import { GrantHistory } from './GrantHistory'
-import { IDENTITY_ERRORS, type IdentityClient, type OrgUnitMemberGrant, type OrgUnitRoleGrant, type OrgUnitRoles } from './client'
+import {
+  IDENTITY_ERRORS, type IdentityClient, type OrgUnitMemberGrant, type OrgUnitRoleGrant, type OrgUnitRoles, type UnitAttributeType,
+  type UnitAttributeValueRead,
+} from './client'
 
 const KINDS = { unit: { label: 'Organization unit', icon: <Building2 aria-hidden className="h-4 w-4" /> } }
 const ACTIVE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'label' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
 const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
 const OWN_UNITS_REASON = 'You cannot change your own organization units; another administrator has to.'
 
-/** Organization units (≈ ABP's): a tree of units, each with its members and its roles. A member holds the roles of
- *  their unit and of every unit above it. Adding or removing a member, a unit's role, moving or archiving a unit is
+/** Organization units (≈ ABP's): a tree of units, each with its members (a member may be its manager), its roles and
+ *  its attributes (a region, …: what "My unit's region" reads). A member holds the roles of their unit and of every
+ *  unit above it. Adding or removing a member, a unit's role, moving or archiving a unit is
  *  refused by the server unless you hold every permission it gives or takes (and never on your own memberships). */
 export function OrgUnitsPage({ client }: { client: IdentityClient }) {
   const canWrite = useCan('identity.org_units.manage')
@@ -37,12 +42,15 @@ export function OrgUnitsPage({ client }: { client: IdentityClient }) {
 function OrgUnitDetail({ client, node }: { client: IdentityClient; node: TreeNode }) {
   const members = useLookup(['identity', 'org-unit-members', node.id], () => client.orgUnitMembers(node.id))
   const roles = useLookup(['identity', 'org-unit-roles', node.id], () => client.orgUnitRoles(node.id))
+  const types = useLookup(['identity', 'unit-attributes'], client.unitAttributeTypes)
   return (
     <Tabs ariaLabel={`${node.name ?? 'Unit'}: members and roles`} defaultValue="members" items={[
       { value: 'members', label: 'Members', count: members.data?.live.length,
         content: <QueryState q={members}>{(d) => <Members client={client} unitId={node.id} live={d.live} history={d.history} active={d.org_unit_active} />}</QueryState> },
       { value: 'roles', label: 'Roles', count: roles.data?.live.length,
         content: <QueryState q={roles}>{(d) => <Roles client={client} unitId={node.id} data={d} />}</QueryState> },
+      ...((types.data?.length ?? 0) > 0 ? [{ value: 'attributes', label: 'Attributes',
+        content: <Attributes client={client} unitId={node.id} types={types.data ?? []} /> }] : []),
       { value: 'access', label: 'Access', content: <AccessScreen client={client} owner="org_unit" ownerId={node.id} /> },
     ]} />
   )
@@ -59,7 +67,16 @@ function Members({ client, unitId, live, history, active }: {
   const options = (people.data?.items ?? []).filter((p) => !inIt.has(p.id)).map((p) => ({ value: String(p.id), label: p.display_name }))
   const own = pick !== null && ownRow(Number(pick))
   const columns: ColumnDef<OrgUnitMemberGrant, unknown>[] = [
-    { id: 'who', header: 'Member', cell: ({ row }) => `${row.original.user_name} (${row.original.user_login})` },
+    { id: 'who', header: 'Member', cell: ({ row }) => `${row.original.user_name} (${row.original.user_login})${row.original.manager ? ' · Manager' : ''}` },
+    { id: 'manager', header: '', meta: { card: 'badge' }, cell: ({ row }) => active || row.original.manager ? (
+      <ActionButton size="sm" variant="secondary" permission="identity.org_units.members" errorMessages={IDENTITY_ERRORS}
+        disabled={ownRow(row.original.user_id)} disabledReason={OWN_UNITS_REASON}
+        title={row.original.manager ? undefined : 'A manager sees what rules give "my team": the people and units they manage, and those below.'}
+        done={row.original.manager ? 'No longer manager' : 'Made manager'}
+        onAction={() => client.setOrgUnitManager(unitId, row.original.id, !row.original.manager)}>
+        {row.original.manager ? 'End manager' : 'Make manager'}
+      </ActionButton>
+    ) : null },
     { id: 'remove', header: '', meta: { card: 'badge' }, cell: ({ row }) => (
       <ActionButton size="sm" variant="secondary" permission="identity.org_units.members" errorMessages={IDENTITY_ERRORS}
         disabled={ownRow(row.original.user_id)} disabledReason={OWN_UNITS_REASON}
@@ -115,6 +132,51 @@ function Roles({ client, unitId, data }: { client: IdentityClient; unitId: numbe
       )}
       <GrantHistory<OrgUnitRoleGrant> label="Role history" rows={data.history}
         what={{ id: 'role', header: 'Role', cell: ({ row }) => row.original.role_label }} />
+    </Stack>
+  )
+}
+
+/** A unit's typed attributes: each its own value, or the nearest unit above's (said), set or cleared here. */
+function Attributes({ client, unitId, types }: { client: IdentityClient; unitId: number; types: UnitAttributeType[] }) {
+  const q = useLookup(['identity', 'org-unit-attributes', unitId], () => client.orgUnitAttributes(unitId))
+  return (
+    <QueryState q={q}>{(d) => (
+      <Stack gap={3}>
+        {types.map((t) => {
+          const v = d.values.find((x) => x.name === t.name)
+          return <AttributeRow key={`${t.name}-${v?.value ?? ''}`} client={client} unitId={unitId} type={t} value={v} active={d.org_unit_active} />
+        })}
+        <Text size="sm" tone="muted">A unit without its own value takes the nearest unit above's. Rules may read it as “{types[0]?.variable_label}”.</Text>
+      </Stack>
+    )}</QueryState>
+  )
+}
+
+function AttributeRow({ client, unitId, type, value, active }: {
+  client: IdentityClient; unitId: number; type: UnitAttributeType; value?: UnitAttributeValueRead; active: boolean
+}) {
+  const own = value?.own ? value.value : null
+  const [pick, setPick] = useState<string | null>(own == null ? null : String(own))
+  const send = type.kind === 'tree' && pick != null ? Number(pick) : pick || null
+  const shown = value?.value_label ?? 'not set'
+  return (
+    <Stack gap={1}>
+      <Text size="sm" weight="medium">{type.label}: {shown}{value?.from ? ` (from ${value.from.name ?? 'a unit above'})` : ''}</Text>
+      {active && (
+        <Cluster gap={2}>
+          {type.kind === 'text'
+            ? <Input aria-label={type.label} className="w-64" maxLength={255} value={pick ?? ''} onChange={(e) => setPick(e.target.value)} />
+            : <Select aria-label={type.label} value={pick} placeholder={`Choose a ${type.label.toLowerCase()}…`} className="w-64"
+                options={type.choices.map((c) => ({ value: String(c.value), label: `${'\u00a0\u00a0'.repeat(c.depth ?? 0)}${c.label}` }))} onChange={setPick} />}
+          <ActionButton size="sm" permission="identity.org_units.manage" errorMessages={IDENTITY_ERRORS} done="Saved"
+            disabled={(send ?? null) === (own ?? null)} disabledReason="Nothing changed."
+            onAction={() => client.setOrgUnitAttribute(unitId, type.name, send)}>Save</ActionButton>
+          {value?.own && (
+            <ActionButton size="sm" variant="secondary" permission="identity.org_units.manage" errorMessages={IDENTITY_ERRORS} done="Cleared"
+              onAction={() => client.setOrgUnitAttribute(unitId, type.name, null)}>Clear</ActionButton>
+          )}
+        </Cluster>
+      )}
     </Stack>
   )
 }

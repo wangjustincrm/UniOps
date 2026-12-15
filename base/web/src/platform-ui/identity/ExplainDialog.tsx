@@ -1,0 +1,78 @@
+import { useState } from 'react'
+import { ActionButton } from '../patterns/ActionButton'
+import { FormDialog } from '../patterns/FormDialog'
+import { useLookup } from '../patterns/useRecord'
+import { Cluster, Stack } from '../primitives/Layout'
+import { Select } from '../primitives/Select'
+import { Text } from '../primitives/Text'
+import type { QuerySpec } from '../resource/querySpec'
+import { IDENTITY_ERRORS, type DataExplanation, type IdentityClient, type ScopeAction } from './client'
+
+const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
+const ACTIONS: { value: ScopeAction; label: string }[] = [
+  { value: 'read', label: 'see' }, { value: 'write', label: 'edit' }, { value: 'delete', label: 'delete' }, { value: 'export', label: 'export' },
+]
+
+/** "Why can't X see this?" (P1.2 §10): pick a person (and the action), and the server says, per source of the
+ *  permission, its rows and the first part that is false with the values it compared. Asked of a record you see,
+ *  about a person whose permissions you all hold (identity.users.read + identity.data_rules.read); its refusals are
+ *  said in the dialog. Judged from your connection's network. */
+export function ExplainDialog({ client, recordType, recordId, recordName, onOpenChange }: {
+  client: IdentityClient
+  recordType: string
+  recordId: number
+  /** The record in the title (a contact's name). */
+  recordName?: string
+  onOpenChange: (open: boolean) => void
+}) {
+  const people = useLookup(['identity', 'users', 'active'], () => client.users.list(ACTIVE_PEOPLE))
+  const [person, setPerson] = useState<string | null>(null)
+  const [action, setAction] = useState<string | null>('read')
+  const [answer, setAnswer] = useState<DataExplanation | null>(null)
+  return (
+    <FormDialog open onOpenChange={onOpenChange} title={`Who can see ${recordName ?? 'this record'}?`}
+      description="Pick a person: you see whether they may see (or edit, delete, export) it, and why, per role or unit that gives them the permission.">
+      <Stack gap={3}>
+        <Cluster gap={2}>
+          <Select aria-label="Person" value={person} placeholder="Choose a person…" className="w-56"
+            options={(people.data?.items ?? []).map((p) => ({ value: String(p.id), label: p.display_name }))}
+            onChange={(v) => { setPerson(v); setAnswer(null) }} />
+          <Select aria-label="Action" value={action} className="w-32" options={ACTIONS}
+            onChange={(v) => { setAction(v); setAnswer(null) }} />
+          <ActionButton permission="identity.data_rules.read" errorMessages={IDENTITY_ERRORS} refreshes={false}
+            disabled={person === null} disabledReason="Choose a person first."
+            onAction={async () => setAnswer(await client.explainDataRule(Number(person), recordType, recordId, (action ?? 'read') as ScopeAction))}>
+            Explain
+          </ActionButton>
+        </Cluster>
+        {answer && <Explanation answer={answer} />}
+      </Stack>
+    </FormDialog>
+  )
+}
+
+/** The server's answer in words: the summary, then each source with its blocks (✓ gives it, ✗ and why not). */
+export function Explanation({ answer }: { answer: DataExplanation }) {
+  return (
+    <Stack gap={2} role="status" aria-label="Explanation">
+      <Text weight="medium" tone={answer.sees ? 'success' : 'warning'}>{answer.summary}</Text>
+      {answer.sources.length > 0 && (
+        <ul className="flex flex-col gap-1.5 text-sm text-neutral-700">
+          {answer.sources.map((s, i) => (
+            <li key={i}>
+              <span className="font-medium">{s.name}</span>{s.admits ? ': gives it' : s.why ? `: ${s.why}` : ''}
+              {s.blocks.length > 0 && (
+                <ul className="ml-4 list-disc text-xs text-neutral-600">
+                  {s.blocks.map((b, j) => (
+                    <li key={j}>{b.cell === 'view' ? 'View' : `${b.cell[0].toUpperCase()}${b.cell.slice(1)}`} rows{b.label ? ` “${b.label}”` : ''}: {b.admits ? 'include it' : b.why ?? 'do not include it'}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Text size="xs" tone="muted">Judged from your connection's network{answer.network.length ? ` (${answer.network.join(', ')})` : ''}.</Text>
+    </Stack>
+  )
+}

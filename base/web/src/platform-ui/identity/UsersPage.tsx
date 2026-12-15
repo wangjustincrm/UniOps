@@ -15,6 +15,7 @@ import { LoginAsDialog } from './LoginAsDialog'
 import { UserPermissionsTab } from './UserPermissionsTab'
 import { UserOrgUnitsTab } from './UserOrgUnitsTab'
 import { UserRolesTab } from './UserRolesTab'
+import { PersonAccess } from './AccessScreen'
 
 const col = columnsOf<UserRead>()
 const email = z.string().trim().email('An email address').max(255).nullable().optional().or(z.literal(''))
@@ -66,7 +67,8 @@ export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLog
       detailTabs={(r, details) => [details,
         { id: 'roles', label: 'Roles', render: () => <UserRolesTab client={client} user={r} /> },
         { id: 'org-units', label: 'Organization units', render: () => <UserOrgUnitsTab client={client} user={r} /> },
-        { id: 'permissions', label: 'Permissions', render: () => <UserPermissionsTab client={client} user={r} /> }]}
+        { id: 'permissions', label: 'Permissions', render: () => <UserPermissionsTab client={client} user={r} /> },
+        { id: 'access', label: 'Access', render: () => <PersonAccess client={client} userId={r.id} /> }]}
       rowActions={(r) => <RowActions actions={[{ key: 'permissions', label: 'Permissions', icon: <Icon icon={KeyRound} />,
         permission: 'identity.users.read', onAction: () => requestOpen(client.users.basePath, r.id, 'permissions') },
         { key: 'login-as', label: 'Log in as', icon: <Icon icon={UserRoundCog} />, permission: 'identity.users.impersonate',

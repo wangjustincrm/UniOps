@@ -322,26 +322,38 @@ class RoleAccessService(Service):
             unit_ids = {r.org_unit_id for r in rows if r.kind == "org_unit"}
             if role_ids or unit_ids:
                 blocks = list((await self.s.execute(select(DataRule).where(
-                    DataRule.revoked_at.is_(None), DataRule.action == "read",
+                    DataRule.revoked_at.is_(None),
                     or_(DataRule.role_ref.in_(role_ids), DataRule.org_unit_ref.in_(unit_ids)))
                     .order_by(DataRule.id))).scalars().all())
 
-        async def scope_of(e: Entity) -> Any:
-            if e.key not in types or not show:
-                return None
-            read = e.keys["view"]
+        def sources_of(e: Entity, key: str | None, action: str) -> list[dict[str, Any]]:
             out = []
-            for s in (r for r in rows if r.key == read):
-                mine = [b for b in blocks if b.record_type == e.key and (
+            for s in (r for r in rows if key is not None and r.key == key):
+                mine = [b for b in blocks if b.record_type == e.key and b.action == action and (
                     (s.role_id is not None and b.role_ref == s.role_id)
                     or (s.kind == "org_unit" and b.org_unit_ref == s.org_unit_id))]
                 out.append({"kind": s.kind, "role_label": s.role_label, "org_unit_name": s.org_unit_name,
                             "role_zone": s.role_zone, "counts_here": counts_from(s, here),
                             "blocks": [_block_out(b) for b in mine]})
+            return out
+
+        async def scope_of(e: Entity) -> Any:
+            if e.key not in types or not show:
+                return None
+            out = sources_of(e, e.keys["view"], "read")
             all_blocks = [b for src in out if src["kind"] != "direct" for b in src["blocks"]]
+            # slice 4 (slice 2's deviation 6): Edit, Delete and Export too, per source of their key — a source with no
+            # block of the action is Same as View (its own View rows)
+            actions = {}
+            for verb, action in ACTION_OF.items():
+                if e.keys[verb] is None:
+                    continue
+                srcs = sources_of(e, e.keys[verb], action)
+                theirs = [b for src in srcs if src["kind"] != "direct" for b in src["blocks"]]
+                actions[action] = {"mode": _scope_mode(theirs, action), "blocks": theirs, "sources": srcs,
+                                   "yours": {"all": False, "conditions": []}}
             return {"mode": _scope_mode(all_blocks), "blocks": all_blocks, "sources": out, "lock": None,
-                    # the person's view: View rows only (their Access tab is later, role-management-ux.md §7)
-                    "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "actions": {}}
+                    "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "actions": actions}
 
         lock = _lock("person", "a person's access is read here: change their roles, units or own permissions")
         modules = await self._matrix(set(sources), lock, scope_of, sources)

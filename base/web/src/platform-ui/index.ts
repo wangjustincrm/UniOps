@@ -140,7 +140,7 @@ export { NoticeScope } from './patterns/TableStatusBar'
 export { Callout } from './primitives/Callout'
 export { RecordSheet, RecordSheetHostContext, FormSheet } from './patterns/RecordSheet'
 export { Section } from './patterns/Section'
-export type { RecordFact, RecordTab } from './patterns/RecordSheet'
+export type { RecordFact, RecordMenuItem, RecordTab } from './patterns/RecordSheet'
 export { PAGE_ACTIVITY_OPTIONS, PageActivityContext, usePageActive, type PageActivity } from './patterns/pageActivity'
 export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkTemplate, type RowTemplate, type TemplateFields } from './primitives/linkTemplate'
 
@@ -156,10 +156,12 @@ export {
   type DataRuleBlock, type DataRuleOwner, type DataRuleType, type RuleAtom, type RuleFieldInfo, type RuleNode,
   type AccessEntity, type AccessKeyCell, type AccessLock, type AccessModule, type AccessMoreKey, type AccessOwner, type AccessRead,
   type AccessRefusal, type AccessScope, type AccessSource, type Holder, type RoleAccessChange, type ScopeChange, type Verb,
+  type DataExplanation, type ExplainBlock, type ExplainSource, type UnitAttributeType, type UnitAttributeValueRead, type UnitAttributes,
 } from './identity/client'
 export { UsersPage } from './identity/UsersPage'
 export { RolesPage } from './identity/RolesPage'
 export { OrgUnitsPage } from './identity/OrgUnitsPage'
+export { ExplainDialog } from './identity/ExplainDialog'
 export { ImpersonationBanner } from './identity/ImpersonationBanner'
 
 // ── shell (the app's frame: menu, tabs, header, providers) ───────────────────

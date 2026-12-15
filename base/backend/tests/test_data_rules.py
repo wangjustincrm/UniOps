@@ -497,7 +497,8 @@ async def test_the_types_list_fields_operators_variables_and_choices(app, http):
     fields = {f["name"]: f for f in led["fields"]}
     assert set(fields) == {"name", "owner_id", "org_unit_id", "amount", "due", "status", "account.region"}
     assert "under" in fields["org_unit_id"]["ops"] and "contains" not in fields["org_unit_id"]["ops"]
-    assert {v["name"] for v in fields["org_unit_id"]["variables"]} == {"me.org_units", "source.org_unit"}
+    assert {v["name"] for v in fields["org_unit_id"]["variables"]} == {
+        "me.org_units", "me.managed_units", "source.org_unit"}
     assert {c["label"] for c in fields["org_unit_id"]["choices"]} == {"North", "Toronto", "East"}
     assert "Ray Reader" in {c["label"] for c in fields["owner_id"]["choices"]}
     assert [(a["action"], a["key"]) for a in led["actions"] if a["live"]] == [

@@ -91,8 +91,9 @@ async def test_north_s_cell_and_the_seed_run_again_change_nothing(http, demo):
     assert await seed(URL) == 0
     async with demo.session_factory() as s:
         live = await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(DataRule.revoked_at.is_(None)))
-    assert live == 11  # Administrator All, the reader's View and Export (a cap), North's, the editor's
-    # View/Edit/Delete, the Ontario desk's two View blocks, Edit and Delete (the impersonator gives no contacts.read)
+    assert live == 13  # Administrator All, the reader's View and Export (a cap), North's, the editor's
+    # View/Edit/Delete, the Ontario desk's two View blocks, Edit and Delete, the Team lead's and the Regional viewer's
+    # View (the impersonator gives no contacts.read)
     assert await total(http, "ray") == 40
 
 
@@ -255,3 +256,70 @@ async def test_the_reader_exports_at_most_50_rows(http, demo):
                    if e["record_type"] == T)
     export = contact["scope"]["actions"]["export"]
     assert export["mode"] == "same" and [b["max_rows"] for b in export["blocks"]] == [50]
+
+
+# ── slice 4: the Manager grant, a unit's region, the explainer ─────────────
+async def _team(demo) -> set[int]:
+    """Max's rows (asked of the database): filed to North or below (his reader, through North), or owned by Toronto's
+    people, or filed under Toronto (My team: he manages Toronto)."""
+    from demo_app.contacts.models import Contact
+    from uniops_base.identity import User
+    async with demo.engine.connect() as c:
+        paths = dict((await c.execute(sa.select(OrgUnit.code, OrgUnit.path))).all())
+        units = (await c.execute(sa.select(OrgUnit.id).where(OrgUnit.path.startswith(paths["NORTH"])))).scalars().all()
+        people = (await c.execute(sa.select(User.user_id).where(User.login.in_(["tom", "max"])))).scalars().all()
+        q = sa.select(Contact.id).where(sa.or_(Contact.org_unit_id.in_(units), Contact.owner_id.in_(people)))
+        return set((await c.execute(q)).scalars().all())
+
+
+async def _member_grant(http, unit: int, login: str) -> int:
+    live = (await http.get(f"/identity/org-units/{unit}/members", headers=as_("ava"))).json()["live"]
+    return next(g["id"] for g in live if g["user_login"] == login)
+
+
+async def test_max_manages_toronto_and_my_team_shows_its_peoples_contacts(http, demo):
+    team = await _team(demo)
+    assert await _ids(http, "max") == team                                # admit: Tom's contacts filed anywhere too
+    tor = await _id(demo, OrgUnit, OrgUnit.code, "TOR")
+    grant = await _member_grant(http, tor, "max")
+    r = await http.put(f"/identity/org-units/{tor}/members/{grant}/manager", json={"manager": False},
+                       headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    after = await _ids(http, "max")
+    assert after < team and not any(c in after for c in team - after)    # deny: Tom's elsewhere are gone
+    r = await http.put(f"/identity/org-units/{tor}/members/{grant}/manager", json={"manager": True},
+                       headers=as_("ava"))
+    assert r.status_code == 200 and await _ids(http, "max") == team
+
+
+async def test_rita_sees_the_companies_of_her_units_region(http, demo):
+    quebec = await _in_regions(demo, "Quebec")
+    assert quebec and await _ids(http, "rita") == quebec                  # admit: East's region is Quebec
+    east = await _id(demo, OrgUnit, OrgUnit.code, "EAST")
+    attrs = (await http.get(f"/identity/org-units/{east}/attributes", headers=as_("ava"))).json()
+    assert attrs["values"][0]["value_label"] == "Quebec"
+    r = await http.put(f"/identity/org-units/{east}/attributes/region", json={"value": None}, headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    assert await _ids(http, "rita") == set()                              # deny: no region, no rows
+    from demo_app.contacts.models import Region
+    ontario = await _id(demo, Region, Region.name, "Ontario")
+    r = await http.put(f"/identity/org-units/{east}/attributes/region", json={"value": ontario}, headers=as_("ava"))
+    assert r.status_code == 200 and await _ids(http, "rita") == await _in_regions(demo, "Ontario")
+    r = await http.put(f"/identity/org-units/{east}/attributes/region", json={"value": 999999}, headers=as_("ava"))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "org_unit_attribute.invalid"
+
+
+async def test_why_cant_ray_see_a_toronto_contact(http, demo):
+    from uniops_base.identity import User
+    ray = await _id(demo, User, User.login, "ray")
+    mine = await _ids(http, "ray")
+    hidden = sorted((await _ids(http, "tom")) - mine)[0]
+    r = await http.post("/identity/data-rules/explain", headers=as_("ava"),
+                        json={"user_id": ray, "record_type": T, "record_id": hidden})
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["sees"] is False and "My organization units (East)" in e["summary"], e   # deny, and why
+    seen = sorted(mine)[0]
+    e = (await http.post("/identity/data-rules/explain", headers=as_("ava"),
+                         json={"user_id": ray, "record_type": T, "record_id": seen})).json()
+    assert e["sees"] is True and e["summary"].startswith("Ray Reader may see this contact")  # admit

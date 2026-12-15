@@ -6,6 +6,7 @@
 // Nothing goes over the network.
 import { createIdentityClient, type PermissionChanges, type PermissionGroup, type PermissionNode, type RoleRead, type UserRead, type UserRoleGrant } from '@uniops/base-ui'
 import { accessMemory } from './accessMemory'
+import { explain } from './explainMemory'
 import { orgUnitMemory } from './orgUnitMemory'
 
 const AT = '2026-11-02T15:00:00Z'
@@ -106,6 +107,7 @@ const notHere = (): never => { throw new Refused('gallery.not_available', 'Users
 
 function get(path: string): unknown {
   const [p, q = ''] = path.split('?')
+  if (p === '/identity/unit-attributes') return []  // no unit attribute in the gallery: no Attributes tab
   if (p === '/identity/data-rules/types') return []  // data access (P1.2): no entity opts in in the gallery
   const cells = p.match(/^\/identity\/(roles|org-units)\/(\d+)\/data-rules$/)
   if (cells) return { owner: cells[1] === 'roles' ? 'role' : 'org_unit', owner_id: Number(cells[2]), owner_label: '', owner_active: true, cells: [] }
@@ -133,6 +135,7 @@ function get(path: string): unknown {
 }
 
 function post(path: string, body?: unknown): unknown {
+  if (path === '/identity/data-rules/explain') return explain(users, body as { user_id: number; action: string })
   const unit = orgUnitPost(path, body)
   if (unit !== undefined) return unit
   const grant = path.match(/^\/identity\/users\/(\d+)\/roles$/)
@@ -203,3 +206,4 @@ export const galleryIdentity = createIdentityClient({
   put: <T,>(path: string, body?: unknown) => later<T>(() => orgUnitPut(path, body)),
   patch: <T,>(path: string, body: unknown) => later<T>(() => patch(path, body)),
 })
+

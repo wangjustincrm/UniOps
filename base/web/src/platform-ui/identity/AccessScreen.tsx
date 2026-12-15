@@ -45,6 +45,25 @@ export function AccessScreen({ client, owner, ownerId, slots = {} }: {
   )
 }
 
+/** A person's access (role-management-ux.md: Users → a person → Access): the same matrix, read-only, with their result
+ *  per cell; a chip opens each source that gives the key and its rows — View's, and Edit's, Delete's, Export's. */
+export function PersonAccess({ client, userId }: { client: IdentityClient; userId: number }) {
+  const read = useLookup(['identity', 'access', 'user', userId], () => client.access('user', userId))
+  const canRules = useCan('identity.data_rules.read')
+  const types = useLookup(canRules ? ['identity', 'data-rule-types'] : null, client.dataRuleTypes)
+  return (
+    <QueryState q={read}>
+      {(data) => (
+        <Stack gap={3}>
+          <Text size="sm" tone="muted">What {data.owner_label} may do, from their roles, units and own permissions. Click a rows chip to see where it comes from.</Text>
+          <AccessMatrix ariaLabel={`${data.owner_label}: access`} read={data} types={types.data ?? []} idx={keyIndex(data)} draft={EMPTY_DRAFT}
+            view={accessRows(data)} />
+        </Stack>
+      )}
+    </QueryState>
+  )
+}
+
 function Screen({ client, owner, read, types, slots }: {
   client: IdentityClient; owner: 'role' | 'org_unit'; read: AccessRead; types: DataRuleType[]; slots: AccessScreenSlots
 }) {

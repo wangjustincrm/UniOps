@@ -6,6 +6,9 @@ from typing import Any
 from fastapi import Depends
 
 from uniops_base.identity.schemas import (
+    DataExplain,
+    SetManager,
+    UnitAttributeValue,
     AddMember,
     ChangePermissions,
     DataCell,
@@ -106,6 +109,24 @@ def identity_router(app: Any) -> Router:
     async def remove_org_unit_member(id: int, grant_id: int, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).remove_org_unit_member(id, grant_id)
 
+    @r.put("/org-units/{id}/members/{grant_id}/manager", response_model=OrgUnitMembers)
+    async def set_org_unit_manager(id: int, grant_id: int, data: SetManager, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).set_org_unit_manager(id, grant_id, data)
+
+    # ── a unit's typed attributes (P1.2 N1) ──
+    @r.get("/unit-attributes")
+    async def unit_attribute_types(u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).unit_attribute_types()
+
+    @r.get("/org-units/{id}/attributes")
+    async def org_unit_attributes(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).org_unit_attributes(id)
+
+    @r.put("/org-units/{id}/attributes/{name}")
+    async def set_org_unit_attribute(id: int, name: str, data: UnitAttributeValue,
+                                     u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).set_org_unit_attribute(id, name, data)
+
     @r.get("/org-units/{id}/roles", response_model=OrgUnitRoles)
     async def org_unit_roles(id: int, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).org_unit_roles(id)
@@ -194,6 +215,10 @@ def data_rules_router(app: Any) -> Router:
     async def preview_data_rule(data: DataPreview, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).preview(data.owner, data.owner_id, data.record_type, data.mode, data.condition,
                                     data.for_user, data.action)
+
+    @r.post("/data-rules/explain")
+    async def explain_data_rule(data: DataExplain, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).explain(data.user_id, data.record_type, data.record_id, data.action)
 
     return r
 

@@ -86,3 +86,30 @@ describe("a record's History", () => {
     expect(history).toHaveBeenCalledWith(rec.id)
   })
 })
+
+describe('CrudPage recordMore (P1.2 slice 4: "Who can see this?")', () => {
+  it("the page's own items join the record's ⋯, each behind its permission", async () => {
+    const pick = vi.fn()
+    const client = { basePath: '/crud3', list: async () => ({ items: [rec], total: 1 }), exportPath: () => '',
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }),
+    } as unknown as ResourceClient<Rec, Rec, Rec>
+    const page = (can: (k: string) => boolean) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ViewsProvider client={views}><PermissionProvider can={can}>
+        <CrudPage<Rec, Rec, Rec> title="Things" client={client} columns={columns} writePermission="w" createSchema={schema} updateSchema={schema}
+          fields={fields} emptyValues={{ name: '', terms: '' }} toFormValues={(r) => ({ ...r })}
+          recordMore={(r) => [{ label: 'Who can see this?…', permission: 'identity.data_rules.read', onSelect: () => pick(r.id) }]} />
+      </PermissionProvider></ViewsProvider></QueryClientProvider>)
+    const { unmount } = page(() => true)
+    fireEvent.click(await screen.findByText('A'))
+    fireEvent.keyDown(within(await screen.findByRole('dialog')).getByRole('button', { name: 'More actions' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Who can see this?…' }))       // admit
+    expect(pick).toHaveBeenCalledWith(1)
+    unmount()
+    page((k) => k !== 'identity.data_rules.read')
+    fireEvent.click(await screen.findByText('A'))
+    const sheet = await screen.findByRole('dialog')
+    const more = within(sheet).queryByRole('button', { name: 'More actions' })
+    if (more) fireEvent.keyDown(more, { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Who can see this?…' })).toBeNull())  // deny
+  })
+})

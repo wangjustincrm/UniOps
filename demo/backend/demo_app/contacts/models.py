@@ -4,7 +4,8 @@ sit in (Canada › Ontario › Toronto / Ottawa; Quebec › Montreal).
 Contact opts in to data access (P1.2, `DataRules`): who sees which contacts is the rules of their roles and units
 (Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, whether it
 is active and when it was made — each indexed (the start refuses a rule field without one) — and, since slice 3,
-Company › Region: a field of the related company (one hop, through `company_id`)."""
+Company › Region: a field of the related company (one hop, through `company_id`). Slice 4: an organization unit carries
+a Region (a unit attribute, N1), so a rule may say "Company › Region under my unit's region"."""
 from __future__ import annotations
 
 import uuid
@@ -13,7 +14,7 @@ from sqlalchemy import ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField, Through
+from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField, Through, UnitAttribute, unit_attribute
 from uniops_base.entities import Audited, Deactivatable, Versioned
 from uniops_base.records import Record
 from uniops_base.tree import Hierarchical
@@ -27,6 +28,10 @@ class Region(Record, Hierarchical, Audited, DemoBase, record_type="contacts.regi
     __tablename__ = "contact_regions"
     kind: Mapped[str] = mapped_column(String(40), nullable=False, default="region")
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+# N1: a unit's region (a node of the region tree); `me.unit_attr.region` in a rule
+UNIT_REGION = unit_attribute(UnitAttribute("region", "Region", kind="tree", tree="contacts.region"))
 
 
 class Company(Record, Audited, Versioned, DemoBase, record_type="contacts.company", label="Company", read=READ,

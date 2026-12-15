@@ -4,7 +4,9 @@ Run again, it adds only what is missing: it never changes, retires or revokes wh
 Data access (P1.2): contacts opt in once; the starting rules and each contact's owner and unit are seeded that once.
 The contacts editor's rules (slice 2: View, Edit, Delete) are seeded once too: only while the role never had one.
 Slice 3, seeded once the same way: the Ontario desk (Company › Region, a temporary Quebec cover, Edit from the intranet
-only) and the contacts reader's export cap.
+only) and the contacts reader's export cap. Slice 4, once: North's and East's regions (a unit attribute), Max Manager
+(Toronto's manager, the Team lead role: View "My team") and Rita Regional (East, the Regional viewer role: View
+"Company in my unit's region").
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -22,6 +24,7 @@ from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
 from uniops_base.clock import clock, utc_now
 from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
+from uniops_base.identity.models import OrgUnitAttribute, OrgUnitManager
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
@@ -93,6 +96,8 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
     "contacts_editor": ("Contacts editor", ("contacts.read", "contacts.manage"), False, False),
     "ontario_desk": ("Ontario desk", ("contacts.read", "contacts.manage"), False, False),
+    "team_lead": ("Team lead", ("contacts.read",), False, False),
+    "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
@@ -102,13 +107,20 @@ PEOPLE = {  # login: (name, roles)
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)
     "eve": ("Eve Editor", ("contacts_editor",)),
     "sam": ("Sam Seasonal", ("ontario_desk",)),  # no unit: his rows are the desk's regions
+    "max": ("Max Manager", ("team_lead",)),  # in Toronto, its manager: "My team" is Toronto's people and rows
+    "rita": ("Rita Regional", ("regional_viewer",)),  # in East: the companies of East's region (Quebec)
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
     ("NORTH", "North", None, ("contacts_reader",), ()),
-    ("TOR", "Toronto", "NORTH", (), ("tom",)),
-    ("EAST", "East", None, (), ("ray", "eve")),
+    ("TOR", "Toronto", "NORTH", (), ("tom", "max")),
+    ("EAST", "East", None, (), ("ray", "eve", "rita")),
 ]
+UNIT_REGIONS = {"NORTH": "Ontario", "EAST": "Quebec"}  # slice 4 (N1): Toronto takes North's
+MY_TEAM = {"any": [{"field": "owner_id", "op": "eq", "value": {"var": "me.user_id"}},
+                   {"field": "owner_id", "op": "in", "value": {"var": "me.managed_people"}},
+                   {"field": "org_unit_id", "op": "under", "value": {"var": "me.managed_units"}}]}
+MY_UNITS_REGION = {"field": "company.region_id", "op": "under", "value": {"var": "me.unit_attr.region"}}
 REGIONS = [("Canada", None), ("Ontario", "Canada"), ("Toronto", "Ontario"), ("Ottawa", "Ontario"),
            ("Quebec", "Canada"), ("Montreal", "Quebec")]
 COMPANY_REGION = {"Northwind Foods": "Toronto", "Bluebird Dairy": "Ottawa", "Maple Logistics": "Montreal",
@@ -271,6 +283,40 @@ async def seed_reader_export_cap(app) -> bool:
     return True
 
 
+async def seed_team_rules(app) -> bool:
+    """Slice 4, once (while neither role ever had a condition): the units' regions, Max as Toronto's manager, the Team
+    lead's View "My team" and the Regional viewer's View "Company in my unit's region"."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        lead = await s.scalar(select(Role).where(Role.key == "team_lead"))
+        regional = await s.scalar(select(Role).where(Role.key == "regional_viewer"))
+        if lead is None or regional is None or await s.scalar(select(func.count()).select_from(DataRule).where(
+                DataRule.role_ref.in_([lead.id, regional.id]), DataRule.mode == "conditions")):
+            return False
+        regions = dict((await s.execute(select(Region.name, Region.id))).all())
+        units = dict((await s.execute(select(OrgUnit.code, OrgUnit.id))).all())
+        for code, region in UNIT_REGIONS.items():
+            if not await s.scalar(select(func.count()).select_from(OrgUnitAttribute).where(
+                    OrgUnitAttribute.org_unit_ref == units[code], OrgUnitAttribute.name == "region")):
+                s.add(OrgUnitAttribute(org_unit_ref=units[code], name="region", value=regions[region]))
+        mx = await s.scalar(select(User.id).where(User.login == "max"))
+        if not await s.scalar(select(func.count()).select_from(OrgUnitManager).where(OrgUnitManager.user_ref == mx)):
+            s.add(OrgUnitManager(org_unit_ref=units["TOR"], user_ref=mx))
+        await s.execute(update(DataRule).where(DataRule.role_ref.in_([lead.id, regional.id]),
+                                               DataRule.revoked_at.is_(None))
+                        .values(revoked_at=utc_now(), revoked_by_name="SYSTEM")
+                        .execution_options(synchronize_session=False))
+        t = "contacts.contact"
+        s.add_all([
+            DataRule(role_ref=lead.id, record_type=t, action="read", mode="conditions", condition=MY_TEAM,
+                     label="My team"),
+            DataRule(role_ref=regional.id, record_type=t, action="read", mode="conditions", condition=MY_UNITS_REGION,
+                     label="Company in my unit's region"),
+        ])
+        await uow.commit()
+    return True
+
+
 async def seed(url: str) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table."""
@@ -291,6 +337,7 @@ async def seed(url: str) -> int:
         await seed_editor_rules(app)
         await seed_desk_rules(app)
         await seed_reader_export_cap(app)
+        await seed_team_rules(app)
         return added
     finally:
         await app.engine.dispose()

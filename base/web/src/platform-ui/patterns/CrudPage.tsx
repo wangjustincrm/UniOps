@@ -19,7 +19,7 @@ import type { ImportReport, ResourceClient } from '../resource/ResourceClient'
 import { useCan } from './permissions'
 import { createNoticeStore } from './notices'
 import { errorText } from '../resource/businessError'
-import { RecordSheet, type RecordFact, type RecordTab } from './RecordSheet'
+import { RecordSheet, type RecordFact, type RecordMenuItem, type RecordTab } from './RecordSheet'
 import { RecordContainerContext, type RecordKey } from './recordNav'
 import { Badge, Button } from '../primitives/shell'
 import { Callout } from '../primitives/Callout'
@@ -59,6 +59,8 @@ export interface CrudPageProps<T extends Row, TCreate, TUpdate> {
   detailTabs?: (row: T, details: RecordTab) => RecordTab[]
   /** Buttons in the record sheet's header. */
   recordActions?: (row: T) => ReactNode
+  /** Further items in the record sheet's "⋯" (after Deactivate): e.g. "Who can see this?". */
+  recordMore?: (row: T) => RecordMenuItem[]
   /** The record, when its type has a page of its own (RecordSheet `record`): Open in its tab, Copy link. */
   recordKey?: (row: T) => RecordKey
   /** The record's own view, in place of the form sheet (an item: its facts, its lists, Edit behind a button) — in the
@@ -289,9 +291,9 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
         record={props.recordKey?.(row)}
         actions={props.recordActions?.(row)}
         // Only a record that has `active` can be deactivated: one without it (a buyer part number) offers no Deactivate.
-        more={canWrite && row.active === true
-          ? [{ label: `${deactivateLabel}…`, onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive', changes: true,
-            disabled: !!removeDenied, disabledReason: removeDenied ?? undefined }] : undefined}
+        more={[...(canWrite && row.active === true
+          ? [{ label: `${deactivateLabel}…`, onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive' as const, changes: true,
+            disabled: !!removeDenied, disabledReason: removeDenied ?? undefined }] : []), ...(props.recordMore?.(row) ?? [])]}
         tabs={[...(props.detailTabs ? props.detailTabs(row, details) : [details]), ...(kept ? [history] : [])]}
       />
       <ConfirmAction

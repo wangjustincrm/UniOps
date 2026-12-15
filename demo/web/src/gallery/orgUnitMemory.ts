@@ -21,7 +21,7 @@ export function orgUnitMemory({ AT, users, roles, roleKeys, refused, notHeld, no
     { id: 3, parent_id: null, code: 'EAST', name: 'East', active: true, version: 1 },
   ]
   const grantStamp = { granted_at: AT, granted_by_name: 'SYSTEM', revoked_at: null as string | null, revoked_by_name: null as string | null }
-  const members: { id: number; unit: number; user: number; granted_at: string; granted_by_name: string; revoked_at: string | null; revoked_by_name: string | null }[] = [
+  const members: { id: number; unit: number; user: number; manager?: boolean; granted_at: string; granted_by_name: string; revoked_at: string | null; revoked_by_name: string | null }[] = [
     { id: 1, unit: 2, user: 2, ...grantStamp }, { id: 2, unit: 3, user: 1, ...grantStamp },
   ]
   const unitRoleRows: (OrgUnitRoleGrant & { unit: number })[] = [
@@ -43,7 +43,7 @@ export function orgUnitMemory({ AT, users, roles, roleKeys, refused, notHeld, no
   const memberRow = (m: (typeof members)[number]): OrgUnitMemberGrant => {
     const [u, p] = [units.find((x) => x.id === m.unit)!, users.find((x) => x.id === m.user)!]
     return { id: m.id, org_unit_id: u.id, org_unit_code: u.code, org_unit_name: u.name, org_unit_path: lineOf(u.id).map((x) => x.name).join(' › '),
-      org_unit_active: u.active, user_id: p.id, user_login: p.login, user_name: p.display_name, user_active: p.active,
+      org_unit_active: u.active, user_id: p.id, user_login: p.login, user_name: p.display_name, user_active: p.active, manager: !!m.manager,
       granted_at: m.granted_at, granted_by_name: m.granted_by_name, revoked_at: m.revoked_at, revoked_by_name: m.revoked_by_name }
   }
   const unitMembers = (id: number) => {
@@ -160,6 +160,15 @@ export function orgUnitMemory({ AT, users, roles, roleKeys, refused, notHeld, no
     return notHere()
   }
   function orgUnitPut(path: string, body: unknown): unknown {
+    // A member made the unit's manager, or no longer (no rule names the managers here, so nothing else is checked).
+    const mgr = path.match(/^\/identity\/org-units\/(\d+)\/members\/(\d+)\/manager$/)
+    if (mgr) {
+      const row = members.find((x) => x.id === Number(mgr[2]) && x.unit === Number(mgr[1]) && !x.revoked_at)
+      if (!row) throw refused('org_unit_member.revoked', 'this membership is already ended')
+      if (row.user === 1) throw refused('org_unit.self', 'not your own units')
+      row.manager = (body as { manager: boolean }).manager
+      return unitMembers(row.unit)
+    }
     const m = path.match(/^\/identity\/org-units\/(\d+)$/)
     if (!m) return notHere()
     const unit = units.find((u) => u.id === Number(m[1]))!

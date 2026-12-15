@@ -32,7 +32,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -45,6 +45,7 @@ from uniops_base.data_filter import CONTEXT, POLICY, Specification
 from uniops_base.data_rules import (
     ACTIONS,
     FALSE,
+    ORG_UNIT_TREE,
     LIVE_ACTIONS,
     Bindings,
     Cond,
@@ -55,20 +56,29 @@ from uniops_base.data_rules import (
     Broken,
     compile_block,
     fields_of,
+    OP_WORDS,
+    _literal,
+    _operand,
     related_atoms,
     related_cond,
     related_key,
+    related_type,
+    tree_named,
+    variable,
+    why_not,
     rule_types,
     state_fields,
     tree_ids_named,
     tree_type,
+    unit_attributes,
     validate,
     variables_for,
+    variables_named,
 )
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import counts_from, key_sources
-from uniops_base.identity.models import (DataRule, DataRuleOptIn, OrgUnit, OrgUnitMember, OrgUnitRole, Role,
-                                         RolePermission, User)
+from uniops_base.identity.models import (DataRule, DataRuleOptIn, OrgUnit, OrgUnitAttribute, OrgUnitManager,
+                                         OrgUnitMember, OrgUnitRole, Role, RolePermission, User)
 from uniops_base.identity.org_units import actor_is_in_subtree, check_holds, keys_of_roles
 from uniops_base.identity.permissions import DATA_RULES_MANAGE, DATA_RULES_READ, USERS_READ
 from uniops_base.permissions import PermissionDefinitions
@@ -201,11 +211,73 @@ async def read_related(session: Any, rt: RecordType, conditions: Iterable[Any], 
 
 
 async def _my_units(session: Any, user_id: uuid.UUID) -> list[int]:
-    return list((await session.execute(
-        select(OrgUnit.id).join(OrgUnitMember, OrgUnitMember.org_unit_ref == OrgUnit.id)
+    return [i for i, _ in await _my_unit_paths(session, user_id)]
+
+
+async def _my_unit_paths(session: Any, user_id: uuid.UUID) -> list[tuple[int, str]]:
+    return [(i, p) for i, p in (await session.execute(
+        select(OrgUnit.id, OrgUnit.path).join(OrgUnitMember, OrgUnitMember.org_unit_ref == OrgUnit.id)
         .join(User, User.id == OrgUnitMember.user_ref)
         .where(User.user_id == user_id, OrgUnitMember.revoked_at.is_(None), OrgUnit.active)
-        .order_by(OrgUnit.id))).scalars().all())
+        .order_by(OrgUnit.id))).all()]
+
+
+async def managed_by(session: Any, user_id: uuid.UUID) -> tuple[list[int], list[uuid.UUID]]:
+    """§5.4: the active units the person manages (a live Manager grant), and the active people who are live members of
+    those units or of a unit below them — plus the person (one statement each)."""
+    units = (await session.execute(
+        select(OrgUnit.id, OrgUnit.path).join(OrgUnitManager, OrgUnitManager.org_unit_ref == OrgUnit.id)
+        .join(User, User.id == OrgUnitManager.user_ref)
+        .where(User.user_id == user_id, OrgUnitManager.revoked_at.is_(None), OrgUnit.active)
+        .order_by(OrgUnit.id))).all()
+    people: set[uuid.UUID] = {user_id}
+    if units:
+        people |= set((await session.execute(
+            select(User.user_id).join(OrgUnitMember, OrgUnitMember.user_ref == User.id)
+            .join(OrgUnit, OrgUnit.id == OrgUnitMember.org_unit_ref)
+            .where(OrgUnitMember.revoked_at.is_(None), OrgUnit.active, User.active,
+                   or_(*(OrgUnit.path.startswith(p, autoescape=True) for _, p in units))))).scalars().all())
+    return [i for i, _ in units], sorted(people)
+
+
+async def attributes_of(session: Any, paths: Iterable[str]) -> dict[str, tuple[Any, ...]]:
+    """N1: per declared attribute, the values of these units — each unit's own, else the nearest unit's above it."""
+    declared = unit_attributes()
+    paths = list(paths)
+    if not declared or not paths:
+        return {}
+    chains = [[int(x) for x in p.strip("/").split("/") if x] for p in paths]
+    ids = sorted({i for c in chains for i in c})
+    rows = (await session.execute(select(OrgUnitAttribute.org_unit_ref, OrgUnitAttribute.name, OrgUnitAttribute.value)
+                                  .join(OrgUnit, OrgUnit.id == OrgUnitAttribute.org_unit_ref)
+                                  .where(OrgUnitAttribute.org_unit_ref.in_(ids), OrgUnitAttribute.revoked_at.is_(None),
+                                         OrgUnitAttribute.name.in_(list(declared)), OrgUnit.active))).all()
+    have = {(u, n): v for u, n, v in rows}
+    out: dict[str, tuple[Any, ...]] = {}
+    for name in declared:
+        vals = []
+        for chain in chains:
+            v = next((have[(u, name)] for u in reversed(chain) if (u, name) in have), None)
+            if v is not None and v not in vals:
+                vals.append(v)
+        out[name] = tuple(vals)
+    return out
+
+
+async def bind_person(session: Any, user_id: uuid.UUID, today: date) -> tuple[Bindings, dict[str, set[int]]]:
+    """A person's variables (their units, the units and people they manage, their units' attributes) and the tree
+    nodes whose subtrees `under` will need (filled in by the caller with the rules' own)."""
+    mine = await _my_unit_paths(session, user_id)
+    managed, people = await managed_by(session, user_id)
+    attrs = await attributes_of(session, [p for _, p in mine])
+    named: dict[str, set[int]] = defaultdict(set)
+    named[ORG_UNIT_TREE].update(i for i, _ in mine)
+    named[ORG_UNIT_TREE].update(managed)
+    for name, attr in unit_attributes().items():
+        if attr.kind == "tree":
+            named[attr.tree].update(v for v in attrs.get(name, ()) if isinstance(v, int))
+    return Bindings(user_id, tuple(i for i, _ in mine), (), today, {}, _day_start, managed_units=tuple(managed),
+                    managed_people=tuple(people), unit_attrs=attrs), named
 
 
 async def read_subtrees(session: Any, rt: RecordType,
@@ -240,27 +312,42 @@ def _source_blocks(s: Any, by_role: Mapping[tuple[int, str, str], list[DataRule]
     return out
 
 
-async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None) -> RuleState:
-    """The person's rules for this request (see the module)."""
+@dataclass
+class Gathered:
+    """What a person's rules are made of for one request (read_state composes it; the explainer walks it)."""
+    types: dict[str, RecordType]
+    zones: frozenset[str]
+    all_rows: list[Any]                  # every key source of the person (the explainer shows those not from here)
+    rows: list[Any]                      # those that count from here, for the types' keys
+    held_keys: dict[str, bool]
+    blocks: list[DataRule]
+    by_role: dict[tuple[int, str, str], list[DataRule]]
+    by_unit: dict[tuple[int, str, str], list[DataRule]]
+    base: Bindings
+    counting: set[int]
+
+
+async def gather(session: Any, actor: Actor, gate: Callable[..., Any] | None) -> Gathered:
+    """One statement for the key sources, one for their live blocks, the person's variables (bind_person), the
+    subtrees `under` needs and the related keys (§4)."""
     types = rule_types()
     zones = actor.network.zones if actor.network is not None else frozenset()
     wanted = {action_key(rt, a) for rt in types.values() for a in ACTIONS} - {None}
-    rows = [r for r in await key_sources(session, actor.user_id) if r.key in wanted and counts_from(r, zones)]
+    all_rows = await key_sources(session, actor.user_id)
+    rows = [r for r in all_rows if r.key in wanted and counts_from(r, zones)]
     held_keys: dict[str, bool] = {}
     for k in sorted(wanted):
         held_keys[k] = gate is None or bool(await gate(session, actor, k))
-    role_ids = {r.role_id for r in rows if r.role_id is not None}
-    unit_ids = {r.org_unit_id for r in rows if r.kind == "org_unit"}
+    role_ids = {r.role_id for r in all_rows if r.role_id is not None}
+    unit_ids = {r.org_unit_id for r in all_rows if r.kind == "org_unit"}
     blocks: list[DataRule] = []
     if role_ids or unit_ids:
         blocks = list((await session.execute(select(DataRule).where(
             DataRule.revoked_at.is_(None), DataRule.record_type.in_(list(types)),
             or_(DataRule.role_ref.in_(role_ids), DataRule.org_unit_ref.in_(unit_ids))).order_by(DataRule.id)))
             .scalars().all())
-    mine = await _my_units(session, actor.user_id)
-    named: dict[str, set[int]] = defaultdict(set)
-    named["identity.org_unit"].update(mine)
-    named["identity.org_unit"].update(unit_ids)
+    person, named = await bind_person(session, actor.user_id, clock().today())
+    named[ORG_UNIT_TREE].update(unit_ids)
     by_role: dict[tuple[int, str, str], list[DataRule]] = defaultdict(list)
     by_unit: dict[tuple[int, str, str], list[DataRule]] = defaultdict(list)
     for b in blocks:
@@ -275,12 +362,20 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
     if types:
         any_rt = next(iter(types.values()))
         subtrees = await read_subtrees(session, any_rt, named)
-    base = Bindings(actor.user_id, tuple(mine), (), clock().today(), subtrees, _day_start)
+    base = replace(person, subtrees=subtrees)
     now = clock().now()
     counting = {b.id for b in blocks if counts_now(b, zones, now)}
     for key, rt in types.items():
         await read_related(session, rt, [b.condition for b in blocks if b.id in counting and b.record_type == key
                                          and b.mode == "conditions"], base)
+    return Gathered(types, zones, all_rows, rows, held_keys, blocks, by_role, by_unit, base, counting)
+
+
+async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None) -> RuleState:
+    """The person's rules for this request (see the module)."""
+    g = await gather(session, actor, gate)
+    types, rows, held_keys, by_role, by_unit, base, counting = (g.types, g.rows, g.held_keys, g.by_role, g.by_unit,
+                                                                g.base, g.counting)
     state = RuleState(base)
 
     def compiled(blks: list[DataRule], rt: RecordType, b: Bindings) -> list[Cond]:
@@ -408,6 +503,25 @@ async def check_rows(session: Any, *, roles: Iterable[int] = (), units: Iterable
     if bad:
         labels = ", ".join(f"{rule_types()[t].label} ({a})" for t, a in bad)
         raise BusinessError(code, f"{what} gives rows you do not see yourself: {labels}",
+                            {"cells": [{"record_type": t, "action": a} for t, a in bad]}, status_code=403)
+
+
+async def check_variable_rows(session: Any, variables: Iterable[str], code: str, what: str) -> None:
+    """§8.5: a grant that changes what a variable means (a Manager grant: `me.managed_*`; a unit's attribute:
+    `me.unit_attr.<name>`) gives rows wherever a live rule names it — so the grantor's own cell must be All on every
+    (type, action) where one does; else `code` (403) with those cells."""
+    checked, state = _grantor(session)
+    names = set(variables)
+    if not checked or not names:
+        return
+    blocks = (await session.execute(select(DataRule.record_type, DataRule.action, DataRule.condition).where(
+        DataRule.revoked_at.is_(None), DataRule.mode == "conditions",
+        DataRule.record_type.in_(list(rule_types()))))).all()
+    cells = sorted({(t, a) for t, a, c in blocks if variables_named(c) & names})
+    bad = [(t, a) for t, a in cells if state is None or not state.is_all(t, a)]
+    if bad:
+        labels = ", ".join(f"{rule_types()[t].label} ({a})" for t, a in bad)
+        raise BusinessError(code, f"{what} gives rows through rules you do not see all of yourself: {labels}",
                             {"cells": [{"record_type": t, "action": a} for t, a in bad]}, status_code=403)
 
 
@@ -707,6 +821,17 @@ class DataRuleService(Service):
                                 **b))
 
     @requires(DATA_RULES_READ)
+    async def explain(self, user_id: int, record_type: str, record_id: int, action: str = "read") -> dict[str, Any]:
+        """Why a person sees a row, or not (§10): per source that gives the action's key — the key and where it comes
+        from, whether it counts from here, each block (its window or zone, and the first part of its condition the
+        row fails, with the person's values: "Organization unit is under My organization units (East): this contact's
+        organization unit is Toronto"). Needs `identity.users.read`; the person's keys ⊆ yours
+        (`data_rule.explain_escalation`, Q7); and you must see the row yourself (else the one 404). Their rows are
+        judged from your network. `sees` is the data filter's own answer (read_state), the reasons the same
+        compiler's, node by node."""
+        return await explain(self, user_id, record_type, record_id, action)
+
+    @requires(DATA_RULES_READ)
     async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any,
                       for_user: int | None = None, action: str = "read") -> dict[str, Any]:
         """How many of the rows you can see this block shows (it is always intersected with your own Read: the
@@ -741,16 +866,18 @@ class DataRuleService(Service):
                 raise NotFound("User", for_user)
             await check_holds(self, {r.key for r in await key_sources(self.s, person.user_id)},
                               "data_rule.preview_escalation", "previewing for this person")
-            base = Bindings(person.user_id, tuple(await _my_units(self.s, person.user_id)), (), base.today, {},
-                            _day_start)
+            base, _ = await bind_person(self.s, person.user_id, base.today)
             who = person.display_name
             person_actor = Actor(person.user_id, person.display_name, network=self.actor.network)
         named = defaultdict(set, {k: set(v) for k, v in tree_ids_named(condition, fields_of(rt)).items()} if
                             mode == "conditions" else {})
-        named["identity.org_unit"].update(sources)
-        named["identity.org_unit"].update(base.org_units)
-        b = Bindings(base.user_id, base.org_units, tuple(sources), base.today, await read_subtrees(self.s, rt, named),
-                     _day_start)
+        named[ORG_UNIT_TREE].update(sources)
+        named[ORG_UNIT_TREE].update(base.org_units)
+        named[ORG_UNIT_TREE].update(base.managed_units)
+        for name, attr in unit_attributes().items():
+            if attr.kind == "tree":
+                named[attr.tree].update(v for v in base.unit_attrs.get(name, ()) if isinstance(v, int))
+        b = replace(base, source_units=tuple(sources), subtrees=await read_subtrees(self.s, rt, named), related={})
         reads: list[DataRule] = []
         if action != "read":
             zones = self.actor.network.zones if self.actor.network is not None else frozenset()
@@ -776,3 +903,188 @@ class DataRuleService(Service):
         shown = await self.s.scalar(q.where(both.where(model)))
         return {"rows": int(shown or 0), "of": int(total or 0), "for": who, "action": action,
                 "within": None if action == "read" else "theirs" if within is not None else "yours"}
+
+
+# ── the explainer (§10): why a person sees a row, or not ─────────────────────
+class _Words:
+    """Values in words for the explainer: a tree's node names, people's names, a variable with its bound values."""
+
+    def __init__(self, session: Any, rt: RecordType, b: Bindings) -> None:
+        self.s, self.rt, self.b = session, rt, b
+        self.names: dict[tuple[str, Any], str] = {}
+
+    async def _names(self, rf: RuleField, values: Iterable[Any]) -> list[str]:
+        values = list(values)
+        want = [v for v in values if (rf.kind, v) not in self.names]
+        if want and rf.kind == "tree":
+            tree = tree_type(self.rt, rf.tree) or tree_named(rf.tree)
+            if tree is not None:
+                t = tree.model.__table__
+                label = t.c.name if "name" in t.c else t.c.id
+                for i, n in (await self.s.execute(select(t.c.id, label).where(t.c.id.in_(
+                        [v for v in want if isinstance(v, int)])))).all():
+                    self.names[("tree", i)] = str(n)
+        elif want and rf.kind == "person":
+            for u, n in (await self.s.execute(select(User.user_id, User.display_name).where(
+                    User.user_id.in_([v for v in want if isinstance(v, uuid.UUID)])))).all():
+                self.names[("person", u)] = n
+        return [self.names.get((rf.kind, v), str(v)) for v in values]
+
+    async def operand(self, rf: RuleField, v: Any) -> str:
+        if isinstance(v, dict):
+            var = variable(v.get("var"))
+            if var is None:
+                return "an unknown variable"
+            if var.name == "today":
+                return var.label if not v.get("days") else f"{var.label} {v['days']:+d} days"
+            bound = _operand(rf, "in", v, self.b)
+            bound = bound if isinstance(bound, list) else [bound]
+            shown = await self._names(rf, bound)
+            return f"{var.label} ({', '.join(shown) if shown else 'none'})"
+        if isinstance(v, list):
+            vals = [None if x is None else _literal(rf, x) if not isinstance(x, dict) else x for x in v]
+            parts = [await self.operand(rf, x) if isinstance(x, dict) else
+                     ("open" if x is None else (await self._names(rf, [x]))[0]) for x in vals]
+            return ", ".join(parts)
+        if rf.kind == "text" and isinstance(v, str):
+            return f'"{v}"'
+        if rf.kind == "enum":
+            return dict(rf.choices).get(v, str(v))
+        return (await self._names(rf, [_literal(rf, v)]))[0]
+
+    async def row_value(self, name: str, rf: RuleField, row: Any) -> str:
+        if rf.through is not None:
+            target = related_type(self.rt, rf.through.target)
+            fk = getattr(row, rf.through.fk)
+            if target is None or fk is None:
+                return "none"
+            t = target.model.__table__
+            pk = list(t.primary_key.columns)[0]
+            value = await self.s.scalar(select(t.c[rf.through.column_of(name)]).where(pk == fk))
+        else:
+            value = getattr(row, name, None)
+        if value is None or value == "":
+            return "empty"
+        if rf.kind in ("tree", "person"):
+            return (await self._names(rf, [value]))[0]
+        if rf.kind == "enum":
+            return dict(rf.choices).get(value, str(value))
+        return f'"{value}"' if rf.kind == "text" else str(value)
+
+    async def miss(self, m: Any, row: Any, label: str) -> str:
+        if m.broken:
+            return m.broken
+        rf = fields_of(self.rt).get(m.field)
+        if rf is None:
+            return f"{m.field}: no longer a rule field"
+        said = f"{rf.label} {OP_WORDS.get(m.op, m.op)}" + ("" if m.op == "is_empty" else
+                                                           f" {await self.operand(rf, m.value)}")
+        here = f"this {label.lower()}'s {rf.label.lower()} is {await self.row_value(m.field, rf, row)}"
+        return f"it matches “{said}”, which this rule excludes ({here})" if m.negated else f"“{said}”: {here}"
+
+
+def _block_state(b: DataRule, zones: frozenset[str]) -> str | None:
+    """Why a stored block does not count now (None: it counts)."""
+    now = clock().now()
+    if b.valid_from is not None and now < b.valid_from:
+        return f"counts from {clock().to_business(b.valid_from).date().isoformat()}"
+    if b.valid_until is not None and now >= b.valid_until:
+        return f"expired: its last day was {_last_day(b.valid_until).isoformat()}"
+    if b.zones is not None and not set(b.zones) & set(zones):
+        return f"counts only from {' or '.join(b.zones)}, not from here"
+    return None
+
+
+async def explain(svc: Any, user_id: int, record_type: str, record_id: int, action: str) -> dict[str, Any]:
+    """§10, see DataRuleService.explain."""
+    rt = svc._type(record_type)
+    if action not in ACTIONS:
+        raise BusinessError("data_rule.action_unknown", f"{action}: read, write, delete or export", status_code=422)
+    await authorize(svc.uow, USERS_READ)
+    person = (await svc.s.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if person is None:
+        raise NotFound("User", user_id)
+    await check_holds(svc, {r.key for r in await key_sources(svc.s, person.user_id)}, "data_rule.explain_escalation",
+                      "explaining for this person")
+    model = rt.model
+    row = (await svc.s.execute(select(model).where(model.id == record_id))).scalar_one_or_none()
+    if row is None:  # you see it, or it is the one 404 (§10)
+        raise NotFound(rt.label, record_id)
+    actor = Actor(person.user_id, person.display_name, network=svc.actor.network)
+    gate = svc.uow.permissions
+    g = await gather(svc.s, actor, gate)
+    sees = (await read_state(svc.s, actor, gate)).conds.get((record_type, action), FALSE).admits(row)
+    label, verb = rt.label, VERB_WORDS[action]
+    akey = action_key(rt, action)
+    out = {"person": person.display_name, "user_id": person.id, "record_type": record_type, "record_label": label,
+           "record_id": record_id, "action": action, "key": akey, "key_label": svc._label(akey), "sees": sees,
+           "network": sorted(g.zones), "sources": []}
+    missing = [k for k in dict.fromkeys([rt.read, akey]) if k and not g.held_keys.get(k, False)]
+    if missing:
+        out["summary"] = (f"{person.display_name} does not {verb} this {label.lower()}: the permission "
+                          f"“{svc._label(missing[0])}” does not count for them here.")
+        return out
+    words = _Words(svc.s, rt, g.base)
+    fields = fields_of(rt)
+    reasons: list[str] = []
+    for s in (r for r in g.all_rows if r.key == akey):
+        src = {"kind": s.kind, "role_label": s.role_label, "org_unit_name": s.org_unit_name,
+               "role_zone": s.role_zone, "counts_here": counts_from(s, g.zones), "admits": False, "blocks": []}
+        out["sources"].append(src)
+        where = "given directly" if s.kind == "direct" else s.role_label + (
+            f" (through {s.org_unit_name})" if s.kind == "org_unit" else "")
+        src["name"] = where
+        if s.kind == "direct":
+            src["why"] = "a permission given directly gives no rows"
+            continue
+        if not src["counts_here"]:
+            src["why"] = f"{s.role_label} counts only from {s.role_zone}, not from here"
+            continue
+        b = g.base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
+
+        async def judge(blks: list[DataRule], cell: str, b: Any = b, src: dict = src) -> bool:
+            ok = False
+            for x in blks:
+                why = _block_state(x, g.zones)
+                if why is None and x.mode == "all":
+                    admits = True
+                elif why is None and x.mode == "none":
+                    admits, why = False, "None: gives no rows"
+                elif why is None:
+                    misses = why_not(x.condition, model, fields, b, row)
+                    admits = not misses
+                    why = "; ".join([await words.miss(m, row, label) for m in misses]) or None
+                else:
+                    admits = False
+                src["blocks"].append({"cell": cell, "label": x.label or ("All" if x.mode == "all" else None),
+                                      "mode": x.mode, "admits": admits, "why": why})
+                ok = ok or admits
+            return ok
+        reads = _source_blocks(s, g.by_role, g.by_unit, record_type, "read")
+        read_ok = await judge(reads, "view")
+        if not reads:
+            src["why"] = "it gives no View rows"
+        ok = read_ok
+        if action != "read" and read_ok:
+            acts = _source_blocks(s, g.by_role, g.by_unit, record_type, action)
+            ok = await judge(acts, ACTION_CELL[action]) if acts else True
+            if not ok:
+                src["why"] = f"its {ACTION_CELL[action].title()} rows do not include it"
+        elif not read_ok and reads:
+            src["why"] = "its View rows do not include it"
+        src["admits"] = ok
+        if not ok:
+            reasons += [f"{where}: {x['why']}" for x in src["blocks"] if x["why"]][:1] or [f"{where}: {src.get('why')}"]
+    who_not = f"{person.display_name} does not {verb} this {label.lower()}"
+    if sees:
+        by = next((x["name"] for x in out["sources"] if x["admits"]), "a rule")
+        out["summary"] = f"{person.display_name} may {verb} this {label.lower()}, through {by}."
+    elif not out["sources"]:
+        out["summary"] = f"{who_not}: nothing gives them the permission."
+    else:
+        out["summary"] = f"{who_not}. " + (reasons[0] if reasons else "")
+    return out
+
+
+VERB_WORDS = {"read": "see", "write": "edit", "delete": "delete", "export": "export"}
+ACTION_CELL = {"write": "edit", "delete": "delete", "export": "export"}

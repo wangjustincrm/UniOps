@@ -14,7 +14,8 @@
 - `OrgUnit` (P1.1b slice 3): an organization unit, a tree (`Hierarchical`: parent, path, depth). Its `code` is unique
   and never changed; archived only when nothing active is below it. `OrgUnitMember` / `OrgUnitRole` (retire-only, as
   the grants above): who is in a unit, which roles a unit gives. A member holds the roles of the unit AND of every
-  unit above it (Q2) — through the same one statement (access.KEY_SOURCES).
+  unit above it (Q2) — through the same one statement (access.KEY_SOURCES). `OrgUnitManager` (P1.2 §5.4): a member
+  who manages the unit; `OrgUnitAttribute` (N1): a unit's value of a declared attribute (its region).
 - `DataRule` (P1.2): one condition block of one cell of a role's or a unit's Data access table — which rows of an
   opted-in record type the owner gives, for an action. Retire-only, as the grants: an edit retires the live blocks and
   adds the new one. `DataRuleOptIn`: when a record type opted in (its roles' Read was seeded All, once).
@@ -32,6 +33,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
                         text)
@@ -140,6 +142,27 @@ class OrgUnitMember(Revocable, Audited, IdentityBase):
 
     org_unit_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=False, index=True)
     user_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_users.id"), nullable=False, index=True)
+
+
+class OrgUnitManager(Revocable, Audited, IdentityBase):
+    """A member who manages a unit (P1.2 §5.4): `me.managed_units` and `me.managed_people` in a data rule. A member
+    of the unit only (leaving the unit ends it); it gives no keys, only what rules with those variables give."""
+    __tablename__ = "identity_org_unit_managers"
+    __table_args__ = (_live_unique("uq_identity_org_unit_managers_live", "org_unit_ref", "user_ref"),)
+
+    org_unit_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=False, index=True)
+    user_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_users.id"), nullable=False, index=True)
+
+
+class OrgUnitAttribute(Revocable, Audited, IdentityBase):
+    """A unit's value of a typed attribute the application declares (P1.2 N1, `data_rules.unit_attribute`): a tree
+    node's id, a text, or a choice, as JSON. Retire-only: a change retires the live value and adds the new one."""
+    __tablename__ = "identity_org_unit_attributes"
+    __table_args__ = (_live_unique("uq_identity_org_unit_attributes_live", "org_unit_ref", "name"),)
+
+    org_unit_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(50), nullable=False)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
 
 
 class OrgUnitRole(Revocable, Audited, IdentityBase):

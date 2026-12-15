@@ -752,3 +752,63 @@ Deviations, for review:
    worth and is not stored in one.
 4. The preview counts a block's condition, its window, zones and cap aside (it says so).
 5. The window is entered as business days; `valid_until` is stored as the start of the day after the last one.
+
+## 21. Slice 4 as built
+
+The Manager grant (§5.4), unit attributes (N1), the templates My team and My unit's region (§9), the explainer
+(§10), and a person's Edit / Delete / Export rows (slice 2's deviation 6).
+
+- **Base, generic** (`data_rules.py`): two variables, `me.managed_units` ("Units I manage": tree fields of the unit
+  tree, `in` / `under`) and `me.managed_people` ("People I manage (and me)": person fields, `in`). Unit attributes:
+  `unit_attribute(UnitAttribute(name, label, kind, tree=None, choices=()))` registers a small typed attribute — `tree`
+  (a record type's tree, checked at start like a related type), `text` or `enum` — and with it the variable
+  `me.unit_attr.<name>` ("My unit's <label>": `in` / `under` for a tree, `eq` / `in` otherwise). `why_not(condition,
+  row)` walks a condition with the compiled atoms' own `admits` and returns the parts that are false (the first false
+  part of an `all`, every part of an `any`, De Morgan under `not`), each with the values it compared.
+- **Identity**:
+  - `identity_org_unit_managers` (unit, person; revocable, audited): a toggle on a member row, `PUT
+    /identity/org-units/{id}/members/{grant}/manager {manager}` (identity.org_units.members). Not yourself (R1); only a
+    live member of an active unit; leaving the unit ends managing it. `me.managed_units` = the units the person
+    manages; `me.managed_people` = the live members of those units and of every unit below them, and the person.
+  - `identity_org_unit_attributes` (unit, name, value; revocable, audited): `GET /identity/unit-attributes` (the types
+    with their choices), `GET /identity/org-units/{id}/attributes` (each value, whether it is the unit's own or from
+    the nearest unit above, and the history), `PUT /identity/org-units/{id}/attributes/{name} {value}`
+    (identity.org_units.manage; `null` clears it here). Not on a unit you are in or above (as moving it); a value not
+    among the choices, or text outside 1 to 255 characters, is 422 `org_unit_attribute.invalid`; an unknown name 404
+    `org_unit_attribute.unknown`. A person's `me.unit_attr.<name>` is, per unit they are in, that unit's value or the
+    nearest unit above's.
+  - §8.5: making or ending a manager, and setting or clearing an attribute, change rows wherever a live rule names the
+    variable, so the actor needs All on each such (type, action): else 403 `org_unit_manager.escalation` /
+    `org_unit_attribute.escalation` with those `cells`. Removing a member who manages the unit needs the same.
+  - The explainer, `POST /identity/data-rules/explain {user_id, record_type, record_id, action}` (identity.users.read
+    and identity.data_rules.read): the asker must hold every key the person holds (`data_rule.explain_escalation`) and
+    see the row themselves (else the one 404). It answers `sees`, a `summary` in words, and per source of the action's
+    key: its name ("Reader", "Ontario desk (through East)", "given directly"), whether it counts from here, and each
+    block of View (and of the action) with whether it includes the row and, if not, why — the first false part with
+    its values ("Unit is under My organization units (East); the contact's unit is Toronto"), the window ("starts Jan
+    5"), the zone ("only from intranet"). A key that does not count says so.
+  - A person's access (`GET /identity/users/{id}/access`) carries Edit, Delete and Export per source of their key, each
+    with its blocks (none: Same as View).
+- **Screens** (base-ui): templates **My team** (own, owned by the people I manage, filed under the units I manage —
+  where the type's person and unit fields offer the variables) and **My unit's <attribute>** (the first tree field,
+  related ones too, offering it). Organization units: a member row's **Make manager / End manager** ("· Manager"
+  beside the name); an **Attributes** tab when attributes are registered (the value, "from <unit>" when inherited,
+  Save, Clear). Users → a person → **Access**: the matrix read-only; a chip lists each source with its rows, for View
+  and for Edit / Delete / Export. `ExplainDialog` (a person, an action, Explain: the summary, each source and block);
+  CrudPage's `recordMore` puts it in a record's ⋯.
+- **Demo**: `UNIT_REGION` (a tree attribute over `contacts.region`); North's region is Ontario, East's Quebec. **Team
+  lead** (Max Manager, in Toronto, its manager): View "My team". **Regional viewer** (Rita Regional, in East): View
+  "Company in my unit's region". A contact's ⋯ has "Who can see this?…". Seeded once: an existing dev database needs
+  a fresh volume (the new members are not added to seeded units).
+
+Deviations, for review:
+1. The escalation check for a manager or an attribute looks at every live rule naming the variable, whoever holds it,
+   not only the rules that reach the person (the unit's members change over time).
+2. `me.managed_people` includes the manager (so "People I manage" alone covers their own rows), and a manager must be
+   a member of the unit.
+3. An attribute is inherited from the nearest unit above that has one; kinds are tree, text and enum only (no number
+   or date).
+4. The explainer judges from the asker's connection (its zones), not the person's; it lists the sources of the
+   action's key (for Edit: the manage key's), each with its View blocks then its action blocks.
+5. A person's matrix chip for Edit / Delete / Export shows the mode over all sources together (a mix of Same as View
+   and conditions reads as conditions); the sources list says which is which.

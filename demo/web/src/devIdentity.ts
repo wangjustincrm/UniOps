@@ -7,6 +7,8 @@ export const PEOPLE = [
   { login: 'tom', name: 'Tom Toronto', note: 'contacts reader through North' },
   { login: 'eve', name: 'Eve Editor', note: 'contacts editor in East: edits active contacts only' },
   { login: 'sam', name: 'Sam Seasonal', note: 'Ontario desk, Quebec cover for a week, edits from the intranet' },
+  { login: 'max', name: 'Max Manager', note: "Toronto's manager: sees his team's contacts" },
+  { login: 'rita', name: 'Rita Regional', note: "in East: sees the companies of her unit's region (Quebec)" },
   { login: 'nia', name: 'Nia Nobody', note: 'no roles' },
 ] as const
 export type Login = (typeof PEOPLE)[number]['login']

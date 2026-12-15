@@ -64,7 +64,8 @@ describe('OrgUnitsPage', () => {
     const members = await screen.findByRole('table', { name: 'Members' })
     const ava = within(members).getByText('Ava (ava)').closest('tr')!
     await waitFor(() => expect(within(ava).getByRole('button', { name: /Remove/ })).toHaveAttribute('aria-disabled', 'true'))
-    expect(within(ava).getByText(/Unavailable: You cannot change your own organization units/)).toBeInTheDocument()
+    // Remove and Make manager (slice 4) both say why
+    expect(within(ava).getAllByText(/Unavailable: You cannot change your own organization units/)).toHaveLength(2)
     const tom = within(members).getByText('Tom (tom)').closest('tr')!
     await act(async () => { fireEvent.click(within(tom).getByRole('button', { name: /Remove/ })) })
     expect(client.removeOrgUnitMember).toHaveBeenCalledWith(1, 12)

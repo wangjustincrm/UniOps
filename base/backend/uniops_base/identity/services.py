@@ -16,10 +16,14 @@ from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import key_sources
-from uniops_base.identity.data_rules import check_rows
-from uniops_base.identity.org_units import ancestor_ids, check_holds, membership_keys, roles_of, self_refused
+from uniops_base.data_rules import MANAGER_VARIABLES, tree_named, unit_attributes
+from uniops_base.identity.data_rules import check_rows, check_variable_rows
+from uniops_base.identity.org_units import (actor_is_in_subtree, ancestor_ids, check_holds, membership_keys, roles_of,
+                                            self_refused)
 from uniops_base.identity.models import (
     OrgUnit,
+    OrgUnitAttribute,
+    OrgUnitManager,
     OrgUnitMember,
     OrgUnitRole,
     Role,
@@ -56,6 +60,8 @@ from uniops_base.identity.schemas import (
     RoleRead,
     RoleUpdate,
     RoleZone,
+    SetManager,
+    UnitAttributeValue,
     UserCreate,
     UserKey,
     UserPermissions,
@@ -434,10 +440,22 @@ class GrantService(Service):
             .join(User, User.id == OrgUnitMember.user_ref).where(where)
             .order_by(OrgUnitMember.created_at.desc(), OrgUnitMember.id.desc()))).all()
         paths = await self._paths([u for _, u, _ in rows])
+        managers = await self._managers({(m.org_unit_ref, m.user_ref) for m, _, _ in rows})
         return [OrgUnitMemberGrant(org_unit_id=u.id, org_unit_code=u.code, org_unit_name=u.name,
                                    org_unit_path=paths[u.id], org_unit_active=u.active, user_id=p.id,
-                                   user_login=p.login, user_name=p.display_name, user_active=p.active, **_grant(m))
+                                   user_login=p.login, user_name=p.display_name, user_active=p.active,
+                                   manager=m.revoked_at is None and (u.id, p.id) in managers, **_grant(m))
                 for m, u, p in rows]
+
+    async def _managers(self, pairs: set[tuple[int, int]]) -> set[tuple[int, int]]:
+        """Which (unit, person) pairs have a live Manager grant (P1.2 §5.4)."""
+        if not pairs:
+            return set()
+        units, people = {u for u, _ in pairs}, {p for _, p in pairs}
+        rows = (await self.s.execute(select(OrgUnitManager.org_unit_ref, OrgUnitManager.user_ref).where(
+            OrgUnitManager.org_unit_ref.in_(units), OrgUnitManager.user_ref.in_(people),
+            OrgUnitManager.revoked_at.is_(None)))).all()
+        return {(u, p) for u, p in rows} & pairs
 
     async def _unit_members(self, unit: OrgUnit) -> OrgUnitMembers:
         out = await self._members(OrgUnitMember.org_unit_ref == unit.id)
@@ -492,6 +510,13 @@ class GrantService(Service):
         if row.revoked_at is not None:
             raise BusinessError("org_unit_member.revoked", "this membership is already ended")
         await self._holds_membership(await self._get(OrgUnit, row.org_unit_ref))  # R8
+        manager = (await self.s.execute(select(OrgUnitManager).where(
+            OrgUnitManager.org_unit_ref == row.org_unit_ref, OrgUnitManager.user_ref == row.user_ref,
+            OrgUnitManager.revoked_at.is_(None)).with_for_update())).scalar_one_or_none()
+        if manager is not None:  # leaving the unit ends managing it (§5.4: a manager is a member)
+            await check_variable_rows(self.s, MANAGER_VARIABLES, "org_unit_manager.escalation",
+                                      "ending this manager")
+            self._revoke(manager)
         self.audit_reason("remove org unit member")
         self._revoke(row)
         await self.s.flush()
@@ -516,6 +541,122 @@ class GrantService(Service):
     async def leave_org_unit(self, user_id: int, grant_id: int) -> UserOrgUnits:
         await self._remove_member(grant_id, user_id=user_id)
         return await self._user_units(user_id)
+
+    @requires(ORG_UNITS_MEMBERS)
+    async def set_org_unit_manager(self, unit_id: int, grant_id: int, data: SetManager) -> OrgUnitMembers:
+        """A member made the unit's manager, or no longer (P1.2 §5.4). Not yourself (R1), a live member of an active
+        unit only, and — since it gives rows wherever a rule says `me.managed_units` / `me.managed_people` — only by
+        someone whose own cell is All on each of those (§8.5, `org_unit_manager.escalation`); ending it needs the
+        same (§8.3)."""
+        row = await self._get(OrgUnitMember, grant_id, lock=True)
+        if row.org_unit_ref != unit_id:
+            raise NotFound("OrgUnitMember", grant_id)
+        self._not_own_units(await self._get(User, row.user_ref, lock=True))
+        unit = await self._get(OrgUnit, unit_id)
+        if row.revoked_at is not None:
+            raise BusinessError("org_unit_member.revoked", "this membership is already ended")
+        if data.manager and not unit.active:
+            raise BusinessError("org_unit.archived", "an archived unit takes no manager")
+        live = (await self.s.execute(select(OrgUnitManager).where(
+            OrgUnitManager.org_unit_ref == unit_id, OrgUnitManager.user_ref == row.user_ref,
+            OrgUnitManager.revoked_at.is_(None)).with_for_update())).scalar_one_or_none()
+        if data.manager != (live is not None):
+            await check_variable_rows(self.s, MANAGER_VARIABLES, "org_unit_manager.escalation",
+                                      "a manager of this unit")
+            self.audit_reason("make org unit manager" if data.manager else "end org unit manager")
+            if data.manager:
+                self.s.add(OrgUnitManager(org_unit_ref=unit_id, user_ref=row.user_ref))
+            else:
+                self._revoke(live)
+            await self.s.flush()
+        return await self._unit_members(unit)
+
+    # ── a unit's attributes (P1.2 N1) ──
+    @requires(ORG_UNITS_READ)
+    async def unit_attribute_types(self) -> list[dict[str, Any]]:
+        """The attributes the application declares (what a unit may carry), with a tree's nodes to choose from."""
+        out = []
+        for a in unit_attributes().values():
+            out.append({"name": a.name, "label": a.label, "kind": a.kind, "tree": a.tree,
+                        "variable": a.variable.name, "variable_label": a.variable.label,
+                        "choices": await self._attribute_choices(a)})
+        return out
+
+    async def _attribute_choices(self, a: Any) -> list[dict[str, Any]]:
+        if a.kind == "enum":
+            return [{"value": c, "label": lbl} for c, lbl in a.choices]
+        tree = tree_named(a.tree) if a.kind == "tree" else None
+        if tree is None:
+            return []
+        t = tree.model.__table__
+        label = t.c.name if "name" in t.c else t.c.id
+        rows = (await self.s.execute(select(t.c.id, label, t.c.depth).order_by(t.c.path).limit(500))).all()
+        return [{"value": r[0], "label": str(r[1]), "depth": r[2]} for r in rows]
+
+    async def _unit_attributes(self, unit: OrgUnit) -> dict[str, Any]:
+        """Per declared attribute: the unit's own value, else the one it takes from the nearest unit above (and
+        which); with its words, and the history of the unit's own values."""
+        chain = ancestor_ids(unit)
+        rows = (await self.s.execute(select(OrgUnitAttribute).where(
+            OrgUnitAttribute.org_unit_ref.in_(chain)).order_by(OrgUnitAttribute.created_at.desc(),
+                                                               OrgUnitAttribute.id.desc()))).scalars().all()
+        names = dict((await self.s.execute(select(OrgUnit.id, OrgUnit.name).where(OrgUnit.id.in_(chain)))).all())
+        values = []
+        for a in unit_attributes().values():
+            choices = {c["value"]: c["label"] for c in await self._attribute_choices(a)}
+            live = {r.org_unit_ref: r.value for r in rows if r.name == a.name and r.revoked_at is None}
+            own = live.get(unit.id)
+            source = next((u for u in reversed(chain) if u in live), None)
+            value = live.get(source) if source is not None else None
+            values.append({"name": a.name, "label": a.label, "kind": a.kind, "value": value,
+                           "value_label": None if value is None else str(choices.get(value, value)),
+                           "own": own is not None,
+                           "from": None if source in (None, unit.id) else {"id": source, "name": names.get(source)}})
+        history = [{"name": r.name, "value": r.value, **_grant(r)} for r in rows if r.org_unit_ref == unit.id]
+        return {"org_unit_id": unit.id, "org_unit_active": unit.active, "values": values, "history": history}
+
+    @requires(ORG_UNITS_READ)
+    async def org_unit_attributes(self, unit_id: int) -> dict[str, Any]:
+        return await self._unit_attributes(await self._get(OrgUnit, unit_id))
+
+    @requires(ORG_UNITS_MANAGE)
+    async def set_org_unit_attribute(self, unit_id: int, name: str, data: UnitAttributeValue) -> dict[str, Any]:
+        """A unit's value of a declared attribute (null: none of its own; it then takes the one above). Not on a unit
+        you are in or above (R1: it changes your own rows), and — since it changes what `me.unit_attr.<name>` means for
+        everyone below — only by someone whose own cell is All wherever a rule names it (§8.5,
+        `org_unit_attribute.escalation`)."""
+        unit = await self._get(OrgUnit, unit_id, lock=True)
+        attr = unit_attributes().get(name)
+        if attr is None:
+            raise BusinessError("org_unit_attribute.unknown", f"{name!r} is not a unit attribute", status_code=404)
+        if not unit.active:
+            raise BusinessError("org_unit.archived", "an archived unit is not changed")
+        if await actor_is_in_subtree(self.s, self.actor, unit):
+            raise self_refused()
+        value = data.value
+        if value is not None:
+            ok = {c["value"] for c in await self._attribute_choices(attr)} if attr.kind != "text" else None
+            if attr.kind == "text":
+                value = str(value).strip()
+                if not value or len(value) > 255:
+                    raise BusinessError("org_unit_attribute.invalid", f"{attr.label}: text of 1 to 255 characters",
+                                        status_code=422)
+            elif value not in ok or isinstance(value, bool):
+                raise BusinessError("org_unit_attribute.invalid", f"{attr.label}: not one of its choices",
+                                    status_code=422)
+        live = (await self.s.execute(select(OrgUnitAttribute).where(
+            OrgUnitAttribute.org_unit_ref == unit_id, OrgUnitAttribute.name == name,
+            OrgUnitAttribute.revoked_at.is_(None)).with_for_update())).scalar_one_or_none()
+        if (live.value if live is not None else None) != value:
+            await check_variable_rows(self.s, {attr.variable.name}, "org_unit_attribute.escalation",
+                                      f"this unit's {attr.label.lower()}")
+            self.audit_reason(f"set org unit {name}")
+            if live is not None:
+                self._revoke(live)
+            if value is not None:
+                self.s.add(OrgUnitAttribute(org_unit_ref=unit_id, name=name, value=value))
+            await self.s.flush()
+        return await self._unit_attributes(unit)
 
     async def _unit_roles(self, unit: OrgUnit) -> OrgUnitRoles:
         rows = (await self.s.execute(

@@ -190,6 +190,7 @@ class OrgUnitMemberGrant(GrantRow):
     user_login: str
     user_name: str
     user_active: bool
+    manager: bool = False           # P1.2 §5.4: this member manages the unit (a live Manager grant)
 
 
 class OrgUnitRoleGrant(GrantRow):
@@ -233,6 +234,18 @@ class UserOrgUnits(BaseModel):
 class AddMember(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: int
+
+
+class SetManager(BaseModel):
+    """A member made the unit's manager, or no longer (P1.2 §5.4)."""
+    model_config = ConfigDict(extra="forbid")
+    manager: bool
+
+
+class UnitAttributeValue(BaseModel):
+    """A unit's value of a declared attribute (P1.2 N1): a tree node's id, a text or a choice; null clears it."""
+    model_config = ConfigDict(extra="forbid")
+    value: int | str | None
 
 
 class JoinOrgUnit(BaseModel):
@@ -301,6 +314,15 @@ class DataPreview(BaseModel):
     condition: dict[str, Any] | None = None
     for_user: int | None = None  # a person's id: "for" them, not "as you"
     # Edit / Delete / Export: counted inside the View rows (the holder's, or this owner's for you): UX round 2 H2
+    action: Literal["read", "write", "delete", "export"] = "read"
+
+
+class DataExplain(BaseModel):
+    """Why a person sees a row, or not (P1.2 §10)."""
+    model_config = ConfigDict(extra="forbid")
+    user_id: int
+    record_type: str = Field(max_length=100)
+    record_id: int
     action: Literal["read", "write", "delete", "export"] = "read"
 
 
