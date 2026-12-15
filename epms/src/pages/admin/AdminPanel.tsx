@@ -2,12 +2,13 @@ import { useState, useRef, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { authService } from '@/services/auth'
 import { configService, type UpdateConfigBody } from '@/services/config'
+import { useRolePermissions } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 import {
   Users, Workflow, Building2, Clock, Bell, Send, CreditCard,
   PiggyBank, PackageCheck, ShieldCheck,
   Plus, Pencil, Trash2, X, Check, Search, ImagePlus, Landmark, KeyRound, Eye, EyeOff, Mail, FileText,
-  Download, Upload, ChevronDown, Ship,
+  Download, Upload, ChevronDown, Ship, Settings,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,7 +33,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
+import { LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -2148,6 +2149,26 @@ function MovedToPortal({
 }
 
 export default function AdminPanel() {
+  // EPMS §1.3: only System Administrator or a role with admin_panel may see the
+  // settings. The sidebar hid the link but the page opened by its URL
+  // (ISS-0420 A1); the server already refused every save.
+  const { user } = useAuthStore()
+  const permsQuery = useRolePermissions()
+  const allowed = user?.role === 'system_admin' || !!permsQuery.data?.permissions?.admin_panel
+  if (!allowed) {
+    if (permsQuery.isLoading) return <LoadingState className="py-24" />
+    return (
+      <div className="flex flex-col items-center justify-center py-24 text-center">
+        <Settings className="mb-3 h-10 w-10 text-fg-faint" />
+        <p className="text-sm font-medium text-fg-muted">You do not have access to the Admin Panel</p>
+        <p className="mt-1 text-xs text-fg-muted">Ask an administrator if you need to change these settings.</p>
+      </div>
+    )
+  }
+  return <AdminPanelContent />
+}
+
+function AdminPanelContent() {
   // Internal sub-nav via component state — kept out of the URL so it works under
   // the tab shell's keep-alive (which pins each tab to its own location).
   const [activeSection, setActiveSection] = useState<Section>('company')

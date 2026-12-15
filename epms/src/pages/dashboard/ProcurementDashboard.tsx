@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { useAuthStore } from '@/stores/auth.store'
 import { formatAmount } from '@/lib/utils'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
@@ -11,6 +13,9 @@ import type { DocumentStatus } from '@/types'
 
 export default function ProcurementDashboard() {
   const { data } = useDashboard()
+  const { user } = useAuthStore()
+  const perms = useRolePermissions().data?.permissions
+  const canCreatePo = user?.role === 'system_admin' || !!perms?.['epms.po.write']
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   // Recent-N widget, loaded whole: sorting the rows here is exact.
@@ -90,9 +95,12 @@ export default function ProcurementDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
             <div className="flex flex-col gap-3">
-              <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-                <span>New Purchase Order</span><span>→</span>
-              </Link>
+              {/* DSH-017: only for those who may create a PO (epms.po.write, as the API checks). */}
+              {canCreatePo && (
+                <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                  <span>New Purchase Order</span><span>→</span>
+                </Link>
+              )}
               <Link to="/po" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
                 <span>View All POs</span><span className="text-fg-muted">→</span>
               </Link>

@@ -24,6 +24,7 @@ import { MaterialPicker } from './MaterialPicker'
 import { LotCombo } from './LotCombo'
 import { consignmentApi, type ConsignmentSortKey, type ConsignmentStock, type LotHistoryItem } from './consignmentApi'
 import type { MaterialOption } from '@/lib/materials'
+import { usePermissions } from '@/hooks/usePermissions'
 
 const MAIN_WAREHOUSE = 'MAIN'
 // Counts are stored in KG, like the demand and the plan they are netted against.
@@ -65,6 +66,11 @@ interface FormErrors {
 export default function ConsignmentStockPage() {
   const queryClient = useQueryClient()
   const msgs = useActionMessages()
+  // FR-ACC-02: a count is written with mrp.demand.write (system_admin passes
+  // every check). A read-only account saw the form and was refused only on
+  // Save (ISS-0420 A41).
+  const permsQuery = usePermissions()
+  const canWrite = !!(permsQuery.data?.permissions['mrp.demand.write'] || permsQuery.data?.roles.includes('system_admin'))
 
   // ── Entry form state ────────────────────────────────────────────────────
   const [materialCode, setMaterialCode] = useState('')
@@ -219,6 +225,7 @@ export default function ConsignmentStockPage() {
       <h1 className="text-lg font-semibold text-fg">Consignment Stock</h1>
 
       {/* ── Entry form ─────────────────────────────────────────────────── */}
+      {canWrite && (
       <form onSubmit={handleSubmit} className={cn(cardClass({ inset: true }), 'flex flex-col gap-4 p-4')}>
         <h2 className="text-sm font-semibold text-fg">New Count Entry</h2>
 
@@ -335,6 +342,7 @@ export default function ConsignmentStockPage() {
         </div>
         <ActionMessages {...msgs.props} />
       </form>
+      )}
 
       {/* ── This period's entries ─────────────────────────────────────── */}
       <div className="flex flex-col gap-2">

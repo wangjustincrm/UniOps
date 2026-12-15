@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
 import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
@@ -28,6 +30,9 @@ function InvoiceStatusBadge({ status }: { status: string }) {
 
 export default function ApClerkDashboard() {
   const { data } = useDashboard()
+  const { user } = useAuthStore()
+  const perms = useRolePermissions().data?.permissions
+  const canUpload = user?.role === 'system_admin' || !!perms?.invoice_upload
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   // Recent-N widget, loaded whole: sorting the rows here is exact.
@@ -127,9 +132,12 @@ export default function ApClerkDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
             <div className="flex flex-col gap-3">
-              <Link to="/invoices" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-                <span>Upload Invoice</span><span>→</span>
-              </Link>
+              {/* DSH-017: only for those who may upload (invoice_upload, as the invoice list checks). */}
+              {canUpload && (
+                <Link to="/invoices" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                  <span>Upload Invoice</span><span>→</span>
+                </Link>
+              )}
               <Link to="/invoices" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
                 <span>View Invoices</span><span className="text-fg-muted">→</span>
               </Link>

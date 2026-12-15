@@ -341,9 +341,10 @@ async def test_pa_and_payment_are_withheld_without_view_pa(test_engine, admin_cl
         assert r.status_code == 200, r.text
         steps = _steps(r.json())
         assert steps["match_po"]["state"] == "done"
-        assert steps["create_pa"]["state"] == "restricted"
-        assert steps["create_pa"]["refs"] == []
-        assert steps["payment"]["state"] == "restricted"
+        # INV-LIST-002: PA steps are shown only to users with View PA, so the
+        # chain ends before Create PA, with no greyed-out steps (ISS-0420 A7).
+        assert "create_pa" not in steps
+        assert "payment" not in steps
     finally:
         async with _sf(test_engine)() as db:
             await db.execute(text(

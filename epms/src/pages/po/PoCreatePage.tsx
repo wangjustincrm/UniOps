@@ -427,7 +427,10 @@ export default function PoCreatePage() {
                   onChange={(e) => setProcurementType(e.target.value ? Number(e.target.value) as ProcurementType : null)}
                 >
                   <option value="">Select type…</option>
-                  {[1, 2, 3, 4, 5, 6].map((t) => (
+                  {/* No Type 1: raw material / packaging POs are mirrored from NC,
+                      never created here (EPMS §3.12.1, ISS-0420 A2). It is listed
+                      only when an older Type 1 PR already set it. */}
+                  {(procurementType === 1 ? [1, 2, 3, 4, 5, 6] : [2, 3, 4, 5, 6]).map((t) => (
                     <option key={t} value={t}>{TYPE_LABELS[t]}</option>
                   ))}
                 </Select>

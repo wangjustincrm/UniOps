@@ -1,4 +1,6 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { cardClass } from '@uniops/shell'
+import { cn } from '@/lib/utils'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { TaskInbox } from '@/components/dashboard/TaskInbox'
 import { PrPipeline } from '@/components/dashboard/PrPipeline'
@@ -94,11 +96,23 @@ export default function RequesterDashboard() {
 
       {/* Main content */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Task Inbox */}
-        <div className="lg:col-span-5">
+        {/* Task Inbox + Quick Actions (EPMS §3.7.2: New PR · View My PRs; every
+            user may raise a PR, so both show for all — DSH-017, ISS-0420 A4) */}
+        <div className="flex flex-col gap-6 lg:col-span-5">
           <Card className="p-5">
             <TaskInbox tasks={openTasks} maxItems={8} onViewAll={() => navigate('/tasks')} />
           </Card>
+          <div className="rounded-xl bg-surface shadow-sm p-5">
+            <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
+            <div className="flex flex-col gap-3">
+              <Link to="/pr/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                <span>New PR</span><span>→</span>
+              </Link>
+              <Link to="/pr" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
+                <span>View My PRs</span><span className="text-fg-muted">→</span>
+              </Link>
+            </div>
+          </div>
         </div>
 
         {/* PR Pipeline */}
