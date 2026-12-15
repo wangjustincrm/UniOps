@@ -1641,6 +1641,25 @@ MSG_CLAIMANT_HOLDS_EVERY_STEP = (
     "claimant themselves. Ask an administrator to adjust the approval workflow "
     "(Admin → Approval Workflows) so someone else approves it."
 )
+# ISS-0417 / ISS-0423: the skip above covers a step only the claimant holds.
+# A step someone else also holds (a Finance BP pool, a post with two holders)
+# stays with them (WF-SELF-002) — but the claimant holds it too, so
+# _actor_can_approve let them decide their own claim by calling the API
+# directly; only the page hid the buttons. OA.md §7.3 Approve / Return /
+# Reject: "never the claimant" — System Admin and delegates included. OA claims
+# only (ExpenseClaim): EPMS keeps its own rule (EPMS.md §3.3.5).
+MSG_CLAIMANT_CANNOT_DECIDE = (
+    "The claimant cannot approve, return or reject their own claim. "
+    "Another holder of this approval step has to decide it."
+)
+
+
+def _is_claimant_of_oa_claim(meta: dict, doc: Any, actor_id: uuid.UUID) -> bool:
+    """True when `doc` is an OA claim (expense_claims row) and `actor_id` is its
+    claimant (expense_claims.employee_id, mapped here as `created_by`)."""
+    if meta.get("model") is not ExpenseClaim:
+        return False
+    return actor_id == getattr(doc, "created_by", None)
 
 
 async def _claimant_step_skip(db: AsyncSession, doc_type: str, ctx: "ActionContext",
@@ -1955,6 +1974,10 @@ async def execute_action(
             f"This {doc_type.upper()} has already moved past the step you acted on "
             "— refresh the page to see where it is now."
         )
+
+    # OA claims: the claimant never decides their own claim (ISS-0417/0423).
+    if act in ("approve", "return", "reject") and _is_claimant_of_oa_claim(meta, doc, actor_id):
+        raise ValueError(MSG_CLAIMANT_CANNOT_DECIDE)
 
     if act == "submit":
         if _status_of(meta, doc) not in meta["valid_submit"]:

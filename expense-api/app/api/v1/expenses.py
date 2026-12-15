@@ -1339,6 +1339,19 @@ async def expense_action(
                 detail="At least one receipt attachment is required before submission",
             )
 
+    # OA.md §7.3 Approve / Return / Reject: "never the claimant" — whatever
+    # their role, System Admin included. The detail page already hides the
+    # buttons (get_claim_permissions: can_approve needs `not is_owner`), but a
+    # claimant who also holds a shared step (a Finance BP pool, WF-SELF-002)
+    # could still decide their own claim by calling this endpoint
+    # (ISS-0417/0423). approval-api's engine refuses it as well, for callers
+    # that go to it directly; this gives the plain 403 first.
+    if action in ("approve", "return", "reject") and claim.employee_id == user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="The claimant cannot approve, return or reject their own claim",
+        )
+
     # 'pay' is an expense-api concern (budget booking); handled locally.
     if action == "pay":
         raise HTTPException(

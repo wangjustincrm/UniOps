@@ -14,9 +14,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardPaste, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { Alert, Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { ApiError, isApiError } from '@/lib/api'
 import { usePermissions } from '@/hooks/usePermissions'
+import { canViewMrpReports } from '@/lib/mrpAccess'
 import { materialsApi } from '@/lib/materials'
 import { supplyApi, parsePaste, type MaterialSupplier, type BulkResult } from './supplyApi'
 import { SupplyRowDrawer } from './SupplyRowDrawer'
@@ -32,7 +33,42 @@ function trimZeros(value: string | null): string {
 
 const PASTE_COLUMNS = 'Material · Supplier · Lead time (days) · MOQ · Order multiple · Primary (yes/no)'
 
+// FR-ACC-02: every MRP read screen requires mrp.report.view. This page's
+// list comes from MDM's /material-suppliers, which any signed-in user may read
+// (other modules use it), so mrp-api's 403 never arrives here: the page checks
+// the key itself and loads nothing without it (ISS-0424).
 export default function SupplyParametersPage() {
+  const permsQuery = usePermissions()
+
+  if (permsQuery.isLoading) {
+    return (
+      <div className="flex items-center gap-2 p-4 text-sm text-fg-muted">
+        <Spinner className="h-4 w-4" /> Loading…
+      </div>
+    )
+  }
+  if (permsQuery.isError) {
+    return (
+      <div className="p-4">
+        <Alert tone="danger" title="Could not check your permissions.">
+          {errorText(permsQuery.error, 'Reload the page to try again.', isApiError)}
+        </Alert>
+      </div>
+    )
+  }
+  if (!canViewMrpReports(permsQuery.data)) {
+    return (
+      <div className="p-4">
+        <Alert tone="warning" title="You do not have permission to view Supply Parameters.">
+          MRP screens are shown to users with MRP view access. Ask a System Admin if you need access.
+        </Alert>
+      </div>
+    )
+  }
+  return <SupplyParametersContent />
+}
+
+function SupplyParametersContent() {
   const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
