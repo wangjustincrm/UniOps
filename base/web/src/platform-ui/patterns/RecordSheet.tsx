@@ -1,4 +1,5 @@
-import { useContext, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { SheetWidenContext } from '../primitives/sheetLayer'
 import { ChevronDown, ChevronUp, Maximize2, Minimize2 } from 'lucide-react'
 import { CopyButton } from '../primitives/Copy'
 import type { MenuItem } from '../primitives/DropdownMenu'
@@ -167,6 +168,13 @@ export function RecordSheet(props: RecordSheetProps) {
   const chosen = props.tab ?? (host && !inTab ? host.tab : own)
   const tab = visible.some((t) => t.id === chosen) ? chosen! : visible[0]?.id
   const [expanded, setExpanded] = useState(readExpanded)
+  // Widened by what is inside while it needs the room (SidePanel beside a matrix): full width, the choice unchanged.
+  const [widened, setWidened] = useState(0)
+  const widen = useCallback(() => {
+    setWidened((n) => n + 1)
+    let done = false
+    return () => { if (!done) { done = true; setWidened((n) => n - 1) } }
+  }, [])
   // THE refresh (useRefresh): the record's own, else its list's. A click and an
   // auto tick look the same: the bar under the header and the spin at once (≥ 600 ms);
   // a background refetch shows the bar after 200 ms.
@@ -179,7 +187,7 @@ export function RecordSheet(props: RecordSheetProps) {
   const showBar = !!r?.busy || backgroundBar
   const open = host && !inTab ? host.open : !!props.open
   const close = () => (inTab ? container.close() : host ? host.close() : props.onOpenChange?.(false))
-  const size: SheetSize = expanded ? 'full' : (props.size ?? host?.size ?? 'lg')
+  const size: SheetSize = expanded || widened > 0 ? 'full' : (props.size ?? host?.size ?? 'lg')
 
   // Unsaved input (2026-11-10): the view's scope, and the open tab's inside it. Leaving the tab asks
   // about the tab's forms only; closing the sheet (or prev / next in the list) about all of them.
@@ -319,7 +327,7 @@ export function RecordSheet(props: RecordSheetProps) {
     <Sheet open={open} onOpenChange={(o) => { if (!o) close() }} title={props.title || 'Record'} size={size} unsaved={sheetScope}
       header={<NoticesContext.Provider value={notices}>{header}</NoticesContext.Provider>} onKeyDown={onKeyDown} bodyClassName="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-4 sm:px-6"
       statusBar={statusBar}>
-      {content}
+      <SheetWidenContext.Provider value={widen}>{content}</SheetWidenContext.Provider>
     </Sheet>
     </ReadOnlyContext.Provider></TourScope>
   )

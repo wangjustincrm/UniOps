@@ -103,22 +103,23 @@ describe('a page held elsewhere (a network zone, P1.1b N3)', () => {
     const entry = within(menu()).getByRole('button', { name: /Settings/ })
     expect(entry).toHaveAttribute('aria-disabled', 'true')
     expect(within(menu()).getByText(`Unavailable: ${OUT}`)).toBeInTheDocument()
-    fireEvent.click(entry)
+    act(() => { fireEvent.click(entry) })
     expect(screen.getByTestId('where')).not.toHaveTextContent('/settings')
-    expect(await screen.findByText(OUT, { selector: 'p, div' })).toBeInTheDocument()  // the reason, on a click
+    // the reason is in the same render as the click (no timer, no polling): asserted at once, so load can't fail it
+    expect(screen.getByRole('dialog')).toHaveTextContent(OUT)
   })
 
-  it('shows a lock, and says why on focus (the keyboard) without a click; an entry that opens has neither', async () => {
+  it('shows a lock, and says why on focus (the keyboard) without a click; an entry that opens has neither', () => {
     app(away(READER, ['people.manage']))
     const entry = within(menu()).getByRole('button', { name: /Settings/ })
     expect(entry.querySelector('.lucide-lock')).not.toBeNull()
     expect(within(menu()).getByRole('link', { name: 'People' }).querySelector('.lucide-lock')).toBeNull()
     expect(screen.queryByText(OUT, { selector: 'p, div' })).toBeNull()
-    act(() => entry.focus())
-    expect(await screen.findByText(OUT, { selector: 'p, div' })).toBeInTheDocument()
+    act(() => entry.focus())                      // focus opens it at once: no hover delay involved
+    expect(screen.getByRole('dialog')).toHaveTextContent(OUT)
     expect(entry).toHaveFocus()
     act(() => entry.blur())
-    await waitFor(() => expect(screen.queryByText(OUT, { selector: 'p, div' })).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('admission: with no reason (held nowhere) the entry is not there at all', () => {

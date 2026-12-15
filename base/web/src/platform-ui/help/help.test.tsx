@@ -100,8 +100,8 @@ describe('DisabledReason', () => {
   it('a tap keeps it shown when the pointer leaves; Esc hides it', async () => {
     render(<DisabledReason reason="Not now."><button type="button">Go</button></DisabledReason>)
     const btn = screen.getByRole('button', { name: 'Go' })
-    fireEvent.click(btn)
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Not now.')
+    act(() => { fireEvent.click(btn) })
+    expect(screen.getByRole('dialog')).toHaveTextContent('Not now.')
     fireEvent.pointerLeave(btn, { pointerType: 'mouse' })
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Tabs } from './index'
+import { SidePanel, Tabs } from './index'
+import { SheetWidenContext } from './primitives/sheetLayer'
 import { ConditionBuilder } from './identity/ConditionBuilder'
 import type { Group } from './identity/dataRules'
 import type { RuleFieldInfo } from './identity/client'
@@ -79,5 +80,42 @@ describe('a condition line', () => {
     line({ field: 'owner_id', op: 'eq', value: { var: 'me.user_id' } })
     const second = screen.getByRole('combobox', { name: 'Operator' }).parentElement!
     expect(second.children).toHaveLength(2)                             // the operator and "Value from" only
+  })
+})
+
+describe('a side panel in a record sheet (no squeezed matrix)', () => {
+  const wideWindow = () => {
+    const mm = vi.fn((q: string) => ({ matches: q.includes('min-width: 1024px'), media: q, onchange: null,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }))
+    vi.stubGlobal('matchMedia', mm)
+  }
+  const boxWidth = (px: number) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    { width: px, height: 600, top: 0, left: 0, right: px, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+  const panel = (open: boolean, widen: (() => () => void) | null) => (
+    <SheetWidenContext.Provider value={widen}>
+      <SidePanel open={open} title="Contact · View rows" onClose={() => {}} panel={<p>conditions</p>}><p>the matrix</p></SidePanel>
+    </SheetWidenContext.Provider>)
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('opening widens the sheet; closing gives the width back; closed, it asks nothing', () => {
+    wideWindow(); boxWidth(1150)
+    const release = vi.fn()
+    const widen = vi.fn(() => release)
+    const { rerender } = render(panel(false, widen))
+    expect(widen).not.toHaveBeenCalled()
+    rerender(panel(true, widen))
+    expect(widen).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
+    expect(screen.getByRole('complementary', { name: 'Contact · View rows' }).parentElement).toHaveAttribute('data-panel-docked', 'true')
+    rerender(panel(false, widen))
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+  it('where the matrix and the panel do not both fit (a normal-width sheet), it covers instead of docking', () => {
+    wideWindow(); boxWidth(560)
+    render(panel(true, null))
+    const aside = screen.getByRole('complementary', { name: 'Contact · View rows' })
+    expect(aside.parentElement).toHaveAttribute('data-panel-docked', 'false')
+    expect(aside).toHaveClass('fixed', 'inset-0')
+    expect(aside).not.toHaveClass('w-[26rem]')
   })
 })

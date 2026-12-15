@@ -1,8 +1,14 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { IconButton } from './IconButton'
-import { useMediaQuery } from './useResponsive'
+import { SheetWidenContext } from './sheetLayer'
+import { useElementWidth, useMediaQuery } from './useResponsive'
+
+// Docked beside the page only when both fit: the panel (26rem) and the page at a usable width (a matrix: 35rem).
+const PANEL_PX = 416
+const MIN_PAGE_PX = 560
+const GAP_PX = 16
 
 export interface SidePanelProps {
   /** The page beside the panel: it stays usable while the panel is open (the panel is not a modal). */
@@ -19,9 +25,16 @@ export interface SidePanelProps {
 
 /** A panel docked on the right beside the page, which stays interactive (≈ a cell's detail beside a matrix): not a
  *  modal, so the page can still be read and moved through. It takes the focus when it opens (its title) and gives it
- *  back on close; Escape inside it closes it. Narrow (below 1024 px) it covers the page as a full-height sheet. */
+ *  back on close; Escape inside it closes it. In a record sheet it widens the sheet to full width while open (the
+ *  person's own width comes back on close). Where the page and the panel still don't fit side by side (below 1024 px,
+ *  or a narrow box), it covers the page as a full-height sheet: the page is never squeezed. */
 export function SidePanel({ children, open, title, onClose, panel, returnFocus, className }: SidePanelProps) {
-  const wide = useMediaQuery('(min-width: 1024px)')
+  const wideWindow = useMediaQuery('(min-width: 1024px)')
+  const box = useRef<HTMLDivElement>(null)
+  const width = useElementWidth(box)
+  const wide = wideWindow && (width === null || width >= PANEL_PX + GAP_PX + MIN_PAGE_PX)
+  const widen = useContext(SheetWidenContext)
+  useEffect(() => (open && widen ? widen() : undefined), [open, widen])
   const heading = useRef<HTMLHeadingElement>(null)
   const before = useRef<Element | null>(null)
   useEffect(() => {
@@ -29,13 +42,22 @@ export function SidePanel({ children, open, title, onClose, panel, returnFocus, 
     before.current = document.activeElement
     heading.current?.focus()
   }, [open])
+  // What opened it (the cell) stays in view once the panel has its place (the sheet widened, or docked beside it).
+  useEffect(() => {
+    if (!open) return
+    const id = requestAnimationFrame(() => {
+      const el = before.current
+      if (el instanceof HTMLElement && el.isConnected && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [open, wide])
   const close = () => {
     onClose()
     if (returnFocus) returnFocus()
     else if (before.current instanceof HTMLElement && before.current.isConnected) before.current.focus()
   }
   return (
-    <div className={cn('flex min-w-0 items-start gap-4', className)}>
+    <div ref={box} data-panel-docked={open ? String(wide) : undefined} className={cn('flex min-w-0 items-start gap-4', className)}>
       <div className="min-w-0 flex-1">{children}</div>
       {open && (
         <aside aria-label={title}
