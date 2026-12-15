@@ -1,12 +1,10 @@
 import { useQuery, MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, Cluster, Select, Text, ToastProvider, refetchOnWindowFocus, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, Cluster, RolesPage, Select, Text, ToastProvider, UsersPage, refetchOnWindowFocus, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
-import { api, type Me } from './api'
+import { api, identity, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
-import RolesPage from './identity/RolesPage'
-import UsersPage from './identity/UsersPage'
 import { Gallery } from './gallery/Gallery'
 import { currentPerson, PEOPLE, pickPerson, type Login } from './devIdentity'
 
@@ -21,9 +19,9 @@ const queryClient: QueryClient = new QueryClient({
 const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
   { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records' },
-  // The base's identity: who may sign in, and what each role may do.
-  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage />, section: 'Administration' },
-  { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage />, section: 'Administration' },
+  // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
+  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} />, section: 'Administration' },
+  { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   // Every base-ui component live; needs no permission (in-memory data only).
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', element: <Gallery />, section: 'Base UI' },
 ]

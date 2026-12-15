@@ -15,6 +15,10 @@ resource/    the API side — ResourceClient, useCrudResource, querySpec, busine
 patterns/    composes primitives and resource — ActionButton, ConfirmAction, SchemaForm,
              QueryTable (DataTable ↔ QuerySpec), CrudPage, PermissionGate / useCan, ErrorMessage
              → may import patterns, primitives, resource, lib
+identity/    the base's Users / Roles screens for any module: createIdentityClient(http) (the module's own
+             HttpClient), UsersPage / RolesPage ({ client }), IDENTITY_ERRORS ({keys} filled from the
+             refusal's details); their tabs are internal (the role permission editor will be redesigned)
+             → may import identity, patterns, primitives, resource, lib; no shell, no router
 lib/         cn
 ```
 

@@ -1,5 +1,8 @@
-import { Badge, LocalTable, formatDateTime, type ColumnDef } from '@uniops/base-ui'
-import type { GrantRow } from './identityApi'
+import { Badge } from '../primitives/shell'
+import type { ColumnDef } from '../primitives/DataTable'
+import { formatDateTime } from '../primitives/format'
+import { LocalTable } from '../primitives/LocalTable'
+import type { GrantRow } from './client'
 
 /** Every grant, live or revoked, newest first: the grant rows themselves are the history (never edited, never deleted). */
 export function GrantHistory<T extends GrantRow>({ rows, what, label }: {

@@ -73,6 +73,9 @@ export interface CrudPageProps<T extends Row, TCreate, TUpdate> {
   /** The New and Export buttons' icons: default the platform's (actionIcons.ts); a list's own only by these. */
   createIcon?: ReactNode | false
   exportIcon?: ReactNode
+  /** The word for deactivating a record (its menu item, confirm title and button): default "Deactivate"; roles say
+   *  "Retire". */
+  deactivateLabel?: string
 }
 
 /** List + create/edit form + deactivate + CSV import with a dry-run preview,
@@ -250,6 +253,7 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const kept = useListMeta(props.client).data?.capabilities?.history
   const fields = (props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
   const singular = props.singular ?? props.title
+  const deactivateLabel = props.deactivateLabel ?? 'Deactivate'
   const details: RecordTab = {
     id: 'details', label: 'Details', render: () => (
       <SavingForm key={row.id} save={save} onCancel={inTab ? undefined : close}
@@ -274,15 +278,15 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
         actions={props.recordActions?.(row)}
         // Only a record that has `active` can be deactivated: one without it (a buyer part number) offers no Deactivate.
         more={canWrite && row.active === true
-          ? [{ label: 'Deactivate…', onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive', changes: true }] : undefined}
+          ? [{ label: `${deactivateLabel}…`, onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive', changes: true }] : undefined}
         tabs={[...(props.detailTabs ? props.detailTabs(row, details) : [details]), ...(kept ? [history] : [])]}
       />
       <ConfirmAction
         open={confirm}
         onOpenChange={setConfirm}
-        title="Deactivate this record?"
+        title={`${deactivateLabel} this record?`}
         description="It stays on existing records but can no longer be chosen. It is never deleted."
-        confirmLabel="Deactivate"
+        confirmLabel={deactivateLabel}
         destructive
         errorMessages={props.errorMessages}
         onConfirm={async () => {

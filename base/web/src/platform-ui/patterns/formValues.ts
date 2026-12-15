@@ -1,7 +1,7 @@
 // Values between a react-hook-form form, its FieldSpecs and the server
 // (SchemaForm, MasterDetailForm).
 import type { FieldValues, UseFormReturn } from 'react-hook-form'
-import { businessErrorOf, plainFields } from '../resource/businessError'
+import { businessErrorOf, messageFor, plainFields } from '../resource/businessError'
 import type { FieldSpec } from './SchemaForm'
 
 /** A refusal from the server that names its field(s) goes next to the input:
@@ -18,7 +18,7 @@ export function applyServerError(form: UseFormReturn<FieldValues>, fields: Field
     return true
   }
   if (be && known(be.details?.field)) {
-    form.setError(be.details.field, { message: plainFields(errorMessages?.[be.code] ?? be.message, fieldLabels) })
+    form.setError(be.details.field, { message: plainFields(messageFor(be, errorMessages), fieldLabels) })
     return true
   }
   return false

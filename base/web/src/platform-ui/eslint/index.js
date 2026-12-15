@@ -234,6 +234,8 @@ export function guardrails(o = {}) {
         'guardrails/library-layers': ['error', { patterns: [{ regex: `^(\\.\\./(patterns|primitives)|${escape(alias)}/(patterns|primitives))(/|$)`,
           message: 'resource is the API layer: it imports resource and lib only.' }] }] } },
       { name: 'guardrails/library/patterns', files: [`${dir}/patterns/**/*.{ts,tsx}`], rules: { ...outside, ...rulesOf(['SHELL'], G) } },
+      // The base's identity screens (Users / Roles): built from patterns and primitives like a page, never on the shell.
+      { name: 'guardrails/library/identity', files: [`${dir}/identity/**/*.{ts,tsx}`], rules: { ...outside, ...rulesOf(['SHELL'], G) } },
       { name: 'guardrails/library/root', files: [`${dir}/*.{ts,tsx}`, `${dir}/lib/**/*.{ts,tsx}`], rules: outside },
     )
   }

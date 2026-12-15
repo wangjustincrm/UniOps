@@ -93,6 +93,12 @@ describe('which files carry which groups', () => {
     expect(await lint('src/lib-ui/primitives/X.tsx', 'export const A = () => <select />')).toEqual([])
   })
 
+  it('the library\'s identity screens: no raw control and no shell, like its patterns', async () => {
+    expect((await lint('src/lib-ui/identity/X.tsx', 'export const A = () => <select />')).join()).toContain('not a raw <select>')
+    expect((await lint('src/lib-ui/identity/X.tsx', "import { Button } from '@uniops/shell'\nexport const B = Button")).join()).toContain('re-export @uniops/shell')
+    expect(await lint('src/lib-ui/identity/X.tsx', "import { Select } from '../primitives/Select'\nexport const A = () => <Select options={[]} value={null} onChange={() => {}} />")).toEqual([])
+  })
+
   it('the import name of the library is the app\'s', async () => {
     const own = { ui: '@/platform-ui' }
     expect((await lint(F, "import { useToast } from '@/platform-ui'", own)).join()).toContain('from @/platform-ui, not a toast')

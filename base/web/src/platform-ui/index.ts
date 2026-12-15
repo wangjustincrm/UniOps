@@ -72,7 +72,7 @@ export { useActionSends, useListMeta } from './resource/listMeta'
 export type { ListCapabilities, ListMeta } from './resource/listMeta'
 export { createViewsClient } from './resource/viewsApi'
 export { requestOpen, requestView, type ViewRequest } from './resource/viewRequests'
-export { businessErrorOf } from './resource/businessError'
+export { businessErrorOf, messageFor } from './resource/businessError'
 export { createResourceClient } from './resource/ResourceClient'
 export { ApiError, createHttpClient, fileNameOf, toApiError, type FullHttpClient, type HttpClientOptions } from './resource/httpClient'
 export { createTreeClient, registerTree, treeClientOf, pathText, type TreeClient, type TreeNode, type FoundNode, type PathPart } from './resource/treeClient'
@@ -139,6 +139,17 @@ export { Section } from './patterns/Section'
 export type { RecordFact, RecordTab } from './patterns/RecordSheet'
 export { PAGE_ACTIVITY_OPTIONS, PageActivityContext, usePageActive, type PageActivity } from './patterns/pageActivity'
 export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkTemplate, type RowTemplate, type TemplateFields } from './primitives/linkTemplate'
+
+// ── identity (the base's Users / Roles screens, for any module: mounted with its own HttpClient). Only the pages are
+// exported: their tabs (a person's roles, a role's permissions) are inside them and may be redesigned freely. ─────
+export {
+  IDENTITY_ERRORS, createIdentityClient,
+  type GrantRow, type IdentityClient, type IdentityMe, type PermissionGrant, type PermissionGroup, type PermissionNode,
+  type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
+  type UserRoles, type UserUpdate,
+} from './identity/client'
+export { UsersPage } from './identity/UsersPage'
+export { RolesPage } from './identity/RolesPage'
 
 // ── shell (the app's frame: menu, tabs, header, providers) ───────────────────
 export { AppShell, ShellRoutesContext, useShellRoutes, type AppShellProps, type ShellAccess, type ShellUser, type ShellUserAction } from './shell/AppShell'

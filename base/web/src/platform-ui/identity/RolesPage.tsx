@@ -1,6 +1,10 @@
 import { z } from 'zod'
-import { Badge, CrudPage, columnsOf, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
-import { IDENTITY_ERRORS, rolesClient, type RoleCreate, type RoleRead, type RoleUpdate } from './identityApi'
+import { CrudPage } from '../patterns/CrudPage'
+import type { FieldSpec } from '../patterns/SchemaForm'
+import { columnsOf } from '../primitives/columns'
+import type { ColumnDef } from '../primitives/DataTable'
+import { Badge } from '../primitives/shell'
+import { IDENTITY_ERRORS, type IdentityClient, type RoleCreate, type RoleRead, type RoleUpdate } from './client'
 import { RolePermissionsTab } from './RolePermissionsTab'
 
 const col = columnsOf<RoleRead>()
@@ -24,19 +28,19 @@ const columns: ColumnDef<RoleRead, unknown>[] = [
     cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Retired'}</Badge> },
 ]
 
-/** Roles: create, rename, retire (Deactivate: a retired role grants nothing and is never brought back). Its
- *  permissions are on the record's Permissions tab, as the modules define them. */
-export default function RolesPage() {
+/** Roles: create, rename, retire (a retired role grants nothing and is never brought back). Its permissions are on the
+ *  record's Permissions tab, as the modules define them. Any module mounts it with its own identity client. */
+export function RolesPage({ client }: { client: IdentityClient }) {
   return (
     <CrudPage<RoleRead, RoleCreate, RoleUpdate>
-      title="Roles" singular="role" client={rolesClient} columns={columns}
+      title="Roles" singular="role" client={client.roles} columns={columns}
       writePermission="identity.roles.manage" createSchema={createSchema} updateSchema={updateSchema}
-      fields={fields} immutableOnEdit={['key']}
+      fields={fields} immutableOnEdit={['key']} deactivateLabel="Retire"
       emptyValues={{ key: '', label: '', description: '' }}
       toFormValues={(r) => ({ ...r, description: r.description ?? '' })}
       errorMessages={IDENTITY_ERRORS} openAfterCreate="permissions"
       recordTitle={(r) => r.label} recordSubtitle={(r) => r.key}
-      detailTabs={(r, details) => [details, { id: 'permissions', label: 'Permissions', render: () => <RolePermissionsTab roleId={r.id} /> }]}
+      detailTabs={(r, details) => [details, { id: 'permissions', label: 'Permissions', render: () => <RolePermissionsTab client={client} roleId={r.id} /> }]}
     />
   )
 }

@@ -39,9 +39,25 @@ export function plainFields(text: string, labels?: Record<string, string>): stri
 /** The record moved since the page read it (409): it is read again, and the person looks and presses again. */
 export const isStale = (err: unknown): boolean => businessErrorOf(err)?.code === 'entity.stale'
 
+/** The module's message for `be`, with each `{name}` filled from the refusal's details (a list joined with ", "), else
+ *  the server's message: a message whose detail is missing falls back to the server's own words, never shows "{keys}". */
+export function messageFor(be: BusinessError, messages: Record<string, string> = {}): string {
+  const text = messages[be.code]
+  if (text === undefined) return be.message
+  let missing = false
+  const filled = text.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const v = be.details[name]
+    if (Array.isArray(v)) return v.map(String).join(', ')
+    if (typeof v === 'string' || typeof v === 'number') return String(v)
+    missing = true
+    return ''
+  })
+  return missing ? be.message : filled
+}
+
 export function errorText(err: unknown, messages: Record<string, string> = {}): string {
   const be = businessErrorOf(err)
-  if (be) return messages[be.code] ?? be.message
+  if (be) return messageFor(be, messages)
   // fetch() rejects with a TypeError when the server cannot be reached at all.
   if (err instanceof TypeError) return 'The server could not be reached (it may be restarting). Try again in a moment.'
   if (err instanceof Error) return err.message

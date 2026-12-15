@@ -119,7 +119,9 @@ class GrantService(Service):
     - granting or revoking a role needs every live key of that role (`user_role.escalation`);
     - a key added to a role must be held (`role.permission_escalation`); taking a key away is always allowed.
     "Held" is the real gate's answer (`authorization.may` → the unit of work's checker: parent chain, features, an
-    unknown key denied), never a second calculation."""
+    unknown key denied), never a second calculation. This fails closed: a role with a live key nobody holds (no module
+    defines it any more, or its feature is off) cannot be granted or revoked by anyone — remove that key from the role
+    first (taking a key away needs no holding), then revoke."""
 
     def __init__(self, uow: Any, definitions: PermissionDefinitions) -> None:
         super().__init__(uow)

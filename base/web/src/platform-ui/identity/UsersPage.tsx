@@ -1,6 +1,10 @@
 import { z } from 'zod'
-import { Badge, CrudPage, columnsOf, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
-import { IDENTITY_ERRORS, usersClient, type UserCreate, type UserRead, type UserUpdate } from './identityApi'
+import { CrudPage } from '../patterns/CrudPage'
+import type { FieldSpec } from '../patterns/SchemaForm'
+import { columnsOf } from '../primitives/columns'
+import type { ColumnDef } from '../primitives/DataTable'
+import { Badge } from '../primitives/shell'
+import { IDENTITY_ERRORS, type IdentityClient, type UserCreate, type UserRead, type UserUpdate } from './client'
 import { UserRolesTab } from './UserRolesTab'
 
 const col = columnsOf<UserRead>()
@@ -30,18 +34,19 @@ const columns: ColumnDef<UserRead, unknown>[] = [
     cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Deactivated'}</Badge> },
 ]
 
-/** Users: who may sign in. Deactivated: refused on their next request. Their roles are on the record's Roles tab. */
-export default function UsersPage() {
+/** Users: who may sign in. Deactivated: refused on their next request. Their roles are on the record's Roles tab. Any
+ *  module mounts it with its own identity client (createIdentityClient over the module's HttpClient). */
+export function UsersPage({ client }: { client: IdentityClient }) {
   return (
     <CrudPage<UserRead, UserCreate, UserUpdate>
-      title="Users" singular="user" client={usersClient} columns={columns}
+      title="Users" singular="user" client={client.users} columns={columns}
       writePermission="identity.users.manage" createSchema={createSchema} updateSchema={updateSchema}
       fields={fields} editFields={editFields} immutableOnEdit={['login']}
       emptyValues={{ login: '', display_name: '', email: '' }}
       toFormValues={(r) => ({ ...r, email: r.email ?? '' })}
       errorMessages={IDENTITY_ERRORS} openAfterCreate="roles"
       recordTitle={(r) => r.display_name} recordSubtitle={(r) => r.login}
-      detailTabs={(r, details) => [details, { id: 'roles', label: 'Roles', render: () => <UserRolesTab userId={r.id} /> }]}
+      detailTabs={(r, details) => [details, { id: 'roles', label: 'Roles', render: () => <UserRolesTab client={client} user={r} /> }]}
     />
   )
 }
