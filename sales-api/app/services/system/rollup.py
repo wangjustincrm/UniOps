@@ -12,6 +12,8 @@ goods value — and the parent's own total, what is filed at the parent itself, 
   Orders list's Total for an order without a source total) — so a retail order has its value before it is invoiced.
 - Currencies are never added together: each measure has its value per currency (`values`), and `value` only when the
   range holds one currency (`currencies` says which; more than one: `value` is null).
+- The definitions of a counted order, EA and goods value: app/services/system/sales_measures.py (the Sales overview
+  reads the same).
 - Never counted twice: the lines and refunds are summed per order first (only the orders in the range); an order is in
   one node of each tree, and the platform's roll-up (tree.rollup_level) counts a record once per node.
 """
@@ -22,22 +24,19 @@ from typing import Any, Literal
 
 from sqlalchemy import Integer, Numeric, case, func, literal, select, union_all
 
-from app.domain.status import Fulfillment
-from app.models.orders import Order, OrderLine
-from app.models.payments import OrderRefund
+from app.models.orders import Order
 from app.platform.authorization import requires
 from app.platform.clock import clock
 from app.platform.errors import InvalidInput, NotFound
 from app.platform.services import Service
 from app.platform.tree import rollup_level, rollup_total, tree_column
 from app.services.config.trees import CustomerGroupService, PlaceService
+from app.services.system.sales_measures import NOT_COUNTED, ONLINE, counted, goods_value, order_lines, order_refunds
 
 READ = "sales.read"
 Tree = Literal["customer-groups", "places"]
 TREES = {"customer-groups": (CustomerGroupService, "customer"), "places": (PlaceService, "place")}
 MAX_DAYS = 3 * 366 + 1  # about three years, both ends included
-ONLINE = "SHOPIFY"
-NOT_COUNTED = (Fulfillment.DRAFT.value, Fulfillment.CANCELLED.value)  # the Order status Draft / Cancelled
 COUNTS = ("ea", "online", "retail")
 
 
@@ -45,22 +44,17 @@ def _orders(column, start, end):
     """The orders counted: received in [start, end), neither Draft nor Cancelled; with their node in the tree."""
     return (select(Order.id, column.label("node_id"), Order.source_type, Order.subtotal, Order.currency)
             .where(Order.first_received_at >= start, Order.first_received_at < end,
-                   Order.fulfillment_status.not_in(NOT_COUNTED)).cte("rollup_orders"))
+                   counted()).cte("rollup_orders"))
 
 
 def _facts(orders):
     """One row per counted order: its node, its net shipped EA, its goods value, its channel and currency."""
     ids = select(orders.c.id)
-    net = func.greatest(func.coalesce(OrderLine.shipped_ea, 0) - func.coalesce(OrderLine.returned_ea, 0), 0)
-    lines = (select(OrderLine.order_id, func.sum(net).label("ea"),
-                    func.round(func.sum(OrderLine.ordered_qty * OrderLine.unit_price), 2).label("po"))
-             .where(OrderLine.removed.is_(False), OrderLine.order_id.in_(ids)).group_by(OrderLine.order_id).subquery())
-    refunds = (select(OrderRefund.order_id, func.sum(OrderRefund.lines_amount).label("refunded"))
-               .where(OrderRefund.order_id.in_(ids)).group_by(OrderRefund.order_id).subquery())
+    lines = order_lines(ids)
+    refunds = order_refunds(ids)
     online = orders.c.source_type == ONLINE
-    po = func.coalesce(lines.c.po, 0)
     one = literal(1, Integer)
-    value = case((online, func.coalesce(orders.c.subtotal, po) - func.coalesce(refunds.c.refunded, 0)), else_=po)
+    value = goods_value(online, orders.c.subtotal, lines.c.po, refunds.c.refunded)
     return (select(orders.c.id.label("record_id"), orders.c.node_id, orders.c.currency,
                    func.coalesce(lines.c.ea, 0).label("ea"), value.cast(Numeric(16, 2)).label("value"),
                    case((online, one), else_=0).label("online"), case((online, 0), else_=one).label("retail"))

@@ -144,7 +144,7 @@ def test_every_history_service_on_a_record_type_reads_with_the_type_s_read():
     from app.platform.services import ReadOnlyService
     seen, wrong = set(), []
     names = [m.name for m in pkgutil.walk_packages(app.services.__path__, prefix="app.services.") if not m.ispkg]
-    assert len(names) == 67, names
+    assert len(names) == 68, names
     for name in names:
         mod = importlib.import_module(name)
         for obj in vars(mod).values():

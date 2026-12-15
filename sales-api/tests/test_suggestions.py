@@ -14,7 +14,7 @@ from tests.test_orders import OP, env, po, run_850  # noqa: F401 — env is a fi
 
 def _all_repositories():
     names = [m.name for m in pkgutil.walk_packages(app.services.__path__, prefix="app.services.") if not m.ispkg]
-    assert len(names) == 67, names
+    assert len(names) == 68, names
     for name in names:
         import_module(name)
 
