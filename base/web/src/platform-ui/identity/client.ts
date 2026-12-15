@@ -146,7 +146,11 @@ export interface DataCellRead {
 export type DataRuleOwner = 'role' | 'org_unit'
 export interface DataCells { owner: DataRuleOwner; owner_id: number; owner_label: string; owner_active: boolean; cells: DataCellRead[] }
 export interface DataCellChange { mode: CellMode; condition: RuleNode | null; reason: string }
-export interface DataPreview { rows: number; of: number }
+export interface DataPreview { rows: number; of: number; for?: string | null }
+export interface Holder {
+  id: number; login: string; display_name: string; active: boolean; direct: boolean
+  via: { org_unit_id: number; org_unit_name: string; member_of: string | null }[]
+}
 
 // ── the role screen's one matrix (role-management-ux.md) ──
 export type Verb = 'view' | 'create' | 'edit' | 'delete' | 'export'
@@ -251,8 +255,12 @@ export function createIdentityClient(http: IdentityHttp) {
     setDataCell: (owner: DataRuleOwner, id: number, recordType: string, action: string, change: DataCellChange) =>
       http.put<DataCells>(`/identity/${owner === 'role' ? 'roles' : 'org-units'}/${id}/data-rules/${recordType}/${action}`, change),
     /** "As you": how many of the rows you can see this block shows. */
-    previewDataCell: (owner: DataRuleOwner, id: number, recordType: string, mode: CellMode, condition: RuleNode | null) =>
-      http.post<DataPreview>('/identity/data-rules/preview', { owner, owner_id: id, record_type: recordType, mode, condition }),
+    previewDataCell: (owner: DataRuleOwner, id: number, recordType: string, mode: CellMode, condition: RuleNode | null, forUser?: number | null) =>
+      http.post<DataPreview>('/identity/data-rules/preview', { owner, owner_id: id, record_type: recordType, mode, condition,
+        ...(forUser != null ? { for_user: forUser } : {}) }),
+    /** Who holds a role (directly or through units), or who is in a unit or below it. */
+    holders: (owner: DataRuleOwner, id: number) =>
+      http.get<Holder[]>(`/identity/${owner === 'role' ? 'roles' : 'org-units'}/${id}/holders`),
     /** The role screen's matrix: a role's, a unit's or a person's access in one read. */
     access: (owner: AccessOwner, id: number) =>
       http.get<AccessRead>(`/identity/${owner === 'role' ? 'roles' : owner === 'org_unit' ? 'org-units' : 'users'}/${id}/access`),
@@ -309,7 +317,8 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'data_rule.escalation': 'You see only part of these rows, so you cannot give more: start from one of your own rules (All of: your rule, and more conditions).',
   'data_rule.invalid': 'This condition is not complete: check each line.',
   'data_rule.owner_inactive': 'A retired role or an archived unit is not changed.',
-  'data_rule.action_later': 'Edit, Delete and Export follow Read for now.',
+  'data_rule.action_later': 'Edit, Delete and Export are Same as View for now.',
+  'data_rule.preview_escalation': 'This person holds permissions you do not hold, so their preview is not shown: {keys}.',
   'data_rule.reason_required': 'Say why.',
   'role_access.refused': 'Nothing was saved: the refused changes are marked.',
   'role_access.nothing': 'Nothing changed.',

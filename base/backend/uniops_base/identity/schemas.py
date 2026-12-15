@@ -285,6 +285,7 @@ class DataPreview(BaseModel):
     record_type: str = Field(max_length=100)
     mode: Literal["all", "conditions", "none"]
     condition: dict[str, Any] | None = None
+    for_user: int | None = None  # a person's id: "for" them, not "as you"
 
 
 # ── the role screen's one matrix (role-management-ux.md) ──

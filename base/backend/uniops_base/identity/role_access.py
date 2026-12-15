@@ -30,14 +30,15 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
-from uniops_base.authorization import may, requires
+from uniops_base.authorization import authorize, may, requires
 from uniops_base.clock import utc_now
 from uniops_base.commands import check_version, require_reason, touch
 from uniops_base.data_rules import rule_types
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import counts_from, key_sources
 from uniops_base.identity.data_rules import DataRuleService, _block_out
-from uniops_base.identity.models import DataRule, OrgUnit, OrgUnitRole, Role, RolePermission, User
+from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUnitRole, Role, RolePermission, User,
+                                         UserRole)
 from uniops_base.identity.org_units import keys_of_roles
 from uniops_base.identity.permissions import (DATA_RULES_MANAGE, DATA_RULES_READ, ORG_UNITS_READ, ROLES_MANAGE,
                                               ROLES_READ, USERS_READ)
@@ -121,6 +122,7 @@ class RoleAccessService(Service):
         self.zone_names = frozenset(zone_names)
         self.feature_labels = feature_labels or {}
         self.rules = DataRuleService(uow, definitions)
+        self.zoned = definitions.zoned()
 
     # ── reading ──────────────────────────────────────────────────────────────
     def _label(self, key: str) -> str:
@@ -135,7 +137,7 @@ class RoleAccessService(Service):
             if d.requires_feature and not self.feature_on(d.requires_feature):
                 what = self.feature_labels.get(d.requires_feature, d.requires_feature)
                 return _lock("feature_off", f"{what} is off on this server, so nobody holds “{self._label(key)}”")
-        zones = self.definitions.zoned().get(key)
+        zones = self.zoned.get(key)
         net = self.actor.network
         here = net.zones if net is not None else frozenset()
         if zones and not set(zones) & set(here):
@@ -146,7 +148,7 @@ class RoleAccessService(Service):
                         sources: Any = None) -> dict[str, Any]:
         d = self.definitions.get(key)
         cell: dict[str, Any] = {"key": key, "key_label": self._label(key), "given": given,
-                                "parent": d.parent if d else None,
+                                "parent": d.parent if d else None, "zones": list(self.zoned.get(key, ())) or None,
                                 "lock": locked if locked is not None else await self._give_lock(key)}
         if sources is not None:
             cell["sources"] = sources.get(key, [])
@@ -333,6 +335,46 @@ class RoleAccessService(Service):
                 "owner_active": user.active, "version": user.version, "zones": sorted(self.zone_names),
                 "locks": {"keys": lock, "zone": lock, "default": lock}, "scopes_shown": show, "modules": modules,
                 "unknown": sorted(k for k in sources if k not in self.definitions)}
+
+    @requires(ROLES_READ)
+    async def holders(self, kind: str, owner_id: int) -> list[dict[str, Any]]:
+        """Who holds a role (directly, or as a member of a unit that gives it, or of a unit below that one), or who is
+        in a unit or below it: the role's Members tab and the preview's "For" picker. Needs `identity.users.read`."""
+        await authorize(self.uow, USERS_READ)
+        out: dict[int, dict[str, Any]] = {}
+
+        def add(u: User, via: dict[str, Any] | None) -> None:
+            row = out.setdefault(u.id, {"id": u.id, "login": u.login, "display_name": u.display_name,
+                                        "active": u.active, "direct": False, "via": []})
+            if via is None:
+                row["direct"] = True
+            else:
+                row["via"].append(via)
+        if kind == "role":
+            role = await self._role(owner_id)
+            direct = select(User).join(UserRole, UserRole.user_ref == User.id).where(
+                UserRole.role_ref == role.id, UserRole.revoked_at.is_(None)).order_by(User.display_name)
+            for u in (await self.s.execute(direct)).scalars():
+                add(u, None)
+            givers = (await self.s.execute(select(OrgUnit).join(OrgUnitRole, OrgUnitRole.org_unit_ref == OrgUnit.id)
+                                           .where(OrgUnitRole.role_ref == role.id, OrgUnitRole.revoked_at.is_(None),
+                                                  OrgUnit.active).order_by(OrgUnit.path))).scalars().all()
+        else:
+            unit = (await self.s.execute(select(OrgUnit).where(OrgUnit.id == owner_id))).scalar_one_or_none()
+            if unit is None:
+                raise NotFound("OrgUnit", owner_id)
+            givers = [unit]
+        for g in givers:
+            rows = (await self.s.execute(
+                select(User, OrgUnit).join(OrgUnitMember, OrgUnitMember.user_ref == User.id)
+                .join(OrgUnit, OrgUnit.id == OrgUnitMember.org_unit_ref)
+                .where(OrgUnitMember.revoked_at.is_(None), OrgUnit.active,
+                       OrgUnit.path.startswith(g.path, autoescape=True))
+                .order_by(User.display_name))).all()
+            for u, member_of in rows:
+                add(u, {"org_unit_id": g.id, "org_unit_name": g.name,
+                        "member_of": member_of.name if member_of.id != g.id else None})
+        return sorted(out.values(), key=lambda r: (r["display_name"], r["id"]))
 
     # ── changing a role ─────────────────────────────────────────────────────
     async def _keys(self, role: Role, add: set[str], remove: set[str], refuse: Callable[..., None]) -> None:

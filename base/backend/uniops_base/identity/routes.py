@@ -190,7 +190,8 @@ def data_rules_router(app: Any) -> Router:
 
     @r.post("/data-rules/preview")
     async def preview_data_rule(data: DataPreview, u: Any = Depends(get_uow)):  # noqa: B008
-        return await svc(u).preview(data.owner, data.owner_id, data.record_type, data.mode, data.condition)
+        return await svc(u).preview(data.owner, data.owner_id, data.record_type, data.mode, data.condition,
+                                    data.for_user)
 
     return r
 
@@ -227,6 +228,14 @@ def role_access_router(app: Any) -> Router:
     @r.patch("/org-units/{id}/access")
     async def change_unit_access(id: int, data: UnitAccessChange, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).change_unit_access(id, data)
+
+    @r.get("/roles/{id}/holders")
+    async def role_holders(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).holders("role", id)
+
+    @r.get("/org-units/{id}/holders")
+    async def unit_holders(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).holders("org_unit", id)
 
     @r.get("/users/{id}/access")
     async def user_access(id: int, u: Any = Depends(get_uow)):  # noqa: B008

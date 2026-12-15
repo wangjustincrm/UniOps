@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 
 from uniops_base.actors import Actor
-from uniops_base.authorization import requires
+from uniops_base.authorization import authorize, requires
 from uniops_base.clock import clock, utc_now
 from uniops_base.data_filter import CONTEXT, POLICY, Specification
 from uniops_base.data_rules import (
@@ -57,7 +57,7 @@ from uniops_base.identity.access import counts_from, key_sources
 from uniops_base.identity.models import (DataRule, DataRuleOptIn, OrgUnit, OrgUnitMember, OrgUnitRole, Role,
                                          RolePermission, User)
 from uniops_base.identity.org_units import actor_is_in_subtree, check_holds, keys_of_roles
-from uniops_base.identity.permissions import DATA_RULES_MANAGE, DATA_RULES_READ
+from uniops_base.identity.permissions import DATA_RULES_MANAGE, DATA_RULES_READ, USERS_READ
 from uniops_base.permissions import PermissionDefinitions
 from uniops_base.records import RecordType
 from uniops_base.services import Service
@@ -424,10 +424,14 @@ class DataRuleService(Service):
                                 record_type=record_type, action=action, mode=mode, condition=condition))
 
     @requires(DATA_RULES_READ)
-    async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any) -> dict[str, Any]:
-        """"As you": how many of the rows you can see this block shows (it is always intersected with your own Read:
-        the session's filter applies to both counts). `source.org_unit` is the unit itself for a unit's cell, and the
-        units that give the role for a role's."""
+    async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any,
+                      for_user: int | None = None) -> dict[str, Any]:
+        """How many of the rows you can see this block shows (it is always intersected with your own Read: the
+        session's filter applies to both counts) — "as you", or `for_user`: for a person (a holder of the role or a
+        member of the unit), with their id and units as "Me" and "My units". For a person needs
+        `identity.users.read` and holding every key they hold (`data_rule.preview_escalation`: not a window onto
+        someone stronger). `source.org_unit` is the unit itself for a unit's cell, and the units that give the role for
+        a role's."""
         rt = self._type(record_type)
         owner = await self._owner(kind, owner_id)
         if mode == "conditions":
@@ -442,6 +446,17 @@ class DataRuleService(Service):
                 OrgUnitRole.role_ref == owner.id, OrgUnitRole.revoked_at.is_(None)))).scalars().all())
         base = state.bindings if state is not None else Bindings(self.actor.user_id, (), (), clock().today(), {},
                                                                      _day_start)
+        who = None
+        if for_user is not None:
+            await authorize(self.uow, USERS_READ)
+            person = (await self.s.execute(select(User).where(User.id == for_user))).scalar_one_or_none()
+            if person is None:
+                raise NotFound("User", for_user)
+            await check_holds(self, {r.key for r in await key_sources(self.s, person.user_id)},
+                              "data_rule.preview_escalation", "previewing for this person")
+            base = Bindings(person.user_id, tuple(await _my_units(self.s, person.user_id)), (), base.today, {},
+                            _day_start)
+            who = person.display_name
         named = defaultdict(set, {k: set(v) for k, v in tree_ids_named(condition, fields_of(rt)).items()} if
                             mode == "conditions" else {})
         named["identity.org_unit"].update(sources)
@@ -452,4 +467,4 @@ class DataRuleService(Service):
         model = rt.model
         total = await self.s.scalar(select(func.count()).select_from(model))
         shown = await self.s.scalar(select(func.count()).select_from(model).where(cond.where(model)))
-        return {"rows": int(shown or 0), "of": int(total or 0)}
+        return {"rows": int(shown or 0), "of": int(total or 0), "for": who}

@@ -263,3 +263,52 @@ async def test_clone_copies_keys_zone_and_rules_never_default_and_is_checked_as_
         "role.permission_escalation"}
     async with app.session_factory() as s:
         assert await s.scalar(select(Role.id).where(Role.key == "admin_two")) is None  # nothing made
+
+
+# ── who holds it, and the preview for one of them ──────────────────────────
+async def pat(app) -> None:
+    """Reads people and rules, holds only led.read beside: weaker than Ava, as strong as Ray."""
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await ensure_role(uow.session, app.permissions, "people_viewer", ["identity.users.read", "identity.roles.read",
+                                                                          "identity.data_rules.read", "led.read"])
+        await ensure_user(uow.session, "pat", "Pat People", roles=["people_viewer"])
+        await uow.commit()
+
+
+async def test_holders_are_direct_and_through_units_with_the_unit_they_are_in(app, http):
+    rid = await role_id(app, "reader")
+    r = await http.get(f"{P}/identity/roles/{rid}/holders", headers=who("ava"))
+    assert r.status_code == 200, r.text
+    rows = {h["login"]: h for h in r.json()}
+    assert rows["ray"]["direct"] is True and rows["ray"]["via"] == []
+    assert rows["tom"]["direct"] is False
+    assert rows["tom"]["via"] == [{"org_unit_id": await unit_id(app, "NORTH"), "org_unit_name": "North",
+                                   "member_of": "Toronto"}]
+    assert "nia" not in rows
+    north = await http.get(f"{P}/identity/org-units/{await unit_id(app, 'NORTH')}/holders", headers=who("ava"))
+    assert [h["login"] for h in north.json()] == ["tom"]
+    assert (await http.get(f"{P}/identity/roles/{rid}/holders", headers=who("del"))).status_code == 403  # no users.read
+
+
+async def test_the_preview_for_a_holder_uses_their_me_and_never_shows_someone_stronger(app, http):
+    await pat(app)
+    async with app.session_factory() as s:
+        from uniops_base.identity.models import User
+        ids = dict((await s.execute(select(User.login, User.id))).all())
+    rid = await role_id(app, "reader")
+    body = {"owner": "role", "owner_id": rid, "record_type": T, "mode": "conditions", "condition": OWN_ROWS}
+    r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "for_user": ids["tom"]}, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"rows": 1, "of": 6, "for": "Tom Toronto"}  # Tom owns one ledger
+    assert (await http.post(f"{P}/identity/data-rules/preview", json=body, headers=who("ava"))).json()["rows"] == 0
+    r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "for_user": ids["ava"]}, headers=who("pat"))
+    assert r.status_code == 403 and code(r) == "data_rule.preview_escalation"
+    r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "for_user": ids["ray"]}, headers=who("pat"))
+    assert r.status_code == 200 and r.json()["for"] == "Ray Reader"
+    r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "for_user": ids["ray"]}, headers=who("vic"))
+    assert r.status_code == 403 and code(r) == "auth.forbidden"  # no users.read
+
+
+async def test_a_key_cell_says_the_zones_it_counts_from(app, http):
+    data = (await access(http, app, "ava")).json()
+    assert ledger(data)["cells"]["view"]["zones"] is None

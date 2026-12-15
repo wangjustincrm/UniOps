@@ -155,7 +155,7 @@ export {
   type UserRoles, type UserUpdate, type CellMode, type DataCellRead, type DataCells, type DataPreview,
   type DataRuleBlock, type DataRuleOwner, type DataRuleType, type RuleAtom, type RuleFieldInfo, type RuleNode,
   type AccessEntity, type AccessKeyCell, type AccessLock, type AccessModule, type AccessMoreKey, type AccessOwner, type AccessRead,
-  type AccessRefusal, type AccessScope, type AccessSource, type RoleAccessChange, type ScopeChange, type Verb,
+  type AccessRefusal, type AccessScope, type AccessSource, type Holder, type RoleAccessChange, type ScopeChange, type Verb,
 } from './identity/client'
 export { UsersPage } from './identity/UsersPage'
 export { RolesPage } from './identity/RolesPage'

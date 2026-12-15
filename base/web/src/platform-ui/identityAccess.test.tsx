@@ -65,7 +65,8 @@ function client(over: Partial<IdentityClient> = {}, r: AccessRead = read()) {
   return {
     access: vi.fn(async () => r),
     dataRuleTypes: vi.fn(async () => TYPES),
-    previewDataCell: vi.fn(async () => ({ rows: 40, of: 120 })),
+    previewDataCell: vi.fn(async (...a: unknown[]) => ({ rows: 40, of: 120, for: a[5] === 7 ? 'Ray Reader' : null })),
+    holders: vi.fn(async () => [{ id: 7, login: 'ray', display_name: 'Ray Reader', active: true, direct: true, via: [] }]),
     changeRoleAccess: vi.fn(async () => r),
     changeUnitAccess: vi.fn(async () => r),
     permissionTree: vi.fn(async () => []),
@@ -165,12 +166,40 @@ describe('the role screen', () => {
     const panel = screen.getByRole('complementary', { name: 'Contact · View rows' })
     expect(screen.getByRole('grid')).toBeInTheDocument()  // the matrix stays
     fireEvent.click(within(panel).getByRole('button', { name: 'Own or my unit' }))
-    expect(await within(panel).findByText(/As you: this shows 40 of the 120/)).toBeInTheDocument()
+    expect(await within(panel).findByText(/For Ray Reader: this shows 40 of the 120/)).toBeInTheDocument()
+    expect(within(panel).getByText(/“Me” and “My units” mean each holder/)).toBeInTheDocument()
+    expect(c.previewDataCell).toHaveBeenLastCalledWith('role', 3, 'contacts.contact', 'conditions', expect.anything(), 7)
     fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
     expect(bar()).toHaveTextContent('Contact › View rows: Own → Own or my unit')
     await saveWith('wider')
     expect(c.changeRoleAccess).toHaveBeenCalledWith(3, expect.objectContaining({ scopes: [{ record_type: 'contacts.contact', action: 'read',
       mode: 'conditions', condition: { any: [OWN, { field: 'org_unit_id', op: 'under', value: { var: 'me.org_units' } }] } }] }))
+  })
+
+  it('closing the panel keeps a finished change in the bar, and asks before dropping an unfinished one', async () => {
+    wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, View rows: Own/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Conditions…' }))
+    let panel = screen.getByRole('complementary')
+    expect(within(panel).queryByRole('radiogroup', { name: 'Combine the lines' })).toBeNull()  // one line: nothing to combine
+    fireEvent.click(within(panel).getByRole('radio', { name: 'All' }))
+    fireEvent.keyDown(within(panel).getByRole('radio', { name: 'All' }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull())
+    expect(bar()).toHaveTextContent('Contact › View rows: Own → All')  // kept, not lost
+    fireEvent.click(screen.getByRole('button', { name: /Contact, View rows: All/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Conditions…' }))
+    panel = screen.getByRole('complementary')
+    fireEvent.click(within(panel).getByRole('radio', { name: 'Conditions' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Condition' }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('complementary')).toBeInTheDocument()  // "keep editing"
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull())
+    expect(bar()).toHaveTextContent('Own → All')  // the earlier change stays
+    confirm.mockRestore()
   })
 
   it('an unfinished condition is said and not applied', async () => {

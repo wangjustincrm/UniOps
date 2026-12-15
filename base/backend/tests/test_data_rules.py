@@ -557,14 +557,14 @@ async def test_the_preview_counts_the_block_within_what_the_editor_sees(app, htt
     body = {"owner": "role", "owner_id": await role_id(app, "reader"), "record_type": T, "mode": "conditions",
             "condition": {"field": "status", "op": "eq", "value": "open"}}
     r = await http.post(f"{P}/identity/data-rules/preview", json=body, headers=who("ava"))
-    assert r.json() == {"rows": 4, "of": len(ROWS)}
+    assert r.json() == {"rows": 4, "of": len(ROWS), "for": None}
     assert (await set_cell(http, app, "ava", "conditions", {"field": "amount", "op": "gte", "value": 100},
                            role="delegate")).status_code == 200
     r = await http.post(f"{P}/identity/data-rules/preview", json=body, headers=who("del"))
-    assert r.json() == {"rows": 1, "of": 2}  # the delegate sees 2 rows; 1 of them is open
+    assert r.json() == {"rows": 1, "of": 2, "for": None}  # the delegate sees 2 rows; 1 of them is open
     r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "mode": "all", "condition": None},
                         headers=who("del"))
-    assert r.json() == {"rows": 2, "of": 2}
+    assert r.json() == {"rows": 2, "of": 2, "for": None}
     assert (await http.post(f"{P}/identity/data-rules/preview", json=body, headers=who("ray"))).status_code == 403
 
 

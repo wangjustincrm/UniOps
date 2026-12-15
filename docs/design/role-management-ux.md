@@ -353,3 +353,24 @@ These groups are called **Security & system**. The reference's "API & Security" 
 8. **No counts in cells**: counts only in the panel's preview.
 9. **The old tree stays** as "Advanced: all keys", behind a link.
 10. **Order**: build this now, before P1.2 slice 2. Until slice 2, Edit / Delete / Export stay "Same as View" (read).
+
+## 7. Scope (the user, 2026-12-15, later the same day): admin screens stay lean
+Role and access management is used only by administrators: correct and clear, no extra polish. Built
+(feat/base-demo): the matrix (role and unit), the side panel with conditions, the change bar, zone and Default in the
+same change, "Advanced: all keys", "Fields (later)"; the preview **for a holder** (a picker; "Me" means each holder);
+closing the panel never loses a change (finished: kept in the change bar; unfinished: asked first); wording (no
+"Nothing yet", "Same as View", the combine control only from the second line). The API also has clone
+(`POST /identity/roles/{id}/clone`) and a person's read (`GET /identity/users/{id}/access`), not yet on a screen.
+
+**Later (admin screens):**
+- Compare, Copy from and Clone on the role screen (§3.4); "View as" (§3.7); the person's Access tab (§3.7, M6).
+- Filters over the matrix (§3.3: search, only given, only conditional, locked, changed).
+- The narrow layout's polish (MatrixGrid already turns into cards below 900 px; not tuned).
+- From the UX review of 2026-12-15: M1 (role pickers mark what you can't give; refusals inline in labels), M2 (a
+  reason on every access change), M4 (the unit screen: inherited roles and scopes, "+ Add unit", first level open,
+  labelled badge, history heading), M5 (row actions with text; "Permissions" → "Access"), M6 (a person's default tab:
+  the read-only Access view; direct keys behind "Advanced"), M7 (the per-key zone vs the role's zone), M9 (a role's
+  Members tab — the API `GET /identity/roles/{id}/holders` exists), M9b (a Roles column on Users), L2 (value
+  suggestions, a more clickable chip), L5 (a role's key from its name), H1 beyond the empty-state wording (roles
+  through units on a person's Roles tab).
+- Login-as as it is: H5 (the banner on every tab, "End that session") and M3 (where Login-as lands).

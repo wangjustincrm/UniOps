@@ -31,11 +31,16 @@ function GroupBox({ group, onChange, onRemove, fields, disabled, depth }: {
     <div role="group" aria-label={depth === 0 ? 'Condition' : 'Group'}
       className={depth ? 'rounded-md border border-neutral-200 bg-neutral-50 p-2' : undefined}>
       <Stack gap={2}>
-        <Cluster gap={2}>
-          <Segmented aria-label="Combine the lines" value={group.mode} options={MODES} disabled={disabled}
-            onChange={(m) => onChange({ ...group, mode: m as GroupMode })} />
-          {onRemove && <IconButton label="Remove this group" icon={<Trash2 className="h-4 w-4" />} onClick={onRemove} disabled={disabled} />}
-        </Cluster>
+        {(group.items.length >= 2 || group.mode === 'none' || onRemove) && (
+          <Cluster gap={2}>
+            {/* how lines combine matters from the second line on (None of: also for one) */}
+            {(group.items.length >= 2 || group.mode === 'none') && (
+              <Segmented aria-label="Combine the lines" value={group.mode} options={MODES} disabled={disabled}
+                onChange={(m) => onChange({ ...group, mode: m as GroupMode })} />
+            )}
+            {onRemove && <IconButton label="Remove this group" icon={<Trash2 className="h-4 w-4" />} onClick={onRemove} disabled={disabled} />}
+          </Cluster>
+        )}
         {group.items.map((item, i) => item.kind === 'line'
           ? <AtomLine key={i} atom={item.atom} fields={fields} disabled={disabled}
               onChange={(atom) => set(i, { kind: 'line', atom })} onRemove={() => drop(i)} />
