@@ -1,5 +1,5 @@
-import { HomeDashboard } from '@/features/health/HomeDashboard'
+import { SalesHome } from '@/features/home/SalesHome'
 
 export default function HomePage() {
-  return <HomeDashboard />
+  return <SalesHome />
 }

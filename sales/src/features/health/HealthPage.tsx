@@ -10,6 +10,7 @@ import { useOpenList } from './openList'
 import { SchedulerSection } from './sections/SchedulerSection'
 import { LogLevelsSection } from './sections/LogLevelsSection'
 import { SwitchesSection } from './sections/SwitchesSection'
+import { LastRunsSection } from './sections/LastRunsSection'
 
 const colCheckRead = columnsOf<CheckRead>()
 const colGateEventRead = columnsOf<GateEventRead>()
@@ -100,6 +101,7 @@ export default function HealthPage() {
         ]} />
       </section>
       <SchedulerSection health={h} />
+      <LastRunsSection />
       <SwitchesSection health={h} />
       <LogLevelsSection health={h} />
       <Section title="Checks" plain level={2}>

@@ -50,7 +50,7 @@ vi.mock('@/features/configuration/notifications/notificationsApi', async (orig) 
   ...(await orig<typeof import('@/features/configuration/notifications/notificationsApi')>()),
   fetchEvents: vi.fn(async () => [{ key: '940_failed', label: '940 failed', kind: 'action', gate: true, rule_id: null }]) }))
 
-const { HomeDashboard } = await import('./HomeDashboard')
+const { NeedsAttention } = await import('./NeedsAttention')
 const { default: HealthPage } = await import('./HealthPage')
 const { InboxRedirect } = await import('@/app/InboxRedirect')
 
@@ -70,14 +70,15 @@ beforeEach(() => {
   h.dash.mockResolvedValue(dashboard)
 })
 
-describe('Home (FR-OB-52b)', () => {
+describe('Home → Needs attention (FR-OB-52b)', () => {
   it('each card opens its own list; open tasks are named by their event', async () => {
-    renderAt('/home', <HomeDashboard />)
+    renderAt('/home', <NeedsAttention />)
     expect(await screen.findByText('940 failed')).toBeInTheDocument()  // sales_940_failed, labelled
     expect(screen.getByRole('region', { name: 'Health' })).toHaveTextContent('FAILED1 critical, 2 warnings')
     fireEvent.click(screen.getByRole('button', { name: /On Hold\s*4/ }))
     expect(await screen.findByText('at /orders')).toBeInTheDocument()
     expect(takeViewRequest('orders')).toEqual({ name: 'On Hold', state: { filters: [{ field: 'order_state', op: 'eq', value: 'On Hold' }] } })
+    expect(screen.queryByRole('table', { name: 'Last runs' })).toBeNull()  // moved to the Health page
   })
 })
 
@@ -93,6 +94,7 @@ describe('Health (FR-OB-52a)', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Test' }))
     expect(await within(row).findByRole('status')).toHaveTextContent('Permission denied')
     expect(h.test).toHaveBeenCalledWith(7)
+    expect(within(await screen.findByRole('table', { name: 'Last runs' })).getByText('SCHEDULED')).toBeInTheDocument()  // from Home
     fireEvent.click(within(row).getByRole('button', { name: 'Open' }))
     expect(await screen.findByText('at /config/connections')).toBeInTheDocument()
     expect(takeOpenRequest('/config/connections')).toEqual({ id: 7 })

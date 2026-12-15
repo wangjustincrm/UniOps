@@ -67,10 +67,22 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
     about: { title: 'Where these come from', text: 'Each deposit a payment provider paid to the bank, read from the provider. Authorize.Net: one settled batch, about one a day; it reports no fees per deposit (it bills them monthly). PayPal: one transfer to the bank, with everything since the previous one; Net is after PayPal\'s fees, and what has not been transferred yet is the "In PayPal balance" row. Matched in Shopify adds up the Shopify payments matched to the deposit\'s transactions. Chargebacks and returned items are shown on their own, not in Net.' },
     tasks: ['Open a deposit to see its payments.', 'Open a deposit in its own tab (Open in its tab, or a link to it from a payment or an order).', 'Print the report of the list as it is filtered.'],
   },
+  'page:home': {
+    title: 'Home',
+    body: 'How Sales is going: sell-in by channel and product, and the online store, for the days you choose — against the days before and the same days last year. Below, what needs attention.',
+    about: { title: 'How it is counted', text: 'All channels, past orders read from Zoho and Shopify included; never Draft or Cancelled. An order counts on its order date (the PO date; the day a Shopify order was placed). Value is before shipping and taxes: online net of refunds, retail at the PO price. Units: EA ordered net of returns; cases: EA ÷ the item\'s case. Channel: the account in Customer groups (else the partner). Weeks start on Sunday; week 1 holds 1 January. Amazon is not in Sales yet. Currencies are never added together.' },
+    tasks: [
+      'Choose the days: This week, Last week, Last 4 weeks, This month, Year to date, or Custom days.',
+      'Read each card\'s change: against the days before (e.g. vs LW) and the same days last year (vs LY).',
+      'Switch the weekly chart between Value and Cases; the days chosen are shaded.',
+      'Open the orders behind a number: a card, a bar or a segment of it, a point of a line, a row of a table.',
+      'Needs attention: the order lists to work, orders in review, deliveries to confirm, open tasks and the health.',
+    ],
+  },
   'page:health': {
     title: 'Health',
-    body: 'Checks of the settings, connections, runs, files and sends.',
-    tasks: ['Open a warning to see the records behind it.', 'Check that automatic runs are on.'],
+    body: 'Checks of the settings, connections, runs, files and sends, and the last runs.',
+    tasks: ['Open a warning to see the records behind it.', 'Check that automatic runs are on.', 'See the last runs and their errors.'],
   },
 }
 
