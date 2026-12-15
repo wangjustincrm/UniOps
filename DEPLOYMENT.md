@@ -594,12 +594,11 @@ the first Sales release:
 
 5. **Grant access** — Portal → Admin → Access Control: assign a Sales role
    (or single `sales.*` keys) to the people who need them. The Sales card and
-   nav entry stay invisible until then. Roles (identity `0030_sales_roles`, all
-   additional-only): `sales_viewer` (read, customer data), `sales_clerk` (also
-   manual orders and transfers it makes and sends), `sales_operator` (all order,
-   file, transfer and invoice work), `sales_finance` (settle), `sales_admin`
-   (configuration screens and CSV import / export: `sales.config` left
-   `sales_operator` in 0030, which gave every operator `sales_admin`).
+   nav entry stay invisible until then. Roles (identity `0030_sales_roles` and
+   `0031_sales_roles_trim`, all additional-only): `sales_viewer` (read, customer
+   data), `sales_operator` (all order, file, transfer and invoice work; no
+   configuration, no settle) and `sales_finance` (settle). Configuration screens
+   and CSV import / export (`sales.config`) are `system_admin`'s alone.
 
 ### Sales cutover from Zoho (in this order)
 
