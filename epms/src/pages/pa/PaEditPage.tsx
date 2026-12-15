@@ -15,6 +15,7 @@ import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { paService } from '@/services/pa'
 import { useAuthStore } from '@/stores/auth.store'
 import { canSubmitDocument } from '@/lib/documentActions'
+import { useNotEditableRedirect } from '@/hooks/useNotEditable'
 import { usePos, usePosByIds } from '@/hooks/usePos'
 import { useAgreement } from '@/hooks/useAgreements'
 import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
@@ -44,7 +45,11 @@ import { receivedQtyByPoLine } from './receivedQty'
 export default function PaEditPage() {
   const { id } = useParams<{ id: string }>()
   const { data: pa, isLoading } = usePa(id ?? '')
-  if (isLoading) {
+  const replaceTab = useReplaceTab(epmsRoutes)
+  // Not draft / returned → back to the PA, which says why (PA-EDIT-001). Checked
+  // once here for every kind of PA, before the kind's own form is chosen.
+  const leaving = useNotEditableRedirect(pa?.status, `/pa/${id}`, replaceTab)
+  if (isLoading || leaving) {
     return (
       <div className="flex items-center justify-center py-24">
         <p className="text-fg-muted text-sm">Loading…</p>

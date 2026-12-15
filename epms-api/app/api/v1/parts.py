@@ -40,6 +40,8 @@ async def list_parts(
     supplier: str | None = Query(default=None),
     search: str | None = Query(default=None),
     active_only: bool = False,
+    # The Parts Catalog's status filter (§3.5 "Filter by … active status").
+    inactive_only: bool = False,
     sort: str | None = Query(default=None, description="Key of crud.part.PART_SORTABLE; unknown -> 422"),
     dir: Literal["asc", "desc"] = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -51,6 +53,7 @@ async def list_parts(
         supplier=supplier,
         search=search,
         active_only=active_only,
+        inactive_only=inactive_only,
         sort=sort,
         dir=dir,
         page=page,

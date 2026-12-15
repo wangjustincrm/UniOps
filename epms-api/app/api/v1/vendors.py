@@ -38,9 +38,19 @@ def _partner_payload(body) -> dict:
     return data
 
 
-def _mdm_http(exc: MdmError) -> HTTPException:
+def _vendor_error(exc: MdmError, poid: str | None = None) -> str:
+    """The text a user reads for a refused vendor write. A repeated POID
+    (VND-001) is said in plain words — mdm-api's own "mdm-api error 409:
+    Partner code 'X' already exists" is internal wording (ISS-0420)."""
+    if exc.status == 409:
+        return (f"A vendor with POID '{poid}' already exists." if poid
+                else "A vendor with this POID already exists.")
+    return str(exc)
+
+
+def _mdm_http(exc: MdmError, poid: str | None = None) -> HTTPException:
     code = exc.status if exc.status in (403, 404, 409, 422) else 502
-    return HTTPException(status_code=code, detail=str(exc))
+    return HTTPException(status_code=code, detail=_vendor_error(exc, poid))
 
 
 @router.get("", response_model=VendorListResponse)
@@ -73,7 +83,7 @@ async def create_vendor(body: VendorCreate, db: SessionDep, _: WriteDep, token: 
         try:
             created = await mdm.create_partner(_partner_payload(body))
         except MdmError as e:
-            raise _mdm_http(e)
+            raise _mdm_http(e, body.code)
     # mdm committed to the shared table; read it back through the EPMS view
     vendor = await vendor_crud.get_by_id(db, uuid.UUID(created["id"]))
     return vendor
@@ -176,7 +186,7 @@ async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: B
                     await mdm.create_partner(_partner_payload(row))
                     created += 1
             except MdmError as e:
-                write_errors.append(f"{row.code}: {e}")
+                write_errors.append(f"{row.code}: {_vendor_error(e, row.code)}")
 
     return VendorImportResult(created=created, updated=updated,
                               errors=parse_errors + write_errors)
@@ -230,7 +240,7 @@ async def update_vendor(vendor_id: uuid.UUID, body: VendorUpdate, db: SessionDep
         try:
             await mdm.update_partner(str(vendor_id), data)
         except MdmError as e:
-            raise _mdm_http(e)
+            raise _mdm_http(e, data.get("code"))
     return await vendor_crud.get_by_id(db, vendor_id)
 
 
@@ -261,7 +271,7 @@ async def import_vendors_from_erp(
             # "0000415" would falsely match an unrelated vendor whose internal code
             # is "415" and wrongly block the import.
             if await vendor_crud.get_by_erp_id(db, code):
-                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=f"vendor already exists for erp_id={code}"))
+                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=f"A vendor with ERP ID '{code}' already exists."))
                 continue
             try:
                 await mdm.create_partner({
@@ -278,6 +288,6 @@ async def import_vendors_from_erp(
                 })
                 created += 1
             except MdmError as e:
-                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=str(e)))
+                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=_vendor_error(e, code)))
 
     return ErpVendorImportResponse(created=created, errors=errors)

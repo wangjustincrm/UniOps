@@ -572,10 +572,14 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
     setSubmitError(null)
     if (!selectedVendor || !vendorInvoiceNumber.trim() || !invoiceDate || !amount) return
     if (amtNum <= 0) {
+      // INV-003c: an invoice needs a pre-tax amount above zero. Only a
+      // negative one suggests a credit note; zero is just not an amount.
       setSubmitError(
         docType === 'credit_note'
           ? 'Credit amount must be greater than zero.'
-          : 'Negative total — this looks like a Credit Note. Switch the document type above.',
+          : amtNum < 0
+            ? 'Negative total — this looks like a Credit Note. Switch the document type above.'
+            : 'Amount must be greater than zero.',
       )
       return
     }

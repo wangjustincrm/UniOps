@@ -201,22 +201,21 @@ export default function PoListPage() {
           <Table fit>
             <THead>
               <Tr>
-                <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Total (CAD)" sortKey="total" sort={sort} onSort={onSort} align="right"
-                  className="py-3 text-right text-xs font-semibold text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} />
+                <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} />
+                <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} />
+                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} />
+                <SortTh label="Total (CAD)" sortKey="total" sort={sort} onSort={onSort} align="right" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
                 {/* Freight / customs invoices of an NC order against its Incoterms: every
                     raw-material order, a milk order once it has Incoterms; blank otherwise. */}
                 <Th
                     title="Freight & customs invoices against what the PO's Incoterms expect (NC orders; milk orders only once they have Incoterms)">
                   Fees
                 </Th>
-                <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Prepaid" sortKey="is_prepaid" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Exp. Delivery" sortKey="expected_delivery" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} />
+                <SortTh label="Prepaid" sortKey="is_prepaid" sort={sort} onSort={onSort} />
+                <SortTh label="Exp. Delivery" sortKey="expected_delivery" sort={sort} onSort={onSort} />
                 <Th pin="end" />
               </Tr>
             </THead>

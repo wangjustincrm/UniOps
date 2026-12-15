@@ -98,7 +98,7 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
       footer={result ? (
         <Button type="button" size="md" onClick={onClose}>Done</Button>
       ) : <>
-        <span className="mr-auto text-xs text-fg-muted">{selected.size} selected · contact_email will be placeholder</span>
+        <span className="mr-auto text-xs text-fg-muted">{selected.size} selected · Contact email will be set to a placeholder ({'{code}'}@erp.local); update it after import</span>
         {error && <span className="text-xs text-danger-fg">{error}</span>}
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
         <Button type="button" size="md" onClick={submit} disabled={!selected.size || submitting} loading={submitting}>

@@ -363,6 +363,8 @@ export default function PartsListPage() {
 
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('all')
+  // §3.5 "Filter by … active status"; All by default (ISS-0420).
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // Paged by the API, so the API sorts (null = its default, by code).
@@ -381,10 +383,13 @@ export default function PartsListPage() {
   // Reset to page 1 when filters change
   const setSearchAndReset = (v: string) => { setSearch(v); setPage(1) }
   const setCatAndReset = (v: string) => { setCatFilter(v); setPage(1) }
+  const setStatusAndReset = (v: 'all' | 'active' | 'inactive') => { setStatusFilter(v); setPage(1) }
 
   const { data: partsData } = useParts({
     search: search || undefined,
     category: catFilter === 'all' ? undefined : catFilter,
+    active_only: statusFilter === 'active' ? true : undefined,
+    inactive_only: statusFilter === 'inactive' ? true : undefined,
     ...sortParams(sort),
     page,
     page_size: pageSize,
@@ -577,6 +582,15 @@ export default function PartsListPage() {
             <option value="all">All Categories</option>
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
+          <Select
+            aria-label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusAndReset(e.target.value as 'all' | 'active' | 'inactive')}
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
         </div>
       </div>
 
@@ -621,7 +635,7 @@ export default function PartsListPage() {
                     <Package className="h-8 w-8 text-fg-faint mx-auto mb-3" />
                     <p className="text-sm font-medium text-fg-muted">No parts found</p>
                     <p className="text-xs text-fg-muted mt-1">
-                      {search || catFilter !== 'all' ? 'Try adjusting your filters' : 'Add your first part to the catalog'}
+                      {search || catFilter !== 'all' || statusFilter !== 'all' ? 'Try adjusting your filters' : 'Add your first part to the catalog'}
                     </p>
                   </Td>
                 </Tr>

@@ -13,6 +13,7 @@ import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/
 import { NO_PRICE_AT_ALL, draftLineErrors, lineErrorsSummary } from '@/components/pr/linePrice'
 import { budgetAccountError } from '@/lib/prBudget'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
+import { useNotEditableRedirect } from '@/hooks/useNotEditable'
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
 import { useConfig } from '@/hooks/useConfig'
 import { useBudgetOverview, useBalance, useFactors } from '@/hooks/useBudget'
@@ -55,6 +56,8 @@ export default function PrEditPage() {
   const { user } = useAuthStore()
   const { data: config } = useConfig()
   const { data: pr, isLoading } = usePr(id ?? '')
+  // Not draft / returned → back to the PR, which says why (PRD §3.2.2 Guard).
+  const leaving = useNotEditableRedirect(pr?.status, `/pr/${id}`, replaceTab)
   useDocTabTitle(pr?.number && `Edit ${pr.number}`)
   const { data: budgetData } = useBudgetOverview()
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | undefined>(undefined)
@@ -391,7 +394,7 @@ export default function PrEditPage() {
     }
   }
 
-  if (isLoading) {
+  if (isLoading || leaving) {
     return <div className="flex items-center justify-center py-24 text-sm text-fg-muted">Loading…</div>
   }
 

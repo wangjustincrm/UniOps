@@ -6,7 +6,9 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { CheckCircle2, XCircle, RotateCcw, MessageSquare, ChevronDown, SearchX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { StatusBadge } from '@/components/ui/badge'
+import { StatusBadge, statusLabel } from '@/components/ui/badge'
+import { useNotEditableNotice } from '@/hooks/useNotEditable'
+import { notEditableText } from '@/lib/notEditable'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
 import { formatAmount, formatDate, formatDateTime, formatQty, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus, WorkflowNodeDef } from '@/types'
@@ -202,6 +204,8 @@ export default function PrDetailPage() {
   const { data: pr, isLoading, isError } = usePr(id ?? '')
   // The result of this viewer's approve / return / reject (ISS-0387).
   const [actedMsg, setActedMsg] = useState<string | null>(null)
+  // Sent here by an Edit page the PR can no longer use (PRD §3.2.2 Guard).
+  const cameFromRefusedEdit = useNotEditableNotice()
   useDocTabTitle(pr?.number)
   const { data: events } = usePrEvents(id ?? '')
   const prAction = usePrAction(id ?? '')
@@ -332,6 +336,7 @@ export default function PrDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {actedMsg && <Alert tone="success">{actedMsg}</Alert>}
+      {cameFromRefusedEdit && <Alert tone="warning">{notEditableText('PR', statusLabel(pr.status))}</Alert>}
       {/* Page header */}
       <DetailHeader
         back={

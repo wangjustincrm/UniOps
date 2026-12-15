@@ -33,6 +33,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   report: 'Receiving Report',
   settle: 'Settlement',
   freight: 'Freight',
+  shipments: 'Shipments',
   agreements: 'Agreements',
   receipts: 'Agreement Receipts',
   'service-confirm': 'Confirm Service Completion',
@@ -52,6 +53,13 @@ const DETAIL_LABELS: Record<string, string> = {
   parts: 'Part',
   agreements: 'Agreement Detail',
   receipts: 'Receipt Detail',
+  shipments: 'Shipment',
+}
+
+// A crumb whose own path is no page links to the page that lists those
+// documents instead (ISS-0420: /freight/shipments has no route of its own).
+const CRUMB_HREF: Record<string, string> = {
+  '/freight/shipments': '/freight?tab=shipments',
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -82,7 +90,7 @@ function useBreadcrumbs() {
     } else {
       label = BREADCRUMB_LABELS[part] ?? part
     }
-    crumbs.push({ label, href: path })
+    crumbs.push({ label, href: CRUMB_HREF[path] ?? path })
   }
   return crumbs
 }

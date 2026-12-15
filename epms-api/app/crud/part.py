@@ -14,6 +14,7 @@ def _build_query(
     supplier: str | None,
     search: str | None,
     active_only: bool,
+    inactive_only: bool = False,
 ):
     q = select(Part)
     if category:
@@ -29,6 +30,8 @@ def _build_query(
         )
     if active_only:
         q = q.where(Part.is_active.is_(True))
+    if inactive_only:
+        q = q.where(Part.is_active.is_(False))
     return q
 
 
@@ -53,12 +56,13 @@ async def get_all(
     supplier: str | None = None,
     search: str | None = None,
     active_only: bool = False,
+    inactive_only: bool = False,
     sort: str | None = None,
     dir: str = "asc",
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[Part], int]:
-    base = _build_query(category, supplier, search, active_only)
+    base = _build_query(category, supplier, search, active_only, inactive_only)
     total: int = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
     offset = (page - 1) * page_size
     ordering = sort_clauses(sort, dir, PART_SORTABLE, tiebreak=[Part.code, Part.id]) or [Part.code]

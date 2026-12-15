@@ -290,6 +290,8 @@ def _invoice(v, po, owner, total: str, **kw):
 @pytest.mark.parametrize("ttype,dtype", [
     ("approve_po", "po"), ("sign_po", "posign"), ("place_order", "po"),
     ("approve_pa", "pa"), ("approve_pa", "pa_dir"),
+    # §3.9.2 "Payment ready to process — PA number, amount, link" (ISS-0420)
+    ("process_pa", "pa"), ("process_pa", "pa_dir"),
     ("match_invoice", "invoice"), ("resolve_exception", "invoice"),
 ])
 async def test_task_emails_name_the_documents_currency(mails, ttype, dtype):

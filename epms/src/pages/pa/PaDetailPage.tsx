@@ -38,6 +38,8 @@ import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { isPaRequesterScoped, scopedRequesterMayPay } from '@/lib/paCreateScope'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
+import { useNotEditableNotice } from '@/hooks/useNotEditable'
+import { notEditableText } from '@/lib/notEditable'
 import type { ApiPa } from '@/services/pa'
 import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
@@ -427,6 +429,8 @@ export default function PaDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { data: pa, isLoading } = usePa(id ?? '')
+  // Sent here by an Edit page the PA can no longer use (PA-EDIT-001).
+  const cameFromRefusedEdit = useNotEditableNotice()
   useDocTabTitle(pa?.pa_number)
   const { data: events } = usePaEvents(id ?? '')
   const paAction = usePaAction(id ?? '')
@@ -741,6 +745,9 @@ export default function PaDetailPage() {
 
   return (
     <div className={cn('flex flex-col gap-6 p-6', canApprove && 'pb-16')}>
+      {cameFromRefusedEdit && (
+        <Alert tone="warning">{notEditableText('PA', STATUS_CFG[pa.status]?.label ?? String(pa.status))}</Alert>
+      )}
       {/* Header */}
       <DetailHeader
         back={<DetailBackButton onClick={() => navigate('/pa')}>Back to PA List</DetailBackButton>}

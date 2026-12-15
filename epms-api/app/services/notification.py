@@ -689,6 +689,7 @@ def _infer_template(task_type: str, is_followup: bool) -> str:
         "create_pa": "create_pa_reminder",
         "confirm_receipt": "confirm_receipt",
         "approve_pa": "pa_approval_request",
+        "process_pa": "pa_process_request",
         "settle_prepayment": "prepayment_settlement_overdue",
         "match_invoice": "match_invoice_assigned",
         "review_match": "match_review_request",
