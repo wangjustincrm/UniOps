@@ -10,7 +10,7 @@ leaving the block without it, or with an exception, rolls back.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +34,10 @@ class UnitOfWork(Protocol):
     async def __aexit__(self, *exc: Any) -> None: ...
 
 
+# (the unit of work, its context set) -> None: reads what the installed scope policy needs for this person
+Prepare = Callable[[Any], Awaitable[None]]
+
+
 class SqlAlchemyUnitOfWork:
     def __init__(
         self,
@@ -45,8 +49,10 @@ class SqlAlchemyUnitOfWork:
         reason: str | None = None,
         permissions: PermissionChecker | None = None,
         explain: Any = None,
+        prepare: Sequence[Prepare] = (),
     ) -> None:
         self._session_factory = session_factory
+        self._prepare = tuple(prepare)
         self.permissions = permissions
         # (session, actor, key) -> the network zones from which a refused key would count: why it is refused
         self.explain = explain
@@ -65,6 +71,12 @@ class SqlAlchemyUnitOfWork:
         self.session.info["actor"] = self.actor
         self.session.info["audit_reason"] = self.reason
         set_context(self.session, context_for(self.actor))  # who is asking: the data filter's scope (data_filter.py)
+        try:
+            for prepare in self._prepare:  # what the scope policy reads for this person, once (identity's data rules)
+                await prepare(self)
+        except BaseException:
+            await self.session.close()
+            raise
         RootVersions().attach(self.session.sync_session)  # before the audit: it sees a root its parts moved
         if self.audit is not None:
             self.audit.attach(self.session.sync_session)
@@ -164,8 +176,10 @@ class UnitOfWorkFactory:
         audit: AuditTrail | None = None,
         permissions: PermissionChecker | None = None,
         explain: Any = None,
+        prepare: Sequence[Prepare] = (),
     ) -> None:
         self.session_factory = session_factory
+        self.prepare = tuple(prepare)
         self.handlers = handlers or HandlerRegistry()
         self.audit = audit
         self.permissions = permissions
@@ -174,5 +188,5 @@ class UnitOfWorkFactory:
     def __call__(self, actor: Actor, *, reason: str | None = None) -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(
             self.session_factory, actor, handlers=self.handlers, audit=self.audit, reason=reason,
-            permissions=self.permissions, explain=self.explain,
+            permissions=self.permissions, explain=self.explain, prepare=self.prepare,
         )

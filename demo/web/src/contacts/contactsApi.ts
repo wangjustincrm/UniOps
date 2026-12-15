@@ -10,6 +10,9 @@ export interface ContactRead {
   company: string | null
   city: string | null
   active: boolean
+  /** Who owns it and the organization unit it is filed to (P1.2: what data access goes by). */
+  owner_name: string | null
+  org_unit_name: string | null
   version: number
   created_at: string
   created_by_name: string

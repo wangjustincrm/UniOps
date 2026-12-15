@@ -148,7 +148,8 @@ export {
   type OrgUnitRoles, type UserOrgUnits, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
   type PermissionGrant, type PermissionGroup, type PermissionNode, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
-  type UserRoles, type UserUpdate,
+  type UserRoles, type UserUpdate, type CellMode, type DataCellRead, type DataCells, type DataPreview,
+  type DataRuleBlock, type DataRuleOwner, type DataRuleType, type RuleAtom, type RuleFieldInfo, type RuleNode,
 } from './identity/client'
 export { UsersPage } from './identity/UsersPage'
 export { RolesPage } from './identity/RolesPage'

@@ -42,6 +42,7 @@ from uniops_base.actors import Actor
 from uniops_base.audit import AuditTrail
 from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
+from uniops_base.data_filter import use_scope_policy
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base.errors import install_error_handlers
 from uniops_base.features import EnvFlags, FeatureDefinition, FeatureManager
@@ -49,7 +50,7 @@ from uniops_base.network import ZoneResolver, RequestNetwork, network_of, zoned_
 from uniops_base.permissions import PermissionDefinitionProvider, PermissionDefinitions
 from uniops_base.request_log import note_actor
 from uniops_base.records import finalize_record_types, record_types_of, validate_record_types
-from uniops_base.uow import UnitOfWorkFactory
+from uniops_base.uow import Prepare, UnitOfWorkFactory
 
 # (session, actor, key) -> granted to this person, before the definitions' chain and features are applied
 Grants = Callable[[Any, Actor, str], Awaitable[bool]]
@@ -77,6 +78,10 @@ class ModuleDef:
     # switches the module's keys may require; answered from the environment (see the module docstring)
     features: tuple[FeatureDefinition, ...] = ()
     actor_resolvers: tuple[ActorResolverBuilder, ...] = ()
+    # the data filter's policy (data_filter.ScopePolicy), installed when the application is built, and what it reads
+    # per unit of work (built with the application; run by every unit of work once its scope context is set)
+    scope_policy: Any = None
+    scope_prepare: Callable[[BaseApp], Prepare] | None = None
 
 
 def _zones(actor: Actor) -> frozenset[str]:
@@ -114,8 +119,15 @@ class BaseApp:
         self._feature_on = feature_on_here
         # public: what a screen may show (the permission tree hides a key whose feature is off)
         self.feature_on = feature_on_here
+        policies = [m.scope_policy for m in modules if m.scope_policy is not None]
+        if len(policies) > 1:
+            raise ValueError("app.scope_policy_duplicate: one module gives the data filter's policy")
+        if policies:
+            use_scope_policy(policies[0])
+        prepare = [m.scope_prepare(self) for m in modules if m.scope_prepare is not None]
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
-                                             permissions=self.check_permission, explain=self.zones_where)
+                                             permissions=self.check_permission, explain=self.zones_where,
+                                             prepare=prepare)
         factory = self.uow_factory
         config = self.network
 

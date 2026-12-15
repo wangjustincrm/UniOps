@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 # the patterns are checked before `to_lower`: upper case is accepted and stored lower
@@ -268,3 +268,20 @@ class ImpersonationRead(BaseModel):
     expires_at: datetime
     ended_at: datetime | None
     end_cause: str | None
+
+
+class DataCell(BaseModel):
+    """A Data access cell's new state (P1.2): `none` retires its blocks; a reason is kept with the change."""
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["all", "conditions", "none"]
+    condition: dict[str, Any] | None = None
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class DataPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    owner: Literal["role", "org_unit"]
+    owner_id: int
+    record_type: str = Field(max_length=100)
+    mode: Literal["all", "conditions", "none"]
+    condition: dict[str, Any] | None = None

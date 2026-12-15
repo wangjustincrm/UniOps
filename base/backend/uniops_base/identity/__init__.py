@@ -9,12 +9,16 @@ An application adds the module and wires the gate:
 and creates `identity.IdentityBase.metadata` beside its own tables. The sign-in (the demo's picker today, OIDC in
 P1.3) resolves the request to a person with `principal_by_login` / `principal_by_id`, per request. Login-as
 (slice 4) is the module's actor resolver: the session named in `X-Impersonation`, re-checked per request
-(identity/impersonation.py); it exists only where the environment sets IDENTITY_IMPERSONATION=1.
+(identity/impersonation.py); it exists only where the environment sets IDENTITY_IMPERSONATION=1. Data access (P1.2) is
+the module's data filter policy: the rules of roles and units, read per unit of work (identity/data_rules.py).
 """
 from uniops_base.app import ModuleDef
 from uniops_base.identity.access import grants, held_keys, key_sources, principal_by_id, principal_by_login
+from uniops_base.identity.data_rules import POLICY_INSTANCE, DataRuleService, opt_in, prepare_rules
 from uniops_base.identity.impersonation import impersonation_resolver
 from uniops_base.identity.models import (
+    DataRule,
+    DataRuleOptIn,
     IdentityBase,
     Impersonation,
     OrgUnit,
@@ -27,14 +31,16 @@ from uniops_base.identity.models import (
     UserRole,
 )
 from uniops_base.identity.permissions import IMPERSONATION, IdentityPermissions
-from uniops_base.identity.routes import identity_router, impersonation_router, org_units_router
+from uniops_base.identity.routes import data_rules_router, identity_router, impersonation_router, org_units_router
 from uniops_base.identity.services import GrantService, RoleService, UserService
 
 MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
-                   app_routers=(identity_router, org_units_router, impersonation_router),
+                   app_routers=(identity_router, org_units_router, impersonation_router, data_rules_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
-                   actor_resolvers=(impersonation_resolver,))
+                   actor_resolvers=(impersonation_resolver,),
+                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_rules)
 
-__all__ = ["IMPERSONATION", "MODULE", "GrantService", "IdentityBase", "Impersonation", "OrgUnit", "OrgUnitMember",
+__all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "GrantService", "IdentityBase",
+           "Impersonation", "OrgUnit", "OrgUnitMember",
            "OrgUnitRole", "Role", "RolePermission", "RoleService", "User", "UserRole", "UserPermission",
-           "UserService", "grants", "held_keys", "key_sources", "principal_by_id", "principal_by_login"]
+           "UserService", "grants", "held_keys", "key_sources", "opt_in", "principal_by_id", "principal_by_login"]

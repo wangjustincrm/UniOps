@@ -120,6 +120,34 @@ export interface OrgUnitRoles {
 }
 export interface UserOrgUnits { user_id: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
 
+// ── data access (P1.2): mirrors uniops_base/identity/data_rules.py ──
+export type RuleOperand = unknown
+/** One condition node: {all: [...]}, {any: [...]}, {not: node} or {field, op, value}. */
+export type RuleNode = { all: RuleNode[] } | { any: RuleNode[] } | { not: RuleNode } | RuleAtom
+export interface RuleAtom { field: string; op: string; value?: RuleOperand }
+export interface RuleVariable { name: string; label: string; many: boolean; ops: string[] }
+export interface RuleChoice { value: string | number; label: string; depth?: number }
+export interface RuleFieldInfo {
+  name: string; label: string; kind: string; tree: string | null; ops: string[]; choices: RuleChoice[]; variables: RuleVariable[]
+}
+export interface RuleAction { action: 'read' | 'write' | 'delete' | 'export'; key: string | null; key_label: string | null; live: boolean }
+export interface DataRuleType { key: string; label: string; module: string; actions: RuleAction[]; fields: RuleFieldInfo[] }
+export type CellMode = 'all' | 'conditions' | 'none'
+export interface DataRuleBlock {
+  id: number; mode: CellMode; condition: RuleNode | null; label: string | null
+  created_at: string; created_by_name: string; revoked_at: string | null; revoked_by_name: string | null
+}
+export interface DataCellRead {
+  record_type: string; action: string; key: string; key_label: string | null
+  /** Whether the owner gives the action's key: only then do its rules count. */
+  gives_key: boolean
+  blocks: DataRuleBlock[]; history: DataRuleBlock[]
+}
+export type DataRuleOwner = 'role' | 'org_unit'
+export interface DataCells { owner: DataRuleOwner; owner_id: number; owner_label: string; owner_active: boolean; cells: DataCellRead[] }
+export interface DataCellChange { mode: CellMode; condition: RuleNode | null; reason: string }
+export interface DataPreview { rows: number; of: number }
+
 /** The identity screens send deltas (PATCH): the module's client must offer `patch` (createHttpClient does). */
 export type IdentityHttp = HttpClient & { patch: NonNullable<HttpClient['patch']> }
 
@@ -157,6 +185,16 @@ export function createIdentityClient(http: IdentityHttp) {
     /** "Back to my account": ends the caller's Login-as session. */
     endImpersonation: () => http.post<{ ended: number }>('/identity/impersonation/end'),
     impersonations: () => http.get<ImpersonationRead[]>('/identity/impersonations'),
+    /** Data access (P1.2): the opted-in entities, their rule fields, operators, variables and choices. */
+    dataRuleTypes: () => http.get<DataRuleType[]>('/identity/data-rules/types'),
+    dataCells: (owner: DataRuleOwner, id: number) =>
+      http.get<DataCells>(`/identity/${owner === 'role' ? 'roles' : 'org-units'}/${id}/data-rules`),
+    /** A cell's new state: its live blocks retired and the new one added (none: retired only), with a reason. */
+    setDataCell: (owner: DataRuleOwner, id: number, recordType: string, action: string, change: DataCellChange) =>
+      http.put<DataCells>(`/identity/${owner === 'role' ? 'roles' : 'org-units'}/${id}/data-rules/${recordType}/${action}`, change),
+    /** "As you": how many of the rows you can see this block shows. */
+    previewDataCell: (owner: DataRuleOwner, id: number, recordType: string, mode: CellMode, condition: RuleNode | null) =>
+      http.post<DataPreview>('/identity/data-rules/preview', { owner, owner_id: id, record_type: recordType, mode, condition }),
   }
 }
 export type IdentityClient = ReturnType<typeof createIdentityClient>
@@ -198,4 +236,11 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'user_role.revoked': 'This grant is already revoked.',
   'user_role.self': 'You cannot grant or revoke your own roles; another administrator has to.',
   'user_role.escalation': 'You can only grant or revoke a role whose permissions you all hold yourself. You do not hold: {keys}.',
+  'data_rule.self': 'You hold this role or are in this unit: another administrator changes its data access.',
+  'data_rule.key_escalation': 'Changing what this gives needs every permission it gives. You do not hold: {keys}.',
+  'data_rule.escalation': 'You see only part of these rows, so you cannot give more: start from one of your own rules (All of: your rule, and more conditions).',
+  'data_rule.invalid': 'This condition is not complete: check each line.',
+  'data_rule.owner_inactive': 'A retired role or an archived unit is not changed.',
+  'data_rule.action_later': 'Edit, Delete and Export follow Read for now.',
+  'data_rule.reason_required': 'Say why.',
 }

@@ -15,6 +15,8 @@ ROLES_MANAGE = "identity.roles.manage"
 ORG_UNITS_READ = "identity.org_units.read"
 ORG_UNITS_MANAGE = "identity.org_units.manage"
 ORG_UNITS_MEMBERS = "identity.org_units.members"
+DATA_RULES_READ = "identity.data_rules.read"
+DATA_RULES_MANAGE = "identity.data_rules.manage"
 
 # Login-as is off unless the server's environment turns it on (env ceiling; a stored value can only turn it off). Off,
 # identity.users.impersonate counts for nobody and is not in the permission tree.
@@ -37,3 +39,6 @@ class IdentityPermissions(PermissionDefinitionProvider):
         units = g.add(ORG_UNITS_READ, "View organization units, their members and roles", sort=7)
         units.child(ORG_UNITS_MANAGE, "Add, rename, move and archive organization units; assign their roles", sort=8)
         units.child(ORG_UNITS_MEMBERS, "Add and remove the members of organization units", sort=9)
+        rules = roles.child(DATA_RULES_READ, "View data access (which rows a role or a unit gives) and preview it",
+                            sort=10)
+        rules.child(DATA_RULES_MANAGE, "Change data access of roles and units you could give yourself", sort=11)

@@ -40,6 +40,8 @@ class ContactRead(BaseModel):
     company: str | None
     city: str | None
     active: bool
+    owner_name: str | None = None
+    org_unit_name: str | None = None
     version: int
     created_at: datetime
     created_by_name: str

@@ -8,6 +8,8 @@ from fastapi import Depends
 from uniops_base.identity.schemas import (
     AddMember,
     ChangePermissions,
+    DataCell,
+    DataPreview,
     GrantRole,
     Impersonate,
     ImpersonationEnded,
@@ -25,6 +27,7 @@ from uniops_base.identity.schemas import (
     UserPermissions,
     UserRoles,
 )
+from uniops_base.identity.data_rules import DataRuleService
 from uniops_base.identity.impersonation import ImpersonationService
 from uniops_base.identity.services import GrantService
 from uniops_base.identity.org_units import OrgUnitTree
@@ -147,5 +150,42 @@ def impersonation_router(app: Any) -> Router:
     @r.get("/impersonations", response_model=list[ImpersonationRead])
     async def impersonations(limit: int = 100, u: Any = Depends(get_uow)):  # noqa: B008
         return await ImpersonationService(u, app).sessions(limit)
+
+    return r
+
+
+def data_rules_router(app: Any) -> Router:
+    """Data access (P1.2): the types the editor is built from, a role's and a unit's cells, setting one, the preview."""
+    r = Router(prefix="/identity", tags=["identity"])
+    get_uow = app.get_uow
+
+    def svc(u: Any) -> DataRuleService:
+        return DataRuleService(u, app.permissions)
+
+    @r.get("/data-rules/types")
+    async def data_rule_types(u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).types()
+
+    @r.get("/roles/{id}/data-rules")
+    async def role_data_rules(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).cells("role", id)
+
+    @r.put("/roles/{id}/data-rules/{record_type}/{action}")
+    async def set_role_data_rule(id: int, record_type: str, action: str, data: DataCell,
+                                 u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).set_cell("role", id, record_type, action, data.mode, data.condition, data.reason)
+
+    @r.get("/org-units/{id}/data-rules")
+    async def org_unit_data_rules(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).cells("org_unit", id)
+
+    @r.put("/org-units/{id}/data-rules/{record_type}/{action}")
+    async def set_org_unit_data_rule(id: int, record_type: str, action: str, data: DataCell,
+                                     u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).set_cell("org_unit", id, record_type, action, data.mode, data.condition, data.reason)
+
+    @r.post("/data-rules/preview")
+    async def preview_data_rule(data: DataPreview, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).preview(data.owner, data.owner_id, data.record_type, data.mode, data.condition)
 
     return r

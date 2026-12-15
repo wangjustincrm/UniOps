@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from sqlalchemy import select
+
+from uniops_base.identity import OrgUnit, User
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.services import CrudService
@@ -31,3 +34,16 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
     csv_key = ("email",)
     csv_columns = ("name", "email", "phone", "company", "city", "active")
     unique_constraints = {"contacts_email_key": ("contact.email_taken", "email")}
+
+    async def enrich(self, rows: list[ContactRead], entities: list[Contact]) -> None:
+        """Who owns each contact and the unit it is filed to, by name (P1.2: what data access goes by): two reads for
+        the page (the names are bookkeeping: whether you may see the user list is not whether a name shows)."""
+        owners = {e.owner_id for e in entities if e.owner_id is not None}
+        units = {e.org_unit_id for e in entities if e.org_unit_id is not None}
+        names = dict((await self.s.execute(select(User.user_id, User.display_name)
+                                           .where(User.user_id.in_(owners)))).all()) if owners else {}
+        unit_names = dict((await self.s.execute(select(OrgUnit.id, OrgUnit.name)
+                                                .where(OrgUnit.id.in_(units)))).all()) if units else {}
+        for row, e in zip(rows, entities, strict=True):
+            row.owner_name = names.get(e.owner_id)
+            row.org_unit_name = unit_names.get(e.org_unit_id)

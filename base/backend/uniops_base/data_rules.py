@@ -1,0 +1,539 @@
+"""Data rules (P1.2, docs/design/p1-2-data-rules.md): which rows of a record type a person sees, as conditions stored
+per role and per organization unit. This module is the generic half — what an entity exposes and what a condition
+means; identity (identity/data_rules.py) stores the rules, reads a person's per request and installs the policy.
+
+An entity opts in by declaring its rule fields in the class line (the `DataRules` capability):
+
+    class Contact(Record, DataRules, Audited, …, record_type="contacts.contact", …,
+                  rule_fields={"owner_id": RuleField("Owner", kind="person"),
+                               "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE)}):
+
+A type that opts in is deny by default: a person sees its rows only through a rule (§3). A type that has not stays
+unrestricted. The start refuses a field that is not a column, a kind that does not fit the column, a column with no
+index, a personal field (`__audit_redacted__`, Q9) and rule fields on a child type (a child follows its parent).
+
+A condition is JSON (§2):
+
+    {"all": [node, …]}  {"any": [node, …]}  {"not": node}  {"field": "<rule field>", "op": "<op>", "value": <operand>}
+
+An operand is a literal, a list, or a variable `{"var": "me.user_id"}` (dates: `{"var": "today", "days": -90}`).
+`validate` names every problem of a condition; `compile_block` turns one into a `Cond` with an SQL side and a Python
+side that agree — the data filter's Specification — given a person's `Bindings` (their id, their units, the source's
+unit, today, and the subtrees `under` needs, read once per request). A node that cannot be evaluated (a field no longer
+exposed) is false: a broken rule denies, it is never ignored (§6).
+
+Slice 1 (P1.2): the read action, the operators eq / in / contains / starts_with / under / is_empty and comparisons,
+AND / OR / NOT, the variables below. Relations, windows, zones, caps and the manager variables come in later slices.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
+from types import MappingProxyType
+from typing import Any
+
+from sqlalchemy import (Boolean, Date, DateTime, Float, Integer, Numeric, String, Text, Uuid, and_, false, not_, or_,
+                        true)
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+
+from uniops_base.records import Capability, RecordType, record_type_of
+
+log = logging.getLogger(__name__)
+
+ORG_UNIT_TREE = "identity.org_unit"  # the base's own tree of organization units (identity)
+KINDS = ("text", "enum", "number", "date", "datetime", "bool", "tree", "person")
+OPS: Mapping[str, frozenset[str]] = MappingProxyType({
+    "text": frozenset({"eq", "in", "contains", "starts_with", "is_empty"}),
+    "enum": frozenset({"eq", "in", "is_empty"}),
+    "number": frozenset({"eq", "in", "gt", "gte", "lt", "lte", "between", "is_empty"}),
+    "date": frozenset({"eq", "gt", "gte", "lt", "lte", "between", "is_empty"}),
+    "datetime": frozenset({"gt", "gte", "lt", "lte", "between", "is_empty"}),
+    "bool": frozenset({"eq", "is_empty"}),
+    "tree": frozenset({"eq", "in", "under", "is_empty"}),
+    "person": frozenset({"eq", "in", "is_empty"}),
+})
+COMPARISONS = frozenset({"gt", "gte", "lt", "lte"})
+ACTIONS = ("read", "write", "delete", "export")
+LIVE_ACTIONS = ("read",)  # slice 1: the others are "Same as read" (P1.2 slice 2)
+MAX_NODES, MAX_DEPTH, MAX_LIST, MAX_DAYS = 50, 6, 200, 3660
+
+
+@dataclass(frozen=True)
+class Variable:
+    name: str
+    label: str
+    many: bool                   # a list (me.org_units) or one value
+    kinds: frozenset[str]        # the field kinds it fits
+    ops: frozenset[str]          # the operators it fits
+    tree: str | None = None      # for a tree field: only this tree
+
+
+VARIABLES: Mapping[str, Variable] = MappingProxyType({v.name: v for v in (
+    Variable("me.user_id", "Me", False, frozenset({"person"}), frozenset({"eq", "in"})),
+    Variable("me.org_units", "My organization units", True, frozenset({"tree"}), frozenset({"in", "under"}),
+             ORG_UNIT_TREE),
+    Variable("source.org_unit", "The unit that gives the role", False, frozenset({"tree"}),
+             frozenset({"eq", "in", "under"}), ORG_UNIT_TREE),
+    Variable("today", "Today", False, frozenset({"date", "datetime"}),
+             frozenset({"eq", "gt", "gte", "lt", "lte", "between"})),
+)})
+
+
+def variables_for(rf: RuleField) -> list[Variable]:
+    return [v for v in VARIABLES.values() if rf.kind in v.kinds and (v.tree is None or v.tree == rf.tree)]
+
+
+@dataclass(frozen=True)
+class RuleField:
+    """A field a rule may name: its label in the editor, its kind (the query kinds plus `person`, a user's uuid), for a
+    tree the Hierarchical record type it points into, for an enum its choices."""
+    label: str
+    kind: str = "text"
+    tree: str | None = None
+    choices: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def ops(self) -> frozenset[str]:
+        return OPS[self.kind]
+
+
+_PY: Mapping[str, tuple[type, ...]] = MappingProxyType({
+    "text": (str,), "enum": (str,), "number": (int, float, Decimal), "date": (date,), "datetime": (datetime,),
+    "bool": (bool,), "tree": (int,), "person": (uuid.UUID,)})
+_SQL: Mapping[str, tuple[type, ...]] = MappingProxyType({
+    "text": (String, Text), "enum": (String, Text), "number": (Integer, Numeric, Float), "date": (Date,),
+    "datetime": (DateTime,), "bool": (Boolean,), "tree": (Integer,), "person": (PG_UUID, Uuid)})
+
+# the models that opted in (their record type is looked up when asked: configure runs before it is registered)
+_RULE_MODELS: list[type] = []
+
+
+def _indexed(model: type, name: str) -> bool:
+    table = model.__table__
+    col = table.c[name]
+    if col.primary_key or col.index or col.unique:
+        return True
+    lead = [list(i.columns)[0].name for i in table.indexes if i.columns]
+    lead += [list(c.columns)[0].name for c in table.constraints if getattr(c, "columns", None) and len(c.columns)
+             and c.__class__.__name__ == "UniqueConstraint"]
+    return name in lead
+
+
+class DataRules(Capability):
+    """The record type opts in to data rules (see the module): `rule_fields={column: RuleField(...)}`."""
+
+    capability = "rules"
+    kwargs = ("rule_fields",)
+
+    @classmethod
+    def configure(cls, model: type, **kw: Any) -> Any:
+        fields = kw.get("rule_fields")
+        if not isinstance(fields, Mapping) or not fields:
+            raise TypeError(f"{model.__name__}: DataRules needs rule_fields={{column: RuleField(...)}}")
+        columns = model.__mapper__.columns
+        personal = set(getattr(model, "__audit_redacted__", ()))
+        for name, rf in fields.items():
+            if not isinstance(rf, RuleField):
+                raise TypeError(f"{model.__name__}: rule field {name!r} is not a RuleField")
+            if name not in columns:
+                raise TypeError(f"{model.__name__}: rule field {name!r} is not a column")
+            if rf.kind not in KINDS:
+                raise TypeError(f"{model.__name__}: rule field {name!r}: unknown kind {rf.kind!r}")
+            if name in personal:
+                raise TypeError(f"{model.__name__}: rule field {name!r} is personal data (__audit_redacted__): "
+                                "a rule never names one (Q9)")
+            col_type = columns[name].type
+            if not isinstance(col_type, _SQL[rf.kind]) or (rf.kind == "date" and isinstance(col_type, DateTime)):
+                raise TypeError(f"{model.__name__}: rule field {name!r}: a {rf.kind} field, but the column is "
+                                f"{col_type!r}")
+            if (rf.kind == "tree") != (rf.tree is not None):
+                raise TypeError(f"{model.__name__}: rule field {name!r}: a tree field names its tree (and only it)")
+            if rf.kind == "enum" and not rf.choices:
+                raise TypeError(f"{model.__name__}: rule field {name!r}: an enum field lists its choices")
+            if not _indexed(model, columns[name].name):
+                raise TypeError(f"{model.__name__}: rule field {name!r} has no index: every list would scan the table")
+        _RULE_MODELS.append(model)
+        return MappingProxyType(dict(fields))
+
+    @classmethod
+    def finalize(cls, model: type, record_type: RecordType) -> None:
+        if record_type.parent is not None:
+            raise TypeError(f"{record_type.key}: a child type has no rule fields (it follows {record_type.parent})")
+
+
+def rule_types() -> dict[str, RecordType]:
+    """Every record type that opted in (never a child: it follows its parent)."""
+    out: dict[str, RecordType] = {}
+    for m in _RULE_MODELS:
+        rt = record_type_of(m)
+        if rt is not None and rt.parent is None:
+            out[rt.key] = rt
+    return out
+
+
+def fields_of(rt: RecordType) -> Mapping[str, RuleField]:
+    return rt.capabilities.get("rules") or MappingProxyType({})
+
+
+def tree_type(rt: RecordType, key: str) -> RecordType | None:
+    """The Hierarchical record type `key`, in the opted-in type's registry or the global one."""
+    from uniops_base.records import RECORD_TYPES
+    for reg in (rt.model.__record_registry__, RECORD_TYPES):
+        if key in reg.keys():
+            return reg.get(key)
+    return None
+
+
+# ── validation (what the editor may store) ─────────────────────────────────
+class Problems(list):
+    def add(self, path: str, problem: str) -> None:
+        self.append({"path": path, "problem": problem})
+
+
+def _literal(rf: RuleField, v: Any) -> Any:
+    """The JSON literal as the field's Python value; ValueError when it is not one."""
+    if v is None or isinstance(v, (dict, list)):
+        raise ValueError("a value is required")
+    k = rf.kind
+    if k in ("text", "enum"):
+        if not isinstance(v, str) or not v or len(v) > 255:
+            raise ValueError("text of 1 to 255 characters")
+        if k == "enum" and v not in {c for c, _ in rf.choices}:
+            raise ValueError(f"one of {', '.join(c for c, _ in rf.choices)}")
+        return v
+    if k == "number":
+        if isinstance(v, bool):
+            raise ValueError("a number")
+        try:
+            return Decimal(str(v))
+        except InvalidOperation:
+            raise ValueError("a number") from None
+    if k == "date":
+        if not isinstance(v, str):
+            raise ValueError("a date (YYYY-MM-DD)")
+        return date.fromisoformat(v)
+    if k == "datetime":
+        if not isinstance(v, str):
+            raise ValueError("a date and time (ISO 8601)")
+        out = datetime.fromisoformat(v)
+        if out.tzinfo is None:
+            raise ValueError("a date and time with its offset")
+        return out
+    if k == "bool":
+        if not isinstance(v, bool):
+            raise ValueError("true or false")
+        return v
+    if k == "tree":
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("a node id")
+        return v
+    if k == "person":
+        return uuid.UUID(str(v))
+    raise ValueError("unknown kind")
+
+
+def _var_ok(rf: RuleField, op: str, operand: dict, p: Problems, path: str) -> None:
+    name = operand.get("var")
+    var = VARIABLES.get(name) if isinstance(name, str) else None
+    extra = set(operand) - {"var", "days"}
+    if var is None:
+        p.add(path, f"unknown variable {name!r}")
+    elif extra:
+        p.add(path, f"unknown keys {sorted(extra)}")
+    elif rf.kind not in var.kinds or (var.tree is not None and rf.tree != var.tree) or op not in var.ops:
+        p.add(path, f"{var.label} does not fit this field with {op}")
+    elif "days" in operand and (var.name != "today" or isinstance(operand["days"], bool)
+                                or not isinstance(operand["days"], int) or abs(operand["days"]) > MAX_DAYS):
+        p.add(path, f"days: a whole number of days (at most {MAX_DAYS}), only with today")
+    elif var.name == "today" and op == "eq" and rf.kind == "datetime":
+        p.add(path, "a date and time is compared, never equal to a day")
+
+
+def validate(condition: Any, fields: Mapping[str, RuleField]) -> Problems:
+    """Every problem of a condition, with where it is ("all.1.not"): empty when it may be stored."""
+    p = Problems()
+    count = [0]
+
+    def walk(node: Any, path: str, depth: int) -> None:
+        count[0] += 1
+        if depth > MAX_DEPTH:
+            p.add(path, f"nested deeper than {MAX_DEPTH}")
+            return
+        if not isinstance(node, dict) or not node:
+            p.add(path, "a node is an object")
+            return
+        if "all" in node or "any" in node:
+            key = "all" if "all" in node else "any"
+            if set(node) != {key} or not isinstance(node[key], list) or not node[key]:
+                p.add(path, f"{key}: a non-empty list, alone")
+                return
+            for i, child in enumerate(node[key]):
+                walk(child, f"{path}.{key}.{i}" if path else f"{key}.{i}", depth + 1)
+            return
+        if "not" in node:
+            if set(node) != {"not"}:
+                p.add(path, "not: alone")
+                return
+            walk(node["not"], f"{path}.not" if path else "not", depth + 1)
+            return
+        if "field" not in node:
+            p.add(path, "all / any / not / field")
+            return
+        extra = set(node) - {"field", "op", "value"}
+        if extra:
+            p.add(path, f"unknown keys {sorted(extra)}")
+            return
+        name, op = node.get("field"), node.get("op")
+        rf = fields.get(name) if isinstance(name, str) else None
+        if rf is None:
+            p.add(path, f"not a rule field: {name!r}")
+            return
+        if op not in rf.ops:
+            p.add(path, f"{rf.label}: {op!r} does not fit a {rf.kind} field")
+            return
+        v = node.get("value")
+        try:
+            if op == "is_empty":
+                if v is not None:
+                    p.add(path, "is_empty takes no value")
+            elif isinstance(v, dict):
+                _var_ok(rf, op, v, p, path)
+            elif op in ("in", "under"):
+                if not isinstance(v, list) or not v or len(v) > MAX_LIST:
+                    p.add(path, f"{op}: a list of 1 to {MAX_LIST} values, or a variable")
+                else:
+                    for x in v:
+                        _literal(rf, x)
+            elif op == "between":
+                if not isinstance(v, list) or len(v) != 2 or (v[0] is None and v[1] is None):
+                    p.add(path, "between: [from, to], either side open (null)")
+                else:
+                    for x in v:
+                        if isinstance(x, dict):
+                            _var_ok(rf, "gte", x, p, path)
+                        elif x is not None:
+                            _literal(rf, x)
+            elif op in ("contains", "starts_with"):
+                if not isinstance(v, str) or not v.strip() or len(v) > 255:
+                    p.add(path, f"{op}: text of 1 to 255 characters")
+            else:
+                _literal(rf, v)
+        except (ValueError, TypeError) as e:
+            p.add(path, f"{rf.label}: {e}")
+
+    walk(condition, "", 0)
+    if count[0] > MAX_NODES:
+        p.add("", f"more than {MAX_NODES} nodes")
+    return p
+
+
+def tree_ids_named(condition: Any, fields: Mapping[str, RuleField]) -> dict[str, set[int]]:
+    """The literal node ids each tree's `under` / `eq` / `in` names (what the bindings read the subtrees of)."""
+    out: dict[str, set[int]] = {}
+
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        for key in ("all", "any"):
+            for child in node.get(key) or []:
+                walk(child)
+        if "not" in node:
+            walk(node["not"])
+        rf = fields.get(node.get("field")) if isinstance(node.get("field"), str) else None
+        if rf is not None and rf.kind == "tree" and node.get("op") == "under" and isinstance(node.get("value"), list):
+            out.setdefault(rf.tree, set()).update(x for x in node["value"] if isinstance(x, int))
+    walk(condition)
+    return out
+
+
+# ── what a condition means for one person ───────────────────────────────────
+@dataclass
+class Bindings:
+    """A person's values for one request: who, their units, the units that give the source's role, today, and the
+    subtrees read for `under` (tree key → node id → the ids at and below it)."""
+    user_id: uuid.UUID | None
+    org_units: tuple[int, ...] = ()
+    source_units: tuple[int, ...] = ()
+    today: date = field(default_factory=date.today)
+    subtrees: dict[str, dict[int, frozenset[int]]] = field(default_factory=dict)
+    zone_of_day: Callable[[date], datetime] | None = None
+
+    def for_source(self, units: Iterable[int]) -> Bindings:
+        return Bindings(self.user_id, self.org_units, tuple(units), self.today, self.subtrees, self.zone_of_day)
+
+    def below(self, tree: str, ids: Iterable[int]) -> frozenset[int]:
+        known = self.subtrees.get(tree, {})
+        out: set[int] = set()
+        for i in ids:
+            out |= known.get(i, frozenset())
+        return frozenset(out)
+
+
+@dataclass(frozen=True)
+class Cond:
+    """A compiled node: `const` True / False when it does not depend on the row, else an SQL side (on the mapped class)
+    and a Python side (on a loaded row) that agree."""
+    const: bool | None = None
+    sql: Callable[[type], Any] | None = None
+    py: Callable[[Any], bool] | None = None
+
+    def where(self, cls: type) -> Any:
+        if self.const is not None:
+            return true() if self.const else false()
+        return self.sql(cls)
+
+    def admits(self, row: Any) -> bool:
+        return self.const if self.const is not None else bool(self.py(row))
+
+
+TRUE, FALSE = Cond(True), Cond(False)
+
+
+def any_of(conds: Iterable[Cond]) -> Cond:
+    rest = []
+    for c in conds:
+        if c.const is True:
+            return TRUE
+        if c.const is None:
+            rest.append(c)
+    if not rest:
+        return FALSE
+    if len(rest) == 1:
+        return rest[0]
+    return Cond(None, lambda m: or_(*(c.sql(m) for c in rest)), lambda r: any(c.py(r) for c in rest))
+
+
+def all_of(conds: Iterable[Cond]) -> Cond:
+    rest = []
+    for c in conds:
+        if c.const is False:
+            return FALSE
+        if c.const is None:
+            rest.append(c)
+    if not rest:
+        return TRUE
+    if len(rest) == 1:
+        return rest[0]
+    return Cond(None, lambda m: and_(*(c.sql(m) for c in rest)), lambda r: all(c.py(r) for c in rest))
+
+
+class Broken(ValueError):
+    """A stored condition that cannot be evaluated any more (a field no longer exposed): the block is false."""
+
+
+def _day(b: Bindings, operand: dict, rf: RuleField) -> Any:
+    day = b.today + timedelta(days=int(operand.get("days", 0)))
+    if rf.kind == "date":
+        return day
+    return b.zone_of_day(day) if b.zone_of_day else datetime.combine(day, time(0)).astimezone()
+
+
+def _operand(rf: RuleField, op: str, v: Any, b: Bindings) -> list[Any] | Any:
+    """A literal or a variable as the field's value(s): a list for in / under / a many variable."""
+    if isinstance(v, dict):
+        name = v.get("var")
+        if name == "me.user_id":
+            return [b.user_id] if b.user_id is not None else []
+        if name == "me.org_units":
+            return list(b.org_units)
+        if name == "source.org_unit":
+            return list(b.source_units)
+        if name == "today":
+            return _day(b, v, rf)
+        raise Broken(f"variable {name!r}")
+    if isinstance(v, list):
+        return [_literal(rf, x) for x in v]
+    return _literal(rf, v)
+
+
+def _atom(model: type, name: str, rf: RuleField, op: str, v: Any, b: Bindings, negated: bool) -> Cond:
+    attr = name
+    get = (lambda r: getattr(r, attr))  # noqa: E731
+
+    def made(sql: Callable[[Any], Any], py: Callable[[Any], bool]) -> Cond:
+        # Under a NOT, a comparison with NULL must be false (as on the Python side), not unknown: `x IS TRUE`.
+        return Cond(None, (lambda m: sql(getattr(m, attr)).is_(True)) if negated else (lambda m: sql(getattr(m, attr))),
+                    lambda r: py(get(r)))
+
+    if op == "is_empty":
+        if rf.kind == "text":
+            return made(lambda c: or_(c.is_(None), c == ""), lambda x: x is None or x == "")
+        return made(lambda c: c.is_(None), lambda x: x is None)
+    if op == "between":
+        lo, hi = (None if x is None else _operand(rf, "gte", x, b) for x in v)
+        parts = []
+        if lo is not None:
+            parts.append(made(lambda c, lo=lo: c >= lo, lambda x, lo=lo: x is not None and x >= lo))
+        if hi is not None:
+            parts.append(made(lambda c, hi=hi: c <= hi, lambda x, hi=hi: x is not None and x <= hi))
+        return all_of(parts)
+    if op in ("contains", "starts_with"):
+        s = str(v)
+        if op == "contains":
+            return made(lambda c: c.icontains(s, autoescape=True), lambda x: x is not None and s.lower() in x.lower())
+        return made(lambda c: c.istartswith(s, autoescape=True),
+                    lambda x: x is not None and x.lower().startswith(s.lower()))
+    val = _operand(rf, op, v, b)
+    if op == "under":
+        ids = b.below(rf.tree, val)
+        if not ids:
+            return FALSE
+        ordered = sorted(ids)
+        return made(lambda c: c.in_(ordered), lambda x: x in ids)
+    if isinstance(val, list):  # eq with a variable that is a list (source.org_unit), or in
+        if not val:
+            return FALSE
+        vals = list(dict.fromkeys(val))
+        if len(vals) == 1:
+            one = vals[0]
+            return made(lambda c: c == one, lambda x: x is not None and x == one)
+        as_set = set(vals)
+        return made(lambda c: c.in_(vals), lambda x: x in as_set)
+    if op == "eq":
+        return made(lambda c: c == val, lambda x: x is not None and x == val)
+    if op in COMPARISONS:
+        sql_op = {"gt": "__gt__", "gte": "__ge__", "lt": "__lt__", "lte": "__le__"}[op]
+        return made(lambda c: getattr(c, sql_op)(val), lambda x: x is not None and getattr(x, sql_op)(val))
+    raise Broken(f"operator {op!r}")
+
+
+def compile_condition(condition: Any, model: type, fields: Mapping[str, RuleField], b: Bindings,
+                      negated: bool = False) -> Cond:
+    """The condition as a Cond for this person; raises Broken for a node it cannot evaluate."""
+    node = condition
+    if not isinstance(node, dict):
+        raise Broken("not a node")
+    if "all" in node:
+        return all_of(compile_condition(c, model, fields, b, negated) for c in node["all"])
+    if "any" in node:
+        return any_of(compile_condition(c, model, fields, b, negated) for c in node["any"])
+    if "not" in node:
+        inner = compile_condition(node["not"], model, fields, b, True)
+        if inner.const is not None:
+            return Cond(not inner.const)
+        return Cond(None, lambda m: not_(inner.sql(m)), lambda r: not inner.py(r))
+    name = node.get("field")
+    rf = fields.get(name) if isinstance(name, str) else None
+    if rf is None or node.get("op") not in rf.ops:
+        raise Broken(f"field {name!r} / op {node.get('op')!r}")
+    try:
+        return _atom(model, name, rf, node["op"], node.get("value"), b, negated)
+    except (ValueError, TypeError) as e:
+        raise Broken(str(e)) from None
+
+
+def compile_block(mode: str, condition: Any, rt: RecordType, b: Bindings) -> Cond:
+    """One stored block: `all` is true, `none` false, `conditions` its condition — false when it is broken (§6)."""
+    if mode == "all":
+        return TRUE
+    if mode != "conditions":
+        return FALSE
+    try:
+        return compile_condition(condition, rt.model, fields_of(rt), b)
+    except Broken as e:
+        log.warning("data rule on %s is broken (%s): it denies", rt.key, e)
+        return FALSE

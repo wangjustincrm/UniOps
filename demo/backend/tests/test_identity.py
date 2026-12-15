@@ -80,7 +80,7 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 14  # admin 11, reader 1, impersonator 2
+                              .where(RolePermission.revoked_at.is_(None))) == 16  # admin 13, reader 1, impersonator 2
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
 
 

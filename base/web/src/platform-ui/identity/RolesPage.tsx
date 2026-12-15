@@ -5,6 +5,7 @@ import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { Badge } from '../primitives/shell'
 import { IDENTITY_ERRORS, type IdentityClient, type RoleCreate, type RoleRead, type RoleUpdate } from './client'
+import { DataAccessTab } from './DataAccessTab'
 import { RolePermissionsTab } from './RolePermissionsTab'
 
 const col = columnsOf<RoleRead>()
@@ -45,7 +46,8 @@ export function RolesPage({ client }: { client: IdentityClient }) {
       errorMessages={IDENTITY_ERRORS} openAfterCreate="permissions"
       recordTitle={(r) => r.label} recordSubtitle={(r) => r.key}
       detailTabs={(r, details) => [{ ...details, label: 'Properties' },
-        { id: 'permissions', label: 'Permissions', render: () => <RolePermissionsTab client={client} roleId={r.id} /> }]}
+        { id: 'permissions', label: 'Permissions', render: () => <RolePermissionsTab client={client} roleId={r.id} /> },
+        { id: 'data-access', label: 'Data access', render: () => <DataAccessTab client={client} owner="role" ownerId={r.id} /> }]}
     />
   )
 }

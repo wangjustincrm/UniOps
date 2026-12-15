@@ -13,6 +13,7 @@ import { Tabs } from '../primitives/Tabs'
 import { Text } from '../primitives/Text'
 import type { QuerySpec } from '../resource/querySpec'
 import type { TreeNode } from '../resource/treeClient'
+import { DataAccessTab } from './DataAccessTab'
 import { GrantHistory } from './GrantHistory'
 import { IDENTITY_ERRORS, type IdentityClient, type OrgUnitMemberGrant, type OrgUnitRoleGrant, type OrgUnitRoles } from './client'
 
@@ -42,6 +43,7 @@ function OrgUnitDetail({ client, node }: { client: IdentityClient; node: TreeNod
         content: <QueryState q={members}>{(d) => <Members client={client} unitId={node.id} live={d.live} history={d.history} active={d.org_unit_active} />}</QueryState> },
       { value: 'roles', label: 'Roles', count: roles.data?.live.length,
         content: <QueryState q={roles}>{(d) => <Roles client={client} unitId={node.id} data={d} />}</QueryState> },
+      { value: 'data-access', label: 'Data access', content: <DataAccessTab client={client} owner="org_unit" ownerId={node.id} /> },
     ]} />
   )
 }

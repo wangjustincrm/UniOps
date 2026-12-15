@@ -105,6 +105,9 @@ const notHere = (): never => { throw new Refused('gallery.not_available', 'Users
 
 function get(path: string): unknown {
   const [p, q = ''] = path.split('?')
+  if (p === '/identity/data-rules/types') return []  // data access (P1.2): no entity opts in in the gallery
+  const cells = p.match(/^\/identity\/(roles|org-units)\/(\d+)\/data-rules$/)
+  if (cells) return { owner: cells[1] === 'roles' ? 'role' : 'org_unit', owner_id: Number(cells[2]), owner_label: '', owner_active: true, cells: [] }
   const tree = p.match(/^\/identity\/org-units\/(rules|children|search|paths)$/)
   if (tree) return treeGet(tree[1], new URLSearchParams(q))
   const unitSub = p.match(/^\/identity\/org-units\/(\d+)\/(members|roles)$/)

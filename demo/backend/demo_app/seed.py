@@ -1,6 +1,7 @@
 """Synthetic data for the demo: the tables (create_all, a disposable database only), the starting roles and people,
 and made-up contacts. Deterministic (a fixed random seed), so a screenshot or a test sees the same rows every time.
 Run again, it adds only what is missing: it never changes, retires or revokes what was changed on the screens.
+Data access (P1.2): contacts opt in once; the starting rules and each contact's owner and unit are seeded that once.
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -10,15 +11,17 @@ import asyncio
 import os
 import random
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
-from uniops_base.identity import IdentityBase
+from uniops_base.clock import utc_now
+from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
+from uniops_base.tree import add as add_node
 
-from demo_app.contacts.models import Contact
+from demo_app.contacts.models import Company, Contact, Region
 from demo_app.db import DemoBase
 
 FIRST = ["Ava", "Ben", "Chloe", "Dev", "Elif", "Farah", "Gus", "Hana", "Ivan", "Jules", "Kai", "Lena", "Milo", "Noor",
@@ -48,18 +51,35 @@ def _disposable(url: str) -> None:
         raise RuntimeError("seed writes only to a database whose name ends in _demo or _test")
 
 
+# P1.2: a demo database made before contacts had these columns gets them (create_all makes only missing tables)
+UPGRADE = [
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id uuid",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS org_unit_id integer",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS company_id integer REFERENCES contact_companies(id)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_owner_id ON contacts (owner_id)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_org_unit_id ON contacts (org_unit_id)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_company_id ON contacts (company_id)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_city ON contacts (city)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_active ON contacts (active)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_created_at ON contacts (created_at)",
+]
+
+
 async def create_tables(url: str) -> None:
     _disposable(url)
     engine = create_async_engine(url, connect_args=CONNECT_ARGS)
     async with engine.begin() as conn:
         await conn.run_sync(IdentityBase.metadata.create_all)
         await conn.run_sync(DemoBase.metadata.create_all)
+        for statement in UPGRADE:
+            await conn.execute(text(statement))
     await engine.dispose()
 
 
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
               "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
-              "identity.org_units.members", "contacts.read", "contacts.manage")
+              "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
+              "contacts.read", "contacts.manage")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
@@ -75,21 +95,87 @@ PEOPLE = {  # login: (name, roles)
     "nia": ("Nia Nobody", ()),
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)
 }
-UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it
+UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
+    # Ray is in East (which gives no role: his contacts reader is his own)
     ("NORTH", "North", None, ("contacts_reader",), ()),
     ("TOR", "Toronto", "NORTH", (), ("tom",)),
+    ("EAST", "East", None, (), ("ray",)),
 ]
+REGIONS = [("Canada", None), ("Ontario", "Canada"), ("Toronto", "Ontario"), ("Ottawa", "Ontario"),
+           ("Quebec", "Canada"), ("Montreal", "Quebec")]
+COMPANY_REGION = {"Northwind Foods": "Toronto", "Bluebird Dairy": "Ottawa", "Maple Logistics": "Montreal",
+                  "Harbor Retail": "Quebec", "Cedar Packaging": "Ontario"}
+# Data access (P1.2), seeded once when contacts opt in (every role with contacts.read gets All first, then):
+OWN_OR_MY_UNITS = {"any": [{"field": "owner_id", "op": "eq", "value": {"var": "me.user_id"}},
+                           {"field": "org_unit_id", "op": "under", "value": {"var": "me.org_units"}}]}
+UNDER_THE_GIVING_UNIT = {"field": "org_unit_id", "op": "under", "value": {"var": "source.org_unit"}}
+# who owns contact i (by id) and where it is filed: a fixed pattern, so the counts are the same on every seed
+OWNERS = ["ray", "tom", "ava", None, None, None]
+FILED = ["EAST", "TOR", "NORTH", None, None]
 
 
 async def seed_identity(app) -> None:
     async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
         for key, (label, keys, system, default) in ROLES.items():
-            await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system, default=default)
+            role = await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system,
+                                     default=default)
+            # A key new in the code (P1.2's identity.data_rules.*) reaches a role made before it: added once, only
+            # where it was never granted (a key revoked on the screens stays revoked). Nobody could give it otherwise.
+            ever = set((await uow.session.execute(select(RolePermission.permission_key)
+                                                  .where(RolePermission.role_ref == role.id))).scalars())
+            uow.session.add_all(RolePermission(role_ref=role.id, permission_key=k) for k in keys if k not in ever)
         for login, (name, roles) in PEOPLE.items():
             await ensure_user(uow.session, login, name, email=f"{login}@example.com", roles=roles)
         for code, name, parent, roles, members in UNITS:
             await ensure_org_unit(uow.session, code, name, parent=parent, roles=roles, members=members)
         await uow.commit()
+
+
+async def seed_companies(app) -> None:
+    """The region tree and the companies (when missing), and each contact's company by its name."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        if await s.scalar(select(func.count()).select_from(Region)) == 0:
+            made: dict[str, int] = {}
+            for name, parent in REGIONS:
+                node = await add_node(s, Region(name=name, kind="region"), made.get(parent))
+                made[name] = node.id
+            for company, region in COMPANY_REGION.items():
+                s.add(Company(name=company, region_id=made[region]))
+            await s.flush()
+        companies = dict((await s.execute(select(Company.name, Company.id))).all())
+        for name, cid in companies.items():
+            await s.execute(update(Contact).where(Contact.company == name, Contact.company_id.is_(None))
+                            .values(company_id=cid).execution_options(synchronize_session=False))
+        await uow.commit()
+
+
+async def seed_data_access(app) -> bool:
+    """Contacts opt in to data access, once (P1.2 §3.2: every role with contacts.read gets All on Read); then, that
+    same once, the demo's starting rules and who owns which contact. Run again, nothing changes."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        if not await opt_in(s, "contacts.contact"):
+            return False
+        reader = await s.scalar(select(Role).where(Role.key == "contacts_reader"))
+        north = await s.scalar(select(OrgUnit).where(OrgUnit.code == "NORTH"))
+        now = utc_now()
+        await s.execute(update(DataRule).where(DataRule.role_ref == reader.id, DataRule.revoked_at.is_(None))
+                        .values(revoked_at=now, revoked_by_name="SYSTEM").execution_options(synchronize_session=False))
+        s.add(DataRule(role_ref=reader.id, record_type="contacts.contact", action="read", mode="conditions",
+                       condition=OWN_OR_MY_UNITS, label="Own rows, or my unit and below"))
+        s.add(DataRule(org_unit_ref=north.id, record_type="contacts.contact", action="read", mode="conditions",
+                       condition=UNDER_THE_GIVING_UNIT, label="Filed to North or below"))
+        people = dict((await s.execute(select(User.login, User.user_id))).all())
+        units = dict((await s.execute(select(OrgUnit.code, OrgUnit.id))).all())
+        ids = (await s.execute(select(Contact.id).where(Contact.owner_id.is_(None), Contact.org_unit_id.is_(None))
+                               .order_by(Contact.id))).scalars().all()
+        for i, cid in enumerate(ids):
+            owner, unit = OWNERS[i % len(OWNERS)], FILED[i % len(FILED)]
+            await s.execute(update(Contact).where(Contact.id == cid).values(
+                owner_id=people.get(owner), org_unit_id=units.get(unit)).execution_options(synchronize_session=False))
+        await uow.commit()
+    return True
 
 
 async def seed(url: str) -> int:
@@ -100,13 +186,16 @@ async def seed(url: str) -> int:
     app = build(url)
     try:
         await seed_identity(app)
+        added = 0
         async with app.uow_factory(SYSTEM_ACTOR) as uow:
-            if (await uow.session.scalar(select(func.count()).select_from(Contact))) > 0:
-                return 0
-            rows = contacts()
-            uow.session.add_all(Contact(**r) for r in rows)
-            await uow.commit()
-        return len(rows)
+            if (await uow.session.scalar(select(func.count()).select_from(Contact))) == 0:
+                rows = contacts()
+                uow.session.add_all(Contact(**r) for r in rows)
+                await uow.commit()
+                added = len(rows)
+        await seed_companies(app)
+        await seed_data_access(app)
+        return added
     finally:
         await app.engine.dispose()
 

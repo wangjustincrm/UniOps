@@ -15,6 +15,9 @@
   and never changed; archived only when nothing active is below it. `OrgUnitMember` / `OrgUnitRole` (retire-only, as
   the grants above): who is in a unit, which roles a unit gives. A member holds the roles of the unit AND of every
   unit above it (Q2) — through the same one statement (access.KEY_SOURCES).
+- `DataRule` (P1.2): one condition block of one cell of a role's or a unit's Data access table — which rows of an
+  opted-in record type the owner gives, for an action. Retire-only, as the grants: an edit retires the live blocks and
+  adds the new one. `DataRuleOptIn`: when a record type opted in (its roles' Read was seeded All, once).
 - `Impersonation` (P1.1b slice 4): a Login-as session — who, as whom, why, until when, and how it ended. One insert at
   start, one update at the end; never deleted. Not an audited entity: it is itself the log.
 
@@ -30,8 +33,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+                        text)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base.entities import Audited, Deactivatable, Versioned
@@ -163,3 +167,40 @@ class Impersonation(IdentityBase):
     # back | expired | rights_changed | target_inactive
     end_cause: Mapped[str | None] = mapped_column(String(20), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class DataRule(Revocable, Audited, IdentityBase):
+    """One block of a Data access cell (P1.2 §2): its owner (a role or a unit, exactly one), the record type and the
+    action, `all` / `conditions` / `none`, and the condition (JSON, uniops_base.data_rules). `zones`, the window and
+    `max_rows` are kept for the later slices and unused until then."""
+    __tablename__ = "identity_data_rules"
+    __table_args__ = (
+        CheckConstraint("(role_ref IS NULL) <> (org_unit_ref IS NULL)", name="ck_identity_data_rules_one_owner"),
+        CheckConstraint("mode IN ('all', 'conditions', 'none')", name="ck_identity_data_rules_mode"),
+        CheckConstraint("action IN ('read', 'write', 'delete', 'export')", name="ck_identity_data_rules_action"),
+        CheckConstraint("(mode = 'conditions') = (condition IS NOT NULL)", name="ck_identity_data_rules_condition"),
+        Index("ix_identity_data_rules_live_role", "role_ref", "record_type",
+              postgresql_where=text("revoked_at IS NULL")),
+        Index("ix_identity_data_rules_live_unit", "org_unit_ref", "record_type",
+              postgresql_where=text("revoked_at IS NULL")),
+    )
+
+    role_ref: Mapped[int | None] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=True)
+    org_unit_ref: Mapped[int | None] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=True)
+    record_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    action: Mapped[str] = mapped_column(String(10), nullable=False)
+    mode: Mapped[str] = mapped_column(String(12), nullable=False)
+    condition: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    zones: Mapped[list[str] | None] = mapped_column(ARRAY(String(50)), nullable=True)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    max_rows: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class DataRuleOptIn(IdentityBase):
+    """A record type that opted in to data rules: its roles' Read was seeded All then, once (§3.2)."""
+    __tablename__ = "identity_data_rule_opt_ins"
+    record_type: Mapped[str] = mapped_column(String(100), primary_key=True)
+    opted_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    roles_seeded: Mapped[int] = mapped_column(Integer, nullable=False)

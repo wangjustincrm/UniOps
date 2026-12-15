@@ -10,7 +10,7 @@ def as_(login: str) -> dict[str, str]:
 
 
 async def test_the_seed_is_there_and_written_by_system(http, demo):
-    r = await http.get("/contacts?page_size=5", headers=as_("ray"))
+    r = await http.get("/contacts?page_size=5", headers=as_("ava"))
     assert r.status_code == 200 and r.json()["total"] == 120 and len(r.json()["items"]) == 5
     async with demo.engine.connect() as c:
         who = (await c.execute(sa.select(AuditRecord.user_name, sa.func.count()).where(AuditRecord.entity == "contacts")
@@ -25,7 +25,7 @@ async def test_a_manager_adds_and_changes_a_contact_and_the_change_is_audited_un
     assert c["email"] == "zed@example.com" and c["created_by_name"] == "Ava Admin"
     r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"city": "Toronto"}, headers=as_("ava"))
     assert r.status_code == 200 and r.json()["city"] == "Toronto"
-    r = await http.get(f"/contacts/{c['id']}/audit", headers=as_("ray"))
+    r = await http.get(f"/contacts/{c['id']}/audit", headers=as_("ava"))
     assert r.status_code == 200, r.text
     async with demo.engine.connect() as conn:
         rows = (await conn.execute(sa.select(AuditRecord.user_name, AuditRecord.action)
@@ -63,7 +63,7 @@ async def test_a_person_with_no_grant_sees_nothing_and_no_person_is_401(http):
 async def test_the_list_meta_and_the_csv(http):
     m = (await http.get("/contacts/meta", headers=as_("ray"))).json()
     assert [f["name"] for f in m["fields"]][:4] == ["id", "name", "email", "phone"]
-    r = await http.get("/contacts/export.csv", headers=as_("ray"))
+    r = await http.get("/contacts/export.csv", headers=as_("ava"))
     assert r.status_code == 200
     lines = r.content.decode("utf-8-sig").splitlines()
     assert lines[0].startswith("name,email,phone,company,city,active") and len(lines) == 121

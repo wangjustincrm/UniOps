@@ -1,21 +1,62 @@
+"""The contacts module's tables: contacts, and since P1.2 the companies they work for and a region tree the companies
+sit in (Canada › Ontario › Toronto / Ottawa; Quebec › Montreal).
+
+Contact opts in to data access (P1.2, `DataRules`): who sees which contacts is the rules of their roles and units
+(Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, whether it
+is active and when it was made — each indexed (the start refuses a rule field without one). Company › Region (a
+relation) comes with P1.2 slice 3."""
 from __future__ import annotations
 
-from sqlalchemy import String
+import uuid
+
+from sqlalchemy import ForeignKey, Index, Integer, String
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField
 from uniops_base.entities import Audited, Deactivatable, Versioned
 from uniops_base.records import Record
+from uniops_base.tree import Hierarchical
 
+from demo_app.contacts.permissions import MANAGE, READ
 from demo_app.db import DemoBase
 
 
-class Contact(Record, Audited, Versioned, Deactivatable, DemoBase, record_type="contacts.contact", label="Contact",
-              read="contacts.read", write="contacts.manage"):
+class Region(Record, Hierarchical, Audited, DemoBase, record_type="contacts.region", label="Region", read=READ,
+             write=MANAGE):
+    __tablename__ = "contact_regions"
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, default="region")
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+class Company(Record, Audited, Versioned, DemoBase, record_type="contacts.company", label="Company", read=READ,
+              write=MANAGE):
+    __tablename__ = "contact_companies"
+    name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    region_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("contact_regions.id"), nullable=True, index=True)
+
+
+class Contact(Record, DataRules, Audited, Versioned, Deactivatable, DemoBase, record_type="contacts.contact",
+              label="Contact", read=READ, write=MANAGE,
+              rule_fields={
+                  "owner_id": RuleField("Owner", kind="person"),
+                  "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),
+                  "city": RuleField("City", kind="text"),
+                  "active": RuleField("Active", kind="bool"),
+                  "created_at": RuleField("Created", kind="datetime"),
+              }):
     """A person the company deals with (synthetic in the demo)."""
     __tablename__ = "contacts"
+    __table_args__ = (Index("ix_contacts_active", "active"), Index("ix_contacts_created_at", "created_at"))
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     company: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    org_unit_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # identity's unit (no FK:
+    # another MetaData)
+    company_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("contact_companies.id"), nullable=True,
+                                                   index=True)
+

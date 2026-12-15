@@ -110,6 +110,9 @@ class ScopeContext:
     actor: Actor | None
     grant: Grant
     why: str = ""
+    # what the policy read for this person, once per unit of work (a unit of work's `prepare`, e.g. identity's data
+    # rules): the policy's own; nothing is kept across units of work
+    data: dict = field(default_factory=dict, compare=False, hash=False, repr=False)
 
 
 class ScopePolicy(Protocol):
@@ -117,6 +120,22 @@ class ScopePolicy(Protocol):
 
     def grant(self, actor: Actor) -> Grant: ...
     def spec(self, ctx: ScopeContext, record_type: str) -> Specification | None: ...  # None: unrestricted
+    # Optional: `requires_context(record_type) -> bool` — a statement on that type with no scope context is refused
+    # whatever MISSING.mode says (data rules: an opted-in type, P1.2 §7).
+
+
+def _strict(classes: list[type]) -> list[str]:
+    ask = getattr(_policy, "requires_context", None)
+    if ask is None:
+        return []
+    out = []
+    for cls in classes:
+        rt = record_type_of(cls)
+        while rt is not None and rt.parent is not None:  # a child follows its root
+            rt = rt.model.__record_registry__.get(rt.parent)
+        if rt is not None and ask(rt.key):
+            out.append(cls.__name__)
+    return out
 
 
 class Unrestricted:
@@ -414,6 +433,9 @@ def _filter_statement(state: ORMExecuteState) -> None:
             if spec is not None:
                 options.append(with_loader_criteria(cls, spec.where(cls), include_aliases=True))
     if missing:
+        strict = _strict([c for c in classes if c.__name__ in missing])
+        if strict:
+            raise DataScopeMissing(sorted(set(strict)))
         MISSING.seen(sorted(set(missing)))
     if options:
         state.statement = _with_criteria(state.statement, options)
@@ -452,6 +474,8 @@ def admitted(session: AsyncSession | Session, row: Any) -> bool:
         if not f.applies(cls):
             continue
         if f.needs_context and ctx is None:
+            if _strict([cls]):
+                raise DataScopeMissing([cls.__name__])
             MISSING.seen([cls.__name__])
             continue
         spec = f.spec(ctx, cls)
@@ -468,6 +492,8 @@ def spec_for(session: AsyncSession | Session, cls: type) -> Specification | None
         return None
     ctx = s.info.get(CONTEXT)
     if ctx is None:
+        if _strict([cls]):
+            raise DataScopeMissing([cls.__name__])
         MISSING.seen([cls.__name__])
         return None
     return _scoped_spec(ctx, cls)

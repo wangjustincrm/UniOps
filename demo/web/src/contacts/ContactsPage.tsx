@@ -26,6 +26,8 @@ const columns: ColumnDef<ContactRead, unknown>[] = [
   { accessorKey: 'phone', header: 'Phone', cell: ({ row }) => row.original.phone ?? '—' },
   { accessorKey: 'company', header: 'Company', cell: ({ row }) => row.original.company ?? '—' },
   { accessorKey: 'city', header: 'City', cell: ({ row }) => row.original.city ?? '—' },
+  { id: 'owner_name', header: 'Owner', enableSorting: false, cell: ({ row }) => row.original.owner_name ?? '—' },
+  { id: 'org_unit_name', header: 'Unit', enableSorting: false, cell: ({ row }) => row.original.org_unit_name ?? '—' },
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
     cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
 ]
