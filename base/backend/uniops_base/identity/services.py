@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from uniops_base.authorization import requires
+from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.models import Role, RolePermission, User, UserRole
@@ -113,7 +113,13 @@ def _grant(row: Any) -> dict[str, Any]:
 
 class GrantService(Service):
     """A role's permissions and a person's roles. Reading needs the read key of the role or the user list; changing
-    needs `identity.roles.manage` (a role's keys) or `identity.users.roles` (a person's roles)."""
+    needs `identity.roles.manage` (a role's keys) or `identity.users.roles` (a person's roles), and on top of that
+    nobody gives away what they do not hold themselves:
+    - nobody grants or revokes their own roles (`user_role.self`);
+    - granting or revoking a role needs every live key of that role (`user_role.escalation`);
+    - a key added to a role must be held (`role.permission_escalation`); taking a key away is always allowed.
+    "Held" is the real gate's answer (`authorization.may` → the unit of work's checker: parent chain, features, an
+    unknown key denied), never a second calculation."""
 
     def __init__(self, uow: Any, definitions: PermissionDefinitions) -> None:
         super().__init__(uow)
@@ -127,6 +133,25 @@ class GrantService(Service):
         if row is None:
             raise NotFound(model.__name__, id)
         return row
+
+    async def _not_held(self, keys: Any) -> list[str]:
+        """The keys the actor does not hold, by the same gate every operation is checked by."""
+        return [k for k in sorted(set(keys)) if not await may(self.uow, k)]
+
+    async def _live_keys(self, role_id: int) -> list[str]:
+        return list((await self.s.execute(select(RolePermission.permission_key).where(
+            RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
+
+    def _not_own(self, user: User) -> None:
+        if user.user_id == self.actor.user_id:
+            raise BusinessError("user_role.self", "you cannot change your own roles", status_code=403)
+
+    async def _holds_role(self, role: Role) -> None:
+        missing = await self._not_held(await self._live_keys(role.id))
+        if missing:
+            raise BusinessError("user_role.escalation",
+                                f"you do not hold every permission of this role: {', '.join(missing)}",
+                                {"keys": missing}, status_code=403)
 
     def _revoke(self, row: Any) -> None:
         row.revoked_at = utc_now()
@@ -149,7 +174,8 @@ class GrantService(Service):
     @requires(ROLES_MANAGE)
     async def set_role_permissions(self, role_id: int, data: SetPermissions) -> RolePermissions:
         """The role grants exactly `keys` afterwards: a key added is a new grant row, a key taken away is revoked,
-        a key kept is untouched (its grant keeps who gave it and when). An unknown key is refused."""
+        a key kept is untouched (its grant keeps who gave it and when). An unknown key is refused, and so is a key
+        added that the actor does not hold (a key kept or taken away is not checked)."""
         role = await self._get(Role, role_id, lock=True)  # one change of a role's keys at a time
         if not role.active:
             raise BusinessError("role.retired", "a retired role's permissions are not changed")
@@ -162,6 +188,11 @@ class GrantService(Service):
         live = (await self.s.execute(select(RolePermission).where(
             RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all()
         held = {r.permission_key: r for r in live}
+        missing = await self._not_held(wanted - set(held))
+        if missing:
+            raise BusinessError("role.permission_escalation",
+                                f"you cannot give a permission you do not hold: {', '.join(missing)}",
+                                {"keys": missing}, status_code=403)
         for key, row in held.items():
             if key not in wanted:
                 self._revoke(row)
@@ -185,10 +216,12 @@ class GrantService(Service):
 
     @requires(USERS_ROLES)
     async def grant_role(self, user_id: int, data: GrantRole) -> UserRoles:
-        await self._get(User, user_id, lock=True)  # one change of a person's roles at a time
+        user = await self._get(User, user_id, lock=True)  # one change of a person's roles at a time
+        self._not_own(user)
         role = await self._get(Role, data.role_id)
         if not role.active:
             raise BusinessError("role.retired", "a retired role is not granted")
+        await self._holds_role(role)
         live = await self.s.scalar(select(func.count()).select_from(UserRole).where(
             UserRole.user_ref == user_id, UserRole.role_ref == role.id, UserRole.revoked_at.is_(None)))
         if live:
@@ -200,12 +233,14 @@ class GrantService(Service):
 
     @requires(USERS_ROLES)
     async def revoke_role(self, user_id: int, grant_id: int) -> UserRoles:
-        await self._get(User, user_id, lock=True)
+        user = await self._get(User, user_id, lock=True)
+        self._not_own(user)
         row = await self._get(UserRole, grant_id, lock=True)
         if row.user_ref != user_id:
             raise NotFound("UserRole", grant_id)
         if row.revoked_at is not None:
             raise BusinessError("user_role.revoked", "this grant is already revoked")
+        await self._holds_role(await self._get(Role, row.role_ref))
         self.audit_reason("revoke role")
         self._revoke(row)
         await self.s.flush()

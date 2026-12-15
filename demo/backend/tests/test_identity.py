@@ -20,11 +20,11 @@ async def _id(demo, model, column, value) -> int:
         return await s.scalar(sa.select(model.id).where(column == value))
 
 
-async def test_me_is_the_seeded_grants(http):
+async def test_me_is_the_seeded_grants(http, demo):
     r = await http.get("/me", headers=as_("ray"))
     assert r.status_code == 200 and r.json()["name"] == "Ray Reader" and r.json()["permissions"] == ["contacts.read"]
     r = await http.get("/me", headers=as_("ava"))
-    assert "identity.roles.manage" in r.json()["permissions"] and "contacts.manage" in r.json()["permissions"]
+    assert r.json()["permissions"] == sorted(demo.permissions.keys())  # the admin holds every key: may grant any role
     assert (await http.get("/me", headers=as_("nia"))).json()["permissions"] == []
 
 

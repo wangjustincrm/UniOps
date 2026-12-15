@@ -62,11 +62,16 @@ async def app(identity_tables, clean):
             await c.execute(t.delete())
     async with a.uow_factory(SYSTEM_ACTOR) as uow:
         s, d = uow.session, a.permissions
-        await ensure_role(s, d, "admin", ["identity.users.read", "identity.users.manage", "identity.users.roles",
-                                          "identity.roles.read", "identity.roles.manage"], system=True)
+        await ensure_role(s, d, "admin", d.keys(), system=True)  # every key: may give anything (not to themselves)
         await ensure_role(s, d, "clerk", ["shop.read", "shop.operate"])
         await ensure_role(s, d, "orphan_child", ["shop.operate"])  # a child key without its parent
+        # a lesser administrator: manages people's roles and roles' keys, but of the shop holds only shop.read
+        await ensure_role(s, d, "user_admin", ["identity.users.read", "identity.users.roles", "identity.roles.read",
+                                               "identity.roles.manage", "shop.read"])
+        await ensure_role(s, d, "reader", ["shop.read"])
+        await ensure_role(s, d, "blank", [])
         await ensure_user(s, "ava", "Ava Admin", roles=["admin"])
+        await ensure_user(s, "uma", "Uma Useradmin", roles=["user_admin"])
         await ensure_user(s, "cal", "Cal Clerk", roles=["clerk"])
         await ensure_user(s, "oli", "Oli Orphan", roles=["orphan_child"])
         await ensure_user(s, "nia", "Nia Nobody")
@@ -271,6 +276,108 @@ async def test_reading_a_person_s_roles_needs_the_user_list_key(http, app):
     cal = await ids(app, User, User.login, "cal")
     assert (await http.get(f"{P}/identity/users/{cal}/roles", headers=who("cal"))).status_code == 403
     assert (await http.get(f"{P}/identity/users/{cal}/roles", headers=who("ava"))).status_code == 200
+
+
+# ── nobody gives away what they do not hold ──────────────────────────────────
+async def grant(http, user_id: int, role_id: int, login: str):
+    return await http.post(f"{P}/identity/users/{user_id}/roles", json={"role_id": role_id}, headers=who(login))
+
+
+async def live_grant(http, user_id: int, role_key: str) -> int:
+    live = (await http.get(f"{P}/identity/users/{user_id}/roles", headers=who("ava"))).json()["live"]
+    return next(g["id"] for g in live if g["role_key"] == role_key)
+
+
+async def set_keys(http, role_id: int, keys: list[str], login: str):
+    return await http.put(f"{P}/identity/roles/{role_id}/permissions", json={"keys": keys}, headers=who(login))
+
+
+async def test_the_seeded_admin_holds_every_key(http, app):
+    assert await me(http, "ava") == sorted(app.permissions.keys())
+
+
+async def test_nobody_grants_themselves_a_role(http, app):
+    ava, nia = [await ids(app, User, User.login, x) for x in ("ava", "nia")]
+    clerk = await ids(app, Role, Role.key, "clerk")
+    r = await grant(http, ava, clerk, "ava")  # deny: even the admin, to themselves
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_role.self"
+    r = await grant(http, nia, clerk, "ava")  # admit: the same role to someone else
+    assert r.status_code == 200 and [g["role_key"] for g in r.json()["live"]] == ["clerk"]
+
+
+async def test_nobody_revokes_their_own_role(http, app):
+    ava, cal = await ids(app, User, User.login, "ava"), await ids(app, User, User.login, "cal")
+    r = await http.post(f"{P}/identity/users/{ava}/roles/{await live_grant(http, ava, 'admin')}/revoke",
+                        headers=who("ava"))  # deny
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_role.self"
+    assert await me(http, "ava") == sorted(app.permissions.keys())
+    r = await http.post(f"{P}/identity/users/{cal}/roles/{await live_grant(http, cal, 'clerk')}/revoke",
+                        headers=who("ava"))  # admit: someone else's
+    assert r.status_code == 200 and r.json()["live"] == []
+
+
+async def test_a_role_is_granted_only_by_someone_holding_all_its_keys(http, app):
+    nia = await ids(app, User, User.login, "nia")
+    clerk, reader = await ids(app, Role, Role.key, "clerk"), await ids(app, Role, Role.key, "reader")
+    r = await grant(http, nia, clerk, "uma")  # deny: uma lacks shop.operate
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_role.escalation"
+    assert r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    assert await me(http, "nia") == []
+    r = await grant(http, nia, reader, "uma")  # admit: uma holds shop.read
+    assert r.status_code == 200 and [g["role_key"] for g in r.json()["live"]] == ["reader"]
+    assert await me(http, "nia") == ["shop.read"]
+
+
+async def test_the_admin_grants_admin_to_someone_else(http, app):
+    nia, admin = await ids(app, User, User.login, "nia"), await ids(app, Role, Role.key, "admin")
+    assert (await grant(http, nia, admin, "uma")).json()["error"]["code"] == "user_role.escalation"  # deny
+    r = await grant(http, nia, admin, "ava")  # admit
+    assert r.status_code == 200 and [g["role_key"] for g in r.json()["live"]] == ["admin"]
+    assert await me(http, "nia") == sorted(app.permissions.keys())
+
+
+async def test_a_role_is_revoked_only_by_someone_holding_all_its_keys(http, app):
+    cal, nia = await ids(app, User, User.login, "cal"), await ids(app, User, User.login, "nia")
+    reader = await ids(app, Role, Role.key, "reader")
+    r = await http.post(f"{P}/identity/users/{cal}/roles/{await live_grant(http, cal, 'clerk')}/revoke",
+                        headers=who("uma"))  # deny: clerk has shop.operate, uma does not
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_role.escalation"
+    assert r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    assert await me(http, "cal") == ["shop.operate", "shop.read"]
+    assert (await grant(http, nia, reader, "ava")).status_code == 200
+    r = await http.post(f"{P}/identity/users/{nia}/roles/{await live_grant(http, nia, 'reader')}/revoke",
+                        headers=who("uma"))  # admit: uma holds every key of reader
+    assert r.status_code == 200 and r.json()["live"] == []
+
+
+async def test_a_key_added_to_a_role_must_be_held_taking_one_away_never_needs_it(http, app):
+    clerk, reader, blank = [await ids(app, Role, Role.key, k) for k in ("clerk", "reader", "blank")]
+    r = await set_keys(http, reader, ["shop.read", "shop.operate"], "uma")  # deny: adds shop.operate
+    assert r.status_code == 403 and r.json()["error"]["code"] == "role.permission_escalation"
+    assert r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    r = await set_keys(http, blank, ["shop.read"], "uma")  # admit: adds a held key
+    assert r.status_code == 200 and r.json()["keys"] == ["shop.read"]
+    r = await set_keys(http, clerk, ["shop.read"], "uma")  # admit: takes away shop.operate, which uma lacks
+    assert r.status_code == 200 and r.json()["keys"] == ["shop.read"]
+    assert await me(http, "cal") == ["shop.read"]
+
+
+async def test_a_key_kept_is_not_checked_again(http, app):
+    clerk = await ids(app, Role, Role.key, "clerk")
+    r = await set_keys(http, clerk, ["shop.operate", "shop.read", "identity.users.manage"], "uma")  # deny: adds one
+    assert r.status_code == 403 and r.json()["error"]["details"] == {"keys": ["identity.users.manage"]}
+    r = await set_keys(http, clerk, ["shop.operate"], "uma")  # admit: keeps shop.operate (unheld), drops shop.read
+    assert r.status_code == 200 and r.json()["keys"] == ["shop.operate"]
+
+
+async def test_nobody_adds_a_key_to_their_own_role_they_do_not_hold(http, app):
+    user_admin = await ids(app, Role, Role.key, "user_admin")
+    held = ["identity.roles.manage", "identity.roles.read", "identity.users.read", "identity.users.roles", "shop.read"]
+    r = await set_keys(http, user_admin, [*held, "identity.users.manage"], "uma")  # deny
+    assert r.status_code == 403 and r.json()["error"]["code"] == "role.permission_escalation"
+    assert "identity.users.manage" not in await me(http, "uma")
+    r = await set_keys(http, user_admin, [*held, "identity.users.manage"], "ava")  # admit: the admin holds it
+    assert r.status_code == 200 and "identity.users.manage" in await me(http, "uma")
 
 
 # ── the audit trail and the seed ─────────────────────────────────────────────
