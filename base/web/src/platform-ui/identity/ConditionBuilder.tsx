@@ -65,26 +65,28 @@ function AtomLine({ atom, onChange, onRemove, fields, disabled }: {
   const vars = (field?.variables ?? []).filter((v) => v.ops.includes(atom.op) && (arity(atom.op) !== 'two'))
   const source = isVar(atom.value) ? atom.value.var : LITERAL
   return (
-    <Cluster gap={2} className="items-start">
-      <Select aria-label="Field" className="w-48" value={atom.field} disabled={disabled}
-        options={fields.map((f) => ({ value: f.name, label: f.label }))}
-        onChange={(name) => {
-          const f = fields.find((x) => x.name === name)
-          if (!f) return
-          const op = f.ops.includes(atom.op) ? atom.op : f.ops.includes('eq') ? 'eq' : f.ops[0]
-          onChange({ field: f.name, op, value: blankValue(op) })
-        }} />
-      <Select aria-label="Operator" className="w-44" value={atom.op} disabled={disabled}
-        options={ops.map((o) => ({ value: o, label: OP_LABEL[o] ?? o }))}
-        onChange={(op) => op && onChange({ ...atom, op, value: blankValue(op) })} />
-      {arity(atom.op) !== 'none' && vars.length > 0 && (
-        <Select aria-label="Value from" className="w-52" value={source} disabled={disabled}
-          options={[{ value: LITERAL, label: 'A value' }, ...vars.map((v) => ({ value: v.name, label: v.label }))]}
-          onChange={(s) => onChange({ ...atom, value: s === LITERAL || s === null ? blankValue(atom.op) : { var: s } })} />
-      )}
-      {arity(atom.op) !== 'none' && (isVar(atom.value)
-        ? <DaysInput atom={atom} onChange={onChange} disabled={disabled} />
-        : field && <ValueInput field={field} op={atom.op} value={atom.value} disabled={disabled} onChange={(value) => onChange({ ...atom, value })} />)}
+    <Cluster gap={2} align="start" className="flex-nowrap">
+      <Cluster gap={2} align="start" className="flex-1">
+        <Select aria-label="Field" className="w-48" value={atom.field} disabled={disabled}
+          options={fields.map((f) => ({ value: f.name, label: f.label }))}
+          onChange={(name) => {
+            const f = fields.find((x) => x.name === name)
+            if (!f) return
+            const op = f.ops.includes(atom.op) ? atom.op : f.ops.includes('eq') ? 'eq' : f.ops[0]
+            onChange({ field: f.name, op, value: blankValue(op) })
+          }} />
+        <Select aria-label="Operator" className="w-44" value={atom.op} disabled={disabled}
+          options={ops.map((o) => ({ value: o, label: OP_LABEL[o] ?? o }))}
+          onChange={(op) => op && onChange({ ...atom, op, value: blankValue(op) })} />
+        {arity(atom.op) !== 'none' && vars.length > 0 && (
+          <Select aria-label="Value from" className="w-52" value={source} disabled={disabled}
+            options={[{ value: LITERAL, label: 'A value' }, ...vars.map((v) => ({ value: v.name, label: v.label }))]}
+            onChange={(s) => onChange({ ...atom, value: s === LITERAL || s === null ? blankValue(atom.op) : { var: s } })} />
+        )}
+        {arity(atom.op) !== 'none' && (isVar(atom.value)
+          ? <DaysInput atom={atom} onChange={onChange} disabled={disabled} />
+          : field && <ValueInput field={field} op={atom.op} value={atom.value} disabled={disabled} onChange={(value) => onChange({ ...atom, value })} />)}
+      </Cluster>
       <IconButton label="Remove this condition" icon={<Trash2 className="h-4 w-4" />} onClick={onRemove} disabled={disabled} />
     </Cluster>
   )
