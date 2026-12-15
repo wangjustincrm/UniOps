@@ -1,8 +1,11 @@
 // The role screen's matrix without React (role-management-ux.md, option C): which keys each row and column stands
-// for, an unsaved draft over a read (keys given or taken, a View scope changed, the zone, Default), the draft in words
-// and as the one PATCH, and the scope's templates. Kept apart so the rules are tested on their own.
+// for, an unsaved draft over a read (keys given or taken, a View / Edit / Delete / Export scope changed, the zone,
+// Default), the draft in words and as the one PATCH, and the scope's templates. Kept apart so the rules are tested on
+// their own.
 import type { ChangeLine } from '../patterns/ChangeBar'
-import type { AccessEntity, AccessKeyCell, AccessModule, AccessRead, AccessRefusal, CellMode, DataRuleType, RuleNode, ScopeChange, Verb } from './client'
+import type {
+  AccessEntity, AccessKeyCell, AccessModule, AccessRead, AccessRefusal, DataRuleBlock, DataRuleType, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
+} from './client'
 import { describe } from './dataRules'
 
 export const VERBS: Verb[] = ['view', 'create', 'edit', 'delete', 'export']
@@ -12,11 +15,20 @@ export const COLUMNS: { id: ColId; label: string }[] = [
   { id: 'access', label: 'Access' }, ...VERBS.map((v) => ({ id: v as ColId, label: VERB_LABEL[v] })), { id: 'more', label: 'More' },
 ]
 
-export interface ScopeState { mode: CellMode; condition: RuleNode | null }
+export interface ScopeState { mode: ScopeMode; condition: RuleNode | null }
+/** The data action of a verb's rows (p1-2-data-rules.md §3.3): Create has none (a new row is judged by Edit). */
+export const VERB_ACTION: Partial<Record<Verb, ScopeAction>> = { view: 'read', edit: 'write', delete: 'delete', export: 'export' }
+export const ACTION_VERB: Record<ScopeAction, Verb> = { read: 'view', write: 'edit', delete: 'delete', export: 'export' }
+/** A draft scope's key: the record type for View, `type|action` for the others. */
+export const scopeKey = (rt: string, action: ScopeAction = 'read') => (action === 'read' ? rt : `${rt}|${action}`)
+export function parseScopeKey(k: string): { rt: string; action: ScopeAction } {
+  const [rt, action] = k.split('|')
+  return { rt, action: (action ?? 'read') as ScopeAction }
+}
 export interface Draft {
   /** Keys given (true) or taken away (false), where it differs from the read. */
   keys: Record<string, boolean>
-  /** View scopes changed, by record type. */
+  /** Scopes changed, by scopeKey (the record type for View, `type|action` for Edit, Delete and Export). */
   scopes: Record<string, ScopeState>
   /** Sent only when changed (null: anywhere). */
   zone?: string | null
@@ -107,26 +119,40 @@ const canon = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof 
   ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, (v as Record<string, unknown>)[k]])) : v))
 export const sameScope = (a: ScopeState, b: ScopeState) => a.mode === b.mode && (a.mode !== 'conditions' || canon(a.condition) === canon(b.condition))
 
-export function savedScope(e: AccessEntity): ScopeState {
-  const blocks = e.scope?.blocks ?? []
+function fromBlocks(blocks: DataRuleBlock[], action: ScopeAction): ScopeState {
+  if (action !== 'read' && blocks.length === 0) return { mode: 'same', condition: null }
   if (blocks.some((b) => b.mode === 'all')) return { mode: 'all', condition: null }
   const cs = blocks.filter((b) => b.mode === 'conditions' && b.condition).map((b) => b.condition as RuleNode)
   if (cs.length === 0) return { mode: 'none', condition: null }
   return { mode: 'conditions', condition: cs.length === 1 ? cs[0] : { any: cs } }
 }
-export const scopeOf = (e: AccessEntity, draft: Draft): ScopeState => draft.scopes[e.record_type] ?? savedScope(e)
+/** The cell as saved: View from the scope's blocks; Edit, Delete and Export from their own (none: Same as View). */
+export function savedScope(e: AccessEntity, action: ScopeAction = 'read'): ScopeState {
+  if (action === 'read') return fromBlocks(e.scope?.blocks ?? [], 'read')
+  return fromBlocks(e.scope?.actions?.[action]?.blocks ?? [], action)
+}
+/** Whether the entity's matrix shows rows for the action (View: it opted in; the others: the read offers them). */
+export const hasScope = (e: AccessEntity, action: ScopeAction) => !!e.scope && (action === 'read' || !!e.scope.actions?.[action])
+export const scopeOf = (e: AccessEntity, draft: Draft, action: ScopeAction = 'read'): ScopeState =>
+  draft.scopes[scopeKey(e.record_type, action)] ?? savedScope(e, action)
 
-export function setScope(e: AccessEntity, draft: Draft, s: ScopeState): Draft {
+export function setScope(e: AccessEntity, draft: Draft, s: ScopeState, action: ScopeAction = 'read'): Draft {
   const scopes = { ...draft.scopes }
-  if (sameScope(s, savedScope(e))) delete scopes[e.record_type]
-  else scopes[e.record_type] = s
+  const k = scopeKey(e.record_type, action)
+  if (sameScope(s, savedScope(e, action))) delete scopes[k]
+  else scopes[k] = s
   return { ...draft, scopes }
 }
+/** Your own cell for the action, what a template may start from. */
+export const yoursOf = (e: AccessEntity, action: ScopeAction = 'read') =>
+  action === 'read' ? e.scope?.yours : e.scope?.actions?.[action]?.yours
 
 export interface Template { value: string; label: string; condition: RuleNode }
 /** The ready-made rows of a type, from its fields: Own (a person field is Me), My unit and below (a unit field under
- *  My units), both; and, when you see only part of the rows yourself, your own conditions (what you may start from). */
-export function templates(type: DataRuleType | undefined, yours?: { all: boolean; conditions: RuleNode[] }): Template[] {
+ *  My units), both; for Edit, Delete and Export also "While {label}" per yes/no state field (judged by the row before
+ *  the change); and, when you see only part of the rows yourself, your own conditions (what you may start from). */
+export function templates(type: DataRuleType | undefined, yours?: { all: boolean; conditions: RuleNode[] },
+  action: ScopeAction = 'read'): Template[] {
   const out: Template[] = []
   const person = type?.fields.find((f) => f.kind === 'person' && f.variables.some((v) => v.name === 'me.user_id'))
   const unit = type?.fields.find((f) => f.kind === 'tree' && f.variables.some((v) => v.name === 'me.org_units'))
@@ -135,13 +161,18 @@ export function templates(type: DataRuleType | undefined, yours?: { all: boolean
   if (own) out.push({ value: 'own', label: 'Own', condition: own })
   if (mine) out.push({ value: 'my-unit', label: 'My unit and below', condition: mine })
   if (own && mine) out.push({ value: 'own-or-unit', label: 'Own or my unit', condition: { any: [own, mine] } })
+  if (action !== 'read') {
+    for (const f of type?.fields ?? []) {
+      if (f.role === 'state' && f.kind === 'bool') out.push({ value: `while-${f.name}`, label: `While ${f.label}`, condition: { field: f.name, op: 'eq', value: true } })
+    }
+  }
   if (yours && !yours.all) {
     yours.conditions.forEach((c, i) => out.push({ value: `yours-${i}`, label: `Yours: ${describe(c, type?.fields ?? [])}`, condition: c }))
   }
   return out
 }
 
-/** The chip's value: none, all, a template's value, or conditions. */
+/** The chip's value: same, none, all, a template's value, or conditions. */
 export function scopeValue(s: ScopeState, ts: Template[]): string {
   if (s.mode !== 'conditions') return s.mode
   return ts.find((t) => sameScope(s, { mode: 'conditions', condition: t.condition }))?.value ?? 'conditions'
@@ -149,6 +180,7 @@ export function scopeValue(s: ScopeState, ts: Template[]): string {
 
 export function scopeWords(s: ScopeState, type: DataRuleType | undefined, owner: AccessRead['owner'], ts: Template[] = templates(type)): string {
   if (s.mode === 'all') return 'All'
+  if (s.mode === 'same') return 'Same as View'
   if (s.mode === 'none') return owner === 'org_unit' ? 'Adds nothing' : 'None'
   const t = ts.find((x) => sameScope(s, { mode: 'conditions', condition: x.condition }))
   return t ? t.label : describe(s.condition, type?.fields ?? [])
@@ -166,13 +198,15 @@ export function changeLines(read: AccessRead, idx: Map<string, KeyInfo>, draft: 
       text: `${on ? 'Give' : 'Take away'} “${info?.cell.key_label ?? k}” (${info?.where ?? k})` })
   }
   const ents = read.modules.flatMap((m) => m.entities)
-  for (const [rt, s] of Object.entries(draft.scopes).sort()) {
+  for (const [k, s] of Object.entries(draft.scopes).sort()) {
+    const { rt, action } = parseScopeKey(k)
     const e = ents.find((x) => x.record_type === rt)
     if (!e) continue
     const type = types.find((t) => t.key === rt)
-    const id = `scope:${rt}`
+    const ts = templates(type, undefined, action)
+    const id = `scope:${k}`
     lines.push({ id, kind: 'change', refused: refusedOf(id),
-      text: `${e.label} › View rows: ${scopeWords(savedScope(e), type, read.owner)} → ${scopeWords(s, type, read.owner)}` })
+      text: `${e.label} › ${VERB_LABEL[ACTION_VERB[action]]} rows: ${scopeWords(savedScope(e, action), type, read.owner, ts)} → ${scopeWords(s, type, read.owner, ts)}` })
   }
   const zone = (z: string | null | undefined) => (z ? `${z} only` : 'anywhere')
   if (draft.zone !== undefined) lines.push({ id: 'zone', kind: 'change', refused: refusedOf('zone'), text: `Counts from: ${zone(read.zone)} → ${zone(draft.zone)}` })
@@ -185,15 +219,17 @@ export function changeLines(read: AccessRead, idx: Map<string, KeyInfo>, draft: 
 
 export function refusalId(r: AccessRefusal): string {
   if (r.part === 'key') return `key:${r.key}`
-  if (r.part === 'scope') return `scope:${r.record_type}`
+  if (r.part === 'scope') return `scope:${scopeKey(r.record_type ?? '', (r.action ?? 'read') as ScopeAction)}`
   return r.part
 }
 
 export function toPatch(draft: Draft) {
   const add = Object.entries(draft.keys).filter(([, on]) => on).map(([k]) => k).sort()
   const remove = Object.entries(draft.keys).filter(([, on]) => !on).map(([k]) => k).sort()
-  const scopes: ScopeChange[] = Object.entries(draft.scopes).sort()
-    .map(([rt, s]) => ({ record_type: rt, action: 'read', mode: s.mode, condition: s.mode === 'conditions' ? s.condition : null }))
+  const scopes: ScopeChange[] = Object.entries(draft.scopes).sort().map(([k, s]) => {
+    const { rt, action } = parseScopeKey(k)
+    return { record_type: rt, action, mode: s.mode, condition: s.mode === 'conditions' ? s.condition : null }
+  })
   return {
     ...(add.length || remove.length ? { keys: { add, remove } } : {}),
     ...(scopes.length ? { scopes } : {}),

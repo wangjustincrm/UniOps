@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { NoticeScope, PermissionProvider, type AccessRead, type DataRuleType, type IdentityClient, type RuleNode } from './index'
 import { AccessScreen } from './identity/AccessScreen'
 import { RoleAccessTab } from './identity/RoleAccessTab'
-import { changeLines, keyIndex, setKeys, templates, toPatch, EMPTY_DRAFT } from './identity/accessModel'
+import { changeLines, keyIndex, refusalId, savedScope, setKeys, setScope, templates, toPatch, EMPTY_DRAFT } from './identity/accessModel'
 
 // The role screen's matrix (role-management-ux.md, option C) over a fake client: the read drawn as a grid (shared keys
 // linked, a child as a line, Fields reserved, Security & system at the end), Space and Enter, locks, the View chip and
 // its side panel, the change bar's one save (a reason, the version), the server's refusals marked, zone and Default, a
-// unit's screen (keys read-only, rows only), and Advanced: all keys.
+// unit's screen (keys read-only, rows only), and Advanced: all keys. P1.2 slice 2: the Edit, Delete and Export rows
+// (Same as View / None / templates with "While …" / Conditions…), Create following Edit.
 
 function wrap(ui: React.ReactNode, can: (k: string) => boolean = () => true) {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -24,13 +25,17 @@ const TYPES: DataRuleType[] = [{ key: 'contacts.contact', label: 'Contact', modu
   { name: 'org_unit_id', label: 'Unit', kind: 'tree', tree: 'identity.org_unit', ops: ['eq', 'in', 'under', 'is_empty'], choices: [],
     variables: [{ name: 'me.org_units', label: 'My organization units', many: true, ops: ['in', 'under'] }] },
   { name: 'city', label: 'City', kind: 'text', tree: null, ops: ['contains', 'eq', 'in', 'is_empty', 'starts_with'], choices: [], variables: [] },
+  { name: 'active', label: 'Active', kind: 'bool', tree: null, ops: ['eq', 'is_empty'], choices: [], variables: [], role: 'state' },
 ] }]
-const block = (mode: 'all' | 'conditions', condition: RuleNode | null) => ({ id: 1, mode, condition, label: null,
+const ACTIVE: RuleNode = { field: 'active', op: 'eq', value: true }
+const block = (mode: 'all' | 'conditions' | 'none', condition: RuleNode | null) => ({ id: 1, mode, condition, label: null,
   created_at: '2026-12-15T10:00:00Z', created_by_name: 'SYSTEM', revoked_at: null, revoked_by_name: null })
 const key = (k: string, label: string, given: boolean, extra: object = {}) =>
   ({ key: k, key_label: label, given, parent: null, lock: null, ...extra })
 const READ_C = key('contacts.read', 'View contacts', true)
 const MANAGE = key('contacts.manage', 'Add and change contacts', false, { parent: 'contacts.read' })
+
+const SAME = { mode: 'same' as const, blocks: [], yours: { all: true, conditions: [] } }
 
 function read(over: Partial<AccessRead> = {}): AccessRead {
   return {
@@ -48,7 +53,7 @@ function read(over: Partial<AccessRead> = {}): AccessRead {
           edit: { ...MANAGE, shared_with: ['create', 'delete'] }, delete: { ...MANAGE, shared_with: ['create', 'edit'] },
           export: { ...READ_C, shared_with: ['view'] } },
           scope: { mode: 'conditions', blocks: [block('conditions', OWN)], lock: null, yours: { all: true, conditions: [] },
-            later: ['delete', 'edit', 'export'] } },
+            actions: { write: SAME, delete: SAME, export: SAME } } },
       ], more: [{ ...key('contacts.import', 'Import contacts', false, { parent: 'contacts.read',
         lock: { code: 'not_held', message: 'you don’t hold “Import contacts”, so you can’t give it' } }), depth: 1 }] },
       { name: 'identity', label: 'Users and roles', system: true, entities: [], more: [
@@ -59,6 +64,13 @@ function read(over: Partial<AccessRead> = {}): AccessRead {
     ],
     ...over,
   }
+}
+
+/** The role also gives "Add and change contacts" (every cell of the key). */
+function withManage(): AccessRead {
+  const r = read()
+  for (const e of r.modules[0].entities) for (const v of ['create', 'edit', 'delete'] as const) e.cells[v] = { ...e.cells[v]!, given: true }
+  return r
 }
 
 function client(over: Partial<IdentityClient> = {}, r: AccessRead = read()) {
@@ -107,6 +119,36 @@ describe('accessModel', () => {
       'Counts from: anywhere → intranet only', 'Default: given to every new user'])
     expect(toPatch(d)).toEqual({ keys: { add: ['contacts.manage'], remove: [] }, zone: 'intranet', is_default: true,
       scopes: [{ record_type: 'contacts.contact', action: 'read', mode: 'all', condition: null }] })
+  })
+})
+
+describe('accessModel: Edit, Delete and Export rows (slice 2)', () => {
+  const r = read()
+  const idx = keyIndex(r)
+  const contact = r.modules[0].entities[1]
+  it('reads each action from its own blocks: none is Same as View, a none block is None', () => {
+    expect(savedScope(contact, 'write')).toEqual({ mode: 'same', condition: null })
+    const e = { ...contact, scope: { ...contact.scope!, actions: { ...contact.scope!.actions, delete: { mode: 'none' as const, blocks: [block('none', null)] },
+      write: { mode: 'conditions' as const, blocks: [block('conditions', ACTIVE)] } } } }
+    expect(savedScope(e, 'delete')).toEqual({ mode: 'none', condition: null })
+    expect(savedScope(e, 'write')).toEqual({ mode: 'conditions', condition: ACTIVE })
+    expect(savedScope(e)).toEqual({ mode: 'conditions', condition: OWN })  // View is its own
+  })
+  it('offers "While Active" (a state field) for an action, never for View', () => {
+    expect(templates(TYPES[0], undefined, 'write').map((t) => t.label)).toEqual(['Own', 'My unit and below', 'Own or my unit', 'While Active'])
+    expect(templates(TYPES[0]).map((t) => t.label)).not.toContain('While Active')
+  })
+  it('says each action’s change and sends it with its action; going back to the saved state drops it', () => {
+    let d = setScope(contact, EMPTY_DRAFT, { mode: 'none', condition: null }, 'delete')
+    d = setScope(contact, d, { mode: 'conditions', condition: ACTIVE }, 'write')
+    expect(changeLines(r, idx, d, TYPES).map((l) => l.text)).toEqual([
+      'Contact › Delete rows: Same as View → None', 'Contact › Edit rows: Same as View → While Active'])
+    expect(toPatch(d).scopes).toEqual([
+      { record_type: 'contacts.contact', action: 'delete', mode: 'none', condition: null },
+      { record_type: 'contacts.contact', action: 'write', mode: 'conditions', condition: ACTIVE }])
+    expect(setScope(contact, d, { mode: 'same', condition: null }, 'delete').scopes).not.toHaveProperty('contacts.contact|delete')
+    expect(refusalId({ part: 'scope', record_type: 'contacts.contact', action: 'delete', code: 'x', message: 'x' })).toBe('scope:contacts.contact|delete')
+    expect(refusalId({ part: 'scope', record_type: 'contacts.contact', action: 'read', code: 'x', message: 'x' })).toBe('scope:contacts.contact')
   })
 })
 
@@ -243,6 +285,52 @@ describe('the role screen', () => {
     expect(screen.getByText(/you may not change roles/)).toBeInTheDocument()
     press(cell(/^Contact, Edit/), ' ')
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
+  })
+
+  it('Edit, Delete and Export rows: chips over View (Create follows Edit), the panel without All, one save with each action', async () => {
+    const r = withManage()
+    const c = client({}, r)
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    expect(cell(/^Contact, Edit: given\..*rows: Same as View$/)).toBeInTheDocument()
+    expect(cell(/^Contact, Create: given\..*rows: same as Edit \(Same as View\)$/)).toHaveTextContent('Same as Edit')
+    press(cell(/^Contact, Delete/), 'Enter')
+    expect(screen.queryByRole('menuitemradio', { name: 'All' })).toBeNull()  // deny: All is View's alone
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'None' }))  // admit
+    expect(bar()).toHaveTextContent('Contact › Delete rows: Same as View → None')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, Edit rows: Same as View/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'While Active' }))
+    expect(bar()).toHaveTextContent('Contact › Edit rows: Same as View → While Active')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, Export rows: Same as View/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Conditions…' }))
+    const panel = screen.getByRole('complementary', { name: 'Contact · Export rows' })
+    expect(within(panel).queryByRole('radio', { name: 'All' })).toBeNull()
+    expect(within(panel).getByRole('radio', { name: 'Same as View' })).toBeChecked()
+    expect(within(panel).getByText('Export: the rows of View.')).toBeInTheDocument()
+    expect(c.previewDataCell).not.toHaveBeenCalled()  // nothing to count for Same as View
+    fireEvent.click(within(panel).getByRole('button', { name: 'Own' }))
+    expect(await within(panel).findByText(/For Ray Reader: the condition matches 40 of the 120/)).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
+    expect(bar()).toHaveTextContent('Contact › Export rows: Same as View → Own')
+    await saveWith('desk edits active ones')
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, expect.objectContaining({ scopes: [
+      { record_type: 'contacts.contact', action: 'delete', mode: 'none', condition: null },
+      { record_type: 'contacts.contact', action: 'export', mode: 'conditions', condition: OWN },
+      { record_type: 'contacts.contact', action: 'write', mode: 'conditions', condition: ACTIVE }] }))
+  })
+
+  it('a refused Delete rows cell is marked on its own cell', async () => {
+    const r = withManage()
+    const refused = Object.assign(new Error('refused'), { body: { error: { code: 'role_access.refused', message: 'nothing was saved',
+      details: { cells: [{ part: 'scope', record_type: 'contacts.contact', action: 'delete', code: 'data_rule.escalation', message: 'you see only part of these rows' }] } } } })
+    const c = client({ changeRoleAccess: vi.fn(async () => { throw refused }) }, r)
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    press(cell(/^Contact, Delete/), 'Enter')
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Own' }))
+    await saveWith('try it')
+    expect(cell(/^Contact, Delete: given.*refused$/)).toBeInTheDocument()
+    expect(cell(/^Contact, View: given/)).not.toHaveAccessibleName(/refused/)
   })
 
   it('Advanced: all keys shows the permission tree behind a link', async () => {

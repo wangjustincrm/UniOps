@@ -74,7 +74,10 @@ async def test_a_roles_matrix_maps_verbs_onto_the_entitys_keys_with_shared_keys_
         "delete": ("led.write", False), "export": ("led.read", True)}
     assert cells["view"]["shared_with"] == ["export"]
     assert cells["edit"]["shared_with"] == ["create", "delete"]
-    assert e["scope"]["mode"] == "all" and e["scope"]["later"] == ["delete", "edit", "export"]
+    assert e["scope"]["mode"] == "all"
+    # Edit, Delete and Export: their own cells, "Same as read" until set (P1.2 slice 2)
+    assert {a: c["mode"] for a, c in e["scope"]["actions"].items()} == {"write": "same", "delete": "same",
+                                                                       "export": "same"}
     assert module(data, "led")["more"] == []  # every led key is a verb's
     names = [m["name"] for m in data["modules"]]
     assert names[-1] == "identity" and module(data, "identity")["system"] is True  # Security & system, at the end

@@ -5,10 +5,10 @@ import { Checkbox } from '../primitives/Checkbox'
 import { ChipPopover } from '../primitives/ChipPopover'
 import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitives/MatrixGrid'
 import { Popover } from '../primitives/Popover'
-import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleType, Verb } from './client'
+import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleType, ScopeAction, ScopeMode, Verb } from './client'
 import {
-  COLUMNS, VERB_LABEL, entityKeys, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeOf, scopeValue, scopeWords, setScope, templates,
-  toggleKeys, type ColId, type Draft, type KeyInfo,
+  COLUMNS, VERB_ACTION, VERB_LABEL, entityKeys, hasScope, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
+  scopeWords, setScope, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
 } from './accessModel'
 
 /** What a row of the matrix is. */
@@ -84,8 +84,8 @@ export interface AccessMatrixProps {
   draft: Draft
   /** Absent: read-only (a person, a unit's keys, Compare). */
   onDraft?: (d: Draft, skipped: number) => void
-  /** "Conditions…" (or Enter on a scope that is more than a template). */
-  onOpenPanel?: (recordType: string) => void
+  /** "Conditions…" (or Enter on a scope that is more than a template): View's rows, or Edit's, Delete's, Export's. */
+  onOpenPanel?: (recordType: string, action: ScopeAction) => void
   refusals?: AccessRefusal[]
   /** The rows to show (filters). */
   view: AccessView
@@ -94,8 +94,9 @@ export interface AccessMatrixProps {
   ariaLabel: string
 }
 
-/** The role screen's matrix (role-management-ux.md §1–§3): per entity, a key box per verb (shared keys linked), the View
- *  rows as a chip, More per module, and the Security & system keys; module rows roll their entities up. Space gives or
+/** The role screen's matrix (role-management-ux.md §1–§3): per entity, a key box per verb (shared keys linked), the
+ *  rows of View, Edit, Delete and Export as chips (p1-2-data-rules.md §3.3: each of the last three narrows View; Create
+ *  follows Edit), More per module, and the Security & system keys; module rows roll their entities up. Space gives or
  *  takes the cell's keys (a module's: every one you may), Enter opens its chip. Read-only for a person or a unit's keys. */
 export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, refusals = [], view, extra, ariaLabel }: AccessMatrixProps) {
   const [openChip, setOpenChip] = useState<string | null>(null)
@@ -108,10 +109,20 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     onDraft!(r.draft, r.skipped)
   }
   const stateOf = (keys: string[]) => rollUp(keys.map((k) => isGiven(idx, draft, k)))
+  const actionOf = (col: ColId) => VERB_ACTION[col as Verb]
+  const scopeAt = (ref: RowRef, col: ColId) => {
+    const action = actionOf(col)
+    return ref.kind === 'entity' && action ? scopeKey(ref.e.record_type, action) : null
+  }
   const changed = (ref: RowRef, col: ColId) => keysAt(ref, col).some((k) => k in draft.keys)
-    || (ref.kind === 'entity' && col === 'view' && ref.e.record_type in draft.scopes)
+    || (scopeAt(ref, col) ?? '') in draft.scopes
   const refused = (ref: RowRef, col: ColId) => keysAt(ref, col).some((k) => refusedKey(k))
-    || (ref.kind === 'entity' && col === 'view' && refusals.some((r) => refusalId(r) === `scope:${ref.e.record_type}`))
+    || (!!scopeAt(ref, col) && refusals.some((r) => refusalId(r) === `scope:${scopeAt(ref, col)}`))
+  const noneWords = read.owner === 'org_unit' ? 'Adds nothing' : 'None'
+  const rowsWords = (e: AccessEntity, action: ScopeAction) => {
+    const type = typeOf(e.record_type)
+    return scopeWords(scopeOf(e, draft, action), type, read.owner, templates(type, yoursOf(e, action), action))
+  }
 
   const cellWords = (row: MatrixRow, col: { id: string; label: string }): string => {
     const ref = view.refs.get(row.id)
@@ -126,8 +137,10 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
       if (ref.kind === 'entity' && c !== 'access' && c !== 'more') {
         const cell = ref.e.cells[c as Verb]!
         if (cell.shared_with?.length) parts.push(`one permission with ${cell.shared_with.map((v) => VERB_LABEL[v]).join(' and ')}: ${cell.key_label}`)
-        if (ref.e.scope && isGiven(idx, draft, cell.key)) {
-          parts.push(c === 'view' ? `rows: ${scopeWords(scopeOf(ref.e, draft), typeOf(ref.e.record_type), read.owner)}` : c === 'create' ? '' : 'rows same as View')
+        const action = actionOf(c)
+        if (isGiven(idx, draft, cell.key)) {
+          if (action && hasScope(ref.e, action)) parts.push(`rows: ${rowsWords(ref.e, action)}`)
+          else if (c === 'create' && hasScope(ref.e, 'write')) parts.push(`rows: same as Edit (${rowsWords(ref.e, 'write')})`)
         }
         if (cell.sources?.length) parts.push(`from ${cell.sources.map(sourceWords).join(', ')}`)
         if (cell.lock && !isGiven(idx, draft, cell.key)) parts.push(`locked: ${cell.lock.message}`)
@@ -156,31 +169,36 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     const on = isGiven(idx, draft, cell.key)
     const scope = ref.e.scope
     const type = typeOf(ref.e.record_type)
+    const action = actionOf(colId)
     let rows: ReactNode = null
-    if (scope && on && colId === 'view') {
-      const st = scopeOf(ref.e, draft)
-      const ts = templates(type, scope.yours)
-      const id = `e:${ref.e.record_type}`
+    if (scope && on && action && hasScope(ref.e, action)) {
+      const st = scopeOf(ref.e, draft, action)
+      const ts = templates(type, yoursOf(ref.e, action), action)
+      const id = `e:${scopeKey(ref.e.record_type, action)}`
       const scopeLock = !onDraft ? null : scope.lock?.message ?? null
+      const verb = VERB_LABEL[colId as Verb]
+      const fixed = action === 'read'
+        ? [{ value: 'none', label: noneWords }, { value: 'all', label: 'All' }]
+        : [{ value: 'same', label: 'Same as View' }, { value: 'none', label: noneWords }]
       rows = (
-        <ChipPopover label={`${ref.e.label}, View rows: ${scopeWords(st, type, read.owner, ts)}`} tabIndex={-1}
+        <ChipPopover label={`${ref.e.label}, ${verb} rows: ${scopeWords(st, type, read.owner, ts)}`} tabIndex={-1}
           open={openChip === id} onOpenChange={(o) => setOpenChip(o ? id : null)} lockedReason={scopeLock}
           value={scopeValue(st, ts)}
-          choices={onDraft ? [{ value: 'none', label: read.owner === 'org_unit' ? 'Adds nothing' : 'None' }, { value: 'all', label: 'All' },
-            ...ts.map((t) => ({ value: t.value, label: t.label }))] : []}
+          choices={onDraft ? [...fixed, ...ts.map((t) => ({ value: t.value, label: t.label }))] : []}
           onChoose={(v) => {
             if (!onDraft) return
             const t = ts.find((x) => x.value === v)
-            onDraft(setScope(ref.e, draft, t ? { mode: 'conditions', condition: t.condition } : { mode: v as 'all' | 'none', condition: null }), 0)
+            onDraft(setScope(ref.e, draft, t ? { mode: 'conditions', condition: t.condition } : { mode: v as ScopeMode, condition: null }, action), 0)
           }}
-          more={onDraft && onOpenPanel ? { label: 'Conditions…', onSelect: () => onOpenPanel(ref.e.record_type) } : undefined}
-          extra={!onDraft ? <ReadOnlyScope e={ref.e} type={type} owner={read.owner} /> : undefined}
-          tone={st.mode === 'all' ? 'border-success-200 bg-success-50 text-success-800' : st.mode === 'conditions' ? 'border-primary-200 bg-primary-50 text-primary-800' : undefined}>
+          more={onDraft && onOpenPanel ? { label: 'Conditions…', onSelect: () => onOpenPanel(ref.e.record_type, action) } : undefined}
+          extra={!onDraft ? <ReadOnlyScope e={ref.e} type={type} owner={read.owner} action={action} /> : undefined}
+          tone={st.mode === 'all' ? 'border-success-200 bg-success-50 text-success-800' : st.mode === 'conditions' ? 'border-primary-200 bg-primary-50 text-primary-800'
+            : st.mode === 'same' ? 'border-neutral-200 bg-white text-neutral-600' : undefined}>
           {scopeWords(st, type, read.owner, ts)}
         </ChipPopover>
       )
-    } else if (scope && on && colId !== 'create') {
-      rows = <span className="text-xs text-neutral-500">Same as View</span>
+    } else if (scope && on && colId === 'create' && hasScope(ref.e, 'write')) {
+      rows = <span className="text-xs text-neutral-500">Same as Edit</span>
     }
     return (
       <span className={cn('flex min-w-0 items-center gap-1.5', compact && 'flex-wrap')}>
@@ -198,11 +216,12 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     const ref = view.refs.get(row)
     if (!ref) return
     if (ref.kind === 'module' && col === 'more' && ref.m.more.length) setOpenChip(`more:${ref.m.name}`)
-    if (ref.kind === 'entity' && col === 'view' && ref.e.scope && isGiven(idx, draft, ref.e.cells.view!.key)) {
-      const st = scopeOf(ref.e, draft)
-      const ts = templates(typeOf(ref.e.record_type), ref.e.scope.yours)
-      if (onDraft && onOpenPanel && !ref.e.scope.lock && scopeValue(st, ts) === 'conditions') onOpenPanel(ref.e.record_type)
-      else setOpenChip(`e:${ref.e.record_type}`)
+    const action = actionOf(col as ColId)
+    if (ref.kind === 'entity' && action && hasScope(ref.e, action) && ref.e.cells[col as Verb] && isGiven(idx, draft, ref.e.cells[col as Verb]!.key)) {
+      const st = scopeOf(ref.e, draft, action)
+      const ts = templates(typeOf(ref.e.record_type), yoursOf(ref.e, action), action)
+      if (onDraft && onOpenPanel && !ref.e.scope!.lock && scopeValue(st, ts) === 'conditions') onOpenPanel(ref.e.record_type, action)
+      else setOpenChip(`e:${scopeKey(ref.e.record_type, action)}`)
     }
   }
 
@@ -247,9 +266,11 @@ function More({ m, idx, draft, keysEditable, toggle, openChip, setOpenChip }: {
 }
 
 /** A read-only scope's detail: the rows in words, and for a person each source that gives them. */
-function ReadOnlyScope({ e, type, owner }: { e: AccessEntity; type: DataRuleType | undefined; owner: AccessRead['owner'] }) {
+function ReadOnlyScope({ e, type, owner, action }: { e: AccessEntity; type: DataRuleType | undefined; owner: AccessRead['owner']; action: ScopeAction }) {
   const sources = e.scope?.sources
-  if (!sources) return <p className="p-2 text-xs text-neutral-600">Rows: {scopeWords(savedScope(e), type, owner)}</p>
+  if (!sources || action !== 'read') {
+    return <p className="p-2 text-xs text-neutral-600">Rows: {scopeWords(savedScope(e, action), type, owner, templates(type, undefined, action))}</p>
+  }
   return (
     <ul className="flex flex-col gap-1 p-2 text-xs text-neutral-700">
       {sources.map((s, i) => (

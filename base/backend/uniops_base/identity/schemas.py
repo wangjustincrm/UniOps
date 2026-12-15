@@ -273,7 +273,7 @@ class ImpersonationRead(BaseModel):
 class DataCell(BaseModel):
     """A Data access cell's new state (P1.2): `none` retires its blocks; a reason is kept with the change."""
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["all", "conditions", "none"]
+    mode: Literal["all", "conditions", "none", "same"]
     condition: dict[str, Any] | None = None
     reason: str = Field(min_length=1, max_length=1000)
 
@@ -294,7 +294,7 @@ class ScopeChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     record_type: str = Field(max_length=100)
     action: Literal["read", "write", "delete", "export"] = "read"
-    mode: Literal["all", "conditions", "none"]
+    mode: Literal["all", "conditions", "none", "same"]
     condition: dict[str, Any] | None = None
 
 

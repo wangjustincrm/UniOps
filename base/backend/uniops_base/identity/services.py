@@ -16,7 +16,8 @@ from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import key_sources
-from uniops_base.identity.org_units import ancestor_ids, check_holds, membership_keys, self_refused
+from uniops_base.identity.data_rules import check_rows
+from uniops_base.identity.org_units import ancestor_ids, check_holds, membership_keys, roles_of, self_refused
 from uniops_base.identity.models import (
     OrgUnit,
     OrgUnitMember,
@@ -395,6 +396,7 @@ class GrantService(Service):
         if not role.active:
             raise BusinessError("role.retired", "a retired role is not granted")
         await self._holds_role(role)
+        await check_rows(self.s, roles=[role.id], code="user_role.data_escalation", what="this role")  # §8.4
         live = await self.s.scalar(select(func.count()).select_from(UserRole).where(
             UserRole.user_ref == user_id, UserRole.role_ref == role.id, UserRole.revoked_at.is_(None)))
         if live:
@@ -475,6 +477,9 @@ class GrantService(Service):
         if live:
             raise BusinessError("org_unit_member.held", "this person is already in this unit")
         await self._holds_membership(unit)  # R8
+        above = ancestor_ids(unit)  # what membership gives: the roles of the unit and above, and their units' rows
+        await check_rows(self.s, roles=await roles_of(self.s, above), units=above,
+                         code="org_unit_member.data_escalation", what="this unit")  # §8.4
         self.audit_reason("add org unit member")
         self.s.add(OrgUnitMember(org_unit_ref=unit_id, user_ref=user_id))
         await self.s.flush()
@@ -553,6 +558,7 @@ class GrantService(Service):
         if live:
             raise BusinessError("org_unit_role.held", "this unit already has this role")
         await self._holds_unit_role(role)  # R7
+        await check_rows(self.s, roles=[role.id], code="org_unit_role.data_escalation", what="this role")  # §8.4
         self.audit_reason("assign org unit role")
         self.s.add(OrgUnitRole(org_unit_ref=unit_id, role_ref=role.id))
         await self.s.flush()

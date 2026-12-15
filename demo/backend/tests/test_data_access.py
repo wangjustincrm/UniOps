@@ -90,7 +90,8 @@ async def test_north_s_cell_and_the_seed_run_again_change_nothing(http, demo):
     assert await seed(URL) == 0
     async with demo.session_factory() as s:
         live = await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(DataRule.revoked_at.is_(None)))
-    assert live == 3  # Administrator All, the reader's, North's (the impersonator gives no contacts.read)
+    assert live == 6  # Administrator All, the reader's, North's, the editor's View/Edit/Delete (the impersonator
+    # gives no contacts.read)
     assert await total(http, "ray") == 40
 
 
@@ -116,3 +117,53 @@ async def test_the_role_matrix_shows_contacts_and_its_one_save_changes_what_ray_
     assert r.status_code == 200, r.text
     assert await total(http, "ray") == 120
     assert (await http.patch(f"/identity/roles/{reader}/access", json=body, headers=as_("ava"))).status_code == 409
+
+
+async def _contact(http, cid: int) -> dict:
+    return (await http.get(f"/contacts/{cid}", headers=as_("ava"))).json()
+
+
+async def test_the_contacts_editor_edits_active_contacts_of_her_unit_and_deletes_none(http, demo):
+    """Slice 2 (p1-2-data-rules.md §3.3, §5.1): Eve (East) holds the contacts editor: View own-or-my-unit, Edit "while
+    Active" (a state field: judged by the stored row), Delete None, Export Same as View."""
+    assert await total(http, "eve") == 24  # East's contacts
+    east = [c for c in (await http.get("/contacts?page_size=200", headers=as_("eve"))).json()["items"] if c["active"]]
+    on, off = east[0], east[1]
+    assert (await http.post(f"/contacts/{off['id']}/deactivate", headers=as_("ava"))).status_code == 200
+    on, off = await _contact(http, on["id"]), await _contact(http, off["id"])
+    assert on["active"] and not off["active"]
+    # admitted: an active contact of hers changes
+    r = await http.put(f"/contacts/{on['id']}?version={on['version']}", json={"city": "Halifax"}, headers=as_("eve"))
+    assert r.status_code == 200, r.text
+    on = r.json()
+    # refused: the deactivated one (Edit is judged by the row as stored)
+    r = await http.put(f"/contacts/{off['id']}?version={off['version']}", json={"city": "Halifax"}, headers=as_("eve"))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "data_rule.write_denied", r.text
+    # refused: Deactivate is a removal, and her Delete cell is None
+    r = await http.post(f"/contacts/{on['id']}/deactivate", headers=as_("eve"))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "data_rule.delete_denied", r.text
+    assert (await _contact(http, on["id"]))["active"] is True
+    # admitted: the administrator (All) deactivates the same row
+    assert (await http.post(f"/contacts/{on['id']}/deactivate", headers=as_("ava"))).status_code == 200
+    # Export: Same as View
+    lines = (await http.get("/contacts/export.csv", headers=as_("eve"))).content.decode("utf-8-sig").splitlines()
+    assert len(lines) == 1 + 24
+
+
+async def test_the_editor_s_cells_show_on_the_matrix_and_the_seed_run_again_keeps_a_change(http, demo):
+    editor = await _id(demo, Role, Role.key, "contacts_editor")
+    data = (await http.get(f"/identity/roles/{editor}/access", headers=as_("ava"))).json()
+    contact = next(e for m in data["modules"] if m["name"] == "contacts" for e in m["entities"]
+                   if e["record_type"] == T)
+    actions = contact["scope"]["actions"]
+    assert {k: v["mode"] for k, v in actions.items()} == {"write": "conditions", "delete": "none", "export": "same"}
+    body = {"reason": "demo: delete while active", "base_version": data["version"],
+            "scopes": [{"record_type": T, "action": "delete", "mode": "same"}]}
+    r = await http.patch(f"/identity/roles/{editor}/access", json=body, headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    from demo_app.seed import seed
+    assert await seed(os.environ["DEMO_DATABASE_URL"]) == 0
+    async with demo.session_factory() as s:
+        live = (await s.execute(sa.select(DataRule.action).where(DataRule.role_ref == editor,
+                                                                   DataRule.revoked_at.is_(None)))).scalars().all()
+    assert sorted(live) == ["read", "write"]  # the None block stays revoked

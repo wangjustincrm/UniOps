@@ -23,7 +23,10 @@ unit, today, and the subtrees `under` needs, read once per request). A node that
 exposed) is false: a broken rule denies, it is never ignored (§6).
 
 Slice 1 (P1.2): the read action, the operators eq / in / contains / starts_with / under / is_empty and comparisons,
-AND / OR / NOT, the variables below. Relations, windows, zones, caps and the manager variables come in later slices.
+AND / OR / NOT, the variables below. Slice 2: write / delete / export (each at most read, §3.3) and the row's state:
+a rule field is a `scope` field (whose the row is) or a `state` field (where it is in its life, §5.1) — the after-change
+check reads a state field as it was before the change. Relations, windows, zones, caps and the manager variables come
+in later slices.
 """
 from __future__ import annotations
 
@@ -58,7 +61,8 @@ OPS: Mapping[str, frozenset[str]] = MappingProxyType({
 })
 COMPARISONS = frozenset({"gt", "gte", "lt", "lte"})
 ACTIONS = ("read", "write", "delete", "export")
-LIVE_ACTIONS = ("read",)  # slice 1: the others are "Same as read" (P1.2 slice 2)
+LIVE_ACTIONS = ACTIONS  # slice 2: every action has its cell (write / delete / export: "Same as read" unless set)
+ROLES = ("scope", "state")
 MAX_NODES, MAX_DEPTH, MAX_LIST, MAX_DAYS = 50, 6, 200, 3660
 
 
@@ -95,6 +99,9 @@ class RuleField:
     kind: str = "text"
     tree: str | None = None
     choices: tuple[tuple[str, str], ...] = ()
+    # "scope": whose the row is (owner, unit); "state": where it is in its life (status, active) — the after-change
+    # check takes a state field's value from before the change (§5.1)
+    role: str = "scope"
 
     @property
     def ops(self) -> frozenset[str]:
@@ -143,6 +150,8 @@ class DataRules(Capability):
                 raise TypeError(f"{model.__name__}: rule field {name!r} is not a column")
             if rf.kind not in KINDS:
                 raise TypeError(f"{model.__name__}: rule field {name!r}: unknown kind {rf.kind!r}")
+            if rf.role not in ROLES:
+                raise TypeError(f"{model.__name__}: rule field {name!r}: role is 'scope' or 'state', not {rf.role!r}")
             if name in personal:
                 raise TypeError(f"{model.__name__}: rule field {name!r} is personal data (__audit_redacted__): "
                                 "a rule never names one (Q9)")
@@ -177,6 +186,17 @@ def rule_types() -> dict[str, RecordType]:
 
 def fields_of(rt: RecordType) -> Mapping[str, RuleField]:
     return rt.capabilities.get("rules") or MappingProxyType({})
+
+
+def state_fields(rt: RecordType) -> frozenset[str]:
+    """The type's state fields (§5.1): read as they were before a change by the after-change check."""
+    return frozenset(n for n, rf in fields_of(rt).items() if rf.role == "state")
+
+
+def action_key(rt: RecordType, action: str) -> str | None:
+    """The key an action of the type needs (§3.1): read and export the read key (the export route checks its own key
+    too); write and delete the write key (no type declares a delete key of its own yet)."""
+    return rt.read if action in ("read", "export") else rt.write
 
 
 def tree_type(rt: RecordType, key: str) -> RecordType | None:

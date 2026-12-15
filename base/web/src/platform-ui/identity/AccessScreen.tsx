@@ -13,8 +13,8 @@ import { Select } from '../primitives/Select'
 import { SidePanel } from '../primitives/SidePanel'
 import { Text } from '../primitives/Text'
 import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
-import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient } from './client'
-import { EMPTY_DRAFT, changeLines, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft } from './accessModel'
+import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
+import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
 
 export interface AccessScreenSlots {
@@ -50,7 +50,7 @@ function Screen({ client, owner, read, types, slots }: {
 }) {
   const [draft, setDraftState] = useState<Draft>(EMPTY_DRAFT)
   const [refusals, setRefusals] = useState<AccessRefusal[]>([])
-  const [panel, setPanel] = useState<string | null>(null)
+  const [panel, setPanel] = useState<{ rt: string; action: ScopeAction } | null>(null)  // the cell the side panel holds
   const panelState = useRef<PanelState>({ value: null, dirty: false })
   const { notify } = useNotices()
   const idx = keyIndex(read)
@@ -60,16 +60,18 @@ function Screen({ client, owner, read, types, slots }: {
     if (skipped) notify({ tone: 'info', text: `${skipped} locked, left as they were.`, key: 'access-skipped' })
   }
   const view = accessRows(read, slots.keep ? (ref) => slots.keep!(ref, { draft, read }) : undefined)
-  const entity = panel ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === panel) : undefined
-  const type = types.find((t) => t.key === panel)
+  const entity = panel ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === panel.rt) : undefined
+  const type = types.find((t) => t.key === panel?.rt)
+  const action = panel?.action ?? 'read'
+  const verb = VERB_LABEL[ACTION_VERB[action]]
   const changes = changeLines(read, idx, draft, types, refusals)
   /** Closing the panel (Escape, ×, Close) never loses what it holds: a finished change goes into the unsaved changes,
    *  an unfinished one is dropped only when the person says so. */
   const closePanel = async () => {
     const { value, dirty } = panelState.current
     if (dirty && entity && value) {
-      setDraft(setScope(entity, draft, value))
-      notify({ tone: 'info', text: `${entity.label} › View rows: kept in your unsaved changes.`, key: 'access-panel' })
+      setDraft(setScope(entity, draft, value, action))
+      notify({ tone: 'info', text: `${entity.label} › ${verb} rows: kept in your unsaved changes.`, key: 'access-panel' })
     } else if (dirty && !(await ask({ title: 'Drop this unfinished condition?', description: 'It is not complete, so it cannot be kept.',
       confirmLabel: 'Drop it', cancelLabel: 'Keep editing', destructive: true }))) {
       return
@@ -107,14 +109,14 @@ function Screen({ client, owner, read, types, slots }: {
         </Callout>
       )}
       {slots.replace ?? (
-        <SidePanel open={!!entity} title={entity ? `${entity.label} · View rows` : ''} onClose={() => void closePanel()}
+        <SidePanel open={!!entity} title={entity ? `${entity.label} · ${verb} rows` : ''} onClose={() => void closePanel()}
           panel={entity && (
-            <ScopePanel key={entity.record_type} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}
-              value={scopeOf(entity, draft)} onClose={() => void closePanel()} onState={(st) => { panelState.current = st }}
-              onApply={(s) => { setDraft(setScope(entity, draft, s)); panelState.current = { value: null, dirty: false }; setPanel(null) }} />
+            <ScopePanel key={`${entity.record_type}|${action}`} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}
+              action={action} value={scopeOf(entity, draft, action)} onClose={() => void closePanel()} onState={(st) => { panelState.current = st }}
+              onApply={(s) => { setDraft(setScope(entity, draft, s, action)); panelState.current = { value: null, dirty: false }; setPanel(null) }} />
           )}>
           <AccessMatrix ariaLabel={`${read.owner_label}: access`} read={read} types={types} idx={idx} draft={draft}
-            onDraft={read.owner_active ? setDraft : undefined} onOpenPanel={setPanel} refusals={refusals} view={view}
+            onDraft={read.owner_active ? setDraft : undefined} onOpenPanel={(rt, a) => setPanel({ rt, action: a })} refusals={refusals} view={view}
             extra={slots.extra?.(read)} />
         </SidePanel>
       )}

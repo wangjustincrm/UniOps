@@ -122,6 +122,20 @@ class ScopePolicy(Protocol):
     def spec(self, ctx: ScopeContext, record_type: str) -> Specification | None: ...  # None: unrestricted
     # Optional: `requires_context(record_type) -> bool` — a statement on that type with no scope context is refused
     # whatever MISSING.mode says (data rules: an opted-in type, P1.2 §7).
+    # Optional: `action_spec(ctx, record_type, action) -> Specification | None` — the rows of an action other than
+    # read ("write", "delete", "export"); absent: the same as read. A policy that answers one must answer a subset of
+    # read (P1.2 §3.3): an ORM UPDATE / DELETE is filtered by it alone.
+    # Optional: `state_fields(record_type) -> Iterable[str]` — the fields the after-change check reads as they were
+    # before the change (P1.2 §5.1).
+
+
+ACTIONS = ("read", "write", "delete", "export")
+_ACTION = "data_action"  # session.info key: the action a SELECT serves when it is not a read (an export)
+
+
+def _policy_spec(ctx: ScopeContext, key: str, action: str) -> Specification | None:
+    ask = getattr(_policy, "action_spec", None) if action != "read" else None
+    return ask(ctx, key, action) if ask is not None else _policy.spec(ctx, key)
 
 
 def _strict(classes: list[type]) -> list[str]:
@@ -279,24 +293,25 @@ class ScopePolicyError(TypeError):
     """The installed policy broke a rule of the filter (a rule for a child type): fail closed."""
 
 
-def _scoped_spec(ctx: ScopeContext | None, cls: type) -> Specification | None:
+def _scoped_spec(ctx: ScopeContext | None, cls: type, action: str = "read") -> Specification | None:
     if ctx is None or ctx.grant is UNRESTRICTED:
         return None
-    return _type_spec(ctx, record_type_of(cls))
+    return _type_spec(ctx, record_type_of(cls), action)
 
 
-def _type_spec(ctx: ScopeContext, rt: RecordType) -> Specification | None:
-    """A root's rule is the policy's; a child's is derived from its parent's (its parent_key among the visible parents'
-    keys). Its Python side admits — a row alone cannot tell; a row a filtered statement loaded passed it in SQL, and
-    `DataFilterSession.get` asks the database for a child the identity map holds."""
-    own = _policy.spec(ctx, rt.key)
+def _type_spec(ctx: ScopeContext, rt: RecordType, action: str = "read") -> Specification | None:
+    """A root's rule is the policy's (for the action); a child's is derived from its parent's for the same action (its
+    parent_key among the parents' keys that action admits: a note is edited when its contact is). Its Python side
+    admits — a row alone cannot tell; a row a filtered statement loaded passed it in SQL, and `DataFilterSession.get`
+    asks the database for a child the identity map holds."""
+    own = _policy_spec(ctx, rt.key, action)
     if rt.parent is None:
         return own
     if own is not None:
         raise ScopePolicyError(f"policy {_policy.name!r} has a rule for {rt.key}, a child of {rt.parent}: a child follows "
                                "its parent and has no rule of its own")
     parent = rt.model.__record_registry__.get(rt.parent)
-    above = _type_spec(ctx, parent)
+    above = _type_spec(ctx, parent, action)
     if above is None:
         return None
     target = parent_target(rt, parent)
@@ -420,6 +435,10 @@ def _filter_statement(state: ORMExecuteState) -> None:
         classes += [m.class_ for m in state.all_mappers if m.class_ not in classes]
     if not classes:
         return
+    # the action each class serves: the subject of an UPDATE is written, of a DELETE removed; a SELECT reads, or
+    # exports inside `acting(session, "export")`; any other class named (a subquery) is read
+    subject = {m.class_ for m in state.all_mappers} if (state.is_update or state.is_delete) else set()
+    doing = "write" if state.is_update else "delete" if state.is_delete else session.info.get(_ACTION) or "read"
     options = []
     missing: list[str] = []
     for f in filters:
@@ -429,7 +448,8 @@ def _filter_statement(state: ORMExecuteState) -> None:
             if f.needs_context and ctx is None:
                 missing.append(cls.__name__)
                 continue
-            spec = f.spec(ctx, cls)
+            action = doing if (cls in subject or not subject) else "read"
+            spec = f.spec(ctx, cls, action) if f.needs_context else f.spec(ctx, cls)
             if spec is not None:
                 options.append(with_loader_criteria(cls, spec.where(cls), include_aliases=True))
     if missing:
@@ -485,8 +505,9 @@ def admitted(session: AsyncSession | Session, row: Any) -> bool:
 
 
 
-def spec_for(session: AsyncSession | Session, cls: type) -> Specification | None:
-    """The scoped filter's Specification for this session and class (None: unrestricted) — RecordAccess asks it."""
+def spec_for(session: AsyncSession | Session, cls: type, action: str = "read") -> Specification | None:
+    """The scoped filter's Specification for this session, class and action (None: unrestricted) — RecordAccess
+    asks it."""
     s = _sync(session)
     if not SCOPED.on or s.info.get(_INTEGRITY) or (s.info.get(_OFF) or {}).get(SCOPED.name):
         return None
@@ -496,7 +517,150 @@ def spec_for(session: AsyncSession | Session, cls: type) -> Specification | None
             raise DataScopeMissing([cls.__name__])
         MISSING.seen([cls.__name__])
         return None
-    return _scoped_spec(ctx, cls)
+    return _scoped_spec(ctx, cls, action)
+
+
+@contextmanager
+def acting(session: AsyncSession | Session, action: str):
+    """The SELECTs of the block serve `action` (an export reads the rows its export cell admits, §3.3)."""
+    if action not in ACTIONS:
+        raise ValueError(action)
+    s = _sync(session)
+    before = s.info.get(_ACTION)
+    s.info[_ACTION] = action
+    try:
+        yield
+    finally:
+        s.info[_ACTION] = before
+
+
+# ── writes: the row checks at flush (P1.2 §3.3, §5.1) ──────────────────────
+class RowRefused(BusinessError):
+    """A write on a row the person sees but may not change this way (a hidden row is never reached: the one 404)."""
+    status_code = 403
+
+
+REFUSALS = {
+    "write_denied": "you may see this record but not change it",
+    "delete_denied": "you may see this record but not remove it (delete, deactivate or archive)",
+    "out_of_scope": "this change would put the record outside what you may change",
+}
+
+
+def _refused(code: str, rt: RecordType, row: Any) -> RowRefused:
+    key = getattr(row, rt.key_field, None)
+    return RowRefused(f"data_rule.{code}", REFUSALS[code], {"record_type": rt.key, "id": key})
+
+
+class _AsOf:
+    """A row as a check reads it: its current values, except the given ones (as they were before this flush) — the
+    row as stored (every changed field old), or the after-change hybrid (only the state fields old, §5.1)."""
+
+    def __init__(self, row: Any, old: dict[str, Any]) -> None:
+        self._row, self._old = row, old
+
+    def __getattr__(self, name: str) -> Any:
+        return self._old[name] if name in self._old else getattr(self._row, name)
+
+
+def _old_values(session: Session, row: Any) -> dict[str, Any]:
+    """The changed column attributes' stored values, by attribute name: from the attribute history, or — a field set
+    without being loaded first (no history of its old value) — read from the database."""
+    from sqlalchemy import inspect as sa_inspect
+    state = sa_inspect(row)
+    out: dict[str, Any] = {}
+    unknown = []
+    for attr in state.mapper.column_attrs:
+        h = state.attrs[attr.key].history
+        if not h.has_changes():
+            continue
+        if h.deleted:
+            out[attr.key] = h.deleted[0]
+        else:
+            unknown.append(attr)
+    if unknown and state.identity is not None:
+        mapper = state.mapper
+        cols = [a.columns[0] for a in unknown]
+        q = select(*cols).where(*(c == v for c, v in zip(mapper.primary_key, state.identity, strict=True)))
+        with session.no_autoflush:
+            found = session.execute(q).first()
+        for a, v in zip(unknown, found or [None] * len(unknown), strict=True):
+            out[a.key] = v
+    return out
+
+
+def _removes(cls: type, old: dict[str, Any], row: Any) -> bool:
+    """A removal verb (N3: delete, deactivate, archive): `active` turned off or `deleted_at` set."""
+    if issubclass(cls, Deactivatable) and "active" in old and old["active"] is True and row.active is False:
+        return True
+    return issubclass(cls, SoftDeletable) and "deleted_at" in old and old["deleted_at"] is None \
+        and row.deleted_at is not None
+
+
+def _admits_by_parent(session: Session, ctx: ScopeContext, rt: RecordType, row: Any, action: str) -> bool:
+    """A child row: whether its parent is one the action admits (the derived criterion, asked of the database)."""
+    parent = rt.model.__record_registry__.get(rt.parent)
+    spec = _type_spec(ctx, parent, action)
+    if spec is None:
+        return True
+    target = parent_target(rt, parent)
+    value = getattr(row, rt.parent_key, None)
+    if target is None or value is None:
+        return False
+    column = parent.model.__table__.c[target]
+    with session.no_autoflush:
+        return session.execute(select(literal(1)).select_from(parent.model)
+                               .where(column == value, spec.where(parent.model))).first() is not None
+
+
+@event.listens_for(DataFilterSession, "before_flush")
+def _check_writes(session: Session, flush_context: Any, instances: Any) -> None:  # noqa: ARG001
+    """Each row this flush creates, changes or deletes, against the person's cells (§3.3, §5.1):
+    - created: the write cell admits the new row (state fields as given: you create only in an allowed state);
+    - changed: before — the write cell admits the row as stored (a removal verb: the delete cell); after — the write
+      cell admits the row with its new values but its state fields as they were ("judged by where it starts");
+    - deleted: the delete cell admits the row as stored.
+    A child follows its parent for the same action (the parent row, asked of the database). Off where the scoped filter
+    is (the system, `integrity`, a logged bypass) and for a type the policy does not restrict."""
+    if getattr(_policy, "action_spec", None) is None or SCOPED not in _active(session):
+        return
+    ctx = session.info.get(CONTEXT)
+    if ctx is None or ctx.grant is UNRESTRICTED:
+        return
+    state_of = getattr(_policy, "state_fields", None)
+    todo = [(o, "new") for o in session.new] + [(o, "dirty") for o in session.dirty] \
+        + [(o, "deleted") for o in session.deleted]
+    for row, how in todo:
+        cls = type(row)
+        rt = record_type_of(cls)
+        if rt is None or rt.virtual:
+            continue
+        if how == "dirty" and not session.is_modified(row, include_collections=False):
+            continue
+        old = _old_values(session, row) if how == "dirty" else {}
+        if rt.parent is not None:
+            action = "write" if how == "new" else "delete" if how == "deleted" or _removes(cls, old, row) else "write"
+            if not _admits_by_parent(session, ctx, rt, row, action):
+                raise _refused("delete_denied" if action == "delete" else "write_denied", rt, row)
+            continue
+        write = _policy_spec(ctx, rt.key, "write")
+        if how == "new":
+            if write is not None and not write.admits(row):
+                raise _refused("out_of_scope", rt, row)
+            continue
+        before = _AsOf(row, old)
+        if how == "deleted" or _removes(cls, old, row):
+            remove = _policy_spec(ctx, rt.key, "delete")
+            if remove is not None and not remove.admits(before):
+                raise _refused("delete_denied", rt, row)
+            continue
+        if write is None:
+            continue
+        if not write.admits(before):
+            raise _refused("write_denied", rt, row)
+        states = set(state_of(rt.key)) if state_of is not None else set()
+        if not write.admits(_AsOf(row, {k: v for k, v in old.items() if k in states})):
+            raise _refused("out_of_scope", rt, row)
 
 
 # ── turning a filter off ────────────────────────────────────────────────────

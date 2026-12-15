@@ -129,10 +129,15 @@ export interface RuleVariable { name: string; label: string; many: boolean; ops:
 export interface RuleChoice { value: string | number; label: string; depth?: number }
 export interface RuleFieldInfo {
   name: string; label: string; kind: string; tree: string | null; ops: string[]; choices: RuleChoice[]; variables: RuleVariable[]
+  /** scope: which rows (judged by the row after a change); state: where a row stands (judged by the row before it). */
+  role?: 'scope' | 'state'
 }
-export interface RuleAction { action: 'read' | 'write' | 'delete' | 'export'; key: string | null; key_label: string | null; live: boolean }
+export type ScopeAction = 'read' | 'write' | 'delete' | 'export'
+export interface RuleAction { action: ScopeAction; key: string | null; key_label: string | null; live: boolean }
 export interface DataRuleType { key: string; label: string; module: string; actions: RuleAction[]; fields: RuleFieldInfo[] }
 export type CellMode = 'all' | 'conditions' | 'none'
+/** A cell's mode on the matrix: Edit, Delete and Export may also be `same` (Same as View: no rule of their own). */
+export type ScopeMode = CellMode | 'same'
 export interface DataRuleBlock {
   id: number; mode: CellMode; condition: RuleNode | null; label: string | null
   created_at: string; created_by_name: string; revoked_at: string | null; revoked_by_name: string | null
@@ -177,11 +182,17 @@ export interface AccessScope {
   mode: CellMode; blocks: DataRuleBlock[]; lock: AccessLock | null
   /** Your own Read of the type: All, or the conditions you may start from. */
   yours?: { all: boolean; conditions: RuleNode[] }
-  /** The verbs whose rows follow View until P1.2 slice 2. */
-  later: string[]
+  /** Edit (write), Delete and Export rows, for the verbs the entity offers (p1-2-data-rules.md §3.3): each narrows
+   *  View; `same` is no rule of its own. Empty on a person's matrix (View rows only). */
+  actions?: Partial<Record<Exclude<ScopeAction, 'read'>, AccessActionScope>>
   /** A person's matrix: each source that gives View, with its rows; direct_only: only a direct key (no rows). */
   sources?: (AccessSource & { blocks: DataRuleBlock[] })[]
   direct_only?: boolean
+}
+export interface AccessActionScope {
+  mode: ScopeMode; blocks: DataRuleBlock[]
+  /** Your own cell for the action: All, or the conditions you may start from. */
+  yours?: { all: boolean; conditions: RuleNode[] }
 }
 export interface AccessEntity {
   record_type: string; label: string; children: string[]
@@ -197,7 +208,7 @@ export interface AccessRead {
   scopes_shown: boolean; modules: AccessModule[]; unknown: string[]
   roles?: { id: number; label: string }[]
 }
-export interface ScopeChange { record_type: string; action: 'read'; mode: CellMode; condition: RuleNode | null }
+export interface ScopeChange { record_type: string; action: ScopeAction; mode: ScopeMode; condition: RuleNode | null }
 export interface RoleAccessChange {
   reason: string; base_version: number; keys?: PermissionChanges; scopes?: ScopeChange[]
   /** Sent: changed (null: anywhere). */
@@ -317,7 +328,14 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'data_rule.escalation': 'You see only part of these rows, so you cannot give more: start from one of your own rules (All of: your rule, and more conditions).',
   'data_rule.invalid': 'This condition is not complete: check each line.',
   'data_rule.owner_inactive': 'A retired role or an archived unit is not changed.',
-  'data_rule.action_later': 'Edit, Delete and Export are Same as View for now.',
+  'data_rule.action_unknown': 'This action has no rows to choose.',
+  'data_rule.write_denied': 'You may see this record but not change it.',
+  'data_rule.delete_denied': 'You may see this record but not remove it (delete, deactivate or archive).',
+  'data_rule.out_of_scope': 'This change would put the record outside what you may change.',
+  'user_role.data_escalation': 'This role gives rows you do not see yourself, so you cannot grant it.',
+  'org_unit_role.data_escalation': 'This role gives rows you do not see yourself, so you cannot give it to a unit.',
+  'org_unit_member.data_escalation': 'This unit gives rows you do not see yourself, so you cannot add people to it.',
+  'impersonation.data_escalation': 'This person sees rows you do not see yourself, so you cannot log in as them.',
   'data_rule.preview_escalation': 'This person holds permissions you do not hold, so their preview is not shown: {keys}.',
   'data_rule.reason_required': 'Say why.',
   'role_access.refused': 'Nothing was saved: the refused changes are marked.',

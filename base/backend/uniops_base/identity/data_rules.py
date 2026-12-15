@@ -38,15 +38,19 @@ from uniops_base.authorization import authorize, requires
 from uniops_base.clock import clock, utc_now
 from uniops_base.data_filter import CONTEXT, POLICY, Specification
 from uniops_base.data_rules import (
+    ACTIONS,
     FALSE,
     LIVE_ACTIONS,
     Bindings,
     Cond,
     RuleField,
+    action_key,
+    all_of,
     any_of,
     compile_block,
     fields_of,
     rule_types,
+    state_fields,
     tree_ids_named,
     tree_type,
     validate,
@@ -75,17 +79,25 @@ class RuleScopePolicy:
         return POLICY
 
     def spec(self, ctx: Any, record_type: str) -> Specification | None:
+        return self.action_spec(ctx, record_type, "read")
+
+    def action_spec(self, ctx: Any, record_type: str, action: str) -> Specification | None:
+        """The rows of `action` (§3.3: write / delete / export are each at most read, by construction)."""
         if record_type not in rule_types():
             return None
         state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
         if state is None:  # not read for this unit of work: fail closed
             return DENY
-        cond = state.conds.get(record_type, FALSE)
+        cond = state.conds.get((record_type, action), FALSE)
         if cond.const is True:
             return None  # All: no WHERE at all
         if cond.const is False:
             return DENY
-        return Specification(f"data rules of {record_type}", cond.where, cond.admits)
+        return Specification(f"data rules of {record_type} ({action})", cond.where, cond.admits)
+
+    def state_fields(self, record_type: str) -> frozenset[str]:
+        rt = rule_types().get(record_type)
+        return state_fields(rt) if rt is not None else frozenset()
 
     def requires_context(self, record_type: str) -> bool:
         return record_type in rule_types()
@@ -96,14 +108,19 @@ POLICY_INSTANCE = RuleScopePolicy()
 
 @dataclass
 class RuleState:
-    """A person's data rules for one unit of work: per opted-in type, the compiled Read, whether it is All, and their
-    own live blocks (what they may hand on, §8)."""
+    """A person's data rules for one unit of work: per (opted-in type, action) the compiled rows, whether they are All,
+    and the blocks they may hand on (§8): for read their own read blocks; for another action, per source, its read
+    blocks when the source has no block of that action ("Same as read"), or its action blocks when its read is All
+    (then they are exactly its rows) — a source that narrows a partial read is not handed on (conservative)."""
     bindings: Bindings
-    conds: dict[str, Cond] = field(default_factory=dict)
-    own: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    conds: dict[tuple[str, str], Cond] = field(default_factory=dict)
+    own_blocks: dict[tuple[str, str], list[dict[str, Any]]] = field(default_factory=dict)
 
-    def is_all(self, record_type: str) -> bool:
-        return self.conds.get(record_type, FALSE).const is True
+    def is_all(self, record_type: str, action: str = "read") -> bool:
+        return self.conds.get((record_type, action), FALSE).const is True
+
+    def own(self, record_type: str, action: str = "read") -> list[dict[str, Any]]:
+        return self.own_blocks.get((record_type, action), [])
 
 
 def _day_start(day: Any) -> Any:
@@ -140,55 +157,85 @@ async def read_subtrees(session: Any, rt: RecordType,
     return out
 
 
+def _source_blocks(s: Any, by_role: Mapping[tuple[int, str, str], list[DataRule]],
+                   by_unit: Mapping[tuple[int, str, str], list[DataRule]], key: str, action: str) -> list[DataRule]:
+    """A source's blocks for (type, action): a role given directly — the role's; a role given by unit U — the role's
+    and U's (§3.1)."""
+    out = list(by_role.get((s.role_id, key, action), [])) if s.role_id is not None else []
+    if s.kind == "org_unit":
+        out += by_unit.get((s.org_unit_id, key, action), [])
+    return out
+
+
 async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None) -> RuleState:
     """The person's rules for this request (see the module)."""
     types = rule_types()
     zones = actor.network.zones if actor.network is not None else frozenset()
-    read_keys = {rt.read for rt in types.values()}
-    rows = [r for r in await key_sources(session, actor.user_id) if r.key in read_keys and counts_from(r, zones)]
-    held = {k for k, rt in types.items() if gate is None or await gate(session, actor, rt.read)}
+    wanted = {action_key(rt, a) for rt in types.values() for a in ACTIONS} - {None}
+    rows = [r for r in await key_sources(session, actor.user_id) if r.key in wanted and counts_from(r, zones)]
+    held_keys: dict[str, bool] = {}
+    for k in sorted(wanted):
+        held_keys[k] = gate is None or bool(await gate(session, actor, k))
     role_ids = {r.role_id for r in rows if r.role_id is not None}
     unit_ids = {r.org_unit_id for r in rows if r.kind == "org_unit"}
     blocks: list[DataRule] = []
     if role_ids or unit_ids:
         blocks = list((await session.execute(select(DataRule).where(
-            DataRule.revoked_at.is_(None), DataRule.action == "read", DataRule.record_type.in_(list(types)),
+            DataRule.revoked_at.is_(None), DataRule.record_type.in_(list(types)),
             or_(DataRule.role_ref.in_(role_ids), DataRule.org_unit_ref.in_(unit_ids))).order_by(DataRule.id)))
             .scalars().all())
     mine = await _my_units(session, actor.user_id)
     named: dict[str, set[int]] = defaultdict(set)
     named["identity.org_unit"].update(mine)
     named["identity.org_unit"].update(unit_ids)
-    by_role: dict[tuple[int, str], list[DataRule]] = defaultdict(list)
-    by_unit: dict[tuple[int, str], list[DataRule]] = defaultdict(list)
+    by_role: dict[tuple[int, str, str], list[DataRule]] = defaultdict(list)
+    by_unit: dict[tuple[int, str, str], list[DataRule]] = defaultdict(list)
     for b in blocks:
         rt = types[b.record_type]
         for tree, ids in tree_ids_named(b.condition, fields_of(rt)).items():
             named[tree].update(ids)
         if b.role_ref is not None:
-            by_role[(b.role_ref, b.record_type)].append(b)
+            by_role[(b.role_ref, b.record_type, b.action)].append(b)
         else:
-            by_unit[(b.org_unit_ref, b.record_type)].append(b)
+            by_unit[(b.org_unit_ref, b.record_type, b.action)].append(b)
     subtrees: dict[str, dict[int, frozenset[int]]] = {}
     if types:
         any_rt = next(iter(types.values()))
         subtrees = await read_subtrees(session, any_rt, named)
     base = Bindings(actor.user_id, tuple(mine), (), clock().today(), subtrees, _day_start)
     state = RuleState(base)
+
+    def compiled(blks: list[DataRule], rt: RecordType, b: Bindings) -> list[Cond]:
+        return [compile_block(x.mode, x.condition, rt, b) for x in blks]
+
+    def out(blks: list[DataRule]) -> list[dict[str, Any]]:
+        return [{"mode": x.mode, "condition": x.condition} for x in blks]
+
     for key, rt in types.items():
-        conds: list[Cond] = []
-        own: list[dict[str, Any]] = []
-        if key in held:
-            for s in (r for r in rows if r.key == rt.read):
-                mine_here = list(by_role.get((s.role_id, key), [])) if s.role_id is not None else []
-                if s.kind == "org_unit":
-                    mine_here += by_unit.get((s.org_unit_id, key), [])
-                b = base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
-                for blk in mine_here:
-                    conds.append(compile_block(blk.mode, blk.condition, rt, b))
-                    own.append({"mode": blk.mode, "condition": blk.condition})
-        state.conds[key] = any_of(conds)
-        state.own[key] = own
+        read_held = held_keys.get(rt.read, False)
+        for action in ACTIONS:
+            akey = action_key(rt, action)
+            conds: list[Cond] = []
+            own: list[dict[str, Any]] = []
+            if akey is not None and read_held and held_keys.get(akey, False):
+                for s in (r for r in rows if r.key == akey):
+                    b = base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
+                    reads = _source_blocks(s, by_role, by_unit, key, "read")
+                    read_s = any_of(compiled(reads, rt, b))
+                    if action == "read":
+                        conds.append(read_s)
+                        own += out(reads)
+                        continue
+                    acts = _source_blocks(s, by_role, by_unit, key, action)
+                    if not acts:  # "Same as read"
+                        conds.append(read_s)
+                        own += out(reads)
+                    else:
+                        conds.append(all_of([read_s, any_of(compiled(acts, rt, b))]))
+                        if read_s.const is True:
+                            own += out(acts)
+            state.conds[(key, action)] = any_of(conds)
+            state.own_blocks[(key, action)] = own
     return state
 
 
@@ -220,6 +267,68 @@ async def opt_in(session: Any, record_type: str) -> bool:
     session.add(DataRuleOptIn(record_type=record_type, opted_in_at=utc_now(), roles_seeded=len(roles)))
     await session.flush()
     return True
+
+
+# ── no escalation (§8) ──────────────────────────────────────────────────────
+def admissible(state: RuleState | None, key: str, mode: str, condition: Any, action: str = "read") -> bool:
+    """§8 rows, per (type, action): your own cell is All from here, or the block is (all: [one of yours, verbatim,
+    …]). A `none` block of an action other than read gives nothing (it only narrows read): always."""
+    if state is None:
+        return False
+    if mode == "none" and action != "read":
+        return True
+    if state.is_all(key, action):
+        return True
+    if mode != "conditions" or not isinstance(condition, dict):
+        return False
+    own = [b["condition"] for b in state.own(key, action) if b["mode"] == "conditions"]
+    if condition in own:
+        return True
+    parts = condition.get("all") if set(condition) == {"all"} else None
+    return isinstance(parts, list) and any(p in own for p in parts)
+
+
+def _grantor(session: Any) -> tuple[bool, RuleState | None]:
+    """(whether the rows are checked, the grantor's rules): not for the system or a session without a person, nor
+    where no type opted in."""
+    ctx = session.sync_session.info.get(CONTEXT)
+    if ctx is None or ctx.grant is not POLICY or not rule_types():
+        return False, None
+    return True, ctx.data.get(STATE)
+
+
+async def check_rows(session: Any, *, roles: Iterable[int] = (), units: Iterable[int] = (), code: str,
+                     what: str) -> None:
+    """§3.7 / §8.4: granting a role, giving a unit a role, adding a member — every live block those roles and units
+    carry must be one the grantor may hand on (their own cell All, or a verbatim narrowing of their own); else `code`
+    (403) with the (type, action) cells refused."""
+    checked, state = _grantor(session)
+    roles, units = sorted(set(roles)), sorted(set(units))
+    if not checked or not (roles or units):
+        return
+    blocks = (await session.execute(select(DataRule).where(
+        DataRule.revoked_at.is_(None), DataRule.record_type.in_(list(rule_types())),
+        or_(DataRule.role_ref.in_(roles), DataRule.org_unit_ref.in_(units))))).scalars().all()
+    bad = sorted({(b.record_type, b.action) for b in blocks
+                  if not admissible(state, b.record_type, b.mode, b.condition, b.action)})
+    if bad:
+        labels = ", ".join(f"{rule_types()[t].label} ({a})" for t, a in bad)
+        raise BusinessError(code, f"{what} gives rows you do not see yourself: {labels}",
+                            {"cells": [{"record_type": t, "action": a} for t, a in bad]}, status_code=403)
+
+
+async def check_login_as_rows(session: Any, target: Actor) -> None:
+    """§3.7: Login-as shows what the target sees — for every opted-in type where the target sees any row, the real
+    person's own View must be All (from this network); else `impersonation.data_escalation` with the record types."""
+    checked, state = _grantor(session)
+    if not checked:
+        return
+    theirs = await read_state(session, target, None)
+    bad = sorted(k for k in rule_types() if theirs.conds.get((k, "read"), FALSE).const is not False
+                 and (state is None or not state.is_all(k)))
+    if bad:
+        raise BusinessError("impersonation.data_escalation", "this person sees rows you do not see yourself",
+                            {"record_types": bad}, status_code=403)
 
 
 # ── the screens' operations ─────────────────────────────────────────────────
@@ -281,15 +390,13 @@ class DataRuleService(Service):
                 elif rf.kind == "person":
                     people = people if people is not None else await self._people()
                     choices = people
-                fields.append({"name": name, "label": rf.label, "kind": rf.kind, "tree": rf.tree,
+                fields.append({"name": name, "label": rf.label, "kind": rf.kind, "tree": rf.tree, "role": rf.role,
                                "ops": sorted(rf.ops), "choices": choices,
                                "variables": [{"name": v.name, "label": v.label, "many": v.many, "ops": sorted(v.ops)}
                                              for v in variables_for(rf)]})
             out.append({"key": key, "label": rt.label, "module": key.split(".")[0],
-                        "actions": [{"action": "read", "key": rt.read, "key_label": self._label(rt.read),
-                                     "live": True}] + [
-                            {"action": a, "key": k, "key_label": self._label(k), "live": False}
-                            for a, k in (("write", rt.write), ("delete", rt.write), ("export", rt.read))],
+                        "actions": [{"action": a, "key": action_key(rt, a), "key_label": self._label(action_key(rt, a)),
+                                     "live": True} for a in ACTIONS],
                         "fields": fields})
         return out
 
@@ -323,11 +430,13 @@ class DataRuleService(Service):
                                      .order_by(DataRule.created_at.desc(), DataRule.id.desc()))).scalars().all()
         out = []
         for key, rt in sorted(rule_types().items()):
-            mine = [r for r in rows if r.record_type == key and r.action == "read"]
-            out.append({"record_type": key, "action": "read", "key": rt.read, "key_label": self._label(rt.read),
-                        "gives_key": rt.read in gives,
-                        "blocks": [_block_out(b) for b in mine if b.revoked_at is None],
-                        "history": [_block_out(b) for b in mine]})
+            for action in ACTIONS:
+                k = action_key(rt, action)
+                mine = [r for r in rows if r.record_type == key and r.action == action]
+                out.append({"record_type": key, "action": action, "key": k, "key_label": self._label(k),
+                            "gives_key": k in gives,
+                            "blocks": [_block_out(b) for b in mine if b.revoked_at is None],
+                            "history": [_block_out(b) for b in mine]})
         return {"owner": kind, "owner_id": owner.id, "owner_label": owner.label if kind == "role" else owner.name,
                 "owner_active": owner.active, "cells": out}
 
@@ -335,20 +444,8 @@ class DataRuleService(Service):
         ctx = self.s.sync_session.info.get(CONTEXT)
         return ctx.data.get(STATE) if ctx is not None else None
 
-    def _admissible(self, key: str, mode: str, condition: Any) -> bool:
-        """§8 rows: your own Read of this type is All from here, or the block is (all: [one of yours, verbatim, …])."""
-        state = self._state()
-        if state is None:
-            return False
-        if state.is_all(key):
-            return True
-        if mode != "conditions" or not isinstance(condition, dict):
-            return False
-        own = [b["condition"] for b in state.own.get(key, []) if b["mode"] == "conditions"]
-        if condition in own:
-            return True
-        parts = condition.get("all") if set(condition) == {"all"} else None
-        return isinstance(parts, list) and any(p in own for p in parts)
+    def _admissible(self, key: str, mode: str, condition: Any, action: str = "read") -> bool:
+        return admissible(self._state(), key, mode, condition, action)
 
     async def _may_change(self, kind: str, owner: Any) -> None:
         if kind == "role":
@@ -368,12 +465,17 @@ class DataRuleService(Service):
                               "changing what this unit gives")
 
     def _checked(self, record_type: str, action: str, mode: str) -> RecordType:
+        """Read: all / conditions / none (no block). Write, delete, export: same (no block: "Same as read") /
+        conditions (narrows read) / none (a block that gives nothing); never all — they are at most read (§3.3)."""
         rt = self._type(record_type)
         if action not in LIVE_ACTIONS:
-            raise BusinessError("data_rule.action_later", f"{action} follows read for now (P1.2 slice 2)",
+            raise BusinessError("data_rule.action_unknown", f"{action}: read, write, delete or export",
                                 status_code=422)
-        if mode not in ("all", "conditions", "none"):
-            raise BusinessError("data_rule.invalid", "mode: all, conditions or none", status_code=422)
+        modes = ("all", "conditions", "none") if action == "read" else ("same", "conditions", "none")
+        if mode not in modes:
+            raise BusinessError("data_rule.invalid", f"{action}: the mode is one of {', '.join(modes)}"
+                                + ("" if action == "read" else " (it is at most what read shows: Same as read)"),
+                                status_code=422)
         return rt
 
     @requires(DATA_RULES_MANAGE)
@@ -408,8 +510,17 @@ class DataRuleService(Service):
         live = (await self.s.execute(select(DataRule).where(
             self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == action,
             DataRule.revoked_at.is_(None)).with_for_update())).scalars().all()
-        wider = [b.id for b in live if not self._admissible(record_type, b.mode, b.condition)]
-        if mode != "none" and not self._admissible(record_type, mode, condition):
+        wider = [b.id for b in live if not self._admissible(record_type, b.mode, b.condition, action)]
+        if action == "read":
+            if mode != "none" and not self._admissible(record_type, mode, condition):
+                wider.append(0)
+        elif mode == "same":  # back to read's rows: every read block of the owner must be one you may hand on
+            reads = (await self.s.execute(select(DataRule).where(
+                self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == "read",
+                DataRule.revoked_at.is_(None)))).scalars().all()
+            if live and not all(self._admissible(record_type, b.mode, b.condition, action) for b in reads):
+                wider.append(0)
+        elif not self._admissible(record_type, mode, condition, action):
             wider.append(0)
         if wider:
             raise BusinessError("data_rule.escalation",
@@ -418,7 +529,7 @@ class DataRuleService(Service):
         now = utc_now()
         for b in live:
             b.revoked_at, b.revoked_by, b.revoked_by_name = now, self.actor.user_id, self.actor.name
-        if mode != "none":
+        if mode != "same" and (mode != "none" or action != "read"):
             self.s.add(DataRule(role_ref=owner.id if kind == "role" else None,
                                 org_unit_ref=owner.id if kind == "org_unit" else None,
                                 record_type=record_type, action=action, mode=mode, condition=condition))

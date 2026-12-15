@@ -642,3 +642,61 @@ Deviations, for review:
 5. `var` nodes (a condition on the request alone) are refused by `validate` until a slice needs them.
 6. The demo's contacts show Owner and Unit (by name, `enrich`); the dev database is upgraded by the seed (columns and
    indexes added if missing), and the starting rules and the owners are seeded once, when contacts opt in.
+
+## 19. Slice 2 as built
+
+Edit, Delete and Export rows (§3.3), state fields and the hybrid after-check (§5.1), removal verbs (N3), and the row
+checks of §3.7 / §8.4 (deviation 4 of slice 1).
+
+- **Base, generic** (`data_rules.py`): `RuleField(..., role="scope" | "state")` (checked at the start);
+  `state_fields(type)`; `action_key(type, action)`. All four actions are live.
+- **The data filter** (`data_filter.py`): a policy's optional `action_spec(ctx, type, action)` and `state_fields(type)`.
+  A SELECT is filtered by Read, or by the action `acting(session, "export")` names (the export route runs inside it);
+  an ORM UPDATE's rows by Edit, a DELETE's by Delete. A `before_flush` check covers every row a flush creates, changes
+  or deletes:
+  - created: Edit admits the new row, else `data_rule.out_of_scope`;
+  - changed: Edit admits the row as stored, else `data_rule.write_denied`; a removal (active true → false, or
+    `deleted_at` set) is decided by Delete instead, else `data_rule.delete_denied`; then Edit admits the hybrid row
+    (new values, state fields as stored), else `data_rule.out_of_scope`. Since Edit ⊆ Read, the hybrid row also stays
+    in sight (§5.1's read case needs no check of its own);
+  - deleted: Delete admits the row as stored, else `data_rule.delete_denied`;
+  - a child follows its parent for the same action (the parent row asked of the database).
+  All are `RowRefused` (403). `may_write` / `may_see(for_write=True)` check the root rows against Edit.
+- **Identity** (`identity/data_rules.py`): the policy composes per source (§3.3): no block for the action → Read; else
+  Read AND (OR of the action's blocks); `none` gives nothing. Read and Export count from the read key, Edit and Delete
+  from the write key. Modes per action: Read all / conditions / none; Edit, Delete, Export same (no block) /
+  conditions / none (a stored none block). `all` is refused for those (`data_rule.invalid`), an unknown action is
+  `data_rule.action_unknown` (422). Admissibility (§8) per type and action: your own cell is All; or the block is a
+  verbatim narrowing of your own blocks; a none block of a non-read action is always admissible; Same is admissible
+  only when each of the owner's Read blocks is admissible for that action.
+- **Row checks on grants** (`check_rows`): granting a role (`user_role.data_escalation`), giving a unit a role
+  (`org_unit_role.data_escalation`), adding a member (the unit's and its ancestors' roles and own cells:
+  `org_unit_member.data_escalation`), details `{"cells": [{record_type, action}]}`. **Login-as**
+  (`check_login_as_rows`): for every opted-in type the target sees any of, your own Read must be All, else
+  `impersonation.data_escalation` with `{record_types}`. Skipped for the system and when no type opted in.
+- **Screens** (base-ui): the role's and the unit's matrix show the Edit, Delete and Export rows as chips beside the
+  key box (Same as View / None — "Adds nothing" on a unit — / the templates / Conditions…); Create says "Same as Edit".
+  A state field gives each action a "While {label}" template. The side panel holds one cell, View or an action; for an
+  action it offers Same as View / None / Conditions (no All), says that state fields are judged by the row as it
+  stands before the change, and counts only conditions ("the condition matches N of the M rows you can see"). The
+  draft keys a scope by `type` (View) or `type|action`; the bar says "Contact › Delete rows: Same as View → None";
+  the PATCH carries each action; a refusal marks its own cell.
+- **Demo**: Contact's `active` is a state field. A **Contacts editor** role (View, Add and change contacts) and **Eve
+  Editor** (East, holds it) are seeded; the editor's rules are seeded once (while the role never had a non-read rule):
+  View own-or-my-unit, Edit "While Active", Delete None, Export Same. Eve sees East's 24 contacts, edits an active one,
+  cannot edit a deactivated one (`write_denied`) nor deactivate any (`delete_denied`), and exports her 24.
+
+Deviations, for review:
+1. No `RecordType.delete`: Delete counts from the write key (a type's write key already covers create, edit, delete).
+   A type that needs a separate delete key would add it then.
+2. Export's sources are the read key's (a type's export verb is its read key today).
+3. Your own blocks for a non-read action (what you may start from, §8) are conservative: a source's Read blocks when it
+   has no blocks for the action, and its action blocks only when its Read is All. A narrowing of a narrowing across
+   two cells is refused rather than computed.
+4. Row checks cover granting a role, giving a unit a role and adding a member; **moving a unit** is not covered yet
+   (its keys are checked as before).
+5. Login-as refuses rows with its own code, `impersonation.data_escalation` (the keys case keeps
+   `impersonation.escalation`), and computes the target's rows without a zone gate (conservative: a source that does
+   not count from here still counts as theirs).
+6. A person's Access view shows View rows only (`actions` is empty there); their Edit / Delete / Export rows come with
+   the explainer (slice 4).

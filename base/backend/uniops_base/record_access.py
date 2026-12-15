@@ -31,7 +31,7 @@ from typing import Any
 from sqlalchemy import select
 
 from uniops_base.authorization import PermissionDenied, authorize
-from uniops_base.data_filter import admitted, spec_for
+from uniops_base.data_filter import REFUSALS, RowRefused, admitted, spec_for
 from uniops_base.errors import NotFound
 from uniops_base.records import MAX_DEPTH, RECORD_TYPES, RecordType, parent_target
 from uniops_base.registry import Registry
@@ -93,17 +93,18 @@ class RecordAccess:
     async def may_write(self, uow: Any, key: str, record_id: Any, *, by_pk: bool = False) -> tuple[RecordType, Any]:
         """As `may_read`, with the record type's write permission in place of its read (its parents': read); a
         read-only type (write=None) is refused."""
-        return await self._check(uow, key, record_id, own=lambda rt: rt.write, by_pk=by_pk)
+        return await self._check(uow, key, record_id, own=lambda rt: rt.write, by_pk=by_pk, write=True)
 
     async def may_see(self, uow: Any, key: str, record_id: Any, *, by_pk: bool = False,
-                      for_write: bool = False) -> tuple[RecordType, Any]:  # noqa: ARG002
+                      for_write: bool = False) -> tuple[RecordType, Any]:
         """The row part of the contract only: the record and its parents there and visible, else the one 404. For a route
         guarded by a permission of its own — it checks none, so the route's 403 stays what it was. `for_write`: the
-        route changes the record (the same scope as a read until a policy tells them apart, F5.2)."""
-        return await self._check(uow, key, record_id, own=None, by_pk=by_pk)
+        route changes the record — the root row must also be one the person may change (P1.2 §3.3: a 403
+        `data_rule.write_denied` for a row they see but may not edit)."""
+        return await self._check(uow, key, record_id, own=None, by_pk=by_pk, write=for_write)
 
     async def _check(self, uow: Any, key: str, record_id: Any, *, own: Callable[[RecordType], str | None] | None,
-                     by_pk: bool) -> tuple[RecordType, Any]:
+                     by_pk: bool, write: bool = False) -> tuple[RecordType, Any]:
         try:
             chain = self.chain(key)  # a chain longer than MAX_DEPTH raises ValueError: a mistake in the declarations
         except LookupError:
@@ -148,6 +149,11 @@ class RecordAccess:
                 if len(parents) != 1 or None in parents:
                     raise hidden()
                 (value,) = parents
+        if write:  # seen; the root (the record, or the parent a child follows) must be one the write cell admits
+            spec = spec_for(uow.session, rt.model, "write")
+            if spec is not None and not all(spec.admits(r) for r in rows):
+                raise RowRefused("data_rule.write_denied", REFUSALS["write_denied"],
+                                 {"record_type": chain[0].key, "id": record_id})
         return rt, (rows if rt.virtual else rows[0])
 
     async def visible_ids(self, uow: Any, key: str, keys: Iterable[Any]) -> set[Any]:

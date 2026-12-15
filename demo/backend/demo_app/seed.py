@@ -2,6 +2,7 @@
 and made-up contacts. Deterministic (a fixed random seed), so a screenshot or a test sees the same rows every time.
 Run again, it adds only what is missing: it never changes, retires or revokes what was changed on the screens.
 Data access (P1.2): contacts opt in once; the starting rules and each contact's owner and unit are seeded that once.
+The contacts editor's rules (slice 2: View, Edit, Delete) are seeded once too: only while the role never had one.
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -87,6 +88,7 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "admin": ("Administrator", ADMIN_KEYS, True, False),
     "impersonator": ("Impersonator", ("identity.users.read", "identity.users.impersonate"), False, False),
     "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
+    "contacts_editor": ("Contacts editor", ("contacts.read", "contacts.manage"), False, False),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
@@ -94,12 +96,13 @@ PEOPLE = {  # login: (name, roles)
     "ray": ("Ray Reader", ("contacts_reader",)),
     "nia": ("Nia Nobody", ()),
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)
+    "eve": ("Eve Editor", ("contacts_editor",)),
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
     ("NORTH", "North", None, ("contacts_reader",), ()),
     ("TOR", "Toronto", "NORTH", (), ("tom",)),
-    ("EAST", "East", None, (), ("ray",)),
+    ("EAST", "East", None, (), ("ray", "eve")),
 ]
 REGIONS = [("Canada", None), ("Ontario", "Canada"), ("Toronto", "Ontario"), ("Ottawa", "Ontario"),
            ("Quebec", "Canada"), ("Montreal", "Quebec")]
@@ -111,6 +114,10 @@ OWN_OR_MY_UNITS = {"any": [{"field": "owner_id", "op": "eq", "value": {"var": "m
 UNDER_THE_GIVING_UNIT = {"field": "org_unit_id", "op": "under", "value": {"var": "source.org_unit"}}
 # who owns contact i (by id) and where it is filed: a fixed pattern, so the counts are the same on every seed
 OWNERS = ["ray", "tom", "ava", None, None, None]
+# The contacts editor (slice 2): View own-or-my-unit; Edit only while the contact is active (judged by the stored
+# row: a deactivated contact cannot be changed, but Edit itself never deactivates); Delete None (Deactivate is a
+# removal: refused); Export Same as View (no rule).
+WHILE_ACTIVE = {"field": "active", "op": "eq", "value": True}
 FILED = ["EAST", "TOR", "NORTH", None, None]
 
 
@@ -178,6 +185,31 @@ async def seed_data_access(app) -> bool:
     return True
 
 
+async def seed_editor_rules(app) -> bool:
+    """The contacts editor's starting rules, once: only while that role never had a rule for an action other than
+    View (one changed or revoked on the screens is never put back). Its View rule (All from the opt-in, or none on a
+    demo database opted in before the role existed) becomes own-or-my-unit that same once."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        editor = await s.scalar(select(Role).where(Role.key == "contacts_editor"))
+        if editor is None or await s.scalar(select(func.count()).select_from(DataRule)
+                                            .where(DataRule.role_ref == editor.id, DataRule.action != "read")):
+            return False
+        t = "contacts.contact"
+        await s.execute(update(DataRule).where(DataRule.role_ref == editor.id, DataRule.revoked_at.is_(None))
+                        .values(revoked_at=utc_now(), revoked_by_name="SYSTEM")
+                        .execution_options(synchronize_session=False))
+        s.add_all([
+            DataRule(role_ref=editor.id, record_type=t, action="read", mode="conditions", condition=OWN_OR_MY_UNITS,
+                     label="Own rows, or my unit and below"),
+            DataRule(role_ref=editor.id, record_type=t, action="write", mode="conditions", condition=WHILE_ACTIVE,
+                     label="While Active"),
+            DataRule(role_ref=editor.id, record_type=t, action="delete", mode="none"),
+        ])
+        await uow.commit()
+    return True
+
+
 async def seed(url: str) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table."""
@@ -195,6 +227,7 @@ async def seed(url: str) -> int:
                 added = len(rows)
         await seed_companies(app)
         await seed_data_access(app)
+        await seed_editor_rules(app)
         return added
     finally:
         await app.engine.dispose()

@@ -49,7 +49,7 @@ from uniops_base.services import Service
 
 VERBS = ("view", "create", "edit", "delete", "export")
 SYSTEM_GROUPS = frozenset({"identity"})
-LATER = {"edit": "write", "delete": "delete", "export": "export"}  # the verbs whose rows follow View until slice 2
+ACTION_OF = {"edit": "write", "delete": "delete", "export": "export"}  # the verbs whose rows narrow View (P1.2 §3.3)
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,13 @@ def _lock(code: str, message: str) -> dict[str, str]:
     return {"code": code, "message": message}
 
 
-def _scope_mode(blocks: list[dict[str, Any]]) -> str:
+def _scope_mode(blocks: list[dict[str, Any]], action: str = "read") -> str:
+    """A cell's mode from its live blocks. Read: all / conditions / none. Another action: same (no block: as read) /
+    none (only none blocks) / conditions."""
+    if action != "read":
+        if not blocks:
+            return "same"
+        return "conditions" if any(b["mode"] == "conditions" for b in blocks) else "none"
     if any(b["mode"] == "all" for b in blocks):
         return "all"
     return "conditions" if blocks else "none"
@@ -190,13 +196,13 @@ class RoleAccessService(Service):
                             "more": more})
         return modules + system
 
-    def _yours(self, record_type: str) -> dict[str, Any]:
-        """Your own Read of the type (§8): All, or the conditions you may start from."""
+    def _yours(self, record_type: str, action: str = "read") -> dict[str, Any]:
+        """Your own cell of the type and action (§8): All, or the conditions you may start from."""
         state = self.rules._state()
         if state is None:
             return {"all": False, "conditions": []}
-        return {"all": state.is_all(record_type),
-                "conditions": [b["condition"] for b in state.own.get(record_type, []) if b["mode"] == "conditions"]}
+        return {"all": state.is_all(record_type, action),
+                "conditions": [b["condition"] for b in state.own(record_type, action) if b["mode"] == "conditions"]}
 
     async def _owner_scope_lock(self, kind: str, owner: Any) -> dict[str, str] | None:
         """Why you cannot change this owner's scopes at all (None: you may; each cell's rows are still checked)."""
@@ -216,16 +222,23 @@ class RoleAccessService(Service):
         lock = None
         if show:
             rows = list((await self.s.execute(select(DataRule).where(
-                self.rules._owned(kind, owner.id), DataRule.revoked_at.is_(None), DataRule.action == "read")
+                self.rules._owned(kind, owner.id), DataRule.revoked_at.is_(None))
                 .order_by(DataRule.id))).scalars().all())
             lock = await self._owner_scope_lock(kind, owner)
 
         async def scope_of(e: Entity) -> Any:
             if e.key not in types or not show:
                 return None
-            blocks = [_block_out(b) for b in rows if b.record_type == e.key]
+            blocks = [_block_out(b) for b in rows if b.record_type == e.key and b.action == "read"]
+            actions = {}
+            for verb, action in ACTION_OF.items():
+                if e.keys[verb] is None:
+                    continue
+                mine = [_block_out(b) for b in rows if b.record_type == e.key and b.action == action]
+                actions[action] = {"mode": _scope_mode(mine, action), "blocks": mine,
+                                   "yours": self._yours(e.key, action)}
             return {"mode": _scope_mode(blocks), "blocks": blocks, "lock": lock, "yours": self._yours(e.key),
-                    "later": sorted(LATER)}
+                    "actions": actions}
         return scope_of
 
     async def _role(self, role_id: int, *, lock: bool = False) -> Role:
@@ -327,7 +340,8 @@ class RoleAccessService(Service):
                             "blocks": [_block_out(b) for b in mine]})
             all_blocks = [b for src in out if src["kind"] != "direct" for b in src["blocks"]]
             return {"mode": _scope_mode(all_blocks), "blocks": all_blocks, "sources": out, "lock": None,
-                    "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "later": sorted(LATER)}
+                    # the person's view: View rows only (their Access tab is later, role-management-ux.md §7)
+                    "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "actions": {}}
 
         lock = _lock("person", "a person's access is read here: change their roles, units or own permissions")
         modules = await self._matrix(set(sources), lock, scope_of, sources)

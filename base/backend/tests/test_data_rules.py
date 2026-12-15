@@ -59,7 +59,8 @@ class Ledger(R, DataRules, Audited, LBase, record_type=T, label="Ledger", read="
                           "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),
                           "amount": RuleField("Amount", kind="number"),
                           "due": RuleField("Due", kind="date"),
-                          "status": RuleField("Status", kind="enum", choices=(("open", "Open"), ("done", "Done")))}):
+                          "status": RuleField("Status", kind="enum", choices=(("open", "Open"), ("done", "Done")),
+                                              role="state")}):
     __tablename__ = "pt_ledgers"
     name: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
@@ -116,7 +117,7 @@ NETWORK = ZoneResolver.build({"intranet": ["10.10.1.0/24"]}, peer_override=peer)
 IMPERSONATE = "identity.users.impersonate"
 
 
-def build() -> BaseApp:
+def build(environ: dict[str, str] | None = None) -> BaseApp:
     holder: dict[str, BaseApp] = {}
 
     async def current_actor(x_login: str = Header(default="")) -> Actor:
@@ -124,7 +125,7 @@ def build() -> BaseApp:
             return await identity.principal_by_login(s, x_login)
 
     app = BaseApp(name="rules", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
-                  grants=identity.grants, network=NETWORK, environ={},
+                  grants=identity.grants, network=NETWORK, environ=environ or {},
                   modules=[identity.MODULE, ModuleDef(name="led", permissions=Keys(), services=(LedgerService,))])
     holder["app"] = app
     return app
@@ -152,6 +153,7 @@ async def seed(a: BaseApp) -> dict[str, int]:
         s, d = uow.session, a.permissions
         await ensure_role(s, d, "admin", [k for k in d.keys() if k != IMPERSONATE], system=True)
         await ensure_role(s, d, "reader", ["led.read"])
+        await ensure_role(s, d, "writer", ["led.read", "led.write"])
         zoned = await ensure_role(s, d, "intranet_reader", ["led.read"])
         zoned.zone = "intranet"
         # a lesser administrator: may change data access of roles holding only led.read
@@ -161,6 +163,7 @@ async def seed(a: BaseApp) -> dict[str, int]:
         await ensure_role(s, d, "unrelated", ["identity.users.read"])
         await ensure_user(s, "ava", "Ava Admin", roles=["admin"])
         await ensure_user(s, "ray", "Ray Reader", roles=["reader"])
+        await ensure_user(s, "wes", "Wes Writer", roles=["writer"])
         await ensure_user(s, "tom", "Tom Toronto")
         await ensure_user(s, "zed", "Zed Intranet", roles=["intranet_reader"])
         await ensure_user(s, "del", "Del Delegate", roles=["delegate"])
@@ -189,11 +192,16 @@ async def seed(a: BaseApp) -> dict[str, int]:
     return ids
 
 
+async def started(environ: dict[str, str] | None = None) -> BaseApp:
+    use_clock(FixedClock(datetime(2026, 12, 15, 17, 0, tzinfo=timezone.utc)))
+    a = build(environ)
+    a.ids = await seed(a)
+    return a
+
+
 @pytest_asyncio.fixture
 async def app(identity_tables, clean):  # noqa: F811
-    use_clock(FixedClock(datetime(2026, 12, 15, 17, 0, tzinfo=timezone.utc)))
-    a = build()
-    a.ids = await seed(a)
+    a = await started()
     yield a
     use_clock(None)
     await a.engine.dispose()
@@ -244,7 +252,7 @@ OTTAWA = {"field": "name", "op": "eq", "value": "Ottawa"}
 async def test_opting_in_seeds_all_for_the_roles_with_the_read_key_and_all_adds_no_where(app, http):
     async with app.session_factory() as s:
         seeded = {r for r, in (await s.execute(select(Role.key).join(DataRule, DataRule.role_ref == Role.id)))}
-    assert seeded == {"admin", "reader", "intranet_reader", "delegate", "nobody_rules"}  # not "unrelated"
+    assert seeded == {"admin", "reader", "writer", "intranet_reader", "delegate", "nobody_rules"}  # not "unrelated"
     every = sorted(app.ids.values())
     seen: list[str] = []
     hook = lambda *a: seen.append(a[2])  # noqa: E731
@@ -413,12 +421,16 @@ async def person(app, login: str) -> Actor:
 
 
 async def test_orm_update_and_delete_by_query_reach_only_the_visible_rows(app, http):
-    assert (await set_cell(http, app, "ava", "conditions", OTTAWA)).status_code == 200
-    async with app.uow_factory(await person(app, "ray")) as uow:
+    assert (await set_cell(http, app, "ava", "conditions", OTTAWA, role="writer")).status_code == 200
+    async with app.uow_factory(await person(app, "wes")) as uow:
         r = await uow.session.execute(update(Ledger).values(status="x").execution_options(synchronize_session=False))
         assert r.rowcount == 1
         r = await uow.session.execute(delete(LedgerNote).execution_options(synchronize_session=False))
         assert r.rowcount == 1  # a child follows its parent: only the visible ledger's note
+        await uow.rollback()
+    async with app.uow_factory(await person(app, "ray")) as uow:  # sees every row, holds no write key: writes none
+        r = await uow.session.execute(update(Ledger).values(status="x").execution_options(synchronize_session=False))
+        assert r.rowcount == 0
         await uow.rollback()
     async with app.uow_factory(await person(app, "ava")) as uow:
         r = await uow.session.execute(update(Ledger).values(status="x").execution_options(synchronize_session=False))
@@ -473,7 +485,9 @@ async def test_the_types_list_fields_operators_variables_and_choices(app, http):
     assert {v["name"] for v in fields["org_unit_id"]["variables"]} == {"me.org_units", "source.org_unit"}
     assert {c["label"] for c in fields["org_unit_id"]["choices"]} == {"North", "Toronto", "East"}
     assert "Ray Reader" in {c["label"] for c in fields["owner_id"]["choices"]}
-    assert [a["action"] for a in led["actions"] if a["live"]] == ["read"]
+    assert [(a["action"], a["key"]) for a in led["actions"] if a["live"]] == [
+        ("read", "led.read"), ("write", "led.write"), ("delete", "led.write"), ("export", "led.read")]
+    assert fields["status"]["role"] == "state" and fields["owner_id"]["role"] == "scope"
     assert (await http.get(f"{P}/identity/data-rules/types", headers=who("ray"))).status_code == 403
 
 
@@ -499,9 +513,16 @@ async def test_an_invalid_condition_is_refused_with_where_and_why(app, http):
         assert r.status_code == 422 and code(r) == "data_rule.invalid", (bad, r.text)
     r = await set_cell(http, app, "ava", "conditions", {"field": "status", "op": "eq", "value": "open"})
     assert r.status_code == 200
+    # write / delete / export are at most read: no "all" (Same as read is "same"); read has no "same"
     r = await http.put(f"{P}/identity/roles/{await role_id(app, 'reader')}/data-rules/{T}/write",
+                       json={"mode": "all", "reason": "x"}, headers=who("ava"))
+    assert r.status_code == 422 and code(r) == "data_rule.invalid"
+    r = await http.put(f"{P}/identity/roles/{await role_id(app, 'reader')}/data-rules/{T}/read",
+                       json={"mode": "same", "reason": "x"}, headers=who("ava"))
+    assert r.status_code == 422 and code(r) == "data_rule.invalid"
+    r = await http.put(f"{P}/identity/roles/{await role_id(app, 'reader')}/data-rules/{T}/approve",
                        json={"mode": "none", "reason": "x"}, headers=who("ava"))
-    assert r.status_code == 422 and code(r) == "data_rule.action_later"
+    assert r.status_code == 422 and code(r) == "data_rule.action_unknown"
     r = await http.put(f"{P}/identity/roles/{await role_id(app, 'reader')}/data-rules/{T}/read",
                        json={"mode": "all", "reason": ""}, headers=who("ava"))
     assert r.status_code == 422  # a reason is required

@@ -42,7 +42,7 @@ class Contact(Record, DataRules, Audited, Versioned, Deactivatable, DemoBase, re
                   "owner_id": RuleField("Owner", kind="person"),
                   "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),
                   "city": RuleField("City", kind="text"),
-                  "active": RuleField("Active", kind="bool"),
+                  "active": RuleField("Active", kind="bool", role="state"),  # judged by its value before a change
                   "created_at": RuleField("Created", kind="datetime"),
               }):
     """A person the company deals with (synthetic in the demo)."""
