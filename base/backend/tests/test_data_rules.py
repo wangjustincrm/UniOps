@@ -24,7 +24,7 @@ from uniops_base import identity
 from uniops_base.actors import SYSTEM_ACTOR, Actor
 from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.clock import FixedClock, use_clock
-from uniops_base.data_rules import ORG_UNIT_TREE, Bindings, DataRules, RuleField, compile_block, validate
+from uniops_base.data_rules import ORG_UNIT_TREE, Bindings, DataRules, RuleField, Through, compile_block, validate
 from uniops_base.entities import Audited
 from uniops_base.identity.data_rules import RuleScopePolicy, opt_in
 from uniops_base.identity.models import DataRule, IdentityBase, OrgUnit, Role, User, UserPermission
@@ -53,6 +53,13 @@ class R(Record):
     __record_registry__ = Registry("data rules test types")
 
 
+class LedgerAccount(R, LBase, record_type="led.account", label="Account", read="led.read", write="led.write"):
+    """The related record of slice 3's one hop (§4): a ledger's account, in a region. Not opted in itself."""
+    __tablename__ = "pt_ledger_accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    region: Mapped[str] = mapped_column(String(30), index=True)
+
+
 class Ledger(R, DataRules, Audited, LBase, record_type=T, label="Ledger", read="led.read", write="led.write",
              rule_fields={"name": RuleField("Name", kind="text"),
                           "owner_id": RuleField("Owner", kind="person"),
@@ -60,7 +67,9 @@ class Ledger(R, DataRules, Audited, LBase, record_type=T, label="Ledger", read="
                           "amount": RuleField("Amount", kind="number"),
                           "due": RuleField("Due", kind="date"),
                           "status": RuleField("Status", kind="enum", choices=(("open", "Open"), ("done", "Done")),
-                                              role="state")}):
+                                              role="state"),
+                          "account.region": RuleField("Account › Region", kind="text",
+                                                      through=Through("led.account", "account_id"))}):
     __tablename__ = "pt_ledgers"
     name: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
@@ -68,6 +77,7 @@ class Ledger(R, DataRules, Audited, LBase, record_type=T, label="Ledger", read="
     amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True, index=True)
     due: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(10), default="open", index=True)
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("pt_ledger_accounts.id"), nullable=True, index=True)
 
 
 class LedgerNote(R, LBase, record_type="led.note", label="Ledger note", read="led.read", parent=T,
@@ -177,9 +187,14 @@ async def seed(a: BaseApp) -> dict[str, int]:
         await s.flush()
         users = dict((await s.execute(select(User.login, User.user_id))).all())
         units = dict((await s.execute(select(OrgUnit.code, OrgUnit.id))).all())
+        ontario, quebec = LedgerAccount(region="Ontario"), LedgerAccount(region="Quebec")
+        s.add_all([ontario, quebec])
+        await s.flush()
+        account = {"Toronto rent": ontario.id, "Ottawa": ontario.id, "East one": quebec.id}  # slice 3's one hop
         ids = {}
         for name, owner, unit, amount, due, status in ROWS:
             row = Ledger(name=name, owner_id=users.get(owner), org_unit_id=units.get(unit),
+                         account_id=account.get(name),
                          amount=Decimal(amount) if amount else None, due=date.fromisoformat(due) if due else None,
                          status=status, created_by_name="seed")
             s.add(row)
@@ -261,7 +276,7 @@ async def test_opting_in_seeds_all_for_the_roles_with_the_read_key_and_all_adds_
         assert await ids_of(http, "ray") == every
     finally:
         event.remove(app.engine.sync_engine, "before_cursor_execute", hook)
-    listing = [q for q in seen if "FROM pt_ledgers" in q and "count" not in q.lower()]
+    listing = [q for q in seen if "FROM pt_ledgers" in q and "count(" not in q.lower()]  # account_id: no
     assert listing and all("WHERE" not in q for q in listing)  # All: no condition at all
 
 
@@ -480,7 +495,7 @@ async def test_the_types_list_fields_operators_variables_and_choices(app, http):
     assert r.status_code == 200, r.text
     led = next(t for t in r.json() if t["key"] == T)
     fields = {f["name"]: f for f in led["fields"]}
-    assert set(fields) == {"name", "owner_id", "org_unit_id", "amount", "due", "status"}
+    assert set(fields) == {"name", "owner_id", "org_unit_id", "amount", "due", "status", "account.region"}
     assert "under" in fields["org_unit_id"]["ops"] and "contains" not in fields["org_unit_id"]["ops"]
     assert {v["name"] for v in fields["org_unit_id"]["variables"]} == {"me.org_units", "source.org_unit"}
     assert {c["label"] for c in fields["org_unit_id"]["choices"]} == {"North", "Toronto", "East"}

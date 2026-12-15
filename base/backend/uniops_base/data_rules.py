@@ -25,11 +25,14 @@ exposed) is false: a broken rule denies, it is never ignored (§6).
 Slice 1 (P1.2): the read action, the operators eq / in / contains / starts_with / under / is_empty and comparisons,
 AND / OR / NOT, the variables below. Slice 2: write / delete / export (each at most read, §3.3) and the row's state:
 a rule field is a `scope` field (whose the row is) or a `state` field (where it is in its life, §5.1) — the after-change
-check reads a state field as it was before the change. Relations, windows, zones, caps and the manager variables come
-in later slices.
+check reads a state field as it was before the change. Slice 3: a field of a related record, one hop (`Through`, §4:
+compiled to `fk IN (the related keys whose field matches)`, the related keys read once per request like `under`'s
+subtrees — the related row's own visibility does not apply). Windows, zones and export caps are columns of the stored
+block (identity). The manager variables come in slice 4.
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from collections.abc import Callable, Iterable, Mapping
@@ -87,14 +90,34 @@ VARIABLES: Mapping[str, Variable] = MappingProxyType({v.name: v for v in (
 )})
 
 
+def _fits(rf: RuleField, v: Variable) -> bool:
+    """A variable fits a field of its kind (and tree); a related field never takes the source's unit (its related
+    keys are read once per request, not per source)."""
+    return (rf.kind in v.kinds and (v.tree is None or v.tree == rf.tree)
+            and not (rf.through and v.name == "source.org_unit"))
+
+
 def variables_for(rf: RuleField) -> list[Variable]:
-    return [v for v in VARIABLES.values() if rf.kind in v.kinds and (v.tree is None or v.tree == rf.tree)]
+    return [v for v in VARIABLES.values() if _fits(rf, v)]
+
+
+@dataclass(frozen=True)
+class Through:
+    """One hop to a related record (§4): the row's `fk` column holds the key of a `target` record; the rule field is
+    the target's `column` (default: the field's name after its last dot, "company.region_id" → region_id)."""
+    target: str
+    fk: str
+    column: str | None = None
+
+    def column_of(self, name: str) -> str:
+        return self.column or name.rsplit(".", 1)[-1]
 
 
 @dataclass(frozen=True)
 class RuleField:
     """A field a rule may name: its label in the editor, its kind (the query kinds plus `person`, a user's uuid), for a
-    tree the Hierarchical record type it points into, for an enum its choices."""
+    tree the Hierarchical record type it points into, for an enum its choices; `through`: a field of a related record
+    (one hop, §4)."""
     label: str
     kind: str = "text"
     tree: str | None = None
@@ -102,6 +125,7 @@ class RuleField:
     # "scope": whose the row is (owner, unit); "state": where it is in its life (status, active) — the after-change
     # check takes a state field's value from before the change (§5.1)
     role: str = "scope"
+    through: Through | None = None
 
     @property
     def ops(self) -> frozenset[str]:
@@ -130,6 +154,35 @@ def _indexed(model: type, name: str) -> bool:
     return name in lead
 
 
+def _check_kind(owner: str, name: str, rf: RuleField, col_type: Any) -> None:
+    if not isinstance(col_type, _SQL[rf.kind]) or (rf.kind == "date" and isinstance(col_type, DateTime)):
+        raise TypeError(f"{owner}: rule field {name!r}: a {rf.kind} field, but the column is {col_type!r}")
+
+
+def _check_through(model: type, name: str, rf: RuleField, columns: Any, personal: set[str]) -> None:
+    """What the class line can check of a related field: its foreign key column (indexed, not personal), the kind, a
+    scope field. The related type and its column are checked at the start (`check_relations`): it may be declared
+    later."""
+    th = rf.through
+    if not isinstance(th, Through):
+        raise TypeError(f"{model.__name__}: rule field {name!r}: through is a Through(target, fk)")
+    if th.fk not in columns:
+        raise TypeError(f"{model.__name__}: rule field {name!r}: {th.fk!r} is not a column")
+    if th.fk in personal:
+        raise TypeError(f"{model.__name__}: rule field {name!r}: {th.fk!r} is personal data (Q9)")
+    if rf.kind not in KINDS:
+        raise TypeError(f"{model.__name__}: rule field {name!r}: unknown kind {rf.kind!r}")
+    if rf.role != "scope":
+        raise TypeError(f"{model.__name__}: rule field {name!r}: a related field is a scope field")
+    if (rf.kind == "tree") != (rf.tree is not None):
+        raise TypeError(f"{model.__name__}: rule field {name!r}: a tree field names its tree (and only it)")
+    if rf.kind == "enum" and not rf.choices:
+        raise TypeError(f"{model.__name__}: rule field {name!r}: an enum field lists its choices")
+    if not _indexed(model, columns[th.fk].name):
+        raise TypeError(f"{model.__name__}: rule field {name!r}: {th.fk!r} has no index: every list would scan "
+                        "the table")
+
+
 class DataRules(Capability):
     """The record type opts in to data rules (see the module): `rule_fields={column: RuleField(...)}`."""
 
@@ -146,6 +199,9 @@ class DataRules(Capability):
         for name, rf in fields.items():
             if not isinstance(rf, RuleField):
                 raise TypeError(f"{model.__name__}: rule field {name!r} is not a RuleField")
+            if rf.through is not None:
+                _check_through(model, name, rf, columns, personal)
+                continue
             if name not in columns:
                 raise TypeError(f"{model.__name__}: rule field {name!r} is not a column")
             if rf.kind not in KINDS:
@@ -155,10 +211,7 @@ class DataRules(Capability):
             if name in personal:
                 raise TypeError(f"{model.__name__}: rule field {name!r} is personal data (__audit_redacted__): "
                                 "a rule never names one (Q9)")
-            col_type = columns[name].type
-            if not isinstance(col_type, _SQL[rf.kind]) or (rf.kind == "date" and isinstance(col_type, DateTime)):
-                raise TypeError(f"{model.__name__}: rule field {name!r}: a {rf.kind} field, but the column is "
-                                f"{col_type!r}")
+            _check_kind(model.__name__, name, rf, columns[name].type)
             if (rf.kind == "tree") != (rf.tree is not None):
                 raise TypeError(f"{model.__name__}: rule field {name!r}: a tree field names its tree (and only it)")
             if rf.kind == "enum" and not rf.choices:
@@ -169,7 +222,7 @@ class DataRules(Capability):
         return MappingProxyType(dict(fields))
 
     @classmethod
-    def finalize(cls, model: type, record_type: RecordType) -> None:
+    def finalize(cls, model: type, record_type: RecordType) -> None:  # noqa: ARG003
         if record_type.parent is not None:
             raise TypeError(f"{record_type.key}: a child type has no rule fields (it follows {record_type.parent})")
 
@@ -182,6 +235,44 @@ def rule_types() -> dict[str, RecordType]:
         if rt is not None and rt.parent is None:
             out[rt.key] = rt
     return out
+
+
+def related_type(rt: RecordType, key: str) -> RecordType | None:
+    """The record type `key` (a relation's target), in the opted-in type's registry or the global one."""
+    return tree_type(rt, key)
+
+
+def check_relations() -> list[str]:
+    """The start's check of every related field (§6): the related type exists, its column exists, is indexed and fits
+    the kind, and the foreign key points at the related table (when it has a foreign key at all: a type in another
+    MetaData, identity's, has none)."""
+    problems: list[str] = []
+    for rt in rule_types().values():
+        for name, rf in fields_of(rt).items():
+            th = rf.through
+            if th is None:
+                continue
+            target = related_type(rt, th.target)
+            if target is None or not hasattr(target.model, "__table__"):
+                problems.append(f"{rt.key}: rule field {name!r}: {th.target!r} is not a record type")
+                continue
+            table = target.model.__table__
+            column = th.column_of(name)
+            if column not in table.c:
+                problems.append(f"{rt.key}: rule field {name!r}: {th.target} has no column {column!r}")
+                continue
+            try:
+                _check_kind(rt.key, name, rf, table.c[column].type)
+            except TypeError as e:
+                problems.append(str(e))
+            if not _indexed(target.model, column):
+                problems.append(f"{rt.key}: rule field {name!r}: {th.target}.{column} has no index")
+            fks = rt.model.__table__.c[th.fk].foreign_keys
+            if fks and not any(fk.column.table is table for fk in fks):
+                problems.append(f"{rt.key}: rule field {name!r}: {th.fk} is not a foreign key to {th.target}")
+            if rf.kind == "tree" and tree_type(rt, rf.tree) is None:
+                problems.append(f"{rt.key}: rule field {name!r}: the tree {rf.tree!r} is not a record type")
+    return problems
 
 
 def fields_of(rt: RecordType) -> Mapping[str, RuleField]:
@@ -264,7 +355,7 @@ def _var_ok(rf: RuleField, op: str, operand: dict, p: Problems, path: str) -> No
         p.add(path, f"unknown variable {name!r}")
     elif extra:
         p.add(path, f"unknown keys {sorted(extra)}")
-    elif rf.kind not in var.kinds or (var.tree is not None and rf.tree != var.tree) or op not in var.ops:
+    elif not _fits(rf, var) or op not in var.ops:
         p.add(path, f"{var.label} does not fit this field with {op}")
     elif "days" in operand and (var.name != "today" or isinstance(operand["days"], bool)
                                 or not isinstance(operand["days"], int) or abs(operand["days"]) > MAX_DAYS):
@@ -370,6 +461,43 @@ def tree_ids_named(condition: Any, fields: Mapping[str, RuleField]) -> dict[str,
     return out
 
 
+def related_key(name: str, op: str, value: Any) -> str:
+    """One related atom's name in `Bindings.related` (the same atom, the same keys)."""
+    return json.dumps([name, op, value], sort_keys=True, default=str)
+
+
+def related_atoms(condition: Any, fields: Mapping[str, RuleField]) -> list[tuple[str, RuleField, str, Any]]:
+    """The atoms on a related field (name, field, op, value): what the bindings read the related keys of."""
+    out: list[tuple[str, RuleField, str, Any]] = []
+
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        for key in ("all", "any"):
+            for child in node.get(key) or []:
+                walk(child)
+        if "not" in node:
+            walk(node["not"])
+        rf = fields.get(node.get("field")) if isinstance(node.get("field"), str) else None
+        if rf is not None and rf.through is not None and node.get("op") in rf.ops:
+            out.append((node["field"], rf, node["op"], node.get("value")))
+    walk(condition)
+    return out
+
+
+def related_cond(rt: RecordType, name: str, rf: RuleField, op: str, value: Any, b: Bindings) -> tuple[Any, Cond]:
+    """(the related table, the atom compiled on it): its SQL side runs on the table's columns (a Core statement: the
+    related type's own data rules do not apply, §4). Raises Broken when the relation or the atom cannot be."""
+    target = related_type(rt, rf.through.target)
+    if target is None:
+        raise Broken(f"relation {rf.through.target!r}")
+    plain = RuleField(rf.label, rf.kind, rf.tree, rf.choices)
+    try:
+        return target.model.__table__, _atom(target.model, rf.through.column_of(name), plain, op, value, b, False)
+    except (ValueError, TypeError) as e:
+        raise Broken(str(e)) from None
+
+
 # ── what a condition means for one person ───────────────────────────────────
 @dataclass
 class Bindings:
@@ -381,9 +509,12 @@ class Bindings:
     today: date = field(default_factory=date.today)
     subtrees: dict[str, dict[int, frozenset[int]]] = field(default_factory=dict)
     zone_of_day: Callable[[date], datetime] | None = None
+    # a related atom (related_key) → the related keys it matches, read once per request (§4)
+    related: dict[str, frozenset[Any]] = field(default_factory=dict)
 
     def for_source(self, units: Iterable[int]) -> Bindings:
-        return Bindings(self.user_id, self.org_units, tuple(units), self.today, self.subtrees, self.zone_of_day)
+        return Bindings(self.user_id, self.org_units, tuple(units), self.today, self.subtrees, self.zone_of_day,
+                        self.related)
 
     def below(self, tree: str, ids: Iterable[int]) -> frozenset[int]:
         known = self.subtrees.get(tree, {})
@@ -471,6 +602,15 @@ def _operand(rf: RuleField, op: str, v: Any, b: Bindings) -> list[Any] | Any:
 
 
 def _atom(model: type, name: str, rf: RuleField, op: str, v: Any, b: Bindings, negated: bool) -> Cond:
+    if rf.through is not None:  # one hop: the row's foreign key is one of the related keys the atom matches
+        keys = b.related.get(related_key(name, op, v))
+        if keys is None:
+            raise Broken(f"related field {name!r} not read")
+        if not keys:
+            return FALSE
+        fk, ordered = rf.through.fk, sorted(keys)
+        return Cond(None, (lambda m: getattr(m, fk).in_(ordered).is_(True)) if negated
+                    else (lambda m: getattr(m, fk).in_(ordered)), lambda r: getattr(r, fk) in keys)
     attr = name
     get = (lambda r: getattr(r, attr))  # noqa: E731
 

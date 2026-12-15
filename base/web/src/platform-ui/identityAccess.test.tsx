@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { NoticeScope, PermissionProvider, type AccessRead, type DataRuleType, type IdentityClient, type RuleNode } from './index'
 import { AccessScreen } from './identity/AccessScreen'
 import { RoleAccessTab } from './identity/RoleAccessTab'
-import { changeLines, keyIndex, refusalId, savedScope, setKeys, setScope, templates, toPatch, EMPTY_DRAFT } from './identity/accessModel'
+import { changeLines, dayWords, endsSoon, keyIndex, refusalId, rowsOf, savedScope, scopeWords, setKeys, setScope, templates, toPatch, EMPTY_DRAFT, type ScopeState } from './identity/accessModel'
 
 // The role screen's matrix (role-management-ux.md, option C) over a fake client: the read drawn as a grid (shared keys
 // linked, a child as a line, Fields reserved, Security & system at the end), Space and Enter, locks, the View chip and
@@ -113,7 +113,7 @@ describe('accessModel', () => {
   })
   it('says the draft in words and sends it as one change', () => {
     const d = { ...setKeys(idx, EMPTY_DRAFT, ['contacts.manage'], true).draft, zone: 'intranet', isDefault: true,
-      scopes: { 'contacts.contact': { mode: 'all' as const, condition: null } } }
+      scopes: { 'contacts.contact': rowsOf('all') } }
     expect(changeLines(read(), idx, d, TYPES).map((l) => l.text)).toEqual([
       'Give “Add and change contacts” (Company › Create · Edit · Delete)', 'Contact › View rows: Own → All',
       'Counts from: anywhere → intranet only', 'Default: given to every new user'])
@@ -127,28 +127,56 @@ describe('accessModel: Edit, Delete and Export rows (slice 2)', () => {
   const idx = keyIndex(r)
   const contact = r.modules[0].entities[1]
   it('reads each action from its own blocks: none is Same as View, a none block is None', () => {
-    expect(savedScope(contact, 'write')).toEqual({ mode: 'same', condition: null })
+    const plain = (s: ScopeState) => ({ mode: s.mode, conditions: s.blocks.map((b) => b.condition) })
+    expect(plain(savedScope(contact, 'write'))).toEqual({ mode: 'same', conditions: [] })
     const e = { ...contact, scope: { ...contact.scope!, actions: { ...contact.scope!.actions, delete: { mode: 'none' as const, blocks: [block('none', null)] },
       write: { mode: 'conditions' as const, blocks: [block('conditions', ACTIVE)] } } } }
-    expect(savedScope(e, 'delete')).toEqual({ mode: 'none', condition: null })
-    expect(savedScope(e, 'write')).toEqual({ mode: 'conditions', condition: ACTIVE })
-    expect(savedScope(e)).toEqual({ mode: 'conditions', condition: OWN })  // View is its own
+    expect(plain(savedScope(e, 'delete'))).toEqual({ mode: 'none', conditions: [] })
+    expect(plain(savedScope(e, 'write'))).toEqual({ mode: 'conditions', conditions: [ACTIVE] })
+    expect(plain(savedScope(e))).toEqual({ mode: 'conditions', conditions: [OWN] })  // View is its own
   })
   it('offers "While Active" (a state field) for an action, never for View', () => {
     expect(templates(TYPES[0], undefined, 'write').map((t) => t.label)).toEqual(['Own', 'My unit and below', 'Own or my unit', 'While Active'])
     expect(templates(TYPES[0]).map((t) => t.label)).not.toContain('While Active')
   })
   it('says each action’s change and sends it with its action; going back to the saved state drops it', () => {
-    let d = setScope(contact, EMPTY_DRAFT, { mode: 'none', condition: null }, 'delete')
-    d = setScope(contact, d, { mode: 'conditions', condition: ACTIVE }, 'write')
+    let d = setScope(contact, EMPTY_DRAFT, rowsOf('none'), 'delete')
+    d = setScope(contact, d, rowsOf('conditions', ACTIVE), 'write')
     expect(changeLines(r, idx, d, TYPES).map((l) => l.text)).toEqual([
       'Contact › Delete rows: Same as View → None', 'Contact › Edit rows: Same as View → While Active'])
     expect(toPatch(d).scopes).toEqual([
       { record_type: 'contacts.contact', action: 'delete', mode: 'none', condition: null },
       { record_type: 'contacts.contact', action: 'write', mode: 'conditions', condition: ACTIVE }])
-    expect(setScope(contact, d, { mode: 'same', condition: null }, 'delete').scopes).not.toHaveProperty('contacts.contact|delete')
+    expect(setScope(contact, d, rowsOf('same'), 'delete').scopes).not.toHaveProperty('contacts.contact|delete')
     expect(refusalId({ part: 'scope', record_type: 'contacts.contact', action: 'delete', code: 'x', message: 'x' })).toBe('scope:contacts.contact|delete')
     expect(refusalId({ part: 'scope', record_type: 'contacts.contact', action: 'read', code: 'x', message: 'x' })).toBe('scope:contacts.contact')
+  })
+})
+
+describe('accessModel: blocks with limits (slice 3)', () => {
+  const r = read()
+  const contact = r.modules[0].entities[1]
+  const limited = (over: object) => ({ ...block('conditions', OWN), ...over })
+  it('says each block with its window, zones and cap, and an expired one as expired', () => {
+    const e = { ...contact, scope: { ...contact.scope!, blocks: [
+      limited({ valid_until_day: '2026-12-31', zones: ['intranet'], status: 'active', days_left: 16 }),
+      limited({ id: 2, condition: { field: 'city', op: 'eq', value: 'Toronto' }, valid_until_day: '2026-12-01', status: 'expired', days_left: -14 })] } }
+    const s = savedScope(e)
+    expect(scopeWords(s, TYPES[0], 'role')).toBe('Own (temporary, until Dec 31 · intranet only) or City is "Toronto" (expired Dec 1)')
+    expect(endsSoon(s)).toBe(true)  // the expired one: the chip's warning tone
+    const soon = savedScope({ ...contact, scope: { ...contact.scope!, blocks: [limited({ valid_until_day: '2026-12-17', status: 'active', days_left: 2 })] } })
+    expect(scopeWords(soon, TYPES[0], 'role')).toBe('Own (temporary, ends in 2 days)')
+    const cap = { ...contact, scope: { ...contact.scope!, actions: { ...contact.scope!.actions, export: { mode: 'same' as const,
+      blocks: [{ ...block('all', null), max_rows: 50 }] } } } }
+    expect(scopeWords(savedScope(cap, 'export'), TYPES[0], 'role')).toBe('Same as View (at most 50 rows)')
+    expect(dayWords('2027-01-05')).toBe('Jan 5')
+  })
+  it('sends one plain block as a condition, and blocks with limits as blocks', () => {
+    const s: ScopeState = { mode: 'conditions', blocks: [{ condition: OWN }, { condition: ACTIVE, limits: { valid_until: '2026-12-31', zones: ['intranet'] } }] }
+    expect(toPatch(setScope(contact, EMPTY_DRAFT, s)).scopes).toEqual([{ record_type: 'contacts.contact', action: 'read', mode: 'conditions',
+      condition: null, blocks: [{ condition: OWN }, { condition: ACTIVE, valid_until: '2026-12-31', zones: ['intranet'] }] }])
+    expect(toPatch(setScope(contact, EMPTY_DRAFT, { mode: 'same', blocks: [{ condition: null, limits: { max_rows: 50 } }] }, 'export')).scopes).toEqual([
+      { record_type: 'contacts.contact', action: 'export', mode: 'same', condition: null, blocks: [{ condition: null, max_rows: 50 }] }])
   })
 })
 
@@ -331,6 +359,31 @@ describe('the role screen', () => {
     await saveWith('try it')
     expect(cell(/^Contact, Delete: given.*refused$/)).toBeInTheDocument()
     expect(cell(/^Contact, View: given/)).not.toHaveAccessibleName(/refused/)
+  })
+
+  it('the panel adds a temporary set of rows beside a lasting one; Temporary only keeps the entities with one', async () => {
+    const c = client()
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, View rows: Own/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Conditions…' }))
+    const panel = screen.getByRole('complementary', { name: 'Contact · View rows' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add more rows' }))
+    const second = within(panel).getByRole('region', { name: 'Rows 2' })
+    fireEvent.focus(within(second).getByLabelText('Rows 2: counts until (last day)'))
+    fireEvent.click(within(panel).getByRole('button', { name: 'My unit and below' }))  // fills the block in focus
+    fireEvent.change(within(second).getByLabelText('Rows 2: counts until (last day)'), { target: { value: '2026-12-31' } })
+    fireEvent.click(within(second).getByRole('checkbox', { name: 'Only from intranet' }))
+    expect(within(panel).getByText(/temporary, until Dec 31, intranet only/)).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
+    expect(bar()).toHaveTextContent('Contact › View rows: Own → Own or My unit and below (temporary, until Dec 31 · intranet only)')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Temporary only' }))
+    expect(screen.queryByRole('rowheader', { name: /^Company/ })).toBeNull()   // deny: no temporary block
+    expect(screen.getAllByRole('rowheader', { name: /^Contact\b/ }).length).toBeGreaterThan(0)  // admit
+    await saveWith('cover')
+    const mine = { field: 'org_unit_id', op: 'under', value: { var: 'me.org_units' } }
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, expect.objectContaining({ scopes: [{ record_type: 'contacts.contact', action: 'read',
+      mode: 'conditions', condition: null, blocks: [{ condition: OWN }, { condition: mine, valid_until: '2026-12-31', zones: ['intranet'] }] }] }))
   })
 
   it('Advanced: all keys shows the permission tree behind a link', async () => {

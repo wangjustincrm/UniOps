@@ -3,8 +3,8 @@ sit in (Canada › Ontario › Toronto / Ottawa; Quebec › Montreal).
 
 Contact opts in to data access (P1.2, `DataRules`): who sees which contacts is the rules of their roles and units
 (Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, whether it
-is active and when it was made — each indexed (the start refuses a rule field without one). Company › Region (a
-relation) comes with P1.2 slice 3."""
+is active and when it was made — each indexed (the start refuses a rule field without one) — and, since slice 3,
+Company › Region: a field of the related company (one hop, through `company_id`)."""
 from __future__ import annotations
 
 import uuid
@@ -13,7 +13,7 @@ from sqlalchemy import ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField
+from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField, Through
 from uniops_base.entities import Audited, Deactivatable, Versioned
 from uniops_base.records import Record
 from uniops_base.tree import Hierarchical
@@ -41,6 +41,8 @@ class Contact(Record, DataRules, Audited, Versioned, Deactivatable, DemoBase, re
               rule_fields={
                   "owner_id": RuleField("Owner", kind="person"),
                   "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),
+                  "company.region_id": RuleField("Company › Region", kind="tree", tree="contacts.region",
+                                                 through=Through("contacts.company", "company_id")),
                   "city": RuleField("City", kind="text"),
                   "active": RuleField("Active", kind="bool", role="state"),  # judged by its value before a change
                   "created_at": RuleField("Created", kind="datetime"),

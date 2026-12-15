@@ -15,7 +15,25 @@ export const COLUMNS: { id: ColId; label: string }[] = [
   { id: 'access', label: 'Access' }, ...VERBS.map((v) => ({ id: v as ColId, label: VERB_LABEL[v] })), { id: 'more', label: 'More' },
 ]
 
-export interface ScopeState { mode: ScopeMode; condition: RuleNode | null }
+/** A block's limits (P1.2 slice 3): its window in business days (until: inclusive), the zones it counts from, the
+ *  export cap. */
+export interface BlockLimits { valid_from?: string | null; valid_until?: string | null; zones?: string[] | null; max_rows?: number | null }
+/** One block of a cell: its rows (null for All, and for Same as View with a cap) and limits; as saved, where its window
+ *  stands now (the server's clock). */
+export interface ScopeBlock {
+  condition: RuleNode | null; limits?: BlockLimits; label?: string | null
+  status?: 'active' | 'pending' | 'expired'; days_left?: number | null
+}
+/** A cell: All (one block, its limits), Conditions (one or more blocks, ORed), None, or Same as View (Edit, Delete,
+ *  Export; Export's may carry a cap). */
+export interface ScopeState { mode: ScopeMode; blocks: ScopeBlock[] }
+/** A cell of one block (no limits): All, or these conditions; or None / Same. */
+export const rowsOf = (mode: ScopeMode, condition: RuleNode | null = null): ScopeState =>
+  ({ mode, blocks: mode === 'all' || mode === 'conditions' ? [{ condition: mode === 'conditions' ? condition : null }] : [] })
+/** The one condition of a one-block cell without limits (what a template is compared with), else null. */
+export const onlyCondition = (s: ScopeState): RuleNode | null =>
+  s.mode === 'conditions' && s.blocks.length === 1 && !hasLimits(s.blocks[0].limits) ? s.blocks[0].condition : null
+export const hasLimits = (l?: BlockLimits) => !!l && (!!l.valid_from || !!l.valid_until || !!l.zones?.length || l.max_rows != null)
 /** The data action of a verb's rows (p1-2-data-rules.md §3.3): Create has none (a new row is judged by Edit). */
 export const VERB_ACTION: Partial<Record<Verb, ScopeAction>> = { view: 'read', edit: 'write', delete: 'delete', export: 'export' }
 export const ACTION_VERB: Record<ScopeAction, Verb> = { read: 'view', write: 'edit', delete: 'delete', export: 'export' }
@@ -117,14 +135,26 @@ export function moduleKeys(m: AccessModule, col: ColId): string[] {
 // ── scopes ──
 const canon = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, (v as Record<string, unknown>)[k]])) : v))
-export const sameScope = (a: ScopeState, b: ScopeState) => a.mode === b.mode && (a.mode !== 'conditions' || canon(a.condition) === canon(b.condition))
+const limitsKey = (l?: BlockLimits) => ({ valid_from: l?.valid_from || null, valid_until: l?.valid_until || null,
+  zones: l?.zones?.length ? [...l.zones].sort() : null, max_rows: l?.max_rows ?? null })
+const blocksKey = (s: ScopeState) => canon(s.blocks.map((b) => ({ c: b.condition ?? null, l: limitsKey(b.limits), n: b.label ?? null })))
+export const sameScope = (a: ScopeState, b: ScopeState) => a.mode === b.mode && blocksKey(a) === blocksKey(b)
 
+function toBlock(b: DataRuleBlock): ScopeBlock {
+  const limits: BlockLimits = { valid_from: b.valid_from_day ?? null, valid_until: b.valid_until_day ?? null, zones: b.zones ?? null, max_rows: b.max_rows ?? null }
+  return { condition: b.mode === 'conditions' ? b.condition : null, limits: hasLimits(limits) ? limits : undefined, label: b.label ?? null,
+    status: b.status, days_left: b.days_left ?? null }
+}
 function fromBlocks(blocks: DataRuleBlock[], action: ScopeAction): ScopeState {
-  if (action !== 'read' && blocks.length === 0) return { mode: 'same', condition: null }
-  if (blocks.some((b) => b.mode === 'all')) return { mode: 'all', condition: null }
-  const cs = blocks.filter((b) => b.mode === 'conditions' && b.condition).map((b) => b.condition as RuleNode)
-  if (cs.length === 0) return { mode: 'none', condition: null }
-  return { mode: 'conditions', condition: cs.length === 1 ? cs[0] : { any: cs } }
+  if (action !== 'read') {
+    if (blocks.length === 0) return { mode: 'same', blocks: [] }
+    if (blocks.every((b) => b.mode === 'all')) return { mode: 'same', blocks: blocks.slice(0, 1).map(toBlock) }  // a cap (Export)
+  }
+  const all = blocks.find((b) => b.mode === 'all')
+  if (all) return { mode: 'all', blocks: [toBlock(all)] }
+  const cs = blocks.filter((b) => b.mode === 'conditions' && b.condition)
+  if (cs.length === 0) return { mode: 'none', blocks: [] }
+  return { mode: 'conditions', blocks: cs.map(toBlock) }
 }
 /** The cell as saved: View from the scope's blocks; Edit, Delete and Export from their own (none: Same as View). */
 export function savedScope(e: AccessEntity, action: ScopeAction = 'read'): ScopeState {
@@ -172,18 +202,49 @@ export function templates(type: DataRuleType | undefined, yours?: { all: boolean
   return out
 }
 
-/** The chip's value: same, none, all, a template's value, or conditions. */
+/** The chip's value: same, none, all, a template's value, or conditions (several blocks, or limits: the panel's). */
 export function scopeValue(s: ScopeState, ts: Template[]): string {
-  if (s.mode !== 'conditions') return s.mode
-  return ts.find((t) => sameScope(s, { mode: 'conditions', condition: t.condition }))?.value ?? 'conditions'
+  if (s.mode !== 'conditions') return s.blocks.some((b) => hasLimits(b.limits)) ? 'conditions' : s.mode
+  const only = onlyCondition(s)
+  return (only && ts.find((t) => canon(t.condition) === canon(only))?.value) || 'conditions'
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** A business day "2026-12-31" as "Dec 31" (no Date: a date-only string through Date shifts a day west of UTC). */
+export function dayWords(day: string): string {
+  const [, m, d] = day.split('-').map(Number)
+  return `${MONTHS[m - 1]} ${d}`
+}
+/** A block's limits in words: "temporary, until Dec 31", "ends in 2 days", "expired Dec 31", "starts Jan 5",
+ *  "intranet only", "at most 50 rows". */
+export function limitWords(b: ScopeBlock): string[] {
+  const l = b.limits
+  const out: string[] = []
+  if (b.status === 'expired' && l?.valid_until) out.push(`expired ${dayWords(l.valid_until)}`)
+  else {
+    if (b.status === 'pending' && l?.valid_from) out.push(`starts ${dayWords(l.valid_from)}`)
+    else if (l?.valid_from && !b.status) out.push(`from ${dayWords(l.valid_from)}`)
+    if (l?.valid_until) out.push(b.days_left != null && b.days_left <= 3 && b.days_left >= 0
+      ? `temporary, ends ${b.days_left === 0 ? 'today' : `in ${b.days_left} day${b.days_left === 1 ? '' : 's'}`}`
+      : `temporary, until ${dayWords(l.valid_until)}`)
+  }
+  if (l?.zones?.length) out.push(`${l.zones.join(', ')} only`)
+  if (l?.max_rows != null) out.push(`at most ${l.max_rows.toLocaleString('en-US')} rows`)
+  return out
+}
+const withLimits = (words: string, b: ScopeBlock) => { const l = limitWords(b); return l.length ? `${words} (${l.join(' · ')})` : words }
+/** Whether any block of the cell ends soon (3 days or less) or has ended: the chip's warning tone. */
+export const endsSoon = (s: ScopeState) => s.blocks.some((b) => b.status === 'expired' || (b.days_left != null && b.days_left <= 3))
+export const isTemporary = (s: ScopeState) => s.blocks.some((b) => !!b.limits?.valid_until || !!b.limits?.valid_from)
+
 export function scopeWords(s: ScopeState, type: DataRuleType | undefined, owner: AccessRead['owner'], ts: Template[] = templates(type)): string {
-  if (s.mode === 'all') return 'All'
-  if (s.mode === 'same') return 'Same as View'
+  if (s.mode === 'all') return withLimits('All', s.blocks[0] ?? { condition: null })
+  if (s.mode === 'same') return s.blocks[0] ? withLimits('Same as View', s.blocks[0]) : 'Same as View'
   if (s.mode === 'none') return owner === 'org_unit' ? 'Adds nothing' : 'None'
-  const t = ts.find((x) => sameScope(s, { mode: 'conditions', condition: x.condition }))
-  return t ? t.label : describe(s.condition, type?.fields ?? [])
+  return s.blocks.map((b) => {
+    const t = ts.find((x) => canon(x.condition) === canon(b.condition))
+    return withLimits(t ? t.label : describe(b.condition, type?.fields ?? []), b)
+  }).join(' or ')
 }
 
 // ── the draft in words, as the PATCH, and the server's refusals ──
@@ -228,7 +289,12 @@ export function toPatch(draft: Draft) {
   const remove = Object.entries(draft.keys).filter(([, on]) => !on).map(([k]) => k).sort()
   const scopes: ScopeChange[] = Object.entries(draft.scopes).sort().map(([k, s]) => {
     const { rt, action } = parseScopeKey(k)
-    return { record_type: rt, action, mode: s.mode, condition: s.mode === 'conditions' ? s.condition : null }
+    const set = (l?: BlockLimits) => Object.fromEntries(Object.entries(limitsKey(l)).filter(([, v]) => v != null))
+    const blocks = s.blocks.map((b) => ({ condition: s.mode === 'conditions' ? b.condition : null, ...set(b.limits),
+      ...(b.label ? { label: b.label } : {}) }))
+    const plain = blocks.length === 1 && Object.keys(blocks[0]).length === 1 && s.mode !== 'same'  // one block, nothing else
+    if (!blocks.length || plain) return { record_type: rt, action, mode: s.mode, condition: plain ? blocks[0].condition : null }
+    return { record_type: rt, action, mode: s.mode, condition: null, blocks }
   })
   return {
     ...(add.length || remove.length ? { keys: { add, remove } } : {}),

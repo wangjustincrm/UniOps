@@ -164,7 +164,7 @@ def data_rules_router(app: Any) -> Router:
     get_uow = app.get_uow
 
     def svc(u: Any) -> DataRuleService:
-        return DataRuleService(u, app.permissions)
+        return DataRuleService(u, app.permissions, app.network.names)
 
     @r.get("/data-rules/types")
     async def data_rule_types(u: Any = Depends(get_uow)):  # noqa: B008
@@ -177,7 +177,8 @@ def data_rules_router(app: Any) -> Router:
     @r.put("/roles/{id}/data-rules/{record_type}/{action}")
     async def set_role_data_rule(id: int, record_type: str, action: str, data: DataCell,
                                  u: Any = Depends(get_uow)):  # noqa: B008
-        return await svc(u).set_cell("role", id, record_type, action, data.mode, data.condition, data.reason)
+        return await svc(u).set_cell("role", id, record_type, action, data.mode, data.condition, data.reason,
+                                     data.blocks)
 
     @r.get("/org-units/{id}/data-rules")
     async def org_unit_data_rules(id: int, u: Any = Depends(get_uow)):  # noqa: B008
@@ -186,7 +187,8 @@ def data_rules_router(app: Any) -> Router:
     @r.put("/org-units/{id}/data-rules/{record_type}/{action}")
     async def set_org_unit_data_rule(id: int, record_type: str, action: str, data: DataCell,
                                      u: Any = Depends(get_uow)):  # noqa: B008
-        return await svc(u).set_cell("org_unit", id, record_type, action, data.mode, data.condition, data.reason)
+        return await svc(u).set_cell("org_unit", id, record_type, action, data.mode, data.condition, data.reason,
+                                     data.blocks)
 
     @r.post("/data-rules/preview")
     async def preview_data_rule(data: DataPreview, u: Any = Depends(get_uow)):  # noqa: B008

@@ -109,6 +109,11 @@ class OrgUnitTree(TreeService):
             after = await roles_of(self.s, [i for i in new_above if i != node_id])
             await check_holds(self, await keys_of_roles(self.s, before ^ after), "org_unit.move_escalation",
                               "this move changes what the members below it hold")
+            # §8.4: the rows the new units above give the members below (their roles' and their own cells)
+            from uniops_base.identity.data_rules import check_rows
+            gained = set(new_above) - set(ancestor_ids(unit, including_self=False)) - {node_id}
+            await check_rows(self.s, roles=after - before, units=gained, code="org_unit.move_data_escalation",
+                             what="this move")
         return await super().move(node_id, parent_id)
 
     async def _guard_members(self, node_id: int) -> None:

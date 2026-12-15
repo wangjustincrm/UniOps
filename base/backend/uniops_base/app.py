@@ -194,6 +194,8 @@ class BaseApp:
         """Every record type's declarations, once before the first request: a problem stops the start."""
         finalize_record_types()
         problems = validate_record_types(record_types_of(), self.permissions.keys())
+        from uniops_base.data_rules import check_relations  # the related fields of data rules (P1.2 §4, §6)
+        problems += check_relations()
         if problems:
             raise RuntimeError(f"{self.name} record types: " + "; ".join(problems))
 

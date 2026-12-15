@@ -1,5 +1,10 @@
-"""Data access (P1.2 slice 1, docs/design/p1-2-data-rules.md): the rules of roles and units, read per request into
-the data filter's policy, and the screens' operations on them.
+"""Data access (P1.2, docs/design/p1-2-data-rules.md): the rules of roles and units, read per request into the data
+filter's policy, and the screens' operations on them.
+
+Slice 3: a block counts only inside its window (`valid_from` / `valid_until`, §5.2) and only from its zones (`zones`,
+§5.3) — outside, it counts for nobody (an expired block stays, greyed, until an administrator retires it: N6); an
+export block may carry a cap (`max_rows`, §3.4: the largest cap of the export blocks that count; a source with no cap
+means no cap); a condition may name a field of a related record (one hop, §4: the related keys read once here).
 
 - `RuleScopePolicy` is the data filter's installed policy (given by identity's MODULE). For a record type that opted
   in (`uniops_base.data_rules.DataRules`) a person sees the rows of their rules, and none without one (deny by
@@ -28,7 +33,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -47,8 +52,12 @@ from uniops_base.data_rules import (
     action_key,
     all_of,
     any_of,
+    Broken,
     compile_block,
     fields_of,
+    related_atoms,
+    related_cond,
+    related_key,
     rule_types,
     state_fields,
     tree_ids_named,
@@ -102,6 +111,11 @@ class RuleScopePolicy:
     def requires_context(self, record_type: str) -> bool:
         return record_type in rule_types()
 
+    def export_cap(self, ctx: Any, record_type: str) -> int | None:
+        """The most rows one export of the type may hold for this person (§3.4; None: no cap)."""
+        state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
+        return state.caps.get(record_type) if state is not None else None
+
 
 POLICY_INSTANCE = RuleScopePolicy()
 
@@ -115,6 +129,7 @@ class RuleState:
     bindings: Bindings
     conds: dict[tuple[str, str], Cond] = field(default_factory=dict)
     own_blocks: dict[tuple[str, str], list[dict[str, Any]]] = field(default_factory=dict)
+    caps: dict[str, int | None] = field(default_factory=dict)  # per type: the export cap (§3.4; None: none)
 
     def is_all(self, record_type: str, action: str = "read") -> bool:
         return self.conds.get((record_type, action), FALSE).const is True
@@ -125,6 +140,56 @@ class RuleState:
 
 def _day_start(day: Any) -> Any:
     return clock().at(day, time(0))
+
+
+def counts_now(b: Any, zones: Iterable[str], now: datetime | None = None) -> bool:
+    """Whether a stored block counts for this request: inside its window (§5.2) and from one of its zones (§5.3)."""
+    now = now or clock().now()
+    if b.valid_from is not None and now < b.valid_from:
+        return False
+    if b.valid_until is not None and now >= b.valid_until:
+        return False
+    return b.zones is None or bool(set(b.zones) & set(zones))
+
+
+def limits_of(b: Any) -> dict[str, Any]:
+    """A block's limits as the no-escalation test reads them (a stored block or a block about to be)."""
+    get = b.get if isinstance(b, dict) else (lambda k: getattr(b, k))
+    return {"valid_until": get("valid_until"), "zones": get("zones"), "max_rows": get("max_rows")}
+
+
+def within(new: Mapping[str, Any], mine: Mapping[str, Any], action: str) -> bool:
+    """§8: a block's limits may only narrow the limits of the grantor's block it comes from — a window that does not
+    outlast it, zones among its zones, a cap no bigger (export)."""
+    if mine.get("valid_until") is not None and (new.get("valid_until") is None
+                                               or new["valid_until"] > mine["valid_until"]):
+        return False
+    if mine.get("zones") is not None and (not new.get("zones") or not set(new["zones"]) <= set(mine["zones"])):
+        return False
+    return not (action == "export" and mine.get("max_rows") is not None
+                and (new.get("max_rows") is None or new["max_rows"] > mine["max_rows"]))
+
+
+async def read_related(session: Any, rt: RecordType, conditions: Iterable[Any], b: Bindings) -> None:
+    """The related keys each related atom of these conditions matches (§4), into `b.related`: one Core statement per
+    atom on the related table (its own data rules do not apply: the subquery is a condition, not a read). An atom that
+    cannot be evaluated is left out (its block is then broken: it denies)."""
+    fields = fields_of(rt)
+    for condition in conditions:
+        for name, rf, op, value in related_atoms(condition, fields):
+            key = related_key(name, op, value)
+            if key in b.related:
+                continue
+            try:
+                table, cond = related_cond(rt, name, rf, op, value, b)
+            except Broken:
+                continue
+            pk = list(table.primary_key.columns)[0]
+            if cond.const is False:
+                b.related[key] = frozenset()
+                continue
+            q = select(pk) if cond.const is True else select(pk).where(cond.where(table.c))
+            b.related[key] = frozenset((await session.execute(q)).scalars().all())
 
 
 async def _my_units(session: Any, user_id: uuid.UUID) -> list[int]:
@@ -203,20 +268,27 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
         any_rt = next(iter(types.values()))
         subtrees = await read_subtrees(session, any_rt, named)
     base = Bindings(actor.user_id, tuple(mine), (), clock().today(), subtrees, _day_start)
+    now = clock().now()
+    counting = {b.id for b in blocks if counts_now(b, zones, now)}
+    for key, rt in types.items():
+        await read_related(session, rt, [b.condition for b in blocks if b.id in counting and b.record_type == key
+                                         and b.mode == "conditions"], base)
     state = RuleState(base)
 
     def compiled(blks: list[DataRule], rt: RecordType, b: Bindings) -> list[Cond]:
-        return [compile_block(x.mode, x.condition, rt, b) for x in blks]
+        return [compile_block(x.mode, x.condition, rt, b) for x in blks if x.id in counting]
 
     def out(blks: list[DataRule]) -> list[dict[str, Any]]:
-        return [{"mode": x.mode, "condition": x.condition} for x in blks]
+        return [{"mode": x.mode, "condition": x.condition, **limits_of(x)} for x in blks if x.id in counting]
 
+    unlimited = object()
     for key, rt in types.items():
         read_held = held_keys.get(rt.read, False)
         for action in ACTIONS:
             akey = action_key(rt, action)
             conds: list[Cond] = []
             own: list[dict[str, Any]] = []
+            caps: list[Any] = []
             if akey is not None and read_held and held_keys.get(akey, False):
                 for s in (r for r in rows if r.key == akey):
                     b = base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
@@ -227,15 +299,23 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
                         own += out(reads)
                         continue
                     acts = _source_blocks(s, by_role, by_unit, key, action)
-                    if not acts:  # "Same as read"
+                    if not acts:  # "Same as read" (a block outside its window or zone is still a block: not this)
                         conds.append(read_s)
                         own += out(reads)
+                        if read_s.const is not False:
+                            caps.append(unlimited)
                     else:
-                        conds.append(all_of([read_s, any_of(compiled(acts, rt, b))]))
+                        given = all_of([read_s, any_of(compiled(acts, rt, b))])
+                        conds.append(given)
                         if read_s.const is True:
                             own += out(acts)
+                        if given.const is not False:  # §3.4: the largest cap of the blocks that count; none: no cap
+                            live = [x for x in acts if x.id in counting and x.mode in ("conditions", "all")]
+                            caps += [unlimited if x.max_rows is None else x.max_rows for x in live]
             state.conds[(key, action)] = any_of(conds)
             state.own_blocks[(key, action)] = own
+            if action == "export":
+                state.caps[key] = None if not caps or unlimited in caps else max(caps)
     return state
 
 
@@ -270,22 +350,24 @@ async def opt_in(session: Any, record_type: str) -> bool:
 
 
 # ── no escalation (§8) ──────────────────────────────────────────────────────
-def admissible(state: RuleState | None, key: str, mode: str, condition: Any, action: str = "read") -> bool:
-    """§8 rows, per (type, action): your own cell is All from here, or the block is (all: [one of yours, verbatim,
-    …]). A `none` block of an action other than read gives nothing (it only narrows read): always."""
+def admissible(state: RuleState | None, key: str, mode: str, condition: Any, action: str = "read",
+               limits: Mapping[str, Any] | None = None) -> bool:
+    """§8 rows, per (type, action): your own cell is All from here (an All block of yours), or the block is (all: [one
+    of yours, verbatim, …]) — and its limits only narrow that block's (`within`: window, zones, cap). A `none` block of
+    an action other than read gives nothing (it only narrows read): always."""
     if state is None:
         return False
     if mode == "none" and action != "read":
         return True
-    if state.is_all(key, action):
+    limits = limits or {}
+    own = state.own(key, action)
+    if state.is_all(key, action) and any(within(limits, b, action) for b in own if b["mode"] == "all"):
         return True
     if mode != "conditions" or not isinstance(condition, dict):
         return False
-    own = [b["condition"] for b in state.own(key, action) if b["mode"] == "conditions"]
-    if condition in own:
-        return True
     parts = condition.get("all") if set(condition) == {"all"} else None
-    return isinstance(parts, list) and any(p in own for p in parts)
+    return any(within(limits, b, action) for b in own if b["mode"] == "conditions"
+               and (b["condition"] == condition or (isinstance(parts, list) and b["condition"] in parts)))
 
 
 def _grantor(session: Any) -> tuple[bool, RuleState | None]:
@@ -310,7 +392,7 @@ async def check_rows(session: Any, *, roles: Iterable[int] = (), units: Iterable
         DataRule.revoked_at.is_(None), DataRule.record_type.in_(list(rule_types())),
         or_(DataRule.role_ref.in_(roles), DataRule.org_unit_ref.in_(units))))).scalars().all()
     bad = sorted({(b.record_type, b.action) for b in blocks
-                  if not admissible(state, b.record_type, b.mode, b.condition, b.action)})
+                  if not admissible(state, b.record_type, b.mode, b.condition, b.action, limits_of(b))})
     if bad:
         labels = ", ".join(f"{rule_types()[t].label} ({a})" for t, a in bad)
         raise BusinessError(code, f"{what} gives rows you do not see yourself: {labels}",
@@ -339,17 +421,34 @@ def _invalid(problems: list[dict[str, str]]) -> BusinessError:
                          {"problems": problems}, status_code=422)
 
 
+def _last_day(until: datetime | None) -> date | None:
+    """A window's end as its last business day (stored: the start of the next day)."""
+    return None if until is None else clock().to_business(until - timedelta(microseconds=1)).date()
+
+
 def _block_out(b: DataRule) -> dict[str, Any]:
+    """A block as the screens show it: its rows, its limits (the window also as business days: from, until —
+    inclusive), and where the window stands now ("pending": not started; "expired": counts for nobody, N6)."""
+    now = clock().now()
+    status = "pending" if b.valid_from is not None and now < b.valid_from else \
+        "expired" if b.valid_until is not None and now >= b.valid_until else "active"
+    until = _last_day(b.valid_until)
     return {"id": b.id, "mode": b.mode, "condition": b.condition, "label": b.label, "created_at": b.created_at,
-            "created_by_name": b.created_by_name, "revoked_at": b.revoked_at, "revoked_by_name": b.revoked_by_name}
+            "created_by_name": b.created_by_name, "revoked_at": b.revoked_at, "revoked_by_name": b.revoked_by_name,
+            "zones": list(b.zones) if b.zones is not None else None, "max_rows": b.max_rows,
+            "valid_from": b.valid_from, "valid_until": b.valid_until,
+            "valid_from_day": clock().to_business(b.valid_from).date().isoformat() if b.valid_from else None,
+            "valid_until_day": until.isoformat() if until else None,
+            "days_left": (until - clock().today()).days if until is not None else None, "status": status}
 
 
 class DataRuleService(Service):
     """Data access tables (see the module)."""
 
-    def __init__(self, uow: Any, definitions: PermissionDefinitions) -> None:
+    def __init__(self, uow: Any, definitions: PermissionDefinitions, zone_names: Iterable[str] = ()) -> None:
         super().__init__(uow)
         self.definitions = definitions
+        self.zone_names = frozenset(zone_names)  # what a block's zones may name (§5.3)
 
     # ── what the editor is built from ──
     def _type(self, key: str) -> RecordType:
@@ -391,6 +490,7 @@ class DataRuleService(Service):
                     people = people if people is not None else await self._people()
                     choices = people
                 fields.append({"name": name, "label": rf.label, "kind": rf.kind, "tree": rf.tree, "role": rf.role,
+                               "through": rf.through.target if rf.through else None,
                                "ops": sorted(rf.ops), "choices": choices,
                                "variables": [{"name": v.name, "label": v.label, "many": v.many, "ops": sorted(v.ops)}
                                              for v in variables_for(rf)]})
@@ -444,8 +544,9 @@ class DataRuleService(Service):
         ctx = self.s.sync_session.info.get(CONTEXT)
         return ctx.data.get(STATE) if ctx is not None else None
 
-    def _admissible(self, key: str, mode: str, condition: Any, action: str = "read") -> bool:
-        return admissible(self._state(), key, mode, condition, action)
+    def _admissible(self, key: str, mode: str, condition: Any, action: str = "read",
+                    limits: Mapping[str, Any] | None = None) -> bool:
+        return admissible(self._state(), key, mode, condition, action, limits)
 
     async def _may_change(self, kind: str, owner: Any) -> None:
         if kind == "role":
@@ -480,29 +581,84 @@ class DataRuleService(Service):
 
     @requires(DATA_RULES_MANAGE)
     async def set_cell(self, kind: str, owner_id: int, record_type: str, action: str, mode: str,
-                       condition: Any, reason: str) -> dict[str, Any]:
-        """A cell's new state: the live blocks retired and, unless `none`, the new block added — one change."""
+                       condition: Any, reason: str, blocks: list[Any] | None = None) -> dict[str, Any]:
+        """A cell's new state: the live blocks retired and, unless `none` / `same`, the new blocks added — one
+        change."""
         self._checked(record_type, action, mode)
         if not reason.strip():
             raise BusinessError("data_rule.reason_required", "say why", status_code=422)
         owner = await self._owner(kind, owner_id, lock=True)
-        await self.apply_cell(kind, owner, record_type, action, mode, condition)
+        await self.apply_cell(kind, owner, record_type, action, mode, condition, blocks)
         self.audit_reason(reason.strip())
         await self.s.flush()
         return await self.cells(kind, owner_id)
 
+    def _blocks(self, rt: RecordType, action: str, mode: str, condition: Any,
+                blocks: list[Any] | None) -> list[dict[str, Any]]:
+        """The cell's new blocks as stored: `blocks` (each a condition and its limits), or the one `condition` (no
+        limits); all: one block, no condition; none / same: none. Each condition validated, each limit checked: zones
+        among the configured ones, a window not over before today, a cap only on export (§3.4, §5.2, §5.3)."""
+        if blocks is None:
+            blocks = [{"condition": condition}] if mode in ("all", "conditions") else []
+        elif condition is not None:
+            raise BusinessError("data_rule.invalid", "a condition, or blocks: not both", status_code=422)
+        blocks = [b if isinstance(b, dict) else b.model_dump() for b in blocks]
+        if mode == "same" and action == "export" and blocks:  # Same as View with a cap (§3.4): one block, a cap only
+            b = blocks[0]
+            if len(blocks) != 1 or b.get("max_rows") is None or any(b.get(k) for k in ("condition", "zones",
+                                                                                        "valid_from", "valid_until")):
+                raise BusinessError("data_rule.invalid", "same: at most one block, with a cap only", status_code=422)
+        elif mode in ("none", "same") and blocks:
+            raise BusinessError("data_rule.invalid", f"{mode}: no blocks", status_code=422)
+        if mode == "all" and len(blocks) != 1:
+            raise BusinessError("data_rule.invalid", "all: one block (its limits)", status_code=422)
+        if mode == "conditions" and not blocks:
+            raise BusinessError("data_rule.invalid", "conditions: at least one block", status_code=422)
+        out = []
+        today = clock().today()
+        for i, b in enumerate(blocks):
+            cond = b.get("condition")
+            if mode == "conditions":
+                problems = validate(cond, fields_of(rt))
+                if problems:
+                    raise _invalid([{**x, "path": f"blocks.{i}" + (f".{x['path']}" if x["path"] else "")}
+                                    for x in problems])
+            elif cond is not None:
+                raise BusinessError("data_rule.invalid", f"{mode}: no condition", status_code=422)
+            zones = b.get("zones")
+            if zones is not None:
+                zones = sorted(set(zones))
+                unknown = [z for z in zones if z not in self.zone_names]
+                if not zones or unknown:
+                    raise BusinessError("data_rule.invalid", "zones: one or more of the configured network zones"
+                                        + (f" (not: {', '.join(unknown)})" if unknown else ""),
+                                        {"zones": unknown}, status_code=422)
+            start, end = b.get("valid_from"), b.get("valid_until")
+            start = date.fromisoformat(start) if isinstance(start, str) else start
+            end = date.fromisoformat(end) if isinstance(end, str) else end
+            if end is not None and end < today:
+                raise BusinessError("data_rule.invalid", "the window ends before today", status_code=422)
+            if start is not None and end is not None and start > end:
+                raise BusinessError("data_rule.invalid", "the window starts after it ends", status_code=422)
+            cap = b.get("max_rows")
+            if cap is not None and (action != "export" or isinstance(cap, bool) or not isinstance(cap, int)
+                                    or not 1 <= cap <= 1_000_000):
+                raise BusinessError("data_rule.invalid", "a cap: a whole number of rows (1 to 1,000,000), on Export "
+                                    "only", status_code=422)
+            label = b.get("label")
+            out.append({"condition": cond if mode == "conditions" else None, "zones": zones, "max_rows": cap,
+                        "valid_from": clock().at(start, time(0)) if start else None,
+                        "valid_until": clock().at(end + timedelta(days=1), time(0)) if end else None,
+                        "label": (label or "").strip()[:255] or None})
+        return out
+
     async def apply_cell(self, kind: str, owner: Any, record_type: str, action: str, mode: str,
-                         condition: Any) -> None:
+                         condition: Any, blocks: list[Any] | None = None) -> None:
         """The cell change itself, every rule checked, on an owner the caller has locked; the caller holds
         `identity.data_rules.manage`, gives the reason and flushes (one cell here, or many in the role screen's one
         change: role_access.py)."""
         rt = self._checked(record_type, action, mode)
-        if mode == "conditions":
-            problems = validate(condition, fields_of(rt))
-            if problems:
-                raise _invalid(problems)
-        else:
-            condition = None
+        new = self._blocks(rt, action, mode, condition, blocks)
         if not owner.active:
             raise BusinessError("data_rule.owner_inactive", "a retired role or an archived unit is not changed",
                                 status_code=409)
@@ -510,18 +666,19 @@ class DataRuleService(Service):
         live = (await self.s.execute(select(DataRule).where(
             self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == action,
             DataRule.revoked_at.is_(None)).with_for_update())).scalars().all()
-        wider = [b.id for b in live if not self._admissible(record_type, b.mode, b.condition, action)]
-        if action == "read":
-            if mode != "none" and not self._admissible(record_type, mode, condition):
-                wider.append(0)
-        elif mode == "same":  # back to read's rows: every read block of the owner must be one you may hand on
+        wider = [b.id for b in live if not self._admissible(record_type, b.mode, b.condition, action, limits_of(b))]
+        if mode == "same":  # back to read's rows: every read block of the owner must be one you may hand on
             reads = (await self.s.execute(select(DataRule).where(
                 self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == "read",
                 DataRule.revoked_at.is_(None)))).scalars().all()
-            if live and not all(self._admissible(record_type, b.mode, b.condition, action) for b in reads):
+            cap = {"max_rows": new[0]["max_rows"]} if new else {}
+            if (live or new) and not all(self._admissible(record_type, b.mode, b.condition, action,
+                                                          {**limits_of(b), **cap}) for b in reads):
                 wider.append(0)
-        elif not self._admissible(record_type, mode, condition, action):
-            wider.append(0)
+        elif mode == "none" and action != "read":
+            pass
+        else:
+            wider += [0 for b in new if not self._admissible(record_type, mode, b["condition"], action, b)]
         if wider:
             raise BusinessError("data_rule.escalation",
                                 "you see only part of these rows: start from one of your own rules "
@@ -529,10 +686,13 @@ class DataRuleService(Service):
         now = utc_now()
         for b in live:
             b.revoked_at, b.revoked_by, b.revoked_by_name = now, self.actor.user_id, self.actor.name
-        if mode != "same" and (mode != "none" or action != "read"):
-            self.s.add(DataRule(role_ref=owner.id if kind == "role" else None,
-                                org_unit_ref=owner.id if kind == "org_unit" else None,
-                                record_type=record_type, action=action, mode=mode, condition=condition))
+        owned = {"role_ref": owner.id if kind == "role" else None,
+                 "org_unit_ref": owner.id if kind == "org_unit" else None}
+        if mode == "none" and action != "read":
+            self.s.add(DataRule(**owned, record_type=record_type, action=action, mode="none", condition=None))
+        for b in new:  # "same" with a cap is stored as an All block (read AND all = read) carrying the cap
+            self.s.add(DataRule(**owned, record_type=record_type, action=action, mode="all" if mode == "same" else mode,
+                                **b))
 
     @requires(DATA_RULES_READ)
     async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any,
@@ -574,6 +734,8 @@ class DataRuleService(Service):
         named["identity.org_unit"].update(base.org_units)
         b = Bindings(base.user_id, base.org_units, tuple(sources), base.today, await read_subtrees(self.s, rt, named),
                      _day_start)
+        if mode == "conditions":
+            await read_related(self.s, rt, [condition], b)
         cond = compile_block(mode, condition, rt, b)
         model = rt.model
         total = await self.s.scalar(select(func.count()).select_from(model))

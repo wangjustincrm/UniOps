@@ -131,6 +131,8 @@ export interface RuleFieldInfo {
   name: string; label: string; kind: string; tree: string | null; ops: string[]; choices: RuleChoice[]; variables: RuleVariable[]
   /** scope: which rows (judged by the row after a change); state: where a row stands (judged by the row before it). */
   role?: 'scope' | 'state'
+  /** A field of a related record (one hop): that record type's key. */
+  through?: string | null
 }
 export type ScopeAction = 'read' | 'write' | 'delete' | 'export'
 export interface RuleAction { action: ScopeAction; key: string | null; key_label: string | null; live: boolean }
@@ -140,6 +142,11 @@ export type CellMode = 'all' | 'conditions' | 'none'
 export type ScopeMode = CellMode | 'same'
 export interface DataRuleBlock {
   id: number; mode: CellMode; condition: RuleNode | null; label: string | null
+  /** Slice 3: the zones it counts from, the export cap, the window (also as business days; until inclusive) and where
+   *  the window stands now. */
+  zones?: string[] | null; max_rows?: number | null; valid_from?: string | null; valid_until?: string | null
+  valid_from_day?: string | null; valid_until_day?: string | null; days_left?: number | null
+  status?: 'active' | 'pending' | 'expired'
   created_at: string; created_by_name: string; revoked_at: string | null; revoked_by_name: string | null
 }
 export interface DataCellRead {
@@ -208,7 +215,12 @@ export interface AccessRead {
   scopes_shown: boolean; modules: AccessModule[]; unknown: string[]
   roles?: { id: number; label: string }[]
 }
-export interface ScopeChange { record_type: string; action: ScopeAction; mode: ScopeMode; condition: RuleNode | null }
+/** One block of a change: its rows (null for All) and limits (days: YYYY-MM-DD, until inclusive). */
+export interface RuleBlockIn {
+  condition: RuleNode | null; label?: string | null; zones?: string[] | null; valid_from?: string | null; valid_until?: string | null
+  max_rows?: number | null
+}
+export interface ScopeChange { record_type: string; action: ScopeAction; mode: ScopeMode; condition: RuleNode | null; blocks?: RuleBlockIn[] }
 export interface RoleAccessChange {
   reason: string; base_version: number; keys?: PermissionChanges; scopes?: ScopeChange[]
   /** Sent: changed (null: anywhere). */

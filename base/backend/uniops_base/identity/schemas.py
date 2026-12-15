@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -270,11 +270,25 @@ class ImpersonationRead(BaseModel):
     end_cause: str | None
 
 
+class RuleBlockIn(BaseModel):
+    """One block of a cell (P1.2 slice 3): its condition (none for All) and its limits — the window in business days
+    (`valid_until` inclusive), the network zones it counts from, the export cap."""
+    model_config = ConfigDict(extra="forbid")
+    condition: dict[str, Any] | None = None
+    label: str | None = Field(default=None, max_length=255)
+    zones: list[Annotated[str, StringConstraints(max_length=50)]] | None = Field(default=None, max_length=20)
+    valid_from: date | None = None
+    valid_until: date | None = None
+    max_rows: int | None = None
+
+
 class DataCell(BaseModel):
-    """A Data access cell's new state (P1.2): `none` retires its blocks; a reason is kept with the change."""
+    """A Data access cell's new state (P1.2): `none` retires its blocks; a reason is kept with the change. `blocks`:
+    several blocks, each with its limits (instead of the one `condition`)."""
     model_config = ConfigDict(extra="forbid")
     mode: Literal["all", "conditions", "none", "same"]
     condition: dict[str, Any] | None = None
+    blocks: list[RuleBlockIn] | None = Field(default=None, max_length=20)
     reason: str = Field(min_length=1, max_length=1000)
 
 
@@ -296,6 +310,7 @@ class ScopeChange(BaseModel):
     action: Literal["read", "write", "delete", "export"] = "read"
     mode: Literal["all", "conditions", "none", "same"]
     condition: dict[str, Any] | None = None
+    blocks: list[RuleBlockIn] | None = Field(default=None, max_length=20)
 
 
 class RoleAccessChange(BaseModel):

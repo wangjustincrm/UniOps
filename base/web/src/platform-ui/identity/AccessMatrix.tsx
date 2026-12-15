@@ -7,7 +7,7 @@ import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitiv
 import { Popover } from '../primitives/Popover'
 import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleType, ScopeAction, ScopeMode, Verb } from './client'
 import {
-  COLUMNS, VERB_ACTION, VERB_LABEL, entityKeys, hasScope, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
+  COLUMNS, VERB_ACTION, VERB_LABEL, endsSoon, entityKeys, hasScope, rowsOf, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
   scopeWords, setScope, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
 } from './accessModel'
 
@@ -188,11 +188,12 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
           onChoose={(v) => {
             if (!onDraft) return
             const t = ts.find((x) => x.value === v)
-            onDraft(setScope(ref.e, draft, t ? { mode: 'conditions', condition: t.condition } : { mode: v as ScopeMode, condition: null }, action), 0)
+            onDraft(setScope(ref.e, draft, t ? rowsOf('conditions', t.condition) : rowsOf(v as ScopeMode), action), 0)
           }}
           more={onDraft && onOpenPanel ? { label: 'Conditions…', onSelect: () => onOpenPanel(ref.e.record_type, action) } : undefined}
           extra={!onDraft ? <ReadOnlyScope e={ref.e} type={type} owner={read.owner} action={action} /> : undefined}
-          tone={st.mode === 'all' ? 'border-success-200 bg-success-50 text-success-800' : st.mode === 'conditions' ? 'border-primary-200 bg-primary-50 text-primary-800'
+          tone={endsSoon(st) ? 'border-warning-200 bg-warning-50 text-warning-800'
+            : st.mode === 'all' ? 'border-success-200 bg-success-50 text-success-800' : st.mode === 'conditions' ? 'border-primary-200 bg-primary-50 text-primary-800'
             : st.mode === 'same' ? 'border-neutral-200 bg-white text-neutral-600' : undefined}>
           {scopeWords(st, type, read.owner, ts)}
         </ChipPopover>

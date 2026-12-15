@@ -36,7 +36,7 @@ from uniops_base.audit import AuditEntryRead, jsonable
 from uniops_base.authorization import authorize, may, note_action
 from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
-from uniops_base.data_filter import acting
+from uniops_base.data_filter import acting, export_cap
 from uniops_base.errors import BusinessError, InvalidInput
 from uniops_base.options import ResourceOptions, options
 from uniops_base.query import Page, QuerySpec
@@ -148,6 +148,13 @@ class ReadOnlyService(Service, Generic[T, R]):
         None: the list's own full export (its headers: Resource.export_headers)."""
         await self._authorize_export()
         with acting(self.uow.session, "export"):  # the rows the person's Export cell admits (P1.2 §3.3)
+            cap = export_cap(self.uow.session, self.repo.model)
+            if cap is not None:  # §3.4: over the cap is refused, never cut (a cut file reads as complete)
+                rows = await self.repo.count(spec)
+                if rows > cap:
+                    raise BusinessError("data_rule.export_cap",
+                                        f"narrow the filter: {rows:,} rows; your limit is {cap:,}",
+                                        {"rows": rows, "cap": cap}, status_code=403)
             return await self._export(spec, columns)
 
     async def _export(self, spec: QuerySpec, columns: list[str] | None) -> bytes:

@@ -14,7 +14,7 @@ import { SidePanel } from '../primitives/SidePanel'
 import { Text } from '../primitives/Text'
 import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
-import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft } from './accessModel'
+import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
 
 export interface AccessScreenSlots {
@@ -59,7 +59,10 @@ function Screen({ client, owner, read, types, slots }: {
     setRefusals([])
     if (skipped) notify({ tone: 'info', text: `${skipped} locked, left as they were.`, key: 'access-skipped' })
   }
-  const view = accessRows(read, slots.keep ? (ref) => slots.keep!(ref, { draft, read }) : undefined)
+  const [temporaryOnly, setTemporaryOnly] = useState(false)  // §5.2: the entities with a temporary block
+  const temporary = (ref: RowRef) => ref.kind === 'entity' && !!ref.e.scope
+    && (['read', 'write', 'delete', 'export'] as const).some((a) => hasScope(ref.e, a) && isTemporary(scopeOf(ref.e, draft, a)))
+  const view = accessRows(read, (ref) => (!slots.keep || slots.keep(ref, { draft, read })) && (!temporaryOnly || ref.kind !== 'entity' || temporary(ref)))
   const entity = panel ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === panel.rt) : undefined
   const type = types.find((t) => t.key === panel?.rt)
   const action = panel?.action ?? 'read'
@@ -100,7 +103,10 @@ function Screen({ client, owner, read, types, slots }: {
             : `What this unit gives its members: its roles’ permissions (${read.roles?.map((r) => r.label).join(', ') || 'none yet'}), and the rows it adds.`}
           {!read.owner_active && ' Retired or archived: this counts for nothing.'}
         </Text>
-        {slots.toolbar?.({ read, draft, setDraft })}
+        <Cluster gap={2}>
+          {read.scopes_shown && <Checkbox label="Temporary only" checked={temporaryOnly} onCheckedChange={(on) => setTemporaryOnly(!!on)} />}
+          {slots.toolbar?.({ read, draft, setDraft })}
+        </Cluster>
       </Cluster>
       {read.locks.keys && owner === 'role' && <Text size="sm" tone="muted">You can read this role, not change its permissions: {read.locks.keys.message}.</Text>}
       {read.unknown.length > 0 && (
@@ -112,7 +118,7 @@ function Screen({ client, owner, read, types, slots }: {
         <SidePanel open={!!entity} title={entity ? `${entity.label} · ${verb} rows` : ''} onClose={() => void closePanel()}
           panel={entity && (
             <ScopePanel key={`${entity.record_type}|${action}`} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}
-              action={action} value={scopeOf(entity, draft, action)} onClose={() => void closePanel()} onState={(st) => { panelState.current = st }}
+              action={action} zones={read.zones} value={scopeOf(entity, draft, action)} onClose={() => void closePanel()} onState={(st) => { panelState.current = st }}
               onApply={(s) => { setDraft(setScope(entity, draft, s, action)); panelState.current = { value: null, dirty: false }; setPanel(null) }} />
           )}>
           <AccessMatrix ariaLabel={`${read.owner_label}: access`} read={read} types={types} idx={idx} draft={draft}

@@ -700,3 +700,55 @@ Deviations, for review:
    not count from here still counts as theirs).
 6. A person's Access view shows View rows only (`actions` is empty there); their Edit / Delete / Export rows come with
    the explainer (slice 4).
+
+## 20. Slice 3 as built
+
+One hop to a related record (§4), a block's window (§5.2) and zones (§5.3), the export cap (§3.4), several blocks in
+a cell, the limits in the no-escalation test (§8), and rows on a unit move (slice 2's deviation 4).
+
+- **Base, generic** (`data_rules.py`): `Through(target, fk, column=None)` on a `RuleField` ("company.region_id":
+  the related type's `region_id`). The class line checks the foreign key column (indexed, not personal), the kind and
+  that it is a scope field; the start (`check_relations`, from `check_record_types`) checks the related type, its
+  column (exists, indexed, fits the kind), and that the foreign key points at it. A related field never takes
+  `source.org_unit` (its keys are read once per request, not per source).
+- **Compilation**: a related atom is compiled on the related table (a Core statement: the related type's own rules
+  do not apply), its keys read once per request into `Bindings.related`; the row's side is `fk IN (those keys)` in SQL
+  and `fk in keys` in Python (the two sides cannot differ, as `under`'s subtrees in slice 1).
+- **Identity** (`identity/data_rules.py`):
+  - a block counts only inside its window (`valid_from` ≤ now < `valid_until`) and from its zones; outside it counts
+    for nobody, but it is still a block (an Edit / Delete / Export cell whose only blocks are out of their window is
+    not "Same as View": it gives nothing);
+  - the export cap: the largest cap of the export blocks that count; a source with no Export block, or a block with no
+    cap, means no cap. `export_csv` counts the export's rows first: over the cap is 403 `data_rule.export_cap`
+    `{rows, cap}`, never a cut file;
+  - "Same as View with a cap" (Export only) is stored as an All block with `max_rows` (read AND all = read);
+  - a cell change carries `blocks` (each: condition, label, zones, `valid_from` / `valid_until` as business days, the
+    last one inclusive, `max_rows`), or one `condition` as before. Checked: zones among the configured ones, a window
+    not over before today and not reversed, a cap on Export only (1 to 1,000,000);
+  - a block read back carries its limits, the window as business days, `days_left` and `status` (active / pending /
+    expired); an expired block stays until an administrator retires it (N6);
+  - §8: your own blocks are only those that count now; a new block must come from one of them (your All block, or a
+    verbatim narrowing) and its limits may only narrow that block's: a window that does not outlast it, zones among
+    its zones, a cap no bigger. Retiring a block needs the same, so a delegate whose All is temporary cannot retire a
+    lasting block;
+  - moving a unit: the roles and own cells of the units newly above it must be ones the mover may hand on
+    (`org_unit.move_data_escalation`), beside the keys check (R9).
+- **Screens** (base-ui): a cell is All (one block, its limits), Conditions (one or more blocks, each counted on its
+  own), None or Same as View (Export: with a cap). The side panel edits each block (condition, From / Until, "Only from
+  <zone>", "At most N rows" on Export), adds and removes blocks; templates fill the block in focus. Chips and the bar
+  say the limits ("Own (temporary, until Dec 31 · intranet only)", "ends in 2 days", "expired Dec 1", "at most 50
+  rows"); a block ending within 3 days or expired gives the chip the warning tone; "Temporary only" keeps the entities
+  with a temporary block. One plain block is still sent as `condition`.
+- **Demo**: Contact gains "Company › Region" (through `company_id`). The **Ontario desk** role and **Sam Seasonal**
+  (holds it): View "Company in Ontario" plus a "Quebec cover" for one week after the seed, Edit "While Active, from the
+  intranet", Delete None. The **Contacts reader** exports at most 50 rows (Same as View): Ray's 40 export, Tom's 60
+  are refused. Both seeded once.
+
+Deviations, for review:
+1. A related atom's keys are read once per request and bound as a list (`fk IN (…)`), not a subquery per statement:
+   the same trade as `under` (deviation 1 of slice 1). A related type of many thousand rows would want the subquery.
+2. A related field may not use `source.org_unit`.
+3. A cell is either All (one block) or Conditions (several): "All, temporary" beside a lasting condition is two cells'
+   worth and is not stored in one.
+4. The preview counts a block's condition, its window, zones and cap aside (it says so).
+5. The window is entered as business days; `valid_until` is stored as the start of the day after the last one.

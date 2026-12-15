@@ -520,6 +520,21 @@ def spec_for(session: AsyncSession | Session, cls: type, action: str = "read") -
     return _scoped_spec(ctx, cls, action)
 
 
+def export_cap(session: AsyncSession | Session, cls: type) -> int | None:
+    """The most rows one export of `cls` may hold for this session's person (P1.2 §3.4; None: no cap): the policy's
+    `export_cap`, for a type it restricts, where the scoped filter is on."""
+    s = _sync(session)
+    ask = getattr(_policy, "export_cap", None)
+    rt = record_type_of(cls)
+    if ask is None or rt is None or not SCOPED.on or s.info.get(_INTEGRITY) \
+            or (s.info.get(_OFF) or {}).get(SCOPED.name):
+        return None
+    ctx = s.info.get(CONTEXT)
+    if ctx is None or ctx.grant is UNRESTRICTED:
+        return None
+    return ask(ctx, rt.key)
+
+
 @contextmanager
 def acting(session: AsyncSession | Session, action: str):
     """The SELECTs of the block serve `action` (an export reads the rows its export cell admits, §3.3)."""

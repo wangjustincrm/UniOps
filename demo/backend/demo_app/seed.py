@@ -3,6 +3,8 @@ and made-up contacts. Deterministic (a fixed random seed), so a screenshot or a 
 Run again, it adds only what is missing: it never changes, retires or revokes what was changed on the screens.
 Data access (P1.2): contacts opt in once; the starting rules and each contact's owner and unit are seeded that once.
 The contacts editor's rules (slice 2: View, Edit, Delete) are seeded once too: only while the role never had one.
+Slice 3, seeded once the same way: the Ontario desk (Company › Region, a temporary Quebec cover, Edit from the intranet
+only) and the contacts reader's export cap.
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -11,13 +13,14 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+from datetime import time, timedelta
 
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
-from uniops_base.clock import utc_now
+from uniops_base.clock import clock, utc_now
 from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
@@ -89,6 +92,7 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "impersonator": ("Impersonator", ("identity.users.read", "identity.users.impersonate"), False, False),
     "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
     "contacts_editor": ("Contacts editor", ("contacts.read", "contacts.manage"), False, False),
+    "ontario_desk": ("Ontario desk", ("contacts.read", "contacts.manage"), False, False),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
@@ -97,6 +101,7 @@ PEOPLE = {  # login: (name, roles)
     "nia": ("Nia Nobody", ()),
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)
     "eve": ("Eve Editor", ("contacts_editor",)),
+    "sam": ("Sam Seasonal", ("ontario_desk",)),  # no unit: his rows are the desk's regions
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
@@ -118,6 +123,15 @@ OWNERS = ["ray", "tom", "ava", None, None, None]
 # row: a deactivated contact cannot be changed, but Edit itself never deactivates); Delete None (Deactivate is a
 # removal: refused); Export Same as View (no rule).
 WHILE_ACTIVE = {"field": "active", "op": "eq", "value": True}
+# Slice 3: the Ontario desk sees the contacts of Ontario's companies (a related field), plus Quebec's for one week
+# after the seed (a window); it edits active ones, from the intranet only (zones); deletes none. The contacts reader
+# exports at most 50 rows (Ray's 40 export; Tom's 60 are refused: narrow the filter).
+DESK_WEEK = 7
+READER_EXPORT_CAP = 50
+
+
+def company_region_under(region_id: int) -> dict:
+    return {"field": "company.region_id", "op": "under", "value": [region_id]}
 FILED = ["EAST", "TOR", "NORTH", None, None]
 
 
@@ -210,6 +224,53 @@ async def seed_editor_rules(app) -> bool:
     return True
 
 
+async def _never_had(s, role, action_other_than_read: bool = True) -> bool:
+    q = select(func.count()).select_from(DataRule).where(DataRule.role_ref == role.id)
+    if action_other_than_read:
+        q = q.where(DataRule.action != "read")
+    return not await s.scalar(q)
+
+
+async def seed_desk_rules(app) -> bool:
+    """The Ontario desk's starting rules, once (while the role never had a rule for an action other than View)."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        desk = await s.scalar(select(Role).where(Role.key == "ontario_desk"))
+        if desk is None or not await _never_had(s, desk):
+            return False
+        regions = dict((await s.execute(select(Region.name, Region.id))).all())
+        await s.execute(update(DataRule).where(DataRule.role_ref == desk.id, DataRule.revoked_at.is_(None))
+                        .values(revoked_at=utc_now(), revoked_by_name="SYSTEM")
+                        .execution_options(synchronize_session=False))
+        t, today = "contacts.contact", clock().today()
+        s.add_all([
+            DataRule(role_ref=desk.id, record_type=t, action="read", mode="conditions",
+                     condition=company_region_under(regions["Ontario"]), label="Company in Ontario"),
+            DataRule(role_ref=desk.id, record_type=t, action="read", mode="conditions",
+                     condition=company_region_under(regions["Quebec"]), label="Quebec cover",
+                     valid_until=clock().at(today + timedelta(days=DESK_WEEK + 1), time(0))),
+            DataRule(role_ref=desk.id, record_type=t, action="write", mode="conditions", condition=WHILE_ACTIVE,
+                     zones=["intranet"], label="While Active, from the intranet"),
+            DataRule(role_ref=desk.id, record_type=t, action="delete", mode="none"),
+        ])
+        await uow.commit()
+    return True
+
+
+async def seed_reader_export_cap(app) -> bool:
+    """The contacts reader's Export: Same as View, at most 50 rows — once (while the role never had an Export rule)."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        reader = await s.scalar(select(Role).where(Role.key == "contacts_reader"))
+        if reader is None or await s.scalar(select(func.count()).select_from(DataRule).where(
+                DataRule.role_ref == reader.id, DataRule.action == "export")):
+            return False
+        s.add(DataRule(role_ref=reader.id, record_type="contacts.contact", action="export", mode="all",
+                       max_rows=READER_EXPORT_CAP, label="Same as View, at most 50"))  # "same" with a cap
+        await uow.commit()
+    return True
+
+
 async def seed(url: str) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table."""
@@ -228,6 +289,8 @@ async def seed(url: str) -> int:
         await seed_companies(app)
         await seed_data_access(app)
         await seed_editor_rules(app)
+        await seed_desk_rules(app)
+        await seed_reader_export_cap(app)
         return added
     finally:
         await app.engine.dispose()

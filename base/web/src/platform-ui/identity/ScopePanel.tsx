@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useLookup } from '../patterns/useRecord'
+import { Checkbox } from '../primitives/Checkbox'
 import { Segmented } from '../primitives/ChoiceControls'
+import { DateInput, NumberInput } from '../primitives/FieldInputs'
 import { Cluster, Stack } from '../primitives/Layout'
 import { Select } from '../primitives/Select'
 import { Button } from '../primitives/shell'
 import { Text } from '../primitives/Text'
 import { ConditionBuilder } from './ConditionBuilder'
-import type { AccessEntity, DataRuleOwner, DataRuleType, IdentityClient, ScopeAction, ScopeMode } from './client'
-import { ACTION_VERB, VERB_LABEL, sameScope, templates, yoursOf, type ScopeState } from './accessModel'
+import type { AccessEntity, DataRuleOwner, DataRuleType, IdentityClient, RuleNode, ScopeAction, ScopeMode } from './client'
+import {
+  ACTION_VERB, VERB_LABEL, dayWords, hasLimits, limitWords, sameScope, templates, yoursOf, type BlockLimits, type ScopeBlock, type ScopeState,
+} from './accessModel'
 import { describe, incomplete, toGroup, toNode, type Group } from './dataRules'
 
 /** What the panel holds now, for whoever closes it: `value` null while the condition is unfinished. */
@@ -15,28 +19,79 @@ export interface PanelState { value: ScopeState | null; dirty: boolean }
 
 const AS_YOU = 'as-you'
 
-/** The side panel's detail of one rows cell (role-management-ux.md §3, option C): View's None / All / Conditions, or
- *  Edit's, Delete's, Export's Same as View / None / Conditions (p1-2-data-rules.md §3.3: each narrows View), the
- *  templates, the condition builder, the rows in words and the preview — for a holder of the role (or a member of the
- *  unit), chosen in a picker, since "Me" and "My units" mean each holder; or as you. Apply puts it in the unsaved
- *  changes; closing never loses it (the screen keeps it or asks: `onState`). Nothing is saved here. */
-export function ScopePanel({ client, owner, ownerId, entity, type, action = 'read', value, onApply, onClose, onState }: {
+/** One block being edited: its condition as groups, its limits, and (as saved) where its window stands. */
+interface EditBlock { root: Group; limits: BlockLimits; label?: string | null; saved?: ScopeBlock }
+const limitsText = (l: BlockLimits) => JSON.stringify([l.valid_from || null, l.valid_until || null, [...(l.zones ?? [])].sort(), l.max_rows ?? null])
+
+/** A block's limits (P1.2 slice 3): the window (business days; until: its last day), the zones it counts from, and on
+ *  Export the cap. Nothing here widens what you may give: the server checks each against your own (§8). */
+function LimitsEditor({ limits, onChange, zones, cap, window = true, n }: {
+  limits: BlockLimits; onChange: (l: BlockLimits) => void; zones: string[]; cap: boolean; window?: boolean; n: string
+}) {
+  const set = (k: keyof BlockLimits, v: unknown) => onChange({ ...limits, [k]: v === '' ? null : v })
+  return (
+    <Cluster gap={2} className="text-sm">
+      {window && <>
+        <label className="flex items-center gap-1">From
+          <DateInput aria-label={`${n}: counts from (first day)`} className="w-40" value={limits.valid_from ?? ''}
+            onChange={(e) => set('valid_from', e.target.value)} /></label>
+        <label className="flex items-center gap-1">Until
+          <DateInput aria-label={`${n}: counts until (last day)`} className="w-40" value={limits.valid_until ?? ''}
+            onChange={(e) => set('valid_until', e.target.value)} /></label>
+        {zones.map((z) => (
+          <Checkbox key={z} label={`Only from ${z}`} checked={!!limits.zones?.includes(z)}
+            onCheckedChange={(on) => {
+              const next = new Set(limits.zones ?? [])
+              if (on) next.add(z); else next.delete(z)
+              set('zones', next.size ? [...next].sort() : null)
+            }} />
+        ))}
+      </>}
+      {cap && <label className="flex items-center gap-1">At most
+        <NumberInput aria-label={`${n}: at most rows per export`} className="w-28" min={1} value={limits.max_rows ?? ''}
+          onChange={(e) => set('max_rows', e.target.value === '' ? null : Number(e.target.value))} /> rows</label>}
+    </Cluster>
+  )
+}
+
+export function ScopePanel({ client, owner, ownerId, entity, type, action = 'read', value, zones = [], onApply, onClose, onState }: {
   client: IdentityClient; owner: DataRuleOwner; ownerId: number; entity: AccessEntity; type: DataRuleType | undefined
   action?: ScopeAction
+  /** The configured network zones (what a block may count from). */
+  zones?: string[]
   value: ScopeState; onApply: (s: ScopeState) => void; onClose: () => void; onState: (s: PanelState) => void
 }) {
   const [mode, setMode] = useState<ScopeMode>(value.mode)
-  const [root, setRoot] = useState<Group>(toGroup(value.mode === 'conditions' ? value.condition : null))
+  const [blocks, setBlocks] = useState<EditBlock[]>(() => value.mode === 'conditions'
+    ? value.blocks.map((b) => ({ root: toGroup(b.condition), limits: b.limits ?? {}, label: b.label, saved: b }))
+    : [{ root: toGroup(null), limits: {} }])
+  // All's limits, or Same as View's cap (Export)
+  const [plain, setPlain] = useState<BlockLimits>(value.mode !== 'conditions' ? value.blocks[0]?.limits ?? {} : {})
+  const [active, setActive] = useState(0)  // the block a template fills
+  const put = (i: number, b: Partial<EditBlock>) => setBlocks((bs) => bs.map((x, j) => (j === i ? { ...x, ...b } : x)))
   const holders = useLookup(['identity', 'holders', owner, ownerId], () => client.holders(owner, ownerId), { retry: false, errors: 'inline' })
   const [forWho, setForWho] = useState<string | null>(null)
   const people = holders.data ?? []
   const who = forWho ?? (people[0] ? String(people[0].id) : AS_YOU)
   const forUser = who === AS_YOU ? null : Number(who)
   const fields = type?.fields ?? []
-  const condition = mode === 'conditions' ? toNode(root) : null
-  const missing = mode === 'conditions' ? (condition === null ? 'Add a condition first.' : incomplete(root)) : null
-  const current: ScopeState | null = missing ? null : { mode, condition: mode === 'conditions' ? condition : null }
+  const nodes = blocks.map((b) => toNode(b.root))
+  const several = blocks.length > 1
+  const missing = mode !== 'conditions' ? null : blocks.map((b, i) => {
+    const why = nodes[i] === null ? 'Add a condition first.' : incomplete(b.root)
+    return why && several ? `Rows ${i + 1}: ${why}` : why
+  }).find(Boolean) ?? null
+  const kept = (b: EditBlock, l: BlockLimits): Pick<ScopeBlock, 'status' | 'days_left'> =>  // the window's state, while unchanged
+    b.saved && limitsText(b.saved.limits ?? {}) === limitsText(l) ? { status: b.saved.status, days_left: b.saved.days_left } : {}
+  const tidy = (l: BlockLimits): BlockLimits | undefined => (hasLimits(l) ? l : undefined)
+  const current: ScopeState | null = missing ? null
+    : mode === 'conditions' ? { mode, blocks: blocks.map((b, i) => ({ condition: nodes[i], limits: tidy(b.limits), label: b.label ?? null, ...kept(b, b.limits) })) }
+    : mode === 'all' ? { mode, blocks: [{ condition: null, limits: tidy(plain), label: value.mode === 'all' ? value.blocks[0]?.label ?? null : null }] }
+    : mode === 'same' && action === 'export' && plain.max_rows != null ? { mode, blocks: [{ condition: null, limits: { max_rows: plain.max_rows } }] }
+    : { mode, blocks: [] }
   const dirty = current === null || !sameScope(current, value)
+  const condition: RuleNode | null = mode !== 'conditions' || missing ? null
+    : nodes.length === 1 ? nodes[0] : { any: nodes as RuleNode[] }
   useEffect(() => { onState({ value: current, dirty }) })
   const read = action === 'read'
   const verb = VERB_LABEL[ACTION_VERB[action]]
@@ -69,15 +124,48 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
           <Text size="xs" tone="muted">Start from:</Text>
           {ts.map((t) => (
             <Button key={t.value} type="button" size="sm" variant="secondary"
-              onClick={() => { setMode('conditions'); setRoot(toGroup(t.condition)) }}>{t.label}</Button>
+              onClick={() => { setMode('conditions'); put(Math.min(active, blocks.length - 1), { root: toGroup(t.condition) }) }}>{t.label}</Button>
           ))}
         </Cluster>
       )}
-      {mode === 'conditions' && <ConditionBuilder value={root} onChange={setRoot} fields={fields} />}
+      {mode === 'conditions' && blocks.map((b, i) => {
+        const n = several ? `Rows ${i + 1}` : 'These rows'
+        const expired = b.saved?.status === 'expired' && limitsText(b.saved.limits ?? {}) === limitsText(b.limits)
+        return (
+          <section key={i} aria-label={n} onFocusCapture={() => setActive(i)}
+            className={several || hasLimits(b.limits) ? `rounded border border-neutral-200 p-2 ${expired ? 'opacity-60' : ''}` : undefined}>
+            {(several || expired) && (
+              <Cluster gap={2} justify="between" className="mb-1">
+                <Text size="sm" className="font-medium">{n}{b.label ? ` · ${b.label}` : ''}
+                  {expired && ` · expired ${dayWords(b.limits.valid_until!)}: counts for nobody until retired (remove it)`}</Text>
+                {several && <Button type="button" size="sm" variant="ghost" onClick={() => {
+                  setBlocks((bs) => bs.filter((_x, j) => j !== i)); setActive(0)
+                }}>Remove {n}</Button>}
+              </Cluster>
+            )}
+            <ConditionBuilder value={b.root} onChange={(root) => put(i, { root })} fields={fields} />
+            <LimitsEditor n={n} limits={b.limits} onChange={(limits) => put(i, { limits })} zones={zones} cap={action === 'export'} />
+          </section>
+        )
+      })}
+      {mode === 'conditions' && (
+        <Cluster gap={2}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => {
+            setBlocks((bs) => [...bs, { root: toGroup(null), limits: {} }]); setActive(blocks.length)
+          }}>Add more rows</Button>
+          <Text size="xs" tone="muted">Each set of rows counts on its own (Any of): a temporary one beside a lasting one.</Text>
+        </Cluster>
+      )}
+      {mode === 'all' && <LimitsEditor n="All" limits={plain} onChange={setPlain} zones={zones} cap={false} />}
+      {mode === 'same' && action === 'export' && (
+        <LimitsEditor n="Same as View" limits={plain} onChange={(l) => setPlain({ max_rows: l.max_rows ?? null })} zones={[]} cap window={false} />
+      )}
       <Text size="sm">
         {mode === 'all' ? `Every ${entity.label} row.` : mode === 'same' ? `${verb}: the rows of View.`
           : mode === 'none' ? (owner === 'role' ? 'No rows.' : 'Nothing added.')
           : condition === null ? 'No condition yet.' : `${read ? 'Rows' : 'Rows of View'} where ${describe(condition, fields)}.`}
+        {current && current.blocks.some((b) => hasLimits(b.limits)) && ` ${current.blocks.filter((b) => hasLimits(b.limits))
+          .map((b) => limitWords(b).join(', ')).join('; ')}.`}
       </Text>
       {mode === 'conditions' && <Text size="xs" tone="muted">“Me” and “My units” mean each holder in turn, not you.</Text>}
       {counted && <Cluster gap={2}>
@@ -87,7 +175,8 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
       </Cluster>}
       {(counted || missing) && <Text size="sm" tone="muted">
         {missing ?? (preview.data
-          ? `${preview.data.for ? `For ${preview.data.for}` : 'As you'}: ${read ? 'this shows' : 'the condition matches'} ${preview.data.rows} of the ${preview.data.of} rows you can see.`
+          ? `${preview.data.for ? `For ${preview.data.for}` : 'As you'}: ${read ? 'this shows' : 'the condition matches'} ${preview.data.rows} of the ${preview.data.of} rows you can see${
+            current?.blocks.some((b) => hasLimits(b.limits)) ? ' (windows, zones and caps aside)' : ''}.`
           : preview.isError ? 'The preview is not available for this condition or person.' : 'Counting…')}
         {people.length === 0 && holders.isSuccess && ` Nobody ${owner === 'role' ? 'holds this role' : 'is in this unit'} yet.`}
       </Text>}

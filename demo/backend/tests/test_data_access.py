@@ -6,6 +6,7 @@ Toronto / North / nowhere ×2 (i mod 5). Contacts reader: "own rows, or my unit 
 unit that gives the role, or below". Ray holds the reader himself and is in East; Tom gets it through North (he is in
 Toronto, below it)."""
 import os
+from datetime import timedelta
 
 import sqlalchemy as sa
 
@@ -90,8 +91,8 @@ async def test_north_s_cell_and_the_seed_run_again_change_nothing(http, demo):
     assert await seed(URL) == 0
     async with demo.session_factory() as s:
         live = await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(DataRule.revoked_at.is_(None)))
-    assert live == 6  # Administrator All, the reader's, North's, the editor's View/Edit/Delete (the impersonator
-    # gives no contacts.read)
+    assert live == 11  # Administrator All, the reader's View and Export (a cap), North's, the editor's
+    # View/Edit/Delete, the Ontario desk's two View blocks, Edit and Delete (the impersonator gives no contacts.read)
     assert await total(http, "ray") == 40
 
 
@@ -167,3 +168,63 @@ async def test_the_editor_s_cells_show_on_the_matrix_and_the_seed_run_again_keep
         live = (await s.execute(sa.select(DataRule.action).where(DataRule.role_ref == editor,
                                                                    DataRule.revoked_at.is_(None)))).scalars().all()
     assert sorted(live) == ["read", "write"]  # the None block stays revoked
+
+
+# ── slice 3: Company › Region (one hop), a window, zones, the export cap ─────
+OUTSIDE = "203.0.113.9"  # placeholder: no configured zone
+
+
+async def _in_regions(demo, *names: str) -> set[int]:
+    """The contacts whose company sits in these regions or below (asked of the database directly)."""
+    from demo_app.contacts.models import Company, Contact, Region
+    async with demo.engine.connect() as c:
+        paths = (await c.execute(sa.select(Region.path).where(Region.name.in_(names)))).scalars().all()
+        under = sa.or_(*(Region.path.startswith(p) for p in paths))
+        q = (sa.select(Contact.id).join(Company, Company.id == Contact.company_id)
+             .join(Region, Region.id == Company.region_id).where(under))
+        return set((await c.execute(q)).scalars().all())
+
+
+async def _ids(http, login: str, ip: str = INTRANET) -> set[int]:
+    r = await http.get("/contacts?page_size=200", headers={"X-Demo-User": login, "X-Demo-Client-IP": ip})
+    assert r.status_code == 200, r.text
+    return {c["id"] for c in r.json()["items"]}
+
+
+async def test_the_ontario_desk_sees_its_companies_regions_and_the_quebec_cover_ends_after_a_week(http, demo):
+    from uniops_base.clock import FixedClock, clock, use_clock
+    ontario, quebec = await _in_regions(demo, "Ontario"), await _in_regions(demo, "Quebec")
+    assert ontario and quebec and not ontario & quebec
+    assert await _ids(http, "sam") == ontario | quebec                    # admit: Ontario's, and Quebec's this week
+    use_clock(FixedClock(clock().now() + timedelta(days=9)))
+    try:
+        assert await _ids(http, "sam") == ontario                         # deny: the cover has ended
+    finally:
+        use_clock(None)
+
+
+async def test_the_ontario_desk_edits_active_contacts_from_the_intranet_only(http, demo):
+    seen = (await http.get("/contacts?page_size=200", headers=as_("sam"))).json()["items"]
+    c = next(x for x in seen if x["active"])
+    outside = {"X-Demo-User": "sam", "X-Demo-Client-IP": OUTSIDE}
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"city": "Kingston"}, headers=outside)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "data_rule.write_denied", r.text  # deny
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"city": "Kingston"}, headers=as_("sam"))
+    assert r.status_code == 200, r.text                                   # admit: from the intranet
+
+
+async def test_the_reader_exports_at_most_50_rows(http, demo):
+    assert len((await http.get("/contacts/export.csv", headers=as_("ray"))).content.decode("utf-8-sig")
+               .splitlines()) == 1 + 40                                   # admit: 40 of 50
+    r = await http.get("/contacts/export.csv", headers=as_("tom"))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "data_rule.export_cap"  # deny: 60
+    assert r.json()["error"]["details"] == {"rows": 60, "cap": 50}
+    one = (await http.get("/contacts?page_size=1", headers=as_("tom"))).json()["items"][0]
+    r = await http.get("/contacts/export.csv", params={"search": one["email"]}, headers=as_("tom"))
+    assert r.status_code == 200 and len(r.content.decode("utf-8-sig").splitlines()) == 1 + 1  # admit: narrowed
+    reader = await _id(demo, Role, Role.key, "contacts_reader")
+    data = (await http.get(f"/identity/roles/{reader}/access", headers=as_("ava"))).json()
+    contact = next(e for m in data["modules"] if m["name"] == "contacts" for e in m["entities"]
+                   if e["record_type"] == T)
+    export = contact["scope"]["actions"]["export"]
+    assert export["mode"] == "same" and [b["max_rows"] for b in export["blocks"]] == [50]

@@ -107,7 +107,7 @@ def _scope_mode(blocks: list[dict[str, Any]], action: str = "read") -> str:
     """A cell's mode from its live blocks. Read: all / conditions / none. Another action: same (no block: as read) /
     none (only none blocks) / conditions."""
     if action != "read":
-        if not blocks:
+        if not blocks or all(b["mode"] == "all" for b in blocks):  # an All block: Same as read, with a cap (§3.4)
             return "same"
         return "conditions" if any(b["mode"] == "conditions" for b in blocks) else "none"
     if any(b["mode"] == "all" for b in blocks):
@@ -127,7 +127,7 @@ class RoleAccessService(Service):
         self.feature_on = feature_on
         self.zone_names = frozenset(zone_names)
         self.feature_labels = feature_labels or {}
-        self.rules = DataRuleService(uow, definitions)
+        self.rules = DataRuleService(uow, definitions, zone_names)
         self.zoned = definitions.zoned()
 
     # ── reading ──────────────────────────────────────────────────────────────
@@ -452,7 +452,8 @@ class RoleAccessService(Service):
             else:
                 for sc in data.scopes:
                     try:
-                        await self.rules.apply_cell("role", role, sc.record_type, sc.action, sc.mode, sc.condition)
+                        await self.rules.apply_cell("role", role, sc.record_type, sc.action, sc.mode, sc.condition,
+                                                    sc.blocks)
                     except BusinessError as e:
                         refuse({"part": "scope", "record_type": sc.record_type, "action": sc.action}, e)
         if changes_zone or changes_default:
@@ -508,7 +509,8 @@ class RoleAccessService(Service):
                 if not manage:
                     raise BusinessError("auth.forbidden", f"you may not do this (needs {DATA_RULES_MANAGE})",
                                         {"permission": DATA_RULES_MANAGE}, status_code=403)
-                await self.rules.apply_cell("org_unit", unit, sc.record_type, sc.action, sc.mode, sc.condition)
+                await self.rules.apply_cell("org_unit", unit, sc.record_type, sc.action, sc.mode, sc.condition,
+                                            sc.blocks)
             except BusinessError as e:
                 refusals.append({**where, "code": e.code, "message": str(e), "details": e.details or {},
                                  "status": e.status_code})
