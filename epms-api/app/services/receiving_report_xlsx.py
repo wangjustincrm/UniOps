@@ -18,6 +18,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from app.services.xlsx_text import keep_text
+
 _HEADERS = [
     "Material ID", "Description", "Manufacturer/Supplier", "Purchase Order Number",
     "Unit of Measure", "Quantity", "Department Requesting", "Requested By",
@@ -84,6 +86,7 @@ def build_receiving_workbook(rows: Iterable, *, date_from: date | None = None,
         )
         note.font = Font(italic=True)
 
+    keep_text(workbook)   # "=..." stays text, not a formula (ISS-0420 A14)
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
