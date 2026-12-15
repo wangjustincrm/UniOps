@@ -42,7 +42,7 @@ export function UserRolesTab({ client, user }: { client: IdentityClient; user: P
       {(data) => (
         <Stack gap={4}>
           <Section title="Roles">
-            <LocalTable<UserRoleGrant> ariaLabel="Roles" columns={live} rows={data.live} rowKey={(r) => r.id} emptyTitle="No roles: this person may do nothing" />
+            <LocalTable<UserRoleGrant> ariaLabel="Roles" columns={live} rows={data.live} rowKey={(r) => r.id} emptyTitle="No roles given directly" />
             <Cluster gap={2}>
               <Select aria-label="Role to grant" value={pick} placeholder="Grant a role…" className="w-64" options={options}
                 disabled={own} onChange={(v) => setPick(v)} />

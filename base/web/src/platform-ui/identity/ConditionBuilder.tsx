@@ -69,10 +69,12 @@ function AtomLine({ atom, onChange, onRemove, fields, disabled }: {
   const ops = field?.ops ?? []
   const vars = (field?.variables ?? []).filter((v) => v.ops.includes(atom.op) && (arity(atom.op) !== 'two'))
   const source = isVar(atom.value) ? atom.value.var : LITERAL
+  // Its own width decides (a container query): in a narrow place (the side panel) the field and the trash on the first
+  // line, the operator and the value under them; from 42rem everything on one line.
   return (
-    <Cluster gap={2} align="start" className="flex-nowrap">
-      <Cluster gap={2} align="start" className="flex-1">
-        <Select aria-label="Field" className="w-48" value={atom.field} disabled={disabled}
+    <div className="@container">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <Select aria-label="Field" className="col-start-1 row-start-1 w-full @2xl:w-48" value={atom.field} disabled={disabled}
           options={fields.map((f) => ({ value: f.name, label: f.label }))}
           onChange={(name) => {
             const f = fields.find((x) => x.name === name)
@@ -80,20 +82,29 @@ function AtomLine({ atom, onChange, onRemove, fields, disabled }: {
             const op = f.ops.includes(atom.op) ? atom.op : f.ops.includes('eq') ? 'eq' : f.ops[0]
             onChange({ field: f.name, op, value: blankValue(op) })
           }} />
-        <Select aria-label="Operator" className="w-44" value={atom.op} disabled={disabled}
+      <Cluster gap={2} align="start" className="col-span-2 row-start-2 @2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1">
+        <Select aria-label="Operator" className="w-36 @2xl:w-44" value={atom.op} disabled={disabled}
           options={ops.map((o) => ({ value: o, label: OP_LABEL[o] ?? o }))}
           onChange={(op) => op && onChange({ ...atom, op, value: blankValue(op) })} />
         {arity(atom.op) !== 'none' && vars.length > 0 && (
-          <Select aria-label="Value from" className="w-52" value={source} disabled={disabled}
+          <Select aria-label="Value from" className="w-40 @2xl:w-52" value={source} disabled={disabled}
             options={[{ value: LITERAL, label: 'A value' }, ...vars.map((v) => ({ value: v.name, label: v.label }))]}
             onChange={(s) => onChange({ ...atom, value: s === LITERAL || s === null ? blankValue(atom.op) : { var: s } })} />
         )}
-        {arity(atom.op) !== 'none' && (isVar(atom.value)
-          ? <DaysInput atom={atom} onChange={onChange} disabled={disabled} />
-          : field && <ValueInput field={field} op={atom.op} value={atom.value} disabled={disabled} onChange={(value) => onChange({ ...atom, value })} />)}
+        {/* narrow: the value takes the rest of the operator's line (its own line only below 8rem) */}
+        {arity(atom.op) !== 'none' && (!isVar(atom.value) || atom.value.var === 'today') && (
+          <div className="min-w-[8rem] flex-1 @2xl:flex-none @max-2xl:[&>*]:w-full">
+            {isVar(atom.value)
+              ? <DaysInput atom={atom} onChange={onChange} disabled={disabled} />
+              : field && <ValueInput field={field} op={atom.op} value={atom.value} disabled={disabled} onChange={(value) => onChange({ ...atom, value })} />}
+          </div>
+        )}
       </Cluster>
-      <IconButton label="Remove this condition" icon={<Trash2 className="h-4 w-4" />} onClick={onRemove} disabled={disabled} />
-    </Cluster>
+      <div className="col-start-2 row-start-1 @2xl:col-start-3">
+        <IconButton label="Remove this condition" icon={<Trash2 className="h-4 w-4" />} onClick={onRemove} disabled={disabled} />
+      </div>
+    </div>
+    </div>
   )
 }
 

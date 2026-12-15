@@ -108,6 +108,19 @@ describe('a page held elsewhere (a network zone, P1.1b N3)', () => {
     expect(await screen.findByText(OUT, { selector: 'p, div' })).toBeInTheDocument()  // the reason, on a click
   })
 
+  it('shows a lock, and says why on focus (the keyboard) without a click; an entry that opens has neither', async () => {
+    app(away(READER, ['people.manage']))
+    const entry = within(menu()).getByRole('button', { name: /Settings/ })
+    expect(entry.querySelector('.lucide-lock')).not.toBeNull()
+    expect(within(menu()).getByRole('link', { name: 'People' }).querySelector('.lucide-lock')).toBeNull()
+    expect(screen.queryByText(OUT, { selector: 'p, div' })).toBeNull()
+    act(() => entry.focus())
+    expect(await screen.findByText(OUT, { selector: 'p, div' })).toBeInTheDocument()
+    expect(entry).toHaveFocus()
+    act(() => entry.blur())
+    await waitFor(() => expect(screen.queryByText(OUT, { selector: 'p, div' })).toBeNull())
+  })
+
   it('admission: with no reason (held nowhere) the entry is not there at all', () => {
     app(ready(READER))
     expect(within(menu()).queryByRole('button', { name: /Settings/ })).toBeNull()
@@ -223,6 +236,30 @@ describe('the header and the frame', () => {
     fireEvent.click(toggle)
     fireEvent.click(within(screen.getByRole('group', { name: 'Ava Admin' })).getByRole('button', { name: 'Sign out' }))
     expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it("on a phone the header's own controls fold into the person's menu (once, never twice); wider, they stay in the bar", () => {
+    const phone = (on: boolean) => {
+      const mm = vi.fn((q: string) => ({ matches: on && q.includes('max-width'), media: q, onchange: null,
+        addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }))
+      Object.defineProperty(window, 'matchMedia', { value: mm, configurable: true, writable: true })
+    }
+    const had = window.matchMedia
+    try {
+      phone(true)
+      const { unmount } = app(ready(READER), '/', { headerSlot: <label>Network<input /></label> })
+      expect(screen.queryByLabelText('Network')).toBeNull()                 // not in the bar
+      fireEvent.click(screen.getByRole('button', { name: /Ava Admin/ }))
+      const panel = screen.getByRole('group', { name: 'Ava Admin' })
+      expect(within(panel).getByLabelText('Network')).toBeInTheDocument()   // in the menu
+      expect(screen.getAllByLabelText('Network')).toHaveLength(1)
+      unmount(); tabSession.reset()
+      phone(false)
+      app(ready(READER), '/', { headerSlot: <label>Network<input /></label> })
+      expect(screen.getAllByLabelText('Network')).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: /Ava Admin/ }))
+      expect(within(screen.getByRole('group', { name: 'Ava Admin' })).queryByLabelText('Network')).toBeNull()
+    } finally { Object.defineProperty(window, 'matchMedia', { value: had, configurable: true, writable: true }) }
   })
 
   it('the sidebar collapses to icons; the labels stay for a screen reader', () => {

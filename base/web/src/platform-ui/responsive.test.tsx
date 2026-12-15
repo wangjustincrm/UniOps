@@ -233,6 +233,11 @@ describe('disabled reasons beyond ActionButton', () => {
     const btn = screen.getByRole('button', { name: 'Run now' })
     expect(btn).toHaveAttribute('aria-disabled', 'true')
     expect(btn).toHaveAccessibleDescription('Unavailable: Run now: The connection is inactive.')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => btn.focus())                                    // the keyboard reaches it: the reason shows, no click needed
+    expect(screen.getByRole('dialog')).toHaveTextContent('Run now: The connection is inactive.')
+    act(() => btn.blur())
+    expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(btn)
     expect(run).not.toHaveBeenCalled()
   })

@@ -36,7 +36,7 @@ function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Logi
   return (
     <Cluster gap={2} size="sm">
       <Text tone="muted">Signed in as (demo)</Text>
-      <Select aria-label="Signed in as (demo)" value={value} placeholder="Pick a person" className="w-72"
+      <Select aria-label="Signed in as (demo)" value={value} placeholder="Pick a person" className="w-full sm:w-72"
         onChange={(v) => { if (v) onPick(v as Login) }}
         options={PEOPLE.map((p) => ({ value: p.login, label: `${p.name} (${p.note})` }))} />
     </Cluster>
@@ -48,7 +48,7 @@ function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: Demo
   return (
     <Cluster gap={2} size="sm">
       <Text tone="muted">Network (demo)</Text>
-      <Select aria-label="Network (demo)" value={value} className="w-72"
+      <Select aria-label="Network (demo)" value={value} className="w-full sm:w-72"
         onChange={(v) => { if (v) onPick(v as DemoNetwork) }}
         options={NETWORKS.map((n) => ({ value: n.value, label: n.label }))} />
     </Cluster>

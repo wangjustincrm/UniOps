@@ -374,3 +374,11 @@ closing the panel never loses a change (finished: kept in the change bar; unfini
   suggestions, a more clickable chip), L5 (a role's key from its name), H1 beyond the empty-state wording (roles
   through units on a person's Roles tab).
 - Login-as as it is: H5 (the banner on every tab, "End that session") and M3 (where Login-as lands).
+
+**UX round 1 (done, its own commit):** H4 in base-ui: a disabled reason shows on hover, focus and tap
+(`DisabledReason`, so ActionButton, IconButton / RowActions and the shell's menu, which also shows a lock); a menu item
+greyed with a reason stays reachable (aria-disabled, a lock, selecting it does nothing). L3: no focus ring on the
+heading a tab focuses at load; a sheet's sticky tabs stick flush to its top (no band of text above them). M8: tabs
+that do not fit scroll sideways with a fade at each edge that has more; on a phone the header's own controls (the
+demo's pickers) fold into the person's menu. H1 wording: "No roles given directly". A condition line in a narrow
+place: the field and its trash, then the operator and the value (a container query; one line from 42rem).

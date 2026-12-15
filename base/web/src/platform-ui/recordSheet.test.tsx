@@ -60,6 +60,8 @@ describe('RecordSheet in a ListPage', () => {
     expect(within(sheet).getByText('Total').closest('[data-tone]')).toHaveAttribute('data-tone', 'warning')
     const lines = within(sheet).getByRole('tab', { name: /^Lines/ })
     expect(lines).toHaveTextContent('4')
+    // sticky past the body's top padding (-top-4): flush with the sheet's top, no band of text scrolling above them
+    expect(within(sheet).getByRole('tablist', { name: 'Sections' }).parentElement?.parentElement).toHaveClass('sticky', '-top-4')
     expect(within(lines).getByRole('img', { name: 'needs attention' })).toBeInTheDocument()
     expect(within(sheet).getByText('overview of A1')).toBeInTheDocument()
     expect(rendered).toEqual(['a1'])  // only the chosen tab is rendered

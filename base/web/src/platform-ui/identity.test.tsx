@@ -71,6 +71,11 @@ function renderTab(client: IdentityClient, user: { id: number; user_id: string }
 }
 
 describe('UserRolesTab', () => {
+  it('no role given directly: says just that (a unit may still give some), never "may do nothing"', async () => {
+    renderTab(stub({ userRoles: async (id: number) => ({ user_id: id, live: [], history: [] }) } as Partial<IdentityClient>), { id: 2, user_id: 'x' })
+    expect(await screen.findByText('No roles given directly')).toBeInTheDocument()
+    expect(screen.queryByText(/may do nothing/)).toBeNull()
+  })
   it('on the person\'s own record: Grant and Revoke are disabled, with the reason', async () => {
     const client = stub()
     renderTab(client, { id: 1, user_id: 'me-uuid' })

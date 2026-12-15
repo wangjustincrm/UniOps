@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { TabHost, TabRouterSync, TabStoreProvider, useTabStore, type RouteDef } from '@uniops/shell'
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Lock, LogOut, Menu } from 'lucide-react'
 import { cn } from '../lib/cn'
 import type { Can, WhyNot } from '../patterns/permissions'
 import { PermissionProvider } from '../patterns/PermissionGate'
@@ -15,6 +15,7 @@ import { useRecoverFailedQueries } from './recoverFailedQueries'
 import { tabIcon } from './tabIcon'
 import { withTabActivity } from './tabRoutes'
 import { tabSession } from './tabSession'
+import { BREAKPOINTS, useMediaQuery } from '../primitives/useResponsive'
 
 // The app's frame (from the first module's AppLayout, made generic): a side nav built from the module's pages and
 // filtered by permission, the tab host (keep-alive pages, one Router: see the shell's TabHost), the tab bar, the header
@@ -312,12 +313,13 @@ function Sidebar({ appName, brand, backLink, nav, mobileOpen, onClose, collapsed
                 <p className={cn('mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-white/70', i > 0 && 'mt-4')}>{section}</p>
               )}
               {disabledReason ? (
-                // Held elsewhere (a network zone): listed, not followed; a tap or focus says why.
+                // Held elsewhere (a network zone): listed with a lock, not followed; hover, focus or a tap says why.
                 <DisabledReason reason={disabledReason}>
                   <button type="button" title={collapsed ? label : undefined}
                     className={cn(navLinkCls(false), 'w-full cursor-not-allowed opacity-50 hover:bg-transparent')}>
                     {Icon && <Icon aria-hidden className="h-4 w-4 shrink-0" />}
                     {collapsed ? <span className="sr-only">{label}</span> : <span className="truncate">{label}</span>}
+                    {!collapsed && <Lock aria-hidden className="ml-auto h-3.5 w-3.5 shrink-0" />}
                   </button>
                 </DisabledReason>
               ) : <NavLink to={href} onClick={onClose} title={collapsed ? label : undefined}
@@ -350,12 +352,20 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
   const menuRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
   const fullName = user?.name ?? 'User'
+  // On a phone the header's own controls (the slot: a demo's pickers, say) fold into the person's menu: the bar keeps
+  // only the menu button and the person. Rendered in one place at a time, so each control is there once.
+  const phone = useMediaQuery(`(max-width: ${BREAKPOINTS.sm - 0.02}px)`)
+  const fold = phone && !!user && !!slot
   const initials = fullName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'U'
 
   // Close the menu on an outside click or Esc.
   useEffect(() => {
     if (!menuOpen) return
-    const click = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false) }
+    // A pick in a list the menu opened (a Select in the folded slot: portalled out of the menu) is not outside it.
+    const click = (e: MouseEvent) => {
+      const t = e.target as Element
+      if (menuRef.current && !menuRef.current.contains(t) && !t.closest?.('[data-radix-popper-content-wrapper]')) setMenuOpen(false)
+    }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false) }
     document.addEventListener('mousedown', click)
     document.addEventListener('keydown', key)
@@ -368,7 +378,7 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
         <Menu className="h-5 w-5" />
       </button>
       <div className="flex-1" />
-      {slot}
+      {!fold && slot}
       {user && (
         <div className="relative" ref={menuRef}>
           {/* A disclosure (button + the list it shows), not an ARIA menu: a menu role promises arrow-key handling. */}
@@ -381,11 +391,14 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
             <ChevronDown aria-hidden className={cn('h-3.5 w-3.5 text-neutral-500 transition-transform', menuOpen && 'rotate-180')} />
           </button>
           {menuOpen && (
-            <div id={panelId} role="group" aria-label={fullName} className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
+            <div id={panelId} role="group" aria-label={fullName}
+              className={cn('absolute right-0 top-full z-50 mt-1 rounded-lg border border-neutral-200 bg-white py-1 shadow-lg',
+                fold ? 'w-[min(20rem,calc(100vw-2rem))]' : 'w-52')}>
               <div className="border-b border-neutral-100 px-3 py-2.5">
                 <p className="text-sm font-semibold text-neutral-900">{fullName}</p>
-                {user.detail && <p className="text-xs text-neutral-500">{user.detail}</p>}
+                {user.detail && <p className="break-words text-xs text-neutral-500">{user.detail}</p>}
               </div>
+              {fold && <div data-header-slot className="border-b border-neutral-100 px-3 py-2.5">{slot}</div>}
               {(actions ?? []).map((a) => {
                 const cls = cn('flex w-full items-center gap-2 px-3 py-2 text-sm transition-colors',
                   a.danger ? 'mt-1 border-t border-neutral-100 text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50')

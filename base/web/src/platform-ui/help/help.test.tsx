@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DisabledReason, HelpProvider, HelpTip, useHelp } from './index'
 import type { HelpEntry } from './types'
@@ -69,6 +69,43 @@ describe('DisabledReason', () => {
     expect(act).not.toHaveBeenCalled()
     expect(submit).not.toHaveBeenCalled()
     expect(await screen.findByText('Not now.')).toBeInTheDocument()
+  })
+  it('the reason shows on hover (a mouse, after a moment) and on focus, and goes when they leave; the focus stays', async () => {
+    vi.useFakeTimers()
+    // jsdom has no PointerEvent: one that carries its pointerType, so a touch can be told from a mouse
+    const had = window.PointerEvent
+    window.PointerEvent = class extends MouseEvent {
+      pointerType: string
+      constructor(type: string, init?: PointerEventInit) { super(type, init); this.pointerType = init?.pointerType ?? '' }
+    } as unknown as typeof PointerEvent
+    try {
+      render(<DisabledReason reason="Only from the intranet."><button type="button">Users</button></DisabledReason>)
+      const btn = screen.getByRole('button', { name: 'Users' })
+      fireEvent.pointerEnter(btn, { pointerType: 'mouse' })
+      expect(screen.queryByRole('dialog')).toBeNull()              // not at once: a pointer passing by shows nothing
+      act(() => { vi.advanceTimersByTime(350) })
+      expect(screen.getByRole('dialog')).toHaveTextContent('Only from the intranet.')
+      fireEvent.pointerLeave(btn, { pointerType: 'mouse' })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      fireEvent.pointerEnter(btn, { pointerType: 'touch' })         // a finger: the tap (click) opens it, not the touch
+      act(() => { vi.advanceTimersByTime(350) })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      act(() => btn.focus())
+      expect(screen.getByRole('dialog')).toHaveTextContent('Only from the intranet.')
+      expect(btn).toHaveFocus()
+      act(() => btn.blur())
+      expect(screen.queryByRole('dialog')).toBeNull()
+    } finally { vi.useRealTimers(); window.PointerEvent = had }
+  })
+  it('a tap keeps it shown when the pointer leaves; Esc hides it', async () => {
+    render(<DisabledReason reason="Not now."><button type="button">Go</button></DisabledReason>)
+    const btn = screen.getByRole('button', { name: 'Go' })
+    fireEvent.click(btn)
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Not now.')
+    fireEvent.pointerLeave(btn, { pointerType: 'mouse' })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
   it('no reason: the control alone', () => {
     const { container } = render(<DisabledReason reason={null}><button>Go</button></DisabledReason>)

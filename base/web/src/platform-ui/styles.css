@@ -30,3 +30,7 @@
   92% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* A page's heading takes the focus as its tab is shown (TabActivity: a screen reader starts there; Tab goes on from
+   it). It is not a control: no focus ring, which a browser draws on a focus it did not see coming from a pointer. */
+:where(h1, h2, [data-page-focus])[tabindex="-1"]:focus { outline: none; }

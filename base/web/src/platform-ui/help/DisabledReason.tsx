@@ -1,23 +1,54 @@
 import * as RP from '@radix-ui/react-popover'
-import { cloneElement, useId, type ReactElement } from 'react'
+import { cloneElement, useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactElement } from 'react'
 import { HelpContent } from './HelpContent'
 
-/** Why a control can't be used, readable on every device. A natively disabled button fires no
- *  events (no tap, no focus, no hover), so the control stays enabled but `aria-disabled`: it keeps
- *  its focus and its place (full width in a phone's ActionBar too), a tap / click / Enter opens the
- *  reason, and a screen reader hears it as the control's description. The child is one control that
- *  forwards its ref; while a reason is shown its own onClick is dropped and it can't submit a form,
- *  so nothing runs whatever it is. No reason: the control as it is. */
+const HOVER_DELAY = 300
+
+type Handlers = {
+  onClick?: unknown; type?: string
+  onPointerEnter?: (e: PointerEvent<HTMLElement>) => void; onPointerLeave?: (e: PointerEvent<HTMLElement>) => void
+  onFocus?: (e: FocusEvent<HTMLElement>) => void; onBlur?: (e: FocusEvent<HTMLElement>) => void
+}
+
+/** Why a control can't be used, readable on every device: shown on hover (a mouse), on focus (the
+ *  keyboard) and on a tap or click, and read as the control's description. A natively disabled
+ *  button fires no events (no tap, no focus, no hover), so the control stays enabled but
+ *  `aria-disabled`: it keeps its focus and its place (full width in a phone's ActionBar too). The
+ *  focus stays on the control while the reason shows (it is text, nothing to do in it); Esc or
+ *  leaving hides it. The child is one control that forwards its ref; while a reason is shown its own
+ *  onClick is dropped and it can't submit a form, so nothing runs whatever it is. No reason: the
+ *  control as it is. Used by ActionButton, IconButton (so RowActions) and the shell's menu. */
 export function DisabledReason({ reason, children }: { reason?: string | null; children: ReactElement }) {
   const descId = useId()
+  // 'hover' and 'focus' close when the pointer or focus leaves; 'tap' stays till Esc or a tap elsewhere.
+  const [open, setOpen] = useState<null | 'hover' | 'focus' | 'tap'>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
   if (!reason) return children
+  const own = (children as ReactElement<Handlers>).props
+  const close = (from: 'hover' | 'focus') => setOpen((o) => (o === from ? null : o))
   return (
     <>
-      <RP.Root>
-        <RP.Trigger asChild aria-disabled="true" aria-describedby={descId} data-disabled-reason="">
-          {cloneElement(children as ReactElement<{ onClick?: unknown; type?: string }>, { onClick: undefined, type: 'button' })}
-        </RP.Trigger>
-        <HelpContent entry={{ title: 'Not available now', body: reason }} />
+      <RP.Root open={open !== null} onOpenChange={(o) => { if (!o) setOpen(null) }}>
+        <RP.Anchor asChild>
+          {cloneElement(children as ReactElement<Handlers & Record<string, unknown>>, {
+            onClick: () => setOpen('tap'),
+            type: 'button',
+            'aria-disabled': 'true',
+            'aria-describedby': descId,
+            'data-disabled-reason': '',
+            onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+              own.onPointerEnter?.(e)
+              if (e.pointerType === 'touch') return  // a touch is a tap: the click opens it
+              clearTimeout(timer.current)
+              timer.current = setTimeout(() => setOpen((o) => o ?? 'hover'), HOVER_DELAY)
+            },
+            onPointerLeave: (e: PointerEvent<HTMLElement>) => { own.onPointerLeave?.(e); clearTimeout(timer.current); close('hover') },
+            onFocus: (e: FocusEvent<HTMLElement>) => { own.onFocus?.(e); setOpen((o) => o ?? 'focus') },
+            onBlur: (e: FocusEvent<HTMLElement>) => { own.onBlur?.(e); setOpen(null) },
+          })}
+        </RP.Anchor>
+        <HelpContent entry={{ title: 'Not available now', body: reason }} keepFocus />
       </RP.Root>
       <span id={descId} className="sr-only">Unavailable: {reason}</span>
     </>

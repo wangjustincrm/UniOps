@@ -71,8 +71,14 @@ describe('RecordActionBar', () => {
     finish()
     await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'))
     const menu = await openMoreActions()
-    expect(within(menu).getByRole('menuitem', { name: /Replace…/ })).toHaveAttribute('data-disabled')
+    // greyed with its reason, but still reachable (aria-disabled, not skipped): picking it does nothing, the menu stays
+    const greyed = within(menu).getByRole('menuitem', { name: /Replace…/ })
+    expect(greyed).toHaveAttribute('aria-disabled', 'true')
+    expect(greyed).not.toHaveAttribute('data-disabled')
     expect(within(menu).getByText('Nothing live')).toBeInTheDocument()
+    fireEvent.click(greyed)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: /Copy link/ })).not.toHaveAttribute('aria-disabled')
     expect(within(menu).getAllByRole('separator')).toHaveLength(1)
   })
 

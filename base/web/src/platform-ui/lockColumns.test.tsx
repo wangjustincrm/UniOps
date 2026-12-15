@@ -68,8 +68,10 @@ describe('locking columns (user 2026-11-18): Lock column / Unlock column', () =>
     expect(frozen()).toEqual(['a', 'b', 'c'])
     const m = await menu('D')
     const item = within(m).getByText('Lock column').closest('[role="menuitem"]')!
-    expect(item).toHaveAttribute('data-disabled')
+    expect(item).toHaveAttribute('aria-disabled', 'true')
     expect(within(m).getByText(/At most 3 locked columns: unlock one first/)).toBeInTheDocument()
+    fireEvent.click(item)
+    expect(frozen()).toEqual(['a', 'b', 'c'])  // refused: nothing locked
     expect(document.querySelector('thead .lucide-lock, thead [aria-label="locked"]')).toBeNull()
   })
 

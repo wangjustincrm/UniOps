@@ -281,7 +281,9 @@ export function RecordSheet(props: RecordSheetProps) {
         {props.panel}
         {visible.length > 0 && (
           <Tabs ariaLabel="Sections" listTour={{ help: 'record.tabs', slot: 'record.tabs' }} value={tab} onValueChange={choose} beforeLeave={(leave) => whenDiscarded(tabScope, leave)}
-            listClassName={cn('z-10 -mx-4 bg-white px-4 sm:-mx-6 sm:px-6', !inTab && 'sticky top-0')}
+            // -top-4: a sticky box stops at the scroller's padding, so at top-0 the body's pt-4 band showed the text
+            // scrolling past above the tabs; minus that padding they stick flush to the sheet's top.
+            listClassName={cn('z-10 -mx-4 bg-white px-4 sm:-mx-6 sm:px-6', !inTab && 'sticky -top-4')}
             items={visible.map((t) => ({
               value: t.id, label: t.label, count: t.count, attention: t.tone,
               content: t.empty ? <EmptyState title={t.empty} className="p-6" />
