@@ -69,6 +69,7 @@ class RoleRead(BaseModel):
     description: str | None
     system: bool
     is_default: bool
+    zone: str | None = None   # the network zone its keys count from (None: anywhere)
     active: bool
     version: int
     created_at: datetime
@@ -94,6 +95,7 @@ class PermissionGrant(GrantRow):
 class RolePermissions(BaseModel):
     role_id: int
     role_active: bool
+    role_zone: str | None = None    # the network zone the role's keys count from (None: anywhere; P1.1b §10)
     keys: list[str]                 # the live grants
     history: list[PermissionGrant]  # every grant, newest first
 
@@ -114,6 +116,16 @@ class KeySource(BaseModel):
     kind: str                   # "direct" | "role"
     role_id: int | None = None
     role_label: str | None = None
+    role_zone: str | None = None  # the role counts only from this network zone (None: anywhere)
+
+
+class NetworkInfo(BaseModel):
+    zones: list[str]
+
+
+class RoleZone(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    zone: Annotated[str, StringConstraints(max_length=50)] | None
 
 
 class UserKey(BaseModel):
@@ -153,6 +165,7 @@ class PermissionNode(BaseModel):
     label: str
     parent: str | None
     requires_feature: str | None
+    zones: list[str] | None = None  # the key counts only from these network zones (its definition's floor)
     held: bool = False          # whether the person asking holds it (the real gate): what they may give
     children: list[PermissionNode] = []
 

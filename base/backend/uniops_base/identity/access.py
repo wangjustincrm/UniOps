@@ -24,15 +24,17 @@ from uniops_base.errors import BusinessError
 # THE one place an actor's keys come from (P1.1b §2): every live source, one row per (key, source). `held_keys` is its
 # distinct keys (what the gate counts); `key_sources` is the same rows for the screens. Nothing else computes keys.
 #   direct — a live grant of the key to the person (identity_user_permissions)
-#   role   — a live grant of an active role whose live grants name the key
+#   role   — a live grant of an active role whose live grants name the key; `role_zone`: the network zone the role
+#            counts from (None: anywhere). held_keys keeps a role row only when the request is in that zone.
 # Only an active person holds anything.
 KEY_SOURCES = text("""
-SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label
+SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label,
+       NULL::text AS role_zone
 FROM identity_users u
 JOIN identity_user_permissions up ON up.user_ref = u.id AND up.revoked_at IS NULL
 WHERE u.user_id = :uid AND u.active
 UNION ALL
-SELECT rp.permission_key, 'role', NULL, r.id, r.label
+SELECT rp.permission_key, 'role', NULL, r.id, r.label, r.zone
 FROM identity_users u
 JOIN identity_user_roles ur ON ur.user_ref = u.id AND ur.revoked_at IS NULL
 JOIN identity_roles r ON r.id = ur.role_ref AND r.active
@@ -51,19 +53,28 @@ async def key_sources(session: Any, user_id: uuid.UUID) -> list[Any]:
     return list((await session.execute(KEY_SOURCES, {"uid": user_id})).all())
 
 
-async def held_keys(session: Any, user_id: uuid.UUID) -> frozenset[str]:
-    """Every key a live source gives this active person (before the definitions apply): direct ∪ role."""
-    return frozenset(r.key for r in await key_sources(session, user_id))
+def counts_from(row: Any, zones: frozenset[str]) -> bool:
+    """Whether a source row counts for a request in `zones`: a direct grant always; a role's only from its zone."""
+    return row.role_zone is None or row.role_zone in zones
+
+
+async def held_keys(session: Any, user_id: uuid.UUID, zones: frozenset[str] = frozenset()) -> frozenset[str]:
+    """Every key a live source gives this active person from a request in `zones` (before the definitions apply):
+    direct ∪ the roles that count from here."""
+    return frozenset(r.key for r in await key_sources(session, user_id) if counts_from(r, zones))
 
 
 async def grants(session: Any, actor: Actor, key: str) -> bool:
     """BaseApp's `grants`: read once per session (a request's unit of work), never across requests."""
     if actor.user_id is None:
         return False
+    net = actor.network
+    zones = net.zones if net is not None else frozenset()
     memo: dict = session.info.setdefault(_MEMO, {})
-    if actor.user_id not in memo:
-        memo[actor.user_id] = await held_keys(session, actor.user_id)
-    return key in memo[actor.user_id]
+    mk = (actor.user_id, zones)
+    if mk not in memo:
+        memo[mk] = await held_keys(session, actor.user_id, zones)
+    return key in memo[mk]
 
 
 def _actor(row: Any) -> Actor:

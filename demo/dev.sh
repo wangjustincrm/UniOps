@@ -6,6 +6,9 @@
 #   sync      after a change in base/web: copies it into web/node_modules (npm installs a copy, as with the shell, and
 #             does not refresh it) and restarts Vite
 # Phase 0: no login (a person is picked in the page). Synthetic data only; never point it at a real database.
+# Network zones (P1.1b §10): PLACEHOLDERS, not the office's ranges — "intranet" is DEMO_NETWORK_ZONES (default
+# intranet=10.10.0.0/16) and the trusted proxy is this stack's docker network (Vite forwards the browser's address).
+# The page's "Network (demo)" picker fakes the address (X-Demo-Client-IP) or leaves the real one.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "$HERE/../base/backend" && pwd)"
@@ -44,12 +47,15 @@ up() {
   [ -f "$STATE/pg.pass" ] || od -An -N12 -tx1 /dev/urandom | tr -d ' \n' > "$STATE/pg.pass"
   export POSTGRES_PASSWORD; POSTGRES_PASSWORD="$(cat "$STATE/pg.pass")"
   docker network create "$NET" >/dev/null
+  export NETWORK_ZONES="${DEMO_NETWORK_ZONES:-intranet=10.10.0.0/16}" TRUSTED_PROXIES
+  TRUSTED_PROXIES="$(docker network inspect "$NET" -f '{{range .IPAM.Config}}{{.Subnet}},{{end}}')"
   docker run -d --name "$PG" --network "$NET" -e POSTGRES_PASSWORD -e POSTGRES_DB=base_demo \
     -v "$VOL:/var/lib/postgresql/data" postgres:15 >/dev/null
   timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres -d base_demo -q; do sleep 0.5; done"
   export DEMO_DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@${PG}:5432/base_demo"
   docker run -d --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
     -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL -e DEMO_DEV_IDENTITY=1 \
+    -e NETWORK_ZONES -e TRUSTED_PROXIES \
     -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE/backend:/work" -w /work \
     python:3.12-slim bash scripts/in_container.sh --serve >/dev/null
   echo "[dev.sh] waiting for the api (the first start builds its venv)"

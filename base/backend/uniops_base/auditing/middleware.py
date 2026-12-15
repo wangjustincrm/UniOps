@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from uniops_base import correlation
 from uniops_base.auditing.scope import begin_scope, matches
+from uniops_base.network import ZoneResolver, network_of
 from uniops_base.options import AuditingOptions, LoggingOptions, options
 
 
@@ -25,12 +26,11 @@ def route_of(scope: Scope) -> str | None:
     return None
 
 
-def client_ip(scope: Scope) -> str | None:
-    for name, value in scope.get("headers", []):
-        if name == b"x-forwarded-for":
-            return value.decode("latin-1").split(",")[0].strip() or None
-    client = scope.get("client")
-    return client[0] if client else None
+def client_ip(scope: Scope, network: ZoneResolver | None = None) -> str | None:
+    """The client's address as the network resolver sees it (X-Forwarded-For only from a trusted proxy; P1.1b §10) —
+    never the leftmost X-Forwarded-For entry, which anyone can write."""
+    ip = network_of(scope, network).ip
+    return str(ip) if ip is not None else None
 
 
 def _header(scope: Scope, name: bytes) -> str | None:
@@ -70,9 +70,10 @@ def _mask_parameters(service_name: str, params: Any) -> Any:
 class AuditingMiddleware:
     """`logger`: the module's request logger (e.g. "<module>.request"); default from LoggingOptions."""
 
-    def __init__(self, app: ASGIApp, logger: str | None = None) -> None:
+    def __init__(self, app: ASGIApp, logger: str | None = None, network: ZoneResolver | None = None) -> None:
         self.app = app
         self.logger = logging.getLogger(logger or options(LoggingOptions).request_logger)
+        self.network = network
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -91,7 +92,14 @@ class AuditingMiddleware:
         async with begin_scope("request", correlation_id=cid, request_scope=scope) as audit:
             info = audit.log
             info.http_method, info.url, info.http_status = method, scope.get("path"), 500
-            info.client_ip, info.browser_info = client_ip(scope), _header(scope, b"user-agent")
+            # the request's network, resolved ONCE here (kept in the scope for the gate: BaseApp.actor_here)
+            net = network_of(scope, self.network)
+            info.client_ip, info.browser_info = (str(net.ip) if net.ip else None), _header(scope, b"user-agent")
+            info.network_zones = sorted(net.zones)
+            if net.ingress:
+                info.extra["ingress"] = net.ingress
+            if net.ignored:  # forwarding headers from an untrusted peer: a security event, kept with the request
+                info.extra["network_ignored"] = list(net.ignored)
 
             async def send_with_id(message: Message) -> None:
                 if message["type"] == "http.response.start":

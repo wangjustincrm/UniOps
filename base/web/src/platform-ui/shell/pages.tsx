@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { RouteDef, TabSpec } from '@uniops/shell'
-import type { Can } from '../patterns/permissions'
+import type { Can, WhyNot } from '../patterns/permissions'
 
 /** One page of a module, declared once: the shell builds its menu entry, its route and its tab from it.
  *
@@ -26,8 +26,9 @@ export interface ShellPage {
   reloadOnQuery?: boolean
 }
 
-/** A menu entry: what the side nav lists. */
-export interface NavEntry { label: string; href: string; icon?: string; section?: string }
+/** A menu entry: what the side nav lists. `disabledReason`: shown, not followed (a page the person holds elsewhere: a
+ *  network zone), with why. */
+export interface NavEntry { label: string; href: string; icon?: string; section?: string; disabledReason?: string }
 
 /** The pages as the shell's route table (one tab spec per page). */
 export function routesOf(pages: ShellPage[]): RouteDef[] {
@@ -44,11 +45,16 @@ export function routesOf(pages: ShellPage[]): RouteDef[] {
   }))
 }
 
-/** The menu this person sees: the pages in the menu whose permission they hold, in declared order. */
-export function navOf(pages: ShellPage[], can: Can): NavEntry[] {
-  return pages
-    .filter((p) => p.nav !== false && (!p.permission || can(p.permission)))
-    .map((p) => ({ label: p.label, href: p.path, icon: p.icon, section: p.section }))
+/** The menu this person sees: the pages in the menu whose permission they hold, in declared order; with `whyNot`, a
+ *  page they hold elsewhere too, disabled with the reason (P1.1b N3). */
+export function navOf(pages: ShellPage[], can: Can, whyNot: WhyNot = () => null): NavEntry[] {
+  return pages.flatMap((p) => {
+    if (p.nav === false) return []
+    const entry = { label: p.label, href: p.path, icon: p.icon, section: p.section }
+    if (!p.permission || can(p.permission)) return [entry]
+    const reason = whyNot(p.permission)
+    return reason ? [{ ...entry, disabledReason: reason }] : []
+  })
 }
 
 /** Every page whose permission is not held renders `denied` in its place (the menu already hides it; this covers an

@@ -5,6 +5,10 @@ DEMO_DEV_IDENTITY=1).
 Since P1.1 the header only says who; everything else is the base's identity, read per request: the person must be a
 user in the database and active (else 401), and what they may do is their roles' grants (uniops_base.identity.grants)
 — nothing about a person is hard-coded here any more. The starting people and roles are seed data (demo_app.seed).
+
+Network zones (P1.1b §10): X-Demo-Client-IP names the address the request comes from, so one browser can try the
+intranet and the outside (the page's "Network (demo)" picker). It replaces only the socket's address, as the app's
+`peer_override`: X-Forwarded-For is still believed only from a trusted proxy. Only ever wired in the dev mode.
 """
 from __future__ import annotations
 
@@ -34,3 +38,11 @@ class DevSignIn:
             raise RuntimeError("DevSignIn used before bind()")
         async with self._session_factory() as s:
             return await principal_by_login(s, x_demo_user)
+
+
+def demo_client_ip(scope: Any) -> str | None:
+    """The ZoneResolver's `peer_override` (DEV ONLY): X-Demo-Client-IP, else None (the socket's address)."""
+    for name, value in scope.get("headers", []):
+        if name == b"x-demo-client-ip":
+            return value.decode("latin-1").strip() or None
+    return None

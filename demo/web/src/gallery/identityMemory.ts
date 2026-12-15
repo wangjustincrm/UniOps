@@ -1,7 +1,8 @@
 // An in-memory identity back end for the gallery's Users / Roles sample: an HttpClient answering the paths
 // createIdentityClient asks, with the identity service's rules (nobody changes their own roles; a role is granted or
 // revoked only by someone holding all its keys; a key added to a role must be held; a person's direct key is given or
-// taken only by someone holding it). Nothing goes over the network.
+// taken only by someone holding it; a role's network zone is changed only by someone holding all its keys). Nothing
+// goes over the network.
 import { createIdentityClient, type PermissionChanges, type PermissionGroup, type PermissionNode, type RoleRead, type UserRead, type UserRoleGrant } from '@uniops/base-ui'
 
 const AT = '2026-11-02T15:00:00Z'
@@ -14,9 +15,9 @@ const users: UserRead[] = [
   { id: 3, user_id: 'u-sam', login: 'sam', display_name: 'Sam Patel', email: null, active: true, ...stamp },
 ]
 const roles: RoleRead[] = [
-  { id: 1, key: 'user_admin', label: 'User administrator', description: null, system: true, is_default: false, active: true, ...stamp },
-  { id: 2, key: 'clerk', label: 'Clerk', description: 'Reads and operates the shop', system: false, is_default: true, active: true, ...stamp },
-  { id: 3, key: 'auditor', label: 'Auditor', description: 'Closes the books', system: false, is_default: false, active: true, ...stamp },
+  { id: 1, key: 'user_admin', label: 'User administrator', description: null, system: true, is_default: false, zone: null, active: true, ...stamp },
+  { id: 2, key: 'clerk', label: 'Clerk', description: 'Reads and operates the shop', system: false, is_default: true, zone: 'intranet', active: true, ...stamp },
+  { id: 3, key: 'auditor', label: 'Auditor', description: 'Closes the books', system: false, is_default: false, zone: null, active: true, ...stamp },
 ]
 const roleKeys = new Map<number, string[]>([
   [1, ['identity.users.read', 'identity.users.roles', 'identity.roles.read', 'identity.roles.manage', 'shop.read', 'shop.operate']],
@@ -31,16 +32,16 @@ const grants: (UserRoleGrant & { user: number })[] = [
 type Node = Omit<PermissionNode, 'held' | 'children'> & { children: Node[] }
 const TREE: (Omit<PermissionGroup, 'permissions'> & { permissions: Node[] })[] = [
   { name: 'identity', label: 'Users and roles', permissions: [
-    { key: 'identity.users.read', label: 'View users', parent: null, requires_feature: null, children: [
-      { key: 'identity.users.roles', label: "Grant and revoke a person's roles", parent: 'identity.users.read', requires_feature: null, children: [] }] },
-    { key: 'identity.roles.read', label: 'View roles', parent: null, requires_feature: null, children: [
-      { key: 'identity.roles.manage', label: 'Manage roles', parent: 'identity.roles.read', requires_feature: null, children: [] }] },
+    { key: 'identity.users.read', label: 'View users', parent: null, zones: null, requires_feature: null, children: [
+      { key: 'identity.users.roles', label: "Grant and revoke a person's roles", parent: 'identity.users.read', zones: null, requires_feature: null, children: [] }] },
+    { key: 'identity.roles.read', label: 'View roles', parent: null, zones: null, requires_feature: null, children: [
+      { key: 'identity.roles.manage', label: 'Manage roles', parent: 'identity.roles.read', zones: null, requires_feature: null, children: [] }] },
   ] },
   { name: 'shop', label: 'Shop', permissions: [
-    { key: 'shop.read', label: 'View the shop', parent: null, requires_feature: null, children: [
-      { key: 'shop.operate', label: 'Operate the shop', parent: 'shop.read', requires_feature: null, children: [] }] },
+    { key: 'shop.read', label: 'View the shop', parent: null, zones: null, requires_feature: null, children: [
+      { key: 'shop.operate', label: 'Operate the shop', parent: 'shop.read', zones: null, requires_feature: null, children: [] }] },
   ] },
-  { name: 'books', label: 'Books', permissions: [{ key: 'books.close', label: 'Close the books', parent: null, requires_feature: null, children: [] }] },
+  { name: 'books', label: 'Books', permissions: [{ key: 'books.close', label: 'Close the books', parent: null, zones: ['intranet'], requires_feature: null, children: [] }] },
 ]
 const META = { version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }
 
@@ -60,17 +61,18 @@ const label = (key: string) => {
   const find = (ns: Node[]): Node | undefined => ns.flatMap((n) => [n, ...n.children]).find((n) => n.key === key)
   return TREE.map((g) => find(g.permissions)).find(Boolean)?.label ?? null
 }
+type Source = { kind: 'direct' | 'role'; role_id: number | null; role_label: string | null; role_zone: string | null }
 function userPermissions(id: number) {
-  const keys = new Map<string, { key: string; label: string | null; direct_grant_id: number | null; sources: { kind: 'direct' | 'role'; role_id: number | null; role_label: string | null }[] }>()
-  const add = (key: string, src: { kind: 'direct' | 'role'; role_id: number | null; role_label: string | null }) => {
+  const keys = new Map<string, { key: string; label: string | null; direct_grant_id: number | null; sources: Source[] }>()
+  const add = (key: string, src: Source) => {
     const k = keys.get(key) ?? { key, label: label(key), direct_grant_id: null, sources: [] }
     if (src.kind === 'direct') k.direct_grant_id = 1
     k.sources.push(src)
     keys.set(key, k)
   }
-  for (const key of direct.get(id) ?? []) add(key, { kind: 'direct', role_id: null, role_label: null })
+  for (const key of direct.get(id) ?? []) add(key, { kind: 'direct', role_id: null, role_label: null, role_zone: null })
   for (const g of grants.filter((x) => x.user === id && !x.revoked_at)) {
-    for (const key of roleKeys.get(g.role_id) ?? []) add(key, { kind: 'role', role_id: g.role_id, role_label: g.role_label })
+    for (const key of roleKeys.get(g.role_id) ?? []) add(key, { kind: 'role', role_id: g.role_id, role_label: g.role_label, role_zone: roles.find((r) => r.id === g.role_id)?.zone ?? null })
   }
   return { user_id: id, user_active: true, keys: [...keys.values()].sort((a, b) => a.key.localeCompare(b.key)), history: [] }
 }
@@ -90,6 +92,7 @@ function get(path: string): unknown {
   const p = path.split('?')[0]
   const m = p.match(/^\/identity\/(users|roles)(?:\/(\w+))?(?:\/(\w+))?$/)
   if (p === '/me') return { user_id: ME, name: 'You (gallery)', permissions: [...held()] }
+  if (p === '/identity/network') return { zones: ZONES }
   if (p === '/identity/permissions') return TREE.map((g) => ({ ...g, permissions: withHeld(g.permissions) }))
   if (!m) return notHere()
   const [, kind, id, sub] = m
@@ -99,7 +102,7 @@ function get(path: string): unknown {
   if (sub === 'roles') return userRoles(Number(id))
   if (sub === 'permissions' && kind === 'users') return userPermissions(Number(id))
   if (sub === 'audit') return []
-  if (sub === 'permissions') return { role_id: Number(id), role_active: true, keys: roleKeys.get(Number(id)) ?? [], history: [] }
+  if (sub === 'permissions') return { role_id: Number(id), role_active: true, role_zone: roles.find((r) => r.id === Number(id))?.zone ?? null, keys: roleKeys.get(Number(id)) ?? [], history: [] }
   return rows.find((r) => r.id === Number(id)) ?? notHere()
 }
 
@@ -125,7 +128,19 @@ function post(path: string, body?: unknown): unknown {
   return notHere()
 }
 
+const ZONES = ['intranet', 'vpn']  // placeholders: the gallery's network zones
+
 function patch(path: string, body: unknown): unknown {
+  const zone = path.match(/^\/identity\/roles\/(\d+)\/zone$/)
+  if (zone) {
+    const role = roles.find((r) => r.id === Number(zone[1]))!
+    const next = (body as { zone: string | null }).zone
+    if (next !== null && !ZONES.includes(next)) throw new Refused('role.zone_unknown', 'not a configured network zone', { zone: next })
+    const missing = notHeld(roleKeys.get(role.id) ?? [])
+    if (next !== role.zone && missing.length) throw new Refused('role.zone_escalation', 'you do not hold every permission of this role', { keys: missing })
+    role.zone = next
+    return role
+  }
   const { add, remove } = body as PermissionChanges
   const role = path.match(/^\/identity\/roles\/(\d+)\/permissions$/)
   if (role) {

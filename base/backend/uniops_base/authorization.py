@@ -45,6 +45,21 @@ class PermissionDenied(BusinessError):
         super().__init__("auth.forbidden", f"{who} may not do this (needs {key})", {"permission": key})
 
 
+class NetworkZoneDenied(PermissionDenied):
+    """Granted, but not from this network (P1.1b §10): said with the zones it counts from and the address the server
+    saw, so the person (or IT, for a NAT hairpin) can tell why."""
+
+    def __init__(self, key: str, actor: Actor, zones: list[str]) -> None:
+        net = getattr(actor, "network", None)
+        ip = str(net.ip) if net is not None and net.ip is not None else None
+        ingress = getattr(net, "ingress", None)
+        via = f" via {ingress}" if ingress else ""
+        BusinessError.__init__(
+            self, "auth.network_zone",
+            f"available only from {' or '.join(zones)}; this connection came from {ip or 'an unknown address'}{via}",
+            {"permission": key, "zones": zones, "ip": ip, "ingress": ingress})
+
+
 # Who hears of a refusal (≈ ABP SecurityLog): the module registers its listener (e.g. a security log row). A listener
 # failing never changes the answer; it runs before the refusal is raised, outside the caller's unit of work.
 DeniedListener = Callable[[Any, str], Awaitable[None]]
@@ -61,9 +76,14 @@ def on_denied(listener: DeniedListener) -> DeniedListener:
 async def _refuse(uow: Any, key: str, actor: Actor) -> PermissionDenied:
     for listener in _denied_listeners:
         try:
-            await listener(uow, key)
+            await listener(uow, key)  # a listener reads uow.actor.network for the zones (a security event's detail)
         except Exception:  # noqa: BLE001 — the refusal stands whatever the log does
             _log.exception("a refusal listener failed")
+    explain = getattr(uow, "explain", None)
+    if explain is not None and not actor.is_system:
+        zones = await explain(uow.session, actor, key)
+        if zones:
+            return NetworkZoneDenied(key, actor, zones)
     return PermissionDenied(key, actor)
 
 

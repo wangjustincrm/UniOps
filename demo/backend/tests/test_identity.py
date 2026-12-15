@@ -1,18 +1,26 @@
 """The demo's people are database users now (P1.1): the header only says who, the grants say what — and a change made
 on the identity screens counts on the very next request."""
+import logging
 import os
+from dataclasses import replace
 
 import sqlalchemy as sa
 
-from uniops_base.identity import Role, RolePermission, User, UserRole
+from uniops_base.identity import Role, RolePermission, User, UserRole, principal_by_login
+from uniops_base.network import network_of
 
+from demo_app.main import build
 from demo_app.seed import seed
 
 URL = os.environ["DEMO_DATABASE_URL"]  # the disposable *_test database (conftest refuses any other)
 
 
-def as_(login: str) -> dict[str, str]:
-    return {"X-Demo-User": login}
+INTRANET, OUTSIDE = "10.10.1.5", "203.0.113.9"  # placeholders: scripts/test.sh sets NETWORK_ZONES=intranet=10.10.0.0/16
+
+
+def as_(login: str, at: str = INTRANET) -> dict[str, str]:
+    """The person, from the intranet unless said (the identity screens count only from there)."""
+    return {"X-Demo-User": login, "X-Demo-Client-IP": at}
 
 
 async def _id(demo, model, column, value) -> int:
@@ -81,3 +89,43 @@ async def test_a_new_person_gets_the_default_role(http, demo):
     admin = await _id(demo, Role, Role.key, "admin")  # not default: not given
     roles = (await http.get(f"/identity/users/{r.json()['id']}/roles", headers=as_("ava"))).json()["live"]
     assert [g["role_id"] for g in roles] != [admin] and [g["role_key"] for g in roles] == ["contacts_reader"]
+
+
+# ── network zones (P1.1b §10) ─────────────────────────────────────────────────
+async def test_the_identity_screens_count_only_from_the_intranet_and_the_refusal_says_so(http):
+    r = await http.get("/identity/users", headers=as_("ava", OUTSIDE))
+    assert r.status_code == 403
+    err = r.json()["error"]
+    assert err["code"] == "auth.network_zone" and err["details"]["zones"] == ["intranet"], err
+    assert err["details"]["ip"] == OUTSIDE
+    assert (await http.get("/identity/users", headers=as_("ray", OUTSIDE))).json()["error"]["code"] == "auth.forbidden"
+    assert (await http.get("/identity/users", headers=as_("ava"))).status_code == 200  # admission: from inside
+    # the contacts have no zone: from anywhere
+    assert (await http.get("/contacts", headers=as_("ray", OUTSIDE))).status_code == 200
+
+
+async def test_me_shows_the_address_and_where_the_missing_keys_count(http, demo):
+    out = (await http.get("/me", headers=as_("ava", OUTSIDE))).json()
+    assert out["network"] == {"ip": OUTSIDE, "ingress": None, "zones": []}
+    assert "contacts.read" in out["permissions"]
+    assert not [k for k in out["permissions"] if k.startswith("identity.")]
+    assert out["elsewhere"] and all(v == ["intranet"] for v in out["elsewhere"].values())
+    assert sorted(out["permissions"] + list(out["elsewhere"])) == sorted(demo.permissions.keys())
+    inside = (await http.get("/me", headers=as_("ava"))).json()
+    assert inside["network"] == {"ip": INTRANET, "ingress": None, "zones": ["intranet"]} and inside["elsewhere"] == {}
+
+
+async def test_without_network_zones_nobody_administers_and_the_start_says_so(http, caplog):
+    env = {k: v for k, v in os.environ.items() if k not in ("NETWORK_ZONES", "TRUSTED_PROXIES", "EDGE_ADDRESSES")}
+    with caplog.at_level(logging.WARNING, logger="demo"):
+        bare = build(URL, environ=env)
+    try:
+        said = [r.getMessage() for r in caplog.records if "network zones" in r.getMessage()]
+        assert said and "NETWORK_ZONES is not set" in said[0] and "identity.users.read" in said[0]
+        async with bare.session_factory() as s:
+            ava = await principal_by_login(s, "ava")
+            here = network_of({"type": "http", "client": ("10.10.1.5", 1), "headers": []}, bare.network)
+            assert not await bare.check_permission(s, replace(ava, network=here), "identity.users.read")
+            assert await bare.check_permission(s, replace(ava, network=here), "contacts.read")
+    finally:
+        await bare.engine.dispose()

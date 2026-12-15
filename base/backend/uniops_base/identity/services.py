@@ -34,6 +34,7 @@ from uniops_base.identity.schemas import (
     RolePermissions,
     RoleRead,
     RoleUpdate,
+    RoleZone,
     UserCreate,
     UserKey,
     UserPermissions,
@@ -169,10 +170,12 @@ class GrantService(Service):
     first (taking a key away needs no holding), then revoke."""
 
     def __init__(self, uow: Any, definitions: PermissionDefinitions,
-                 feature_on: Callable[[str], bool] = lambda _name: True) -> None:
+                 feature_on: Callable[[str], bool] = lambda _name: True,
+                 zone_names: Iterable[str] = ()) -> None:
         super().__init__(uow)
         self.definitions = definitions
         self.feature_on = feature_on
+        self.zone_names = frozenset(zone_names)  # the configured network zones (a role may name one)
 
     async def _get(self, model: type, id: int, *, lock: bool = False) -> Any:
         q = select(model).where(model.id == id)
@@ -226,7 +229,7 @@ class GrantService(Service):
         for r in rows:
             d = self.definitions.get(r.permission_key)
             history.append(PermissionGrant(key=r.permission_key, label=d.label if d else None, **_grant(r)))
-        return RolePermissions(role_id=role.id, role_active=role.active,
+        return RolePermissions(role_id=role.id, role_active=role.active, role_zone=role.zone,
                                keys=sorted(r.permission_key for r in rows if r.revoked_at is None), history=history)
 
     @requires(ROLES_MANAGE)
@@ -252,6 +255,29 @@ class GrantService(Service):
         await self.s.flush()
         return await self.role_permissions(role_id)
 
+    @requires(ROLES_MANAGE)
+    async def change_role_zone(self, role_id: int, data: RoleZone) -> RoleRead:
+        """Where the role's keys count from (None: anywhere). R14: either way it needs every live key of the role —
+        widening gives the keys to more places, narrowing takes them from the people holding it (as a revoke does)."""
+        role = await self._get(Role, role_id, lock=True)
+        if not role.active:
+            raise BusinessError("role.retired", "a retired role is not changed")
+        if data.zone is not None and data.zone not in self.zone_names:
+            raise BusinessError("role.zone_unknown", f"not a configured network zone: {data.zone}",
+                                {"zone": data.zone, "zones": sorted(self.zone_names)}, status_code=422)
+        if data.zone == role.zone:
+            return RoleRead.model_validate(role)
+        missing = await self._not_held(await self._live_keys(role_id))
+        if missing:
+            raise BusinessError("role.zone_escalation",
+                                f"you do not hold every permission of this role: {', '.join(missing)}",
+                                {"keys": missing}, status_code=403)
+        self.audit_reason("change role zone")
+        role.zone = data.zone
+        await self.s.flush()
+        await self.s.refresh(role)
+        return RoleRead.model_validate(role)
+
     # ── a person's own permissions (P1.1b) ──────────────────────────────────
     async def _user_permissions(self, user: User) -> UserPermissions:
         rows = (await self.s.execute(
@@ -264,7 +290,8 @@ class GrantService(Service):
                                                    sources=[]))
             if src.kind == "direct":
                 k.direct_grant_id = src.grant_id
-            k.sources.append(KeySource(kind=src.kind, role_id=src.role_id, role_label=src.role_label))
+            k.sources.append(KeySource(kind=src.kind, role_id=src.role_id, role_label=src.role_label,
+                                       role_zone=src.role_zone))
         history = []
         for r in rows:
             d = self.definitions.get(r.permission_key)
@@ -370,6 +397,10 @@ class GrantService(Service):
         await self.s.flush()
         return await self._user_roles(user_id)
 
+    @requires(ROLES_READ)
+    async def read_roles_key(self) -> None:
+        """Only the check: the network zone names are shown to whoever may read roles."""
+
     # ── the definitions ─────────────────────────────────────────────────────
     @requires(ROLES_READ)
     async def definitions_tree(self) -> list[dict[str, Any]]:
@@ -380,7 +411,9 @@ class GrantService(Service):
             return all(c.requires_feature is None or self.feature_on(c.requires_feature)
                        for c in self.definitions.chain(d.key))
         defs = [d for d in sorted(self.definitions, key=lambda d: (d.sort, d.key)) if shown(d)]
+        zoned = self.definitions.zoned()
         nodes = {d.key: {"key": d.key, "label": d.label, "parent": d.parent, "requires_feature": d.requires_feature,
+                         "zones": list(zoned[d.key]) if d.key in zoned else None,
                          "held": await may(self.uow, d.key), "children": []} for d in defs}
         groups: dict[str, list[dict[str, Any]]] = {name: [] for name in self.definitions.ctx.groups}
         for d in defs:

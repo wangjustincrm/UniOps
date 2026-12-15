@@ -12,6 +12,7 @@ export default defineConfig({
     allowedHosts: true,
     port: Number(process.env.DEMO_WEB_PORT ?? 5199),
     strictPort: true,
-    proxy: { '/api': { target: process.env.DEMO_API_URL ?? 'http://localhost:8799', changeOrigin: true } },
+    // xfwd: the browser's address in X-Forwarded-For (the api trusts it from this stack's network only: dev.sh)
+    proxy: { '/api': { target: process.env.DEMO_API_URL ?? 'http://localhost:8799', changeOrigin: true, xfwd: true } },
   },
 })

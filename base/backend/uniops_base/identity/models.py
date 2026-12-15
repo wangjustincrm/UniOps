@@ -58,6 +58,8 @@ class Role(Record, Audited, Versioned, Deactivatable, IdentityBase, record_type=
     system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     # given to every new user when the user is created (P1.1b R5/R6); a retired role is never default
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # the network zone its keys count from (P1.1b §10; None: anywhere); changed only by GrantService (R14)
+    zone: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
 
 class Revocable:

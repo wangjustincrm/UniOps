@@ -496,3 +496,39 @@ ABP has no network condition on permissions; IP restrictions there are middlewar
   and the router's inside address for the hairpin guard. These go in the deployment's environment, never in code.
 - **N6:** should `/me` and `auth.network_zone` show the IP the server saw? The proposal is yes (it is what makes the
   hairpin diagnosable). It is the person's own address.
+
+### 10.12 As built in slice 2, and the entry-point adjustment (2026-12-15)
+
+The controller's adjustment, before the code was committed: a zone is decided mainly by **which entry point** the
+request came through, with the CIDR check as a second condition.
+
+- **`ZoneResolver`** (uniops_base/network.py) replaces the `NetworkConfig` of §10.1. BaseApp uses only its `names` and
+  `resolve(scope)`, so another resolver can take its place. Each `Zone` has:
+  - `cidrs` (optional): the client's address is in one;
+  - `ingress` (optional): the entry point the trusted edge stamps in **`X-Uniops-Ingress`** (e.g. `internal`). The
+    edge must **overwrite** the header, never append; a value given twice is unknown (no zone);
+  - `require`: `all` (the default: every condition the zone has) or `any`.
+  - From env: `NETWORK_ZONES` (CIDRs), `NETWORK_ZONE_INGRESS`, `NETWORK_ZONE_REQUIRE`, `TRUSTED_PROXIES`,
+    `EDGE_ADDRESSES`. A zone with CIDRs only is the simple mode (the demo, most tests).
+- **Headers from an untrusted peer**: X-Forwarded-For and X-Uniops-Ingress are ignored, logged as a warning (logger
+  `uniops_base.network`) and kept with the request's audit row (`extra.network_ignored`). Base still has no
+  SecurityEvent producer; a module's refusal listener reads `uow.actor.network`.
+- **Start-up guards** (refused): a bad name, a zone with no condition, a bad entry-point name or `require`, a zone
+  whose CIDRs contain a trusted proxy, an edge address, or a **Docker bridge / gateway range seen on the machine**
+  (`observed_ranges`: inside a container every route of its routing table; on a host only the `docker*` / `br-*`
+  interfaces, since the host's own LAN may be the intranet); a zone named by code but not configured (when zones are
+  configured). No zones configured at all: a warning naming the keys held by nobody.
+  - Consequence for N5: if the edge proxy sits inside the staff range (e.g. 10.10.0.0/16 holding the proxy), the
+    intranet's CIDRs must be listed around it (the staff subnets), or the intranet given by `ingress` + subnets.
+- **Several independent zones** (`intranet`, `vpn`, ...): the VPN is not folded into the intranet; a role names one.
+- A role's zone is set by its own endpoint, **`PATCH /identity/roles/{id}/zone`** (the generic Roles form has no
+  access to the configuration); `GET /identity/network` lists the configured names (behind `identity.roles.read`);
+  `RolePermissions.role_zone` carries it to the Permissions tab.
+- `/me`'s `network` is `{ip, ingress, zones}`; `auth.network_zone` details are `{permission, zones, ip, ingress}`.
+- Audit: `AuditLogInfo.network_zones` and the `AuditLogMixin.network_zones` column; base and the demo have no
+  request-log table using the mixin yet, so nothing is migrated.
+- The demo (§10.8 changed): placeholders only, set in `demo/dev.sh` and `demo/backend/scripts/test.sh`
+  (`NETWORK_ZONES=intranet=10.10.0.0/16`; dev.sh trusts its own docker network, where Vite forwards the browser's
+  address with `xfwd`). The identity module has an `intranet` floor. The header picker "Network (demo)" offers
+  "Intranet (10.10.1.5)", "Outside (203.0.113.9)" and "Real address (as the server sees it)" (no header). The demo
+  stays CIDR-only.

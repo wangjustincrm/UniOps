@@ -2,14 +2,15 @@ import { DisabledReason } from '../help'
 import { cn } from '../lib/cn'
 import { Button, type ButtonProps } from '../primitives/shell'
 import { useContext } from 'react'
-import { useCan } from './permissions'
+import { useCan, useWhyNot } from './permissions'
 import { ReadOnlyContext } from './recordNav'
 import { useAction, type ActionOptions } from './useAction'
 
 export interface ActionButtonProps extends Omit<ButtonProps, 'onClick'> {
   /** The permission key that allows this action; checked through PermissionProvider. */
   permission?: string
-  /** Hidden (default) or shown disabled when the permission is missing. */
+  /** Hidden (default) or shown disabled when the permission is missing. A key the person holds elsewhere (a network
+   *  zone: PermissionProvider's `whyNot`) is always shown disabled, with that reason. */
   whenDenied?: 'hide' | 'disable'
   onAction: () => unknown | Promise<unknown>
   pendingLabel?: string
@@ -42,13 +43,14 @@ export function ActionButton({
   permission, whenDenied = 'hide', onAction, pendingLabel, disabled, children, done, errorMessages, failPrefix, refreshes, invalidates, after, disabledReason, sends, ...rest
 }: ActionButtonProps) {
   const allowed = useCan(permission)
+  const elsewhere = useWhyNot(permission)
   // A record open read-only here (its own tab is open): what needs more than reading is greyed with where to go.
   const readOnly = useContext(ReadOnlyContext)
   const changes = !!permission && !permission.endsWith('.read')
   const { run, pending } = useAction({ done, errorMessages, failPrefix, refreshes, invalidates, after })
-  if (!allowed && whenDenied === 'hide') return null
+  if (!allowed && whenDenied === 'hide' && !elsewhere) return null
 
-  const reason = !allowed ? "You don't have permission for this action." : readOnly && changes ? readOnly : disabled && !pending ? disabledReason : null
+  const reason = !allowed ? elsewhere ?? "You don't have permission for this action." : readOnly && changes ? readOnly : disabled && !pending ? disabledReason : null
   if (reason) {
     // Not natively disabled: a disabled button can't be tapped or focused, so its reason couldn't be read.
     return (

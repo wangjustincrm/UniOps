@@ -23,7 +23,7 @@ tree (an unknown parent, a cycle, a key twice, a feature that does not exist).
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 
@@ -36,6 +36,9 @@ class PermissionDefinition:
     requires_feature: str | None = None
     external: bool = False
     sort: int = 0
+    # network zones (P1.1b §10): the key counts only for a request from one of these (None: from anywhere); a floor
+    # along the parent chain, like a feature
+    zones: tuple[str, ...] | None = None
 
 
 @dataclass
@@ -88,12 +91,24 @@ class PermissionDefinitions:
     """Every definition of the given providers, checked (`validate`) and looked up by key."""
 
     def __init__(self, providers: Iterable[PermissionDefinitionProvider],
-                 known_features: Iterable[str] | None = None) -> None:
+                 known_features: Iterable[str] | None = None,
+                 zone_floors: Iterable[tuple[str, ...] | None] | None = None) -> None:
         """A broken tree (an unknown parent, a cycle, a parent in another group; with `known_features`, a feature that
-        does not exist) is refused here, when the module loads — never discovered by a request."""
+        does not exist) is refused here, when the module loads — never discovered by a request. `zone_floors`, one per
+        provider (a module's `zones`): a floor on every key it defines — with the key's own, their intersection."""
         self.ctx = PermissionDefinitionContext()
-        for p in providers:
+        providers = list(providers)
+        floors = list(zone_floors) if zone_floors is not None else [None] * len(providers)
+        for p, floor in zip(providers, floors, strict=True):
+            before = set(self.ctx.definitions)
             p.define(self.ctx)
+            if floor is not None:
+                for k in set(self.ctx.definitions) - before:
+                    d = self.ctx.definitions[k]
+                    own = floor if d.zones is None else tuple(z for z in d.zones if z in floor)
+                    if not own:
+                        raise ValueError(f"permission {k!r}: its zones {d.zones} and its module's {floor} share none")
+                    self.ctx.definitions[k] = replace(d, zones=tuple(sorted(own)))
         self._defs = self.ctx.definitions
         self._features = None if known_features is None else frozenset(known_features)
         problems = self.validate(self._features or (), check_features=self._features is not None)
@@ -145,10 +160,22 @@ class PermissionDefinitions:
                     problems.append(str(e))
         return problems
 
+    def zoned(self) -> dict[str, tuple[str, ...]]:
+        """Every key with a zone floor (its own or a parent's) and the zones it counts from: the zones common to every
+        floor along its chain (when they share none, the key's nearest floor — no single zone meets them all)."""
+        out = {}
+        for d in self._defs.values():
+            floors = [c.zones for c in self.chain(d.key) if c.zones is not None]
+            if floors:
+                out[d.key] = tuple(sorted(set.intersection(*(set(f) for f in floors)))) or floors[0]
+        return out
+
     async def is_granted(self, key: str, *, granted: Callable[[str], Awaitable[bool]],
-                         feature_on: Callable[[str], bool], external: bool = False) -> bool:
+                         feature_on: Callable[[str], bool], external: bool = False,
+                         zones: frozenset[str] = frozenset()) -> bool:
         """Whether `key` counts for a principal: defined, external-allowed for an external principal, every
-        feature on and every key of its chain granted (`granted` asks identity, one key at a time)."""
+        feature on, every zone floor of its chain met by the request's `zones` (none given: no zone, so a zoned key
+        is denied), and every key of its chain granted (`granted` asks identity, one key at a time)."""
         if key not in self._defs:
             return False
         try:
@@ -159,6 +186,8 @@ class PermissionDefinitions:
             if external and not d.external:
                 return False
             if d.requires_feature is not None and not feature_on(d.requires_feature):
+                return False
+            if d.zones is not None and not zones & set(d.zones):
                 return False
         for d in chain:
             if not await granted(d.key):

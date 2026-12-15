@@ -530,9 +530,11 @@ async def test_the_gate_counts_direct_and_role_grants(http, app):
     assert await me(http, "nia") == ["shop.operate", "shop.read"]  # admit: the parent from a role, the child direct
     r = await http.get(f"{P}/identity/users/{nia}/permissions", headers=who("ava"))
     keys = {k["key"]: k for k in r.json()["keys"]}
-    assert keys["shop.operate"]["sources"] == [{"kind": "direct", "role_id": None, "role_label": None}]
+    assert keys["shop.operate"]["sources"] == [{"kind": "direct", "role_id": None, "role_label": None,
+                                                       "role_zone": None}]
     assert keys["shop.operate"]["direct_grant_id"] is not None
-    assert keys["shop.read"]["sources"] == [{"kind": "role", "role_id": reader, "role_label": "Reader"}]
+    assert keys["shop.read"]["sources"] == [{"kind": "role", "role_id": reader, "role_label": "Reader",
+                                                   "role_zone": None}]
     async with app.session_factory() as s:  # the screen's keys are the gate's keys (one source)
         for login in ("ava", "uma", "cal", "nia", "oli"):
             uid = await s.scalar(sa.select(User.user_id).where(User.login == login))

@@ -14,15 +14,22 @@ and the application:
 Who the person is (`actor`, a FastAPI dependency) and what they were granted (`grants`) are the application's: phase 1
 brings them from the base's identity. A key is checked against the modules' permission definitions first: an
 unknown key, a broken parent chain or a feature switched off denies (fail closed).
+
+Network zones (P1.1b §10): `network` (ZoneResolver, from the environment) names the zones; a key, a module or a role
+may count only from some. The request's network is resolved once (the auditing middleware), attached to the actor
+(`Actor.network`) and composed in the same gate: a key whose zone the request is not in does not count — for the API,
+`/me` (and so the pages and the menu) and the no-escalation checks alike. No zones configured: every zoned key is held
+by nobody, said at start.
 """
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, replace
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from uniops_base.actors import Actor
@@ -31,6 +38,7 @@ from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base.errors import install_error_handlers
+from uniops_base.network import ZoneResolver, RequestNetwork, network_of, zoned_key_warning
 from uniops_base.permissions import PermissionDefinitionProvider, PermissionDefinitions
 from uniops_base.records import finalize_record_types, record_types_of, validate_record_types
 from uniops_base.uow import UnitOfWorkFactory
@@ -53,19 +61,31 @@ class ModuleDef:
     routers: tuple[RouterBuilder, ...] = ()
     app_routers: tuple[AppRouterBuilder, ...] = ()
     permissions: PermissionDefinitionProvider | None = None
+    # a floor on every key the module defines: they count only from these network zones (None: from anywhere)
+    zones: tuple[str, ...] | None = None
+
+
+def _zones(actor: Actor) -> frozenset[str]:
+    net = actor.network
+    return net.zones if net is not None else frozenset()
 
 
 class BaseApp:
     def __init__(self, *, name: str, database_url: str, audit_model: type, modules: Sequence[ModuleDef],
                  actor: Callable[..., Awaitable[Actor]], grants: Grants,
-                 feature_on: Callable[[str], bool] = lambda _name: True, api_prefix: str = "/api/v1") -> None:
+                 feature_on: Callable[[str], bool] = lambda _name: True, api_prefix: str = "/api/v1",
+                 network: ZoneResolver | None = None) -> None:
         names = [m.name for m in modules]
         if len(set(names)) != len(names):
             raise ValueError(f"app.module_duplicate: {names}")
         self.name = name
         self.modules = tuple(modules)
         self.api_prefix = api_prefix
-        self.permissions = PermissionDefinitions([m.permissions for m in modules if m.permissions is not None])
+        with_keys = [m for m in modules if m.permissions is not None]
+        self.permissions = PermissionDefinitions([m.permissions for m in with_keys],
+                                                 zone_floors=[m.zones for m in with_keys])
+        self.network = network or ZoneResolver()
+        self._check_zones()
         self.engine = create_async_engine(database_url, connect_args=CONNECT_ARGS)
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
@@ -74,16 +94,33 @@ class BaseApp:
         # public: what a screen may show (the permission tree hides a key whose feature is off)
         self.feature_on = feature_on
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
-                                             permissions=self.check_permission)
+                                             permissions=self.check_permission, explain=self.zones_where)
         factory = self.uow_factory
+        config = self.network
 
+        # The person, with where the request comes from (resolved once per request: network_of keeps it in the scope).
         # Depends in the default: under `from __future__ import annotations` an Annotated[...] naming a local is a
         # string FastAPI cannot resolve
-        async def get_uow(person: Actor = Depends(actor)):  # noqa: B008
+        async def actor_here(request: Request, person: Actor = Depends(actor)) -> Actor:  # noqa: B008
+            return replace(person, network=network_of(request.scope, config))
+
+        async def get_uow(person: Actor = Depends(actor_here)):  # noqa: B008
             async with factory(person) as uow:
                 yield uow
 
+        self.actor_here = actor_here
         self.get_uow = get_uow
+
+    def _check_zones(self) -> None:
+        """At start: a zone the code names but a configured NETWORK_ZONES lacks is a typo (refused); with no zones
+        configured at all, every zoned key is held by nobody — said, not refused (fail closed)."""
+        zoned = self.permissions.zoned()
+        if self.network.names:
+            unknown = sorted({z for zs in zoned.values() for z in zs} - self.network.names)
+            if unknown:
+                raise ValueError(f"network zones: the code names {unknown}, NETWORK_ZONES does not define them")
+        if warning := zoned_key_warning(self.network, zoned):
+            logging.getLogger(self.name).warning(warning)
 
     async def check_permission(self, session: Any, actor: Actor, key: str) -> bool:
         """Whether `key` counts for `actor`: defined by a module, every key of its parent chain granted, each one's
@@ -91,15 +128,29 @@ class BaseApp:
         if actor.user_id is None:
             return False
         memo: dict = session.info.setdefault("_grants", {}) if session is not None else {}
+        zones = _zones(actor)
 
         async def granted(k: str) -> bool:
-            mk = (actor.user_id, k)
+            mk = (actor.user_id, zones, k)
             if mk not in memo:
                 memo[mk] = await self._grants(session, actor, k)
             return memo[mk]
 
         return await self.permissions.is_granted(key, granted=granted, feature_on=self._feature_on,
-                                                 external=getattr(actor, "external", False))
+                                                 external=getattr(actor, "external", False), zones=zones)
+
+    async def zones_where(self, session: Any, actor: Actor, key: str) -> list[str]:
+        """The configured zones from which `key` WOULD count for `actor` and does not from here — why a key is
+        missing (asked only on a refusal and by /me, never by the gate's yes/no)."""
+        if actor.user_id is None or await self.check_permission(session, actor, key):
+            return []
+        here: RequestNetwork | None = actor.network
+        out = []
+        for z in sorted(self.network.names):
+            there = replace(actor, network=RequestNetwork(here.ip if here else None, frozenset({z})))
+            if await self.check_permission(session, there, key):
+                out.append(z)
+        return out
 
     def check_record_types(self) -> None:
         """Every record type's declarations, once before the first request: a problem stops the start."""
@@ -117,13 +168,20 @@ class BaseApp:
         @r.get("/me")
         async def me(person: Actor = Depends(actor)):  # noqa: B008
             async with base.session_factory() as session:
-                keys = [k for k in sorted(base.permissions.keys()) if await base.check_permission(session, person, k)]
-            return {"user_id": str(person.user_id), "name": person.name, "permissions": keys}
+                keys, elsewhere = [], {}
+                for k in sorted(base.permissions.keys()):
+                    if await base.check_permission(session, person, k):
+                        keys.append(k)
+                    elif zs := await base.zones_where(session, person, k):
+                        elsewhere[k] = zs  # granted, but not from this network: the screens say where it counts
+            net = person.network.as_dict() if person.network else {"ip": None, "zones": []}
+            return {"user_id": str(person.user_id), "name": person.name, "permissions": keys,
+                    "network": net, "elsewhere": elsewhere}
 
         return r
 
     def routers(self) -> Iterable[APIRouter]:
-        yield self.me_router(self._actor)
+        yield self.me_router(self.actor_here)
         for m in self.modules:
             for service in m.services:
                 yield resource_router(service, uow=self.get_uow)
@@ -140,7 +198,7 @@ class BaseApp:
             await self.engine.dispose()
 
         app = FastAPI(title=self.name, lifespan=lifespan)
-        app.add_middleware(AuditingMiddleware, logger=f"{self.name}.request")
+        app.add_middleware(AuditingMiddleware, logger=f"{self.name}.request", network=self.network)
         install_error_handlers(app)
         for r in self.routers():
             app.include_router(r, prefix=self.api_prefix)

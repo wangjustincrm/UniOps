@@ -1,12 +1,12 @@
 import { useQuery, MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, Cluster, RolesPage, Select, Text, ToastProvider, UsersPage, refetchOnWindowFocus, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, Cluster, RolesPage, Select, Text, ToastProvider, UsersPage, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { api, identity, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
 import { Gallery } from './gallery/Gallery'
-import { currentPerson, PEOPLE, pickPerson, type Login } from './devIdentity'
+import { currentNetwork, currentPerson, NETWORKS, PEOPLE, pickNetwork, pickPerson, type DemoNetwork, type Login } from './devIdentity'
 
 const queryClient: QueryClient = new QueryClient({
   // Window focus refetches only failed queries (base-ui shell/recoverFailedQueries).
@@ -37,30 +37,50 @@ function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Logi
   )
 }
 
-function Shell({ person, onPick }: { person: Login | null; onPick: (l: Login) => void }) {
-  const me = useQuery({ queryKey: ['me', person], queryFn: () => api.get<Me>('/me'), enabled: person !== null })
+/** DEV ONLY: where the requests come from (P1.1b §10): the identity screens count only from the intranet. */
+function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: DemoNetwork) => void }) {
+  return (
+    <Cluster gap={2} size="sm">
+      <Text tone="muted">Network (demo)</Text>
+      <Select aria-label="Network (demo)" value={value} className="w-72"
+        onChange={(v) => { if (v) onPick(v as DemoNetwork) }}
+        options={NETWORKS.map((n) => ({ value: n.value, label: n.label }))} />
+    </Cluster>
+  )
+}
+
+function Shell({ person, onPick, network, onNetwork }: {
+  person: Login | null; onPick: (l: Login) => void; network: DemoNetwork; onNetwork: (n: DemoNetwork) => void
+}) {
+  const me = useQuery({ queryKey: ['me', person, network], queryFn: () => api.get<Me>('/me'), enabled: person !== null })
   const picker = <PersonPicker value={person} onPick={onPick} />
+  const header = <Cluster gap={4}>{picker}<NetworkPicker value={network} onPick={onNetwork} /></Cluster>
+  const seen = me.data?.network
+  const where = seen ? `${seen.ip ?? 'unknown address'} · ${seen.zones.length ? seen.zones.join(', ') : 'no network zone'}` : null
   const access: ShellAccess = person === null
     ? { status: 'blocked', title: 'Pick a person to start.', detail: picker }
     : me.isPending ? { status: 'loading' }
       : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
-        : { status: 'ready', can: (k) => me.data.permissions.includes(k) }
+        : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) }
   return (
-    <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={picker}
-      user={me.data ? { id: me.data.user_id, name: me.data.name, detail: me.data.permissions.join(', ') } : undefined}
-      noAccessHint={<>Pick another person: {picker}</>} />
+    <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
+      user={me.data ? { id: me.data.user_id, name: me.data.name, detail: [where, me.data.permissions.join(', ')].filter(Boolean).join(' — ') } : undefined}
+      noAccessHint={<>Pick another person or network: {header}</>} />
   )
 }
 
 export default function App() {
   const [person, setPerson] = useState<Login | null>(currentPerson)
+  const [network, setNetwork] = useState<DemoNetwork>(currentNetwork)
   const pick = (l: Login) => { pickPerson(l); queryClient.clear(); setPerson(l) }
+  // Another address: everything read again from there (a new frame, as for a new person).
+  const pickNet = (n: DemoNetwork) => { pickNetwork(n); queryClient.clear(); setNetwork(n) }
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
           {/* A new person: a new frame (tabs, kept-alive pages and their state belong to who opened them). */}
-          <Shell key={person ?? ''} person={person} onPick={pick} />
+          <Shell key={`${person ?? ''}@${network}`} person={person} onPick={pick} network={network} onNetwork={pickNet} />
         </BrowserRouter>
         <AskHost />
       </ToastProvider>

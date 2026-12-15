@@ -3,7 +3,7 @@ never as a person (design §13.13)."""
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -14,6 +14,9 @@ class Actor:
     # The base role from the access token (UniOps role matrix); None for the
     # system actor.
     role: str | None = None
+    # Where the request comes from (network zones, P1.1b §10): set by BaseApp for a request; None for a job or a call
+    # with no request — no zone, so a zoned key fails closed. Not part of who the actor is (compare=False).
+    network: Any = field(default=None, compare=False)
 
     @property
     def is_system(self) -> bool:

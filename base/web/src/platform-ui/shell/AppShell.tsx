@@ -3,12 +3,12 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'reac
 import { TabHost, TabRouterSync, TabStoreProvider, useTabStore, type RouteDef } from '@uniops/shell'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu } from 'lucide-react'
 import { cn } from '../lib/cn'
-import type { Can } from '../patterns/permissions'
+import type { Can, WhyNot } from '../patterns/permissions'
 import { PermissionProvider } from '../patterns/PermissionGate'
 import { ViewsProvider } from '../patterns/ViewsProvider'
 import { OpenRecordProvider } from '../patterns/OpenRecordProvider'
 import type { ViewsClient } from '../resource/viewsApi'
-import { TourManager } from '../help'
+import { DisabledReason, TourManager } from '../help'
 import { AppTabBar } from './AppTabBar'
 import { gatePages, navOf, routesOf, type NavEntry, type ShellPage } from './pages'
 import { useRecoverFailedQueries } from './recoverFailedQueries'
@@ -33,7 +33,9 @@ export type ShellAccess =
   | { status: 'error'; message?: string; unreachable?: boolean; retry?: () => void; retrying?: boolean }
   /** The app stops here with its own words (signed out, an inactive account, a sign-in that could not be renewed). */
   | { status: 'blocked'; title: string; detail?: ReactNode; action?: { label: string; href?: string; onClick?: () => void } }
-  | { status: 'ready'; can: Can }
+  /** `whyNot`: why a key the person holds elsewhere does not count here (a network zone): its pages are listed
+   *  disabled with it, its actions say it. */
+  | { status: 'ready'; can: Can; whyNot?: WhyNot }
 
 export interface ShellUser { id?: string; name: string; /** A second line under the name (a role). */ detail?: string }
 export interface ShellUserAction { label: string; onSelect: () => void; href?: string; danger?: boolean }
@@ -84,15 +86,17 @@ function Centered({ children }: { children: ReactNode }) {
   return <div className="flex h-screen flex-col items-center justify-center gap-3 px-4 text-center text-sm text-neutral-500">{children}</div>
 }
 
-function NoPage({ appName, page }: { appName: string; page: ShellPage }) {
+function NoPage({ appName, page, reason }: { appName: string; page: ShellPage; reason?: string | null }) {
   return (
     // A static screen, not news: a status, never an alert announced on every render.
     <div role="status" className="py-16 text-center text-sm text-neutral-500">
-      <p className="font-medium text-neutral-700">You don't have access to {page.label}.</p>
-      <p className="mt-1">Ask an administrator of {appName} if you need it.</p>
+      <p className="font-medium text-neutral-700">{reason ? `${page.label} is not available here.` : `You don't have access to ${page.label}.`}</p>
+      <p className="mt-1">{reason ?? `Ask an administrator of ${appName} if you need it.`}</p>
     </div>
   )
 }
+
+const NO_REASON: WhyNot = () => null
 
 export function AppShell(props: AppShellProps) {
   const { appName, appId, pages, access, backLink, noAccessHint, redirect } = props
@@ -103,14 +107,18 @@ export function AppShell(props: AppShellProps) {
   useEffect(() => tabSession.configure({ storageKey: `${appId}.recordTabCap` }), [appId])
 
   const can: Can = access.status === 'ready' ? access.can : () => false
-  // The pages' permission answers, as a stable key: the route table is rebuilt only when what the person may do changes.
-  const granted = pages.map((p) => (!p.permission || can(p.permission) ? 1 : 0)).join('')
+  const whyNot: WhyNot = (access.status === 'ready' && access.whyNot) || NO_REASON
+  // The pages' permission answers (and reasons), as a stable key: the route table is rebuilt only when what the person
+  // may do changes.
+  const granted = JSON.stringify(pages.map((p) => (!p.permission || can(p.permission) ? 1 : whyNot(p.permission))))
   const { routes, tabRoutes, nav } = useMemo(() => {
-    const gated = gatePages(pages, can, (page) => <NoPage appName={appName} page={page} />)
+    const gated = gatePages(pages, can, (page) => <NoPage appName={appName} page={page} reason={page.permission ? whyNot(page.permission) : null} />)
     const r = routesOf(gated)
-    return { routes: r, tabRoutes: withTabActivity(r), nav: navOf(pages, can) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `granted` stands for `can` (a new function each render)
+    return { routes: r, tabRoutes: withTabActivity(r), nav: navOf(pages, can, whyNot) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `granted` stands for `can` and `whyNot` (new functions each render)
   }, [pages, granted, appName])
+  // The entries that open: where "/" lands and the first tab (a disabled entry is only listed).
+  const open = nav.filter((e) => !e.disabledReason)
 
   if (access.status === 'blocked') {
     const a = access.action
@@ -151,10 +159,12 @@ export function AppShell(props: AppShellProps) {
     )
   }
 
-  if (nav.length === 0) {
+  if (open.length === 0) {
+    const reasons = [...new Set(nav.map((e) => e.disabledReason))]
     return (
       <Centered>
-        <p>You don't have access to {appName}.</p>
+        <p>You don't have access to {appName}{reasons.length ? ' from here' : ''}.</p>
+        {reasons.map((r) => <p key={r} className="max-w-md">{r}</p>)}
         {noAccessHint && <div className="max-w-md text-xs text-neutral-500">{noAccessHint}</div>}
         {backLink && <a href={backLink.href} className="font-medium text-primary-600 hover:underline">{backLink.label}</a>}
       </Centered>
@@ -162,25 +172,25 @@ export function AppShell(props: AppShellProps) {
   }
 
   // "/" lands on the first page this person may see.
-  if (location.pathname === '/') return <Navigate to={nav[0].href} replace />
+  if (location.pathname === '/') return <Navigate to={open[0].href} replace />
   const elsewhere = redirect?.(location.pathname)
   if (elsewhere) return <>{elsewhere}</>
 
   return (
-    <Providers {...props} can={can}>
+    <Providers {...props} can={can} whyNot={whyNot}>
       {(props.embedded ?? detectIframeEmbed())
         ? <Embedded routes={routes} />
-        : <Framed {...props} routes={routes} tabRoutes={tabRoutes} nav={nav} />}
+        : <Framed {...props} routes={routes} tabRoutes={tabRoutes} nav={nav} home={open[0]} />}
     </Providers>
   )
 }
 
 /** What every page expects around it, embedded or not. */
-function Providers({ appName, views, can, children }: AppShellProps & { can: Can; children: ReactNode }) {
+function Providers({ appName, views, can, whyNot, children }: AppShellProps & { can: Can; whyNot: WhyNot; children: ReactNode }) {
   const navigate = useNavigate()
   const inner = <OpenRecordProvider navigate={navigate}>{children}</OpenRecordProvider>
   return (
-    <PermissionProvider can={can}>
+    <PermissionProvider can={can} whyNot={whyNot}>
       <TourManager appName={appName}>
         {views ? <ViewsProvider client={views}>{inner}</ViewsProvider> : inner}
       </TourManager>
@@ -207,8 +217,8 @@ function RecoverFailedQueries() {
   return null
 }
 
-function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap, routes, tabRoutes, nav }: AppShellProps & {
-  routes: RouteDef[]; tabRoutes: RouteDef[]; nav: NavEntry[]
+function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap, routes, tabRoutes, nav, home }: AppShellProps & {
+  routes: RouteDef[]; tabRoutes: RouteDef[]; nav: NavEntry[]; home: NavEntry
 }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
@@ -230,7 +240,7 @@ function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap,
   )
   return (
     <TabStoreProvider options={{ cap: SHELL_TAB_CAP, initialTabs: [{
-      key: nav[0].href, title: nav[0].label, kind: 'page', path: nav[0].href, icon: nav[0].icon, pinned: true, closable: false,
+      key: home.href, title: home.label, kind: 'page', path: home.href, icon: home.icon, pinned: true, closable: false,
     }], userId: user?.id }}>
       <ShellRoutesContext.Provider value={routes}>{wrap ? wrap(body, routes) : body}</ShellRoutesContext.Provider>
     </TabStoreProvider>
@@ -282,18 +292,27 @@ function Sidebar({ appName, brand, backLink, nav, mobileOpen, onClose, collapsed
       </div>
 
       <nav aria-label={`${appName} menu`} className="flex-1 overflow-y-auto px-2 py-4">
-        {nav.map(({ label, href, icon, section }, i) => {
+        {nav.map(({ label, href, icon, section, disabledReason }, i) => {
           const Icon = tabIcon(icon)
           return (
             <div key={href}>
               {!collapsed && section && section !== nav[i - 1]?.section && (
                 <p className={cn('mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-white/70', i > 0 && 'mt-4')}>{section}</p>
               )}
-              <NavLink to={href} onClick={onClose} title={collapsed ? label : undefined}
+              {disabledReason ? (
+                // Held elsewhere (a network zone): listed, not followed; a tap or focus says why.
+                <DisabledReason reason={disabledReason}>
+                  <button type="button" title={collapsed ? label : undefined}
+                    className={cn(navLinkCls(false), 'w-full cursor-not-allowed opacity-50 hover:bg-transparent')}>
+                    {Icon && <Icon aria-hidden className="h-4 w-4 shrink-0" />}
+                    {collapsed ? <span className="sr-only">{label}</span> : <span className="truncate">{label}</span>}
+                  </button>
+                </DisabledReason>
+              ) : <NavLink to={href} onClick={onClose} title={collapsed ? label : undefined}
                 className={({ isActive }) => cn(navLinkCls(isActive || location.pathname.startsWith(href + '/')), 'relative')}>
                 {Icon && <Icon aria-hidden className="h-4 w-4 shrink-0" />}
                 {collapsed ? <span className="sr-only">{label}</span> : <span className="truncate">{label}</span>}
-              </NavLink>
+              </NavLink>}
             </div>
           )
         })}

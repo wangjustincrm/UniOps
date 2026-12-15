@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import DateTime, Integer, String, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -20,6 +20,8 @@ class AuditLogMixin:
     user_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[str | None] = mapped_column(String(60), nullable=True)
     client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # the network zones of client_ip (P1.1b §10); a module's store copies AuditLogInfo.network_zones here
+    network_zones: Mapped[list[str] | None] = mapped_column(ARRAY(String(50)), nullable=True)
     browser_info: Mapped[str | None] = mapped_column(Text, nullable=True)
     http_method: Mapped[str | None] = mapped_column(String(10), nullable=True)
     url: Mapped[str | None] = mapped_column(Text, nullable=True)

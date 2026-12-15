@@ -49,7 +49,8 @@ class AuditLogInfo:
     user_id: str | None = None
     user_name: str | None = None
     role: str | None = None
-    client_ip: str | None = None
+    client_ip: str | None = None  # as the network resolver saw it (P1.1b §10), never a forwarded header from anyone
+    network_zones: list[str] = field(default_factory=list)  # the zones of client_ip
     browser_info: str | None = None
     http_method: str | None = None
     url: str | None = None

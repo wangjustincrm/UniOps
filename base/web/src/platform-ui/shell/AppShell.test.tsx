@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { ActionButton } from '../patterns/ActionButton'
 import { AskHost } from '../patterns/AskHost'
 import { useCan } from '../patterns/permissions'
 import { AppShell, type AppShellProps, type ShellAccess } from './AppShell'
@@ -88,6 +89,61 @@ describe('a page the person may not open', () => {
     app(ready(READER), '/people')
     expect(await screen.findByText('read only')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New person' })).toBeNull()
+  })
+})
+
+describe('a page held elsewhere (a network zone, P1.1b N3)', () => {
+  const OUT = 'Available only from intranet; this connection came from 203.0.113.9.'
+  const away = (held: Set<string>, elsewhere: string[]): ShellAccess =>
+    ({ status: 'ready', can: (k) => held.has(k), whyNot: (k) => (elsewhere.includes(k) ? OUT : null) })
+
+  it('is listed disabled with the reason, not as a link; a key held nowhere stays hidden', async () => {
+    app(away(READER, ['people.manage']))
+    expect(menuLinks()).toEqual(['Home', 'People'])                  // not a link
+    const entry = within(menu()).getByRole('button', { name: /Settings/ })
+    expect(entry).toHaveAttribute('aria-disabled', 'true')
+    expect(within(menu()).getByText(`Unavailable: ${OUT}`)).toBeInTheDocument()
+    fireEvent.click(entry)
+    expect(screen.getByTestId('where')).not.toHaveTextContent('/settings')
+    expect(await screen.findByText(OUT, { selector: 'p, div' })).toBeInTheDocument()  // the reason, on a click
+  })
+
+  it('admission: with no reason (held nowhere) the entry is not there at all', () => {
+    app(ready(READER))
+    expect(within(menu()).queryByRole('button', { name: /Settings/ })).toBeNull()
+  })
+
+  it('opened by its address: the reason in its place', async () => {
+    app(away(READER, ['people.manage']), '/settings')
+    expect(await screen.findByText('Settings is not available here.')).toBeInTheDocument()
+    expect(screen.getAllByText(OUT).length).toBeGreaterThan(0)
+  })
+
+  it('"/" lands on the first page that opens, never a disabled one', async () => {
+    const access: ShellAccess = { status: 'ready', can: (k) => k === 'people.manage', whyNot: (k) => (k === 'people.read' ? OUT : null) }
+    app(access)
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/settings'))
+    expect(tabs()).toEqual(['Settings'])
+  })
+
+  it('every page held only elsewhere: "no access from here", with the reason', () => {
+    app(away(new Set(), ['people.read', 'people.manage']))
+    expect(screen.getByText("You don't have access to People from here.")).toBeInTheDocument()
+    expect(screen.getByText(OUT)).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).toBeNull()
+  })
+
+  it('an action of a page says it too, even one hidden when the key is missing', async () => {
+    function Act() { return <ActionButton permission="people.manage" onAction={() => undefined}>Delete person</ActionButton> }
+    const pages: ShellPage[] = [{ path: '/people', label: 'People', permission: 'people.read', element: <Act /> }]
+    const { unmount } = app(away(READER, ['people.manage']), '/people', { pages })
+    const b = await screen.findByRole('button', { name: /Delete person/ })
+    expect(b).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText(`Unavailable: ${OUT}`)).toBeInTheDocument()
+    unmount()
+    app(ready(READER), '/people', { pages })                          // held nowhere: hidden, as before
+    await waitFor(() => expect(tabs()).toEqual(['People']))           // the page is there
+    expect(screen.queryByRole('button', { name: /Delete person/ })).toBeNull()
   })
 })
 

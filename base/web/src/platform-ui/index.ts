@@ -80,7 +80,7 @@ export { queryKeys } from './resource/queryKeys'
 
 // ── patterns ─────────────────────────────────────────────────────────────────
 export { PermissionProvider } from './patterns/PermissionGate'
-export { useCan } from './patterns/permissions'
+export { useCan, useWhyNot, type Can, type WhyNot } from './patterns/permissions'
 export { ActionButton } from './patterns/ActionButton'
 export { ConfirmAction } from './patterns/ConfirmAction'
 export { AskHost } from './patterns/AskHost'
@@ -143,9 +143,9 @@ export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkT
 // ── identity (the base's Users / Roles screens, for any module: mounted with its own HttpClient). Only the pages are
 // exported: their tabs (a person's roles, a role's permissions) are inside them and may be redesigned freely. ─────
 export {
-  IDENTITY_ERRORS, createIdentityClient,
+  IDENTITY_ERRORS, createIdentityClient, whyNotFromMe,
   type GrantRow, type IdentityClient, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
-  type PermissionGrant, type PermissionGroup, type PermissionNode, type UserKey, type UserPermissions,
+  type PermissionGrant, type PermissionGroup, type PermissionNode, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
   type UserRoles, type UserUpdate,
 } from './identity/client'

@@ -76,6 +76,7 @@ export function PermissionEditor({ groups, value, onChange, locked = new Map(), 
             <Checkbox checked={ticked} disabled={fixed} onCheckedChange={(v) => toggle(n, v)}
               label={<>
                 {n.label} <Text as="span" size="xs" tone="muted"><code>{n.key}</code></Text>
+                {n.zones && <Text as="span" size="xs" tone="muted"> · only from {n.zones.join(' or ')}</Text>}
                 {from && <Text as="span" size="xs" tone="muted"> · from {from.join(', ')}</Text>}
                 {!n.held && !ticked && <Text as="span" size="xs" tone="muted"> · you do not hold it</Text>}
               </>} />

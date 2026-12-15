@@ -44,9 +44,12 @@ class SqlAlchemyUnitOfWork:
         audit: AuditTrail | None = None,
         reason: str | None = None,
         permissions: PermissionChecker | None = None,
+        explain: Any = None,
     ) -> None:
         self._session_factory = session_factory
         self.permissions = permissions
+        # (session, actor, key) -> the network zones from which a refused key would count: why it is refused
+        self.explain = explain
         # Each permission asked once per unit of work (a request): the answer is the same for its life.
         self.granted: dict[str, bool] = {}
         self.actor = actor
@@ -160,14 +163,16 @@ class UnitOfWorkFactory:
         handlers: HandlerRegistry | None = None,
         audit: AuditTrail | None = None,
         permissions: PermissionChecker | None = None,
+        explain: Any = None,
     ) -> None:
         self.session_factory = session_factory
         self.handlers = handlers or HandlerRegistry()
         self.audit = audit
         self.permissions = permissions
+        self.explain = explain
 
     def __call__(self, actor: Actor, *, reason: str | None = None) -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(
             self.session_factory, actor, handlers=self.handlers, audit=self.audit, reason=reason,
-            permissions=self.permissions,
+            permissions=self.permissions, explain=self.explain,
         )
