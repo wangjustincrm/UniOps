@@ -6,7 +6,8 @@
   holds nothing.
 - `Role`: a named set of permission keys. Its `key` is never changed; its label is. Retired (`active = false`): grants
   nothing, and a retired role is never brought back (create a new one) — so what a role granted on a day stays true.
-- `UserRole` / `RolePermission`: who holds a role, which keys a role grants. Retire-only: a grant is never updated
+- `UserRole` / `RolePermission` / `UserPermission`: who holds a role, which keys a role grants, which keys a person
+  holds directly (P1.1b; the gate counts direct ∪ role). Retire-only: a grant is never updated
   or deleted, only revoked (`revoked_at / revoked_by / revoked_by_name`); granting again makes a new row. The rows
   are the history: who granted (`created_by*`), when (`created_at`), who revoked, when. One live row per pair
   (a partial unique index).
@@ -55,6 +56,8 @@ class Role(Record, Audited, Versioned, Deactivatable, IdentityBase, record_type=
     description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     # seeded by the application: never retired (the role that manages roles stays reachable)
     system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # given to every new user when the user is created (P1.1b R5/R6); a retired role is never default
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
 
 
 class Revocable:
@@ -78,6 +81,15 @@ class UserRole(Revocable, Audited, IdentityBase):
 
     user_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_users.id"), nullable=False, index=True)
     role_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=False, index=True)
+
+
+class UserPermission(Revocable, Audited, IdentityBase):
+    """A key granted to one person directly (beside their roles): the gate counts direct ∪ role grants."""
+    __tablename__ = "identity_user_permissions"
+    __table_args__ = (_live_unique("uq_identity_user_permissions_live", "user_ref", "permission_key"),)
+
+    user_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_users.id"), nullable=False, index=True)
+    permission_key: Mapped[str] = mapped_column(String(150), nullable=False)
 
 
 class RolePermission(Revocable, Audited, IdentityBase):

@@ -5,7 +5,14 @@ from typing import Any
 
 from fastapi import Depends
 
-from uniops_base.identity.schemas import GrantRole, PermissionGroupOut, RolePermissions, SetPermissions, UserRoles
+from uniops_base.identity.schemas import (
+    ChangePermissions,
+    GrantRole,
+    PermissionGroupOut,
+    RolePermissions,
+    UserPermissions,
+    UserRoles,
+)
 from uniops_base.identity.services import GrantService
 from uniops_base.routes import Router
 
@@ -13,10 +20,10 @@ from uniops_base.routes import Router
 def identity_router(app: Any) -> Router:
     """Built with the application (its permission definitions: the keys a role may hold)."""
     r = Router(prefix="/identity", tags=["identity"])
-    get_uow, definitions = app.get_uow, app.permissions
+    get_uow, definitions, feature_on = app.get_uow, app.permissions, app.feature_on
 
     def svc(u: Any) -> GrantService:
-        return GrantService(u, definitions)
+        return GrantService(u, definitions, feature_on)
 
     @r.get("/permissions", response_model=list[PermissionGroupOut])
     async def permission_tree(u: Any = Depends(get_uow)):  # noqa: B008
@@ -26,9 +33,21 @@ def identity_router(app: Any) -> Router:
     async def role_permissions(id: int, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).role_permissions(id)
 
-    @r.put("/roles/{id}/permissions", response_model=RolePermissions)
-    async def set_role_permissions(id: int, data: SetPermissions, u: Any = Depends(get_uow)):  # noqa: B008
-        return await svc(u).set_role_permissions(id, data)
+    @r.patch("/roles/{id}/permissions", response_model=RolePermissions)
+    async def change_role_permissions(id: int, data: ChangePermissions, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).change_role_permissions(id, data)
+
+    @r.get("/users/{id}/permissions", response_model=UserPermissions)
+    async def user_permissions(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).user_permissions(id)
+
+    @r.patch("/users/{id}/permissions", response_model=UserPermissions)
+    async def change_user_permissions(id: int, data: ChangePermissions, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).change_user_permissions(id, data)
+
+    @r.post("/users/{id}/permissions/reset", response_model=UserPermissions)
+    async def reset_user_permissions(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        return await svc(u).reset_user_permissions(id)
 
     @r.get("/users/{id}/roles", response_model=UserRoles)
     async def user_roles(id: int, u: Any = Depends(get_uow)):  # noqa: B008

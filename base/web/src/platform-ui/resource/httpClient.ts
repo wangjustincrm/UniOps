@@ -95,6 +95,7 @@ export function createHttpClient(base: string, opts: HttpClientOptions = {}): Fu
     get: <T>(path: string) => request<T>(`${b}${path}`, 'GET'),
     post: <T>(path: string, body?: unknown) => request<T>(`${b}${path}`, 'POST', body),
     put: <T>(path: string, body: unknown) => request<T>(`${b}${path}`, 'PUT', body),
+    patch: <T>(path: string, body: unknown) => request<T>(`${b}${path}`, 'PATCH', body),
     delete: <T>(path: string) => request<T>(`${b}${path}`, 'DELETE'),
     upload: <T>(path: string, form: FormData) => request<T>(`${b}${path}`, 'POST', form),
     download: async (path: string, name = 'export.csv', own = false) => {

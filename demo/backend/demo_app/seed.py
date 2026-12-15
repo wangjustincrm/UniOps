@@ -57,11 +57,11 @@ async def create_tables(url: str) -> None:
     await engine.dispose()
 
 
-ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.roles.read",
-              "identity.roles.manage", "contacts.read", "contacts.manage")
-ROLES = {  # key: (label, keys, system)
-    "admin": ("Administrator", ADMIN_KEYS, True),
-    "contacts_reader": ("Contacts reader", ("contacts.read",), False),
+ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
+              "identity.roles.read", "identity.roles.manage", "contacts.read", "contacts.manage")
+ROLES = {  # key: (label, keys, system, default: given to every new user)
+    "admin": ("Administrator", ADMIN_KEYS, True, False),
+    "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
@@ -72,8 +72,8 @@ PEOPLE = {  # login: (name, roles)
 
 async def seed_identity(app) -> None:
     async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
-        for key, (label, keys, system) in ROLES.items():
-            await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system)
+        for key, (label, keys, system, default) in ROLES.items():
+            await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system, default=default)
         for login, (name, roles) in PEOPLE.items():
             await ensure_user(uow.session, login, name, email=f"{login}@example.com", roles=roles)
         await uow.commit()

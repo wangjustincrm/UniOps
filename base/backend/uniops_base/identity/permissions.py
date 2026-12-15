@@ -7,6 +7,7 @@ from uniops_base.permissions import PermissionDefinitionProvider
 USERS_READ = "identity.users.read"
 USERS_MANAGE = "identity.users.manage"
 USERS_ROLES = "identity.users.roles"
+USERS_PERMISSIONS = "identity.users.permissions"
 ROLES_READ = "identity.roles.read"
 ROLES_MANAGE = "identity.roles.manage"
 
@@ -17,5 +18,6 @@ class IdentityPermissions(PermissionDefinitionProvider):
         users = g.add(USERS_READ, "View users and their roles", sort=1)
         users.child(USERS_MANAGE, "Add, change and deactivate users", sort=2)
         users.child(USERS_ROLES, "Grant and revoke a person's roles", sort=3)
-        roles = g.add(ROLES_READ, "View roles, their permissions and the permission list", sort=4)
-        roles.child(ROLES_MANAGE, "Create, rename and retire roles; set their permissions", sort=5)
+        users.child(USERS_PERMISSIONS, "Grant and revoke a person's own permissions", sort=4)
+        roles = g.add(ROLES_READ, "View roles, their permissions and the permission list", sort=5)
+        roles.child(ROLES_MANAGE, "Create, rename and retire roles; set their permissions and the Default flag", sort=6)

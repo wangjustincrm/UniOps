@@ -6,6 +6,8 @@ export interface HttpClient {
   get: <T>(path: string) => Promise<T>
   post: <T>(path: string, body?: unknown) => Promise<T>
   put: <T>(path: string, body: unknown) => Promise<T>
+  /** A partial change (a delta such as `{add, remove}`) — needed by the identity screens only. */
+  patch?: <T>(path: string, body: unknown) => Promise<T>
   /** multipart upload — needed for CSV import only */
   upload?: <T>(path: string, form: FormData) => Promise<T>
   /** Saves an authenticated GET as a file — needed for exports only. The name is the server's, else `name`;

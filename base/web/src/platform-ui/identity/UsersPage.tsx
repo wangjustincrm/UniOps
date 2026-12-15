@@ -1,10 +1,15 @@
 import { z } from 'zod'
+import { KeyRound } from 'lucide-react'
 import { CrudPage } from '../patterns/CrudPage'
+import { RowActions } from '../patterns/RowActions'
+import { Icon } from '../primitives/Icon'
+import { requestOpen } from '../resource/viewRequests'
 import type { FieldSpec } from '../patterns/SchemaForm'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { Badge } from '../primitives/shell'
 import { IDENTITY_ERRORS, type IdentityClient, type UserCreate, type UserRead, type UserUpdate } from './client'
+import { UserPermissionsTab } from './UserPermissionsTab'
 import { UserRolesTab } from './UserRolesTab'
 
 const col = columnsOf<UserRead>()
@@ -34,7 +39,8 @@ const columns: ColumnDef<UserRead, unknown>[] = [
     cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Deactivated'}</Badge> },
 ]
 
-/** Users: who may sign in. Deactivated: refused on their next request. Their roles are on the record's Roles tab. Any
+/** Users: who may sign in. Deactivated: refused on their next request. Their roles and their permissions (what the
+ *  roles give, and keys given directly) are on the record's tabs; the row's Permissions action opens that tab. Any
  *  module mounts it with its own identity client (createIdentityClient over the module's HttpClient). */
 export function UsersPage({ client }: { client: IdentityClient }) {
   return (
@@ -46,7 +52,11 @@ export function UsersPage({ client }: { client: IdentityClient }) {
       toFormValues={(r) => ({ ...r, email: r.email ?? '' })}
       errorMessages={IDENTITY_ERRORS} openAfterCreate="roles"
       recordTitle={(r) => r.display_name} recordSubtitle={(r) => r.login}
-      detailTabs={(r, details) => [details, { id: 'roles', label: 'Roles', render: () => <UserRolesTab client={client} user={r} /> }]}
+      detailTabs={(r, details) => [details,
+        { id: 'roles', label: 'Roles', render: () => <UserRolesTab client={client} user={r} /> },
+        { id: 'permissions', label: 'Permissions', render: () => <UserPermissionsTab client={client} user={r} /> }]}
+      rowActions={(r) => <RowActions actions={[{ key: 'permissions', label: 'Permissions', icon: <Icon icon={KeyRound} />,
+        permission: 'identity.users.read', onAction: () => requestOpen(client.users.basePath, r.id, 'permissions') }]} />}
     />
   )
 }

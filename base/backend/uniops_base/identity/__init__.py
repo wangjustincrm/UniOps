@@ -10,8 +10,8 @@ and creates `identity.IdentityBase.metadata` beside its own tables. The sign-in 
 P1.3) resolves the request to a person with `principal_by_login` / `principal_by_id`, per request.
 """
 from uniops_base.app import ModuleDef
-from uniops_base.identity.access import grants, held_keys, principal_by_id, principal_by_login
-from uniops_base.identity.models import IdentityBase, Role, RolePermission, User, UserRole
+from uniops_base.identity.access import grants, held_keys, key_sources, principal_by_id, principal_by_login
+from uniops_base.identity.models import IdentityBase, Role, RolePermission, User, UserPermission, UserRole
 from uniops_base.identity.permissions import IdentityPermissions
 from uniops_base.identity.routes import identity_router
 from uniops_base.identity.services import GrantService, RoleService, UserService
@@ -20,4 +20,5 @@ MODULE = ModuleDef(name="identity", services=(UserService, RoleService), app_rou
                    permissions=IdentityPermissions())
 
 __all__ = ["MODULE", "GrantService", "IdentityBase", "Role", "RolePermission", "RoleService", "User", "UserRole",
-           "UserService", "grants", "held_keys", "principal_by_id", "principal_by_login"]
+           "UserPermission", "UserService", "grants", "held_keys", "key_sources", "principal_by_id",
+           "principal_by_login"]

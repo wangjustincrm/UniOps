@@ -71,6 +71,8 @@ class BaseApp:
         self._grants = grants
         self._actor = actor
         self._feature_on = feature_on
+        # public: what a screen may show (the permission tree hides a key whose feature is off)
+        self.feature_on = feature_on
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
                                              permissions=self.check_permission)
         factory = self.uow_factory

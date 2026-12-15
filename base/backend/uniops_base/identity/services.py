@@ -1,11 +1,13 @@
 """Users, roles and grants: the screens' operations. Each checks its own key first (the one gate: module definitions +
 grants in the database).
 
-Grants are retire-only: `set_role_permissions` and `grant_role` add rows, `revoke` stamps one; nothing is updated
+Grants are retire-only: `change_role_permissions`, `change_user_permissions` and `grant_role` add rows, a revoke
+stamps one; nothing is updated
 otherwise or deleted, so a role's or a person's history is the rows themselves.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from sqlalchemy import func, select
@@ -13,17 +15,28 @@ from sqlalchemy import func, select
 from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
-from uniops_base.identity.models import Role, RolePermission, User, UserRole
-from uniops_base.identity.permissions import ROLES_MANAGE, ROLES_READ, USERS_MANAGE, USERS_READ, USERS_ROLES
+from uniops_base.identity.access import key_sources
+from uniops_base.identity.models import Role, RolePermission, User, UserPermission, UserRole
+from uniops_base.identity.permissions import (
+    ROLES_MANAGE,
+    ROLES_READ,
+    USERS_MANAGE,
+    USERS_PERMISSIONS,
+    USERS_READ,
+    USERS_ROLES,
+)
 from uniops_base.identity.schemas import (
+    ChangePermissions,
     GrantRole,
+    KeySource,
     PermissionGrant,
     RoleCreate,
     RolePermissions,
     RoleRead,
     RoleUpdate,
-    SetPermissions,
     UserCreate,
+    UserKey,
+    UserPermissions,
     UserRead,
     UserRoleGrant,
     UserRoles,
@@ -34,6 +47,16 @@ from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.services import CrudService, Service
 from uniops_base.views import Preset
+
+async def _not_held(uow: Any, keys: Iterable[str]) -> list[str]:
+    """The keys the actor does not hold, by the same gate every operation is checked by (`authorization.may`)."""
+    return [k for k in sorted(set(keys)) if not await may(uow, k)]
+
+
+async def _live_role_keys(session: Any, role_id: int) -> list[str]:
+    return list((await session.execute(select(RolePermission.permission_key).where(
+        RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
+
 
 _ACTIVE = Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]})
 
@@ -70,6 +93,18 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         self._not_yourself(await self.repo.get(id))
         return await super().deactivate(id)
 
+    async def create(self, data: UserCreate) -> UserRead:
+        """A new person, with every active default role (R6). The grants are the creator's write, kept with the reason
+        "default role"; no escalation check applies: making a role default already needed every key it holds (R5)."""
+        created = await super().create(data)
+        defaults = (await self.s.execute(select(Role.id).where(Role.is_default, Role.active)
+                                         .order_by(Role.id))).scalars().all()
+        if defaults:
+            self.audit_reason("default role")
+            self.s.add_all(UserRole(user_ref=created.id, role_ref=rid) for rid in defaults)
+            await self.s.flush()
+        return created
+
 
 class RoleRepository(Repository[Role]):
     model = Role
@@ -95,6 +130,13 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
     async def before_update(self, entity: Role, changes: dict[str, Any]) -> None:
         if not entity.active:
             raise BusinessError("role.retired", "this role is retired")
+        if changes.get("is_default") is True and not entity.is_default:
+            # R5: every new user gets a default role, so making one default gives its keys away: hold them all
+            missing = await _not_held(self.uow, await _live_role_keys(self.s, entity.id))
+            if missing:
+                raise BusinessError("role.default_escalation",
+                                    f"you do not hold every permission of this role: {', '.join(missing)}",
+                                    {"keys": missing}, status_code=403)
 
     async def deactivate(self, id: int) -> RoleRead:
         await self._authorize(self.write_permission)
@@ -103,6 +145,9 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             raise BusinessError("role.system", "a system role is never retired")
         if not role.active:
             raise BusinessError("role.retired", "this role is already retired")
+        if role.is_default:
+            role.is_default = False  # a retired role is never default (flushed now: deactivate reads the row again)
+            await self.s.flush()
         return await super().deactivate(id)
 
 
@@ -123,9 +168,11 @@ class GrantService(Service):
     defines it any more, or its feature is off) cannot be granted or revoked by anyone — remove that key from the role
     first (taking a key away needs no holding), then revoke."""
 
-    def __init__(self, uow: Any, definitions: PermissionDefinitions) -> None:
+    def __init__(self, uow: Any, definitions: PermissionDefinitions,
+                 feature_on: Callable[[str], bool] = lambda _name: True) -> None:
         super().__init__(uow)
         self.definitions = definitions
+        self.feature_on = feature_on
 
     async def _get(self, model: type, id: int, *, lock: bool = False) -> Any:
         q = select(model).where(model.id == id)
@@ -136,13 +183,22 @@ class GrantService(Service):
             raise NotFound(model.__name__, id)
         return row
 
-    async def _not_held(self, keys: Any) -> list[str]:
-        """The keys the actor does not hold, by the same gate every operation is checked by."""
-        return [k for k in sorted(set(keys)) if not await may(self.uow, k)]
+    async def _not_held(self, keys: Iterable[str]) -> list[str]:
+        return await _not_held(self.uow, keys)
 
     async def _live_keys(self, role_id: int) -> list[str]:
-        return list((await self.s.execute(select(RolePermission.permission_key).where(
-            RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
+        return await _live_role_keys(self.s, role_id)
+
+    def _delta(self, data: ChangePermissions, code: str) -> tuple[set[str], set[str]]:
+        add, remove = set(data.add), set(data.remove)
+        both = sorted(add & remove)
+        if both:
+            raise BusinessError("permission.add_and_remove", f"both added and removed: {', '.join(both)}",
+                                {"keys": both}, status_code=422)
+        unknown = sorted(k for k in add if k not in self.definitions)
+        if unknown:
+            raise BusinessError(code, f"not a permission: {', '.join(unknown)}", {"keys": unknown}, status_code=422)
+        return add, remove
 
     def _not_own(self, user: User) -> None:
         if user.user_id == self.actor.user_id:
@@ -174,33 +230,99 @@ class GrantService(Service):
                                keys=sorted(r.permission_key for r in rows if r.revoked_at is None), history=history)
 
     @requires(ROLES_MANAGE)
-    async def set_role_permissions(self, role_id: int, data: SetPermissions) -> RolePermissions:
-        """The role grants exactly `keys` afterwards: a key added is a new grant row, a key taken away is revoked,
-        a key kept is untouched (its grant keeps who gave it and when). An unknown key is refused, and so is a key
-        added that the actor does not hold (a key kept or taken away is not checked)."""
+    async def change_role_permissions(self, role_id: int, data: ChangePermissions) -> RolePermissions:
+        """Grant the keys in `add` and revoke those in `remove`; every other key is untouched (its grant keeps who
+        gave it and when). An unknown key added is refused; a key added must be held by the actor (R3) — a key taken
+        away never needs it."""
         role = await self._get(Role, role_id, lock=True)  # one change of a role's keys at a time
         if not role.active:
             raise BusinessError("role.retired", "a retired role's permissions are not changed")
-        wanted = set(data.keys)
-        unknown = sorted(k for k in wanted if k not in self.definitions)
-        if unknown:
-            raise BusinessError("role.permission_unknown", f"not a permission: {', '.join(unknown)}",
-                                {"keys": unknown}, status_code=422)
-        self.audit_reason("set role permissions")
-        live = (await self.s.execute(select(RolePermission).where(
-            RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all()
-        held = {r.permission_key: r for r in live}
-        missing = await self._not_held(wanted - set(held))
+        add, remove = self._delta(data, "role.permission_unknown")
+        live = {r.permission_key: r for r in (await self.s.execute(select(RolePermission).where(
+            RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all()}
+        missing = await self._not_held(add - set(live))
         if missing:
             raise BusinessError("role.permission_escalation",
                                 f"you cannot give a permission you do not hold: {', '.join(missing)}",
                                 {"keys": missing}, status_code=403)
-        for key, row in held.items():
-            if key not in wanted:
-                self._revoke(row)
-        self.s.add_all(RolePermission(role_ref=role_id, permission_key=k) for k in sorted(wanted - set(held)))
+        self.audit_reason("change role permissions")
+        for key in remove & set(live):
+            self._revoke(live[key])
+        self.s.add_all(RolePermission(role_ref=role_id, permission_key=k) for k in sorted(add - set(live)))
         await self.s.flush()
         return await self.role_permissions(role_id)
+
+    # ── a person's own permissions (P1.1b) ──────────────────────────────────
+    async def _user_permissions(self, user: User) -> UserPermissions:
+        rows = (await self.s.execute(
+            select(UserPermission).where(UserPermission.user_ref == user.id)
+            .order_by(UserPermission.created_at.desc(), UserPermission.id.desc()))).scalars().all()
+        by_key: dict[str, UserKey] = {}
+        for src in await key_sources(self.s, user.user_id):
+            d = self.definitions.get(src.key)
+            k = by_key.setdefault(src.key, UserKey(key=src.key, label=d.label if d else None, direct_grant_id=None,
+                                                   sources=[]))
+            if src.kind == "direct":
+                k.direct_grant_id = src.grant_id
+            k.sources.append(KeySource(kind=src.kind, role_id=src.role_id, role_label=src.role_label))
+        history = []
+        for r in rows:
+            d = self.definitions.get(r.permission_key)
+            history.append(PermissionGrant(key=r.permission_key, label=d.label if d else None, **_grant(r)))
+        return UserPermissions(user_id=user.id, user_active=user.active,
+                               keys=[by_key[k] for k in sorted(by_key)], history=history)
+
+    @requires(USERS_READ)
+    async def user_permissions(self, user_id: int) -> UserPermissions:
+        """Every key a live source gives the person, with its sources (direct, which roles), and the direct grants'
+        history. A deactivated person holds nothing, so shows none."""
+        return await self._user_permissions(await self._get(User, user_id))
+
+    async def _live_direct(self, user_id: int) -> dict[str, UserPermission]:
+        return {r.permission_key: r for r in (await self.s.execute(select(UserPermission).where(
+            UserPermission.user_ref == user_id, UserPermission.revoked_at.is_(None)))).scalars().all()}
+
+    def _not_own_permissions(self, user: User) -> None:
+        if user.user_id == self.actor.user_id:
+            raise BusinessError("user_permission.self", "you cannot change your own permissions", status_code=403)
+
+    async def _holds_all(self, keys: Iterable[str]) -> None:
+        missing = await self._not_held(keys)
+        if missing:
+            raise BusinessError("user_permission.escalation",
+                                f"you do not hold these permissions: {', '.join(missing)}",
+                                {"keys": missing}, status_code=403)
+
+    @requires(USERS_PERMISSIONS)
+    async def change_user_permissions(self, user_id: int, data: ChangePermissions) -> UserPermissions:
+        """Grant and revoke a person's own keys. Never your own (R1); every key granted or revoked must be held by the
+        actor (R4: revoking targets one person, as revoking a role does, so a lesser admin cannot strip a stronger
+        one)."""
+        user = await self._get(User, user_id, lock=True)  # one change of a person's grants at a time
+        self._not_own_permissions(user)
+        add, remove = self._delta(data, "user_permission.unknown")
+        live = await self._live_direct(user_id)
+        adding, revoking = add - set(live), remove & set(live)
+        await self._holds_all(adding | revoking)
+        self.audit_reason("change user permissions")
+        for key in revoking:
+            self._revoke(live[key])
+        self.s.add_all(UserPermission(user_ref=user_id, permission_key=k) for k in sorted(adding))
+        await self.s.flush()
+        return await self._user_permissions(user)
+
+    @requires(USERS_PERMISSIONS)
+    async def reset_user_permissions(self, user_id: int) -> UserPermissions:
+        """Back to what the roles give: every live direct grant is revoked (each must be held, R4)."""
+        user = await self._get(User, user_id, lock=True)
+        self._not_own_permissions(user)
+        live = await self._live_direct(user_id)
+        await self._holds_all(live)
+        self.audit_reason("reset user permissions")
+        for row in live.values():
+            self._revoke(row)
+        await self.s.flush()
+        return await self._user_permissions(user)
 
     # ── a person's roles ────────────────────────────────────────────────────
     async def _user_roles(self, user_id: int) -> UserRoles:
@@ -251,11 +373,17 @@ class GrantService(Service):
     # ── the definitions ─────────────────────────────────────────────────────
     @requires(ROLES_READ)
     async def definitions_tree(self) -> list[dict[str, Any]]:
-        """The modules' permission definitions as groups of trees (what a role's permission picker shows)."""
-        defs = sorted(self.definitions, key=lambda d: (d.sort, d.key))
+        """The modules' permission definitions as groups of trees (what the permission editor shows). A key whose
+        feature is off is left out, with everything under it (it counts for nobody and cannot be given; a role's or a
+        person's live grant of it is kept, R10). `held`: whether the person asking holds it — what they may give."""
+        def shown(d: Any) -> bool:
+            return all(c.requires_feature is None or self.feature_on(c.requires_feature)
+                       for c in self.definitions.chain(d.key))
+        defs = [d for d in sorted(self.definitions, key=lambda d: (d.sort, d.key)) if shown(d)]
         nodes = {d.key: {"key": d.key, "label": d.label, "parent": d.parent, "requires_feature": d.requires_feature,
-                         "children": []} for d in defs}
+                         "held": await may(self.uow, d.key), "children": []} for d in defs}
         groups: dict[str, list[dict[str, Any]]] = {name: [] for name in self.definitions.ctx.groups}
         for d in defs:
             (nodes[d.parent]["children"] if d.parent else groups[d.group]).append(nodes[d.key])
-        return [{"name": n, "label": self.definitions.ctx.groups[n], "permissions": groups[n]} for n in groups]
+        return [{"name": n, "label": self.definitions.ctx.groups[n], "permissions": groups[n]} for n in groups
+                if groups[n]]

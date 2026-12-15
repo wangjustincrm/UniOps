@@ -1,8 +1,9 @@
 """Who is asking and what they hold, read from the identity tables on every request (no cache across requests: a
 revoked grant, a retired role or a deactivated person counts on the next request).
 
-- `grants` is BaseApp's `grants` callable: a key counts when a live grant of an active role of the active person names
-  it. BaseApp then applies the definitions (a child only with its parent, features, unknown keys denied). There is no
+- `grants` is BaseApp's `grants` callable: a key counts when a live source of the active person names it — a direct
+  grant or a live grant of an active role (KEY_SOURCES, the one place). BaseApp then applies the definitions (a child
+  only with its parent, features, unknown keys denied). There is no
   built-in administrator: a key nobody was granted is held by nobody.
 - `principal(session, ...)` resolves the person the sign-in names (by `login` today; OIDC's issuer + subject in
   P1.3) to an `Actor`, and refuses an unknown or deactivated person (401). The sign-in adapter calls it per request.
@@ -20,8 +21,18 @@ from sqlalchemy import text
 from uniops_base.actors import Actor
 from uniops_base.errors import BusinessError
 
-HELD_KEYS = text("""
-SELECT DISTINCT rp.permission_key
+# THE one place an actor's keys come from (P1.1b §2): every live source, one row per (key, source). `held_keys` is its
+# distinct keys (what the gate counts); `key_sources` is the same rows for the screens. Nothing else computes keys.
+#   direct — a live grant of the key to the person (identity_user_permissions)
+#   role   — a live grant of an active role whose live grants name the key
+# Only an active person holds anything.
+KEY_SOURCES = text("""
+SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label
+FROM identity_users u
+JOIN identity_user_permissions up ON up.user_ref = u.id AND up.revoked_at IS NULL
+WHERE u.user_id = :uid AND u.active
+UNION ALL
+SELECT rp.permission_key, 'role', NULL, r.id, r.label
 FROM identity_users u
 JOIN identity_user_roles ur ON ur.user_ref = u.id AND ur.revoked_at IS NULL
 JOIN identity_roles r ON r.id = ur.role_ref AND r.active
@@ -35,10 +46,14 @@ PERSON_BY_ID = text("SELECT user_id, display_name, login, active FROM identity_u
 _MEMO = "_identity_held"
 
 
+async def key_sources(session: Any, user_id: uuid.UUID) -> list[Any]:
+    """Every (key, source) a live grant gives this active person: rows with key, kind, grant_id, role_id, role_label."""
+    return list((await session.execute(KEY_SOURCES, {"uid": user_id})).all())
+
+
 async def held_keys(session: Any, user_id: uuid.UUID) -> frozenset[str]:
-    """Every key a live grant of an active role gives this active person (before the definitions apply)."""
-    rows = (await session.execute(HELD_KEYS, {"uid": user_id})).scalars().all()
-    return frozenset(rows)
+    """Every key a live source gives this active person (before the definitions apply): direct ∪ role."""
+    return frozenset(r.key for r in await key_sources(session, user_id))
 
 
 async def grants(session: Any, actor: Actor, key: str) -> bool:

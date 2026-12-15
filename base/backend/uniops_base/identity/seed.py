@@ -14,7 +14,7 @@ from uniops_base.permissions import PermissionDefinitions
 
 
 async def ensure_role(session: Any, definitions: PermissionDefinitions, key: str, keys: Iterable[str], *,
-                      label: str | None = None, system: bool = False) -> Role:
+                      label: str | None = None, system: bool = False, default: bool = False) -> Role:
     keys = set(keys)
     unknown = sorted(k for k in keys if k not in definitions)
     if unknown:
@@ -22,7 +22,7 @@ async def ensure_role(session: Any, definitions: PermissionDefinitions, key: str
     role = await session.scalar(select(Role).where(Role.key == key))
     if role is not None:
         return role
-    role = Role(key=key, label=label or key.replace("_", " ").capitalize(), system=system)
+    role = Role(key=key, label=label or key.replace("_", " ").capitalize(), system=system, is_default=default)
     session.add(role)
     await session.flush()
     session.add_all(RolePermission(role_ref=role.id, permission_key=k) for k in sorted(keys))

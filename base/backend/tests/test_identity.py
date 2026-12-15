@@ -28,6 +28,15 @@ class Shop(PermissionDefinitionProvider):
         g.add("shop.read", "View the shop").child("shop.operate", "Operate the shop")
 
 
+class Lab(PermissionDefinitionProvider):
+    """A key behind a feature: off, it counts for nobody, is not in the tree and cannot be given (R10)."""
+    def define(self, ctx):
+        ctx.group("lab", "Lab").add("lab.preview", "Preview the lab", requires_feature="LAB_PREVIEW")
+
+
+FEATURES_OFF: set[str] = set()  # a test turns a feature off here, and back on in its finally
+
+
 @pytest.fixture(scope="module")
 def identity_tables(migrated_db):
     eng = sa.create_engine(SYNC_URL)
@@ -48,8 +57,9 @@ def build() -> BaseApp:
             return await identity.principal_by_login(s, x_login)
 
     app = BaseApp(name="id", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
-                  grants=identity.grants,
-                  modules=[identity.MODULE, ModuleDef(name="shop", permissions=Shop())])
+                  grants=identity.grants, feature_on=lambda name: name not in FEATURES_OFF,
+                  modules=[identity.MODULE, ModuleDef(name="shop", permissions=Shop()),
+                           ModuleDef(name="lab", permissions=Lab())])
     holder["app"] = app
     return app
 
@@ -66,8 +76,10 @@ async def app(identity_tables, clean):
         await ensure_role(s, d, "clerk", ["shop.read", "shop.operate"])
         await ensure_role(s, d, "orphan_child", ["shop.operate"])  # a child key without its parent
         # a lesser administrator: manages people's roles and roles' keys, but of the shop holds only shop.read
-        await ensure_role(s, d, "user_admin", ["identity.users.read", "identity.users.roles", "identity.roles.read",
+        await ensure_role(s, d, "user_admin", ["identity.users.read", "identity.users.roles",
+                                               "identity.users.permissions", "identity.roles.read",
                                                "identity.roles.manage", "shop.read"])
+        await ensure_role(s, d, "lab_role", ["lab.preview"])
         await ensure_role(s, d, "reader", ["shop.read"])
         await ensure_role(s, d, "blank", [])
         await ensure_user(s, "ava", "Ava Admin", roles=["admin"])
@@ -102,6 +114,17 @@ async def ids(app, model, column, value) -> int:
         return await s.scalar(sa.select(model.id).where(column == value))
 
 
+async def patch_keys(http, role_id: int, login: str, add=(), remove=()):
+    return await http.patch(f"{P}/identity/roles/{role_id}/permissions",
+                            json={"add": list(add), "remove": list(remove)}, headers=who(login))
+
+
+async def set_keys(http, role_id: int, keys: list[str], login: str):
+    """The role ends with exactly `keys`: the delta from its live keys (read as the admin), sent as `login`."""
+    live = set((await http.get(f"{P}/identity/roles/{role_id}/permissions", headers=who("ava"))).json().get("keys", []))
+    return await patch_keys(http, role_id, login, add=sorted(set(keys) - live), remove=sorted(live - set(keys)))
+
+
 # ── the gate ──────────────────────────────────────────────────────────────────
 async def test_keys_come_from_live_grants_of_active_roles_and_a_child_needs_its_parent(http):
     assert await me(http, "cal") == ["shop.operate", "shop.read"]
@@ -119,7 +142,7 @@ async def test_the_identity_screens_are_behind_their_own_keys_with_no_bypass(htt
 async def test_the_permission_tree_is_the_modules_definitions(http):
     r = await http.get(f"{P}/identity/permissions", headers=who("ava"))
     groups = {g["name"]: g for g in r.json()}
-    assert set(groups) == {"identity", "shop"}
+    assert set(groups) == {"identity", "shop", "lab"}
     shop = groups["shop"]["permissions"]
     assert [n["key"] for n in shop] == ["shop.read"] and [c["key"] for c in shop[0]["children"]] == ["shop.operate"]
 
@@ -165,7 +188,7 @@ async def test_a_retired_role_grants_nothing_and_stays_retired(http, app):
     assert r.status_code == 409 and r.json()["error"]["code"] == "role.retired"
     r = await http.put(f"{P}/identity/roles/{clerk}?version={v}", json={"active": True}, headers=who("ava"))
     assert r.status_code == 422  # no way back: not a field
-    r = await http.put(f"{P}/identity/roles/{clerk}/permissions", json={"keys": ["shop.read"]}, headers=who("ava"))
+    r = await set_keys(http, clerk, ["shop.read"], "ava")
     assert r.status_code == 409 and r.json()["error"]["code"] == "role.retired"
     # its grants stay as history
     r = await http.get(f"{P}/identity/roles/{clerk}/permissions", headers=who("ava"))
@@ -195,9 +218,9 @@ async def test_setting_a_role_s_keys_adds_and_revokes_rows_and_keeps_the_rest(ht
     clerk = await ids(app, Role, Role.key, "clerk")
     before = (await http.get(f"{P}/identity/roles/{clerk}/permissions", headers=who("ava"))).json()
     kept = next(g for g in before["history"] if g["key"] == "shop.read")
-    r = await http.put(f"{P}/identity/roles/{clerk}/permissions", json={"keys": ["shop.read"]}, headers=who("cal"))
+    r = await set_keys(http, clerk, ["shop.read"], "cal")
     assert r.status_code == 403  # holds no identity key
-    r = await http.put(f"{P}/identity/roles/{clerk}/permissions", json={"keys": ["shop.read"]}, headers=who("ava"))
+    r = await set_keys(http, clerk, ["shop.read"], "ava")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["keys"] == ["shop.read"]
@@ -206,8 +229,7 @@ async def test_setting_a_role_s_keys_adds_and_revokes_rows_and_keeps_the_rest(ht
     revoked = rows[("shop.operate", False)]
     assert revoked["revoked_by_name"] == "Ava Admin" and revoked["granted_by_name"] == "SYSTEM"
     assert await me(http, "cal") == ["shop.read"]  # counts on the next request
-    r = await http.put(f"{P}/identity/roles/{clerk}/permissions", json={"keys": ["shop.read", "shop.operate"]},
-                       headers=who("ava"))
+    r = await set_keys(http, clerk, ["shop.read", "shop.operate"], "ava")
     ops = [g for g in r.json()["history"] if g["key"] == "shop.operate"]
     assert len(ops) == 2 and sum(g["revoked_at"] is None for g in ops) == 1  # granted again: a new row
     assert await me(http, "cal") == ["shop.operate", "shop.read"]
@@ -215,8 +237,7 @@ async def test_setting_a_role_s_keys_adds_and_revokes_rows_and_keeps_the_rest(ht
 
 async def test_an_unknown_key_is_refused_and_a_key_no_module_defines_grants_nothing(http, app):
     clerk = await ids(app, Role, Role.key, "clerk")
-    r = await http.put(f"{P}/identity/roles/{clerk}/permissions", json={"keys": ["shop.read", "shop.fly"]},
-                       headers=who("ava"))
+    r = await set_keys(http, clerk, ["shop.read", "shop.fly"], "ava")
     assert r.status_code == 422 and r.json()["error"]["details"] == {"keys": ["shop.fly"]}
     async with app.uow_factory(SYSTEM_ACTOR) as uow:  # a key a module dropped since it was granted
         uow.session.add(RolePermission(role_ref=clerk, permission_key="shop.gone"))
@@ -288,8 +309,6 @@ async def live_grant(http, user_id: int, role_key: str) -> int:
     return next(g["id"] for g in live if g["role_key"] == role_key)
 
 
-async def set_keys(http, role_id: int, keys: list[str], login: str):
-    return await http.put(f"{P}/identity/roles/{role_id}/permissions", json={"keys": keys}, headers=who(login))
 
 
 async def test_the_seeded_admin_holds_every_key(http, app):
@@ -372,12 +391,203 @@ async def test_a_key_kept_is_not_checked_again(http, app):
 
 async def test_nobody_adds_a_key_to_their_own_role_they_do_not_hold(http, app):
     user_admin = await ids(app, Role, Role.key, "user_admin")
-    held = ["identity.roles.manage", "identity.roles.read", "identity.users.read", "identity.users.roles", "shop.read"]
+    held = ["identity.roles.manage", "identity.roles.read", "identity.users.permissions", "identity.users.read",
+            "identity.users.roles", "shop.read"]
     r = await set_keys(http, user_admin, [*held, "identity.users.manage"], "uma")  # deny
     assert r.status_code == 403 and r.json()["error"]["code"] == "role.permission_escalation"
     assert "identity.users.manage" not in await me(http, "uma")
     r = await set_keys(http, user_admin, [*held, "identity.users.manage"], "ava")  # admit: the admin holds it
     assert r.status_code == 200 and "identity.users.manage" in await me(http, "uma")
+
+
+# ── P1.1b: the PATCH delta ───────────────────────────────────────────────────
+async def history_ids(http, role_id: int) -> list[int]:
+    r = await http.get(f"{P}/identity/roles/{role_id}/permissions", headers=who("ava"))
+    return [g["id"] for g in r.json()["history"]]
+
+
+async def test_a_role_s_keys_change_by_a_delta_and_put_is_gone(http, app):
+    clerk = await ids(app, Role, Role.key, "clerk")
+    r = await http.put(f"{P}/identity/roles/{clerk}/permissions", json={"keys": ["shop.read"]}, headers=who("ava"))
+    assert r.status_code == 405  # deny: no "the exact set" any more
+    before = await history_ids(http, clerk)
+    r = await patch_keys(http, clerk, "ava", remove=["shop.operate"])  # admit
+    assert r.status_code == 200 and r.json()["keys"] == ["shop.read"]
+    rows = await history_ids(http, clerk)
+    assert sorted(rows) == sorted(before)  # shop.read untouched (same row), shop.operate revoked (no new row)
+    r = await patch_keys(http, clerk, "ava", add=["shop.read"], remove=["shop.operate"])  # both already so: nothing
+    assert r.status_code == 200 and await history_ids(http, clerk) == rows
+
+
+async def test_a_key_both_added_and_removed_is_refused(http, app):
+    clerk = await ids(app, Role, Role.key, "clerk")
+    r = await patch_keys(http, clerk, "ava", add=["shop.read"], remove=["shop.read"])  # deny
+    assert r.status_code == 422 and r.json()["error"]["code"] == "permission.add_and_remove"
+    assert (await patch_keys(http, clerk, "ava", remove=["shop.read"])).status_code == 200  # admit
+
+
+# ── P1.1b R10: a key whose feature is off ────────────────────────────────────
+async def test_a_feature_off_key_is_hidden_and_not_given_but_kept(http, app):
+    clerk, lab = await ids(app, Role, Role.key, "clerk"), await ids(app, Role, Role.key, "lab_role")
+    FEATURES_OFF.add("LAB_PREVIEW")
+    try:
+        tree = (await http.get(f"{P}/identity/permissions", headers=who("ava"))).json()
+        assert "lab" not in {g["name"] for g in tree}  # hidden
+        r = await patch_keys(http, clerk, "ava", add=["lab.preview"])  # deny: nobody holds it now
+        assert r.status_code == 403 and r.json()["error"]["details"] == {"keys": ["lab.preview"]}
+        r = await patch_keys(http, lab, "ava", add=["shop.read"])  # a save of the role: its hidden key stays
+        assert r.status_code == 200 and r.json()["keys"] == ["lab.preview", "shop.read"]
+    finally:
+        FEATURES_OFF.discard("LAB_PREVIEW")
+    tree = (await http.get(f"{P}/identity/permissions", headers=who("ava"))).json()
+    assert "lab" in {g["name"] for g in tree}
+    assert (await patch_keys(http, clerk, "ava", add=["lab.preview"])).status_code == 200  # admit: on again
+
+
+async def test_the_tree_says_what_the_asker_holds(http):
+    def held(tree):
+        out = {}
+        def walk(ns):
+            for n in ns:
+                out[n["key"]] = n["held"]
+                walk(n["children"])
+        for g in tree:
+            walk(g["permissions"])
+        return out
+    uma = held((await http.get(f"{P}/identity/permissions", headers=who("uma"))).json())
+    ava = held((await http.get(f"{P}/identity/permissions", headers=who("ava"))).json())
+    assert uma["shop.read"] is True and uma["shop.operate"] is False  # deny half: not held, so not to give
+    assert all(ava.values())                                           # admit half: the admin holds all
+
+
+# ── P1.1b R5/R6: the Default role ────────────────────────────────────────────
+async def role_version(http, role_id: int) -> int:
+    return (await http.get(f"{P}/identity/roles/{role_id}", headers=who("ava"))).json()["version"]
+
+
+async def set_default(http, role_id: int, on: bool, login: str):
+    v = await role_version(http, role_id)
+    return await http.put(f"{P}/identity/roles/{role_id}?version={v}", json={"is_default": on}, headers=who(login))
+
+
+async def test_a_role_is_made_default_only_by_someone_holding_all_its_keys(http, app):
+    clerk, reader = await ids(app, Role, Role.key, "clerk"), await ids(app, Role, Role.key, "reader")
+    r = await set_default(http, clerk, True, "uma")  # deny: uma lacks shop.operate
+    assert r.status_code == 403 and r.json()["error"]["code"] == "role.default_escalation"
+    assert r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    r = await set_default(http, reader, True, "uma")  # admit
+    assert r.status_code == 200 and r.json()["is_default"] is True
+    assert (await set_default(http, clerk, True, "ava")).status_code == 200
+    r = await set_default(http, clerk, False, "uma")  # clearing it needs nothing held
+    assert r.status_code == 200 and r.json()["is_default"] is False
+
+
+async def test_a_retired_role_is_never_default(http, app):
+    reader = await ids(app, Role, Role.key, "reader")
+    assert (await set_default(http, reader, True, "ava")).status_code == 200
+    r = await http.post(f"{P}/identity/roles/{reader}/deactivate", headers=who("ava"))
+    assert r.status_code == 200 and r.json()["is_default"] is False
+    r = await set_default(http, reader, True, "ava")  # deny
+    assert r.status_code == 409 and r.json()["error"]["code"] == "role.retired"
+
+
+async def new_user(http, login: str):
+    r = await http.post(f"{P}/identity/users", json={"login": login, "display_name": login.title()}, headers=who("ava"))
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_a_new_user_gets_every_default_role(http, app):
+    zed = await new_user(http, "zed")  # deny half: no role is default yet, so none is given
+    assert (await http.get(f"{P}/identity/users/{zed}/roles", headers=who("ava"))).json()["live"] == []
+    reader = await ids(app, Role, Role.key, "reader")
+    assert (await set_default(http, reader, True, "ava")).status_code == 200
+    yan = await new_user(http, "yan")  # admit
+    live = (await http.get(f"{P}/identity/users/{yan}/roles", headers=who("ava"))).json()["live"]
+    assert [g["role_key"] for g in live] == ["reader"] and live[0]["granted_by_name"] == "Ava Admin"
+    assert await me(http, "yan") == ["shop.read"]
+    async with app.engine.connect() as c:
+        reasons = (await c.execute(sa.select(AuditRow.reason).where(
+            AuditRow.entity == "identity_user_roles", AuditRow.user_name == "Ava Admin"))).scalars().all()
+    assert reasons == ["default role"]
+    gid = live[0]["id"]  # and revoked later like any grant (R2)
+    assert (await http.post(f"{P}/identity/users/{yan}/roles/{gid}/revoke", headers=who("ava"))).status_code == 200
+
+
+# ── P1.1b R1/R4: a person's own permissions ──────────────────────────────────
+async def patch_user(http, user_id: int, login: str, add=(), remove=()):
+    return await http.patch(f"{P}/identity/users/{user_id}/permissions",
+                            json={"add": list(add), "remove": list(remove)}, headers=who(login))
+
+
+async def test_the_gate_counts_direct_and_role_grants(http, app):
+    nia = await ids(app, User, User.login, "nia")
+    reader = await ids(app, Role, Role.key, "reader")
+    assert await me(http, "nia") == []  # deny half: nothing from any source
+    assert (await patch_user(http, nia, "ava", add=["shop.operate"])).status_code == 200
+    assert await me(http, "nia") == []  # a direct child without its parent counts for nothing
+    assert (await grant(http, nia, reader, "ava")).status_code == 200
+    assert await me(http, "nia") == ["shop.operate", "shop.read"]  # admit: the parent from a role, the child direct
+    r = await http.get(f"{P}/identity/users/{nia}/permissions", headers=who("ava"))
+    keys = {k["key"]: k for k in r.json()["keys"]}
+    assert keys["shop.operate"]["sources"] == [{"kind": "direct", "role_id": None, "role_label": None}]
+    assert keys["shop.operate"]["direct_grant_id"] is not None
+    assert keys["shop.read"]["sources"] == [{"kind": "role", "role_id": reader, "role_label": "Reader"}]
+    async with app.session_factory() as s:  # the screen's keys are the gate's keys (one source)
+        for login in ("ava", "uma", "cal", "nia", "oli"):
+            uid = await s.scalar(sa.select(User.user_id).where(User.login == login))
+            assert {k.key for k in await identity.key_sources(s, uid)} == await identity.held_keys(s, uid)
+
+
+async def test_reading_a_person_s_permissions_needs_the_user_list_key(http, app):
+    nia = await ids(app, User, User.login, "nia")
+    assert (await http.get(f"{P}/identity/users/{nia}/permissions", headers=who("cal"))).status_code == 403
+    assert (await http.get(f"{P}/identity/users/{nia}/permissions", headers=who("ava"))).status_code == 200
+
+
+async def test_nobody_changes_their_own_permissions(http, app):
+    uma = await ids(app, User, User.login, "uma")
+    r = await patch_user(http, uma, "uma", add=["shop.read"])  # deny
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_permission.self"
+    r = await http.post(f"{P}/identity/users/{uma}/permissions/reset", headers=who("uma"))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_permission.self"
+    assert (await patch_user(http, uma, "ava", add=["shop.operate"])).status_code == 200  # admit: someone else does
+    assert "shop.operate" in await me(http, "uma")
+
+
+async def test_a_direct_key_is_given_only_by_someone_holding_it(http, app):
+    nia = await ids(app, User, User.login, "nia")
+    r = await patch_user(http, nia, "uma", add=["shop.operate"])  # deny
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user_permission.escalation"
+    assert r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    r = await patch_user(http, nia, "uma", add=["shop.read"])  # admit
+    assert r.status_code == 200 and [k["key"] for k in r.json()["keys"]] == ["shop.read"]
+    assert await me(http, "nia") == ["shop.read"]
+    r = await patch_user(http, nia, "uma", add=["shop.fly"])
+    assert r.status_code == 422 and r.json()["error"]["code"] == "user_permission.unknown"
+
+
+async def test_a_direct_key_is_taken_away_only_by_someone_holding_it(http, app):
+    nia = await ids(app, User, User.login, "nia")
+    assert (await patch_user(http, nia, "ava", add=["shop.read", "shop.operate"])).status_code == 200
+    r = await patch_user(http, nia, "uma", remove=["shop.operate"])  # deny: a lesser admin strips nothing she lacks
+    assert r.status_code == 403 and r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    r = await patch_user(http, nia, "uma", remove=["shop.read"])  # admit
+    assert r.status_code == 200 and [k["key"] for k in r.json()["keys"]] == ["shop.operate"]
+
+
+async def test_reset_takes_every_direct_key_back_when_all_are_held(http, app):
+    nia = await ids(app, User, User.login, "nia")
+    reader = await ids(app, Role, Role.key, "reader")
+    assert (await grant(http, nia, reader, "ava")).status_code == 200
+    assert (await patch_user(http, nia, "ava", add=["shop.read", "shop.operate"])).status_code == 200
+    r = await http.post(f"{P}/identity/users/{nia}/permissions/reset", headers=who("uma"))  # deny: shop.operate
+    assert r.status_code == 403 and r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    r = await http.post(f"{P}/identity/users/{nia}/permissions/reset", headers=who("ava"))  # admit
+    body = r.json()
+    assert r.status_code == 200 and [k["key"] for k in body["keys"]] == ["shop.read"]  # what the role gives remains
+    assert body["keys"][0]["direct_grant_id"] is None and len(body["history"]) == 2
+    assert all(g["revoked_by_name"] == "Ava Admin" for g in body["history"])
 
 
 # ── the audit trail and the seed ─────────────────────────────────────────────

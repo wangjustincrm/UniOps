@@ -50,6 +50,7 @@ class RoleCreate(BaseModel):
     key: RoleKey
     label: Name
     description: Text | None = None
+    is_default: bool = False
 
 
 class RoleUpdate(BaseModel):
@@ -57,6 +58,7 @@ class RoleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: Name = None  # type: ignore[assignment]
     description: Text | None = None
+    is_default: bool = None  # type: ignore[assignment]
 
 
 class RoleRead(BaseModel):
@@ -66,6 +68,7 @@ class RoleRead(BaseModel):
     label: str
     description: str | None
     system: bool
+    is_default: bool
     active: bool
     version: int
     created_at: datetime
@@ -95,9 +98,36 @@ class RolePermissions(BaseModel):
     history: list[PermissionGrant]  # every grant, newest first
 
 
-class SetPermissions(BaseModel):
+PermissionKey = Annotated[str, StringConstraints(max_length=150)]
+
+
+class ChangePermissions(BaseModel):
+    """A delta: keys to grant and keys to revoke. A key not named is untouched (so a key the screen does not show —
+    its feature is off — is never dropped by a save). Adding a live key or removing one that is not live does
+    nothing."""
     model_config = ConfigDict(extra="forbid")
-    keys: list[Annotated[str, StringConstraints(max_length=150)]]
+    add: list[PermissionKey] = []
+    remove: list[PermissionKey] = []
+
+
+class KeySource(BaseModel):
+    kind: str                   # "direct" | "role"
+    role_id: int | None = None
+    role_label: str | None = None
+
+
+class UserKey(BaseModel):
+    key: str
+    label: str | None           # None: no module defines it any more
+    direct_grant_id: int | None  # the live direct grant, if any
+    sources: list[KeySource]
+
+
+class UserPermissions(BaseModel):
+    user_id: int
+    user_active: bool
+    keys: list[UserKey]               # every key a live source gives (before the definitions apply)
+    history: list[PermissionGrant]    # the direct grants, live or revoked, newest first
 
 
 class UserRoleGrant(GrantRow):
@@ -123,6 +153,7 @@ class PermissionNode(BaseModel):
     label: str
     parent: str | None
     requires_feature: str | None
+    held: bool = False          # whether the person asking holds it (the real gate): what they may give
     children: list[PermissionNode] = []
 
 

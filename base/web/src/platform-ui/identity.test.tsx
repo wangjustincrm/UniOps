@@ -30,15 +30,22 @@ describe('a message names the refusal\'s details', () => {
 
 describe('createIdentityClient', () => {
   it('asks the module\'s own HttpClient, relative to its base', async () => {
-    const http: HttpClient = { get: vi.fn(async () => ({}) as never), post: vi.fn(async () => ({}) as never), put: vi.fn(async () => ({}) as never) }
+    const http = { get: vi.fn(async () => ({}) as never), post: vi.fn(async () => ({}) as never), put: vi.fn(async () => ({}) as never),
+      patch: vi.fn(async () => ({}) as never) } satisfies HttpClient
     const c = createIdentityClient(http)
-    await c.me(); await c.userRoles(4); await c.grantRole(4, 9); await c.revokeRole(4, 11); await c.setRolePermissions(2, ['a'])
+    await c.me(); await c.userRoles(4); await c.grantRole(4, 9); await c.revokeRole(4, 11)
+    await c.changeRolePermissions(2, { add: ['a'], remove: ['b'] }); await c.userPermissions(4)
+    await c.changeUserPermissions(4, { add: ['x'], remove: [] }); await c.resetUserPermissions(4)
     await c.users.list({ page: 1, pageSize: 5 })
     expect(http.get).toHaveBeenCalledWith('/me')
     expect(http.get).toHaveBeenCalledWith('/identity/users/4/roles')
     expect(http.post).toHaveBeenCalledWith('/identity/users/4/roles', { role_id: 9 })
     expect(http.post).toHaveBeenCalledWith('/identity/users/4/roles/11/revoke')
-    expect(http.put).toHaveBeenCalledWith('/identity/roles/2/permissions', { keys: ['a'] })
+    expect(http.patch).toHaveBeenCalledWith('/identity/roles/2/permissions', { add: ['a'], remove: ['b'] })
+    expect(http.get).toHaveBeenCalledWith('/identity/users/4/permissions')
+    expect(http.patch).toHaveBeenCalledWith('/identity/users/4/permissions', { add: ['x'], remove: [] })
+    expect(http.post).toHaveBeenCalledWith('/identity/users/4/permissions/reset')
+    expect(http.put).not.toHaveBeenCalled()  // the exact-set PUT is gone
     expect((http.get as ReturnType<typeof vi.fn>).mock.calls.some(([p]) => String(p).startsWith('/identity/users?'))).toBe(true)
   })
 })

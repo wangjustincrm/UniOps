@@ -44,10 +44,11 @@ async def test_revoking_a_role_counts_on_the_next_request(http, demo):
 
 async def test_taking_a_key_from_a_role_counts_on_the_next_request(http, demo):
     reader = await _id(demo, Role, Role.key, "contacts_reader")
-    r = await http.put(f"/identity/roles/{reader}/permissions", json={"keys": []}, headers=as_("ava"))
+    r = await http.patch(f"/identity/roles/{reader}/permissions", json={"remove": ["contacts.read"]},
+                         headers=as_("ava"))
     assert r.status_code == 200 and r.json()["keys"] == []
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
-    r = await http.put(f"/identity/roles/{reader}/permissions", json={"keys": ["contacts.read"]}, headers=as_("ava"))
+    r = await http.patch(f"/identity/roles/{reader}/permissions", json={"add": ["contacts.read"]}, headers=as_("ava"))
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 200
 
 
@@ -69,5 +70,14 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 8
+                              .where(RolePermission.revoked_at.is_(None))) == 9  # admin 8, contacts reader 1
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
+
+
+async def test_a_new_person_gets_the_default_role(http, demo):
+    r = await http.post("/identity/users", json={"login": "dee", "display_name": "Dee New"}, headers=as_("ava"))
+    assert r.status_code == 201, r.text
+    assert (await http.get("/me", headers=as_("dee"))).json()["permissions"] == ["contacts.read"]  # Contacts reader
+    admin = await _id(demo, Role, Role.key, "admin")  # not default: not given
+    roles = (await http.get(f"/identity/users/{r.json()['id']}/roles", headers=as_("ava"))).json()["live"]
+    assert [g["role_id"] for g in roles] != [admin] and [g["role_key"] for g in roles] == ["contacts_reader"]

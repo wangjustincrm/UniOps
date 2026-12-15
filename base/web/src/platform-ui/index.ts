@@ -144,7 +144,8 @@ export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkT
 // exported: their tabs (a person's roles, a role's permissions) are inside them and may be redesigned freely. ─────
 export {
   IDENTITY_ERRORS, createIdentityClient,
-  type GrantRow, type IdentityClient, type IdentityMe, type PermissionGrant, type PermissionGroup, type PermissionNode,
+  type GrantRow, type IdentityClient, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
+  type PermissionGrant, type PermissionGroup, type PermissionNode, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
   type UserRoles, type UserUpdate,
 } from './identity/client'
