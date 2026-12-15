@@ -49,6 +49,11 @@ export interface AuditEntry {
   reason: string | null
 }
 
+/** One verb on one record: allowed, or the code and reason it is not (e.g. data_rule.write_denied). */
+export interface Allowance { allowed: boolean; code: string | null; reason: string | null }
+/** `write`: change it; `remove`: deactivate (only on a record that can be deactivated). */
+export interface RecordAllowed { write: Allowance; remove?: Allowance }
+
 export interface ResourceClient<TRead, TCreate, TUpdate> {
   basePath: string
   list: (spec: QuerySpec) => Promise<Page<TRead>>
@@ -63,6 +68,9 @@ export interface ResourceClient<TRead, TCreate, TUpdate> {
   /** `data` holds only the fields to change; a field set to null is cleared. */
   update: (id: number, data: Partial<TUpdate>, version?: number) => Promise<TRead>
   deactivate: (id: number) => Promise<TRead>
+  /** What the person may do to this record now (`GET <resource>/<id>/allowed`, where the resource is writable): the
+   *  same engine as the operations (the write key, then the data rules of Edit and Delete), each with the reason. */
+  allowed?: (id: number) => Promise<RecordAllowed>
   /** Every row the query selects, as a file the back end serves under the resource (default its
    *  CSV export; e.g. "report/settlements.pdf"): the list's filters and sort, no paging. */
   exportPath: (spec: QuerySpec, file?: string, columns?: string[]) => string
@@ -127,6 +135,7 @@ export function createResourceClient<TRead, TCreate, TUpdate = TCreate>(
     update: (id, data, version) =>
       http.put<TRead>(version === undefined ? `${base}/${id}` : `${base}/${id}?version=${version}`, data),
     deactivate: (id) => http.post<TRead>(`${base}/${id}/deactivate`),
+    allowed: (id) => http.get<RecordAllowed>(`${base}/${id}/allowed`),
     exportPath,
     exportCsv: (spec, columns, name) => {
       if (!http.download) throw new Error('this API client cannot download files')

@@ -56,25 +56,36 @@ export const EMPTY_DRAFT: Draft = { keys: {}, scopes: {} }
 
 export interface KeyInfo {
   cell: AccessKeyCell
-  /** Where it shows, in words ("Ledger › Create · Edit · Delete", "Users and roles"). */
+  /** Where it shows, in words: every entity and verb one key covers ("Company, Contact, Region › Create · Edit · Delete
+   *  (9 boxes)", "Ledger › Create · Edit · Delete (3 boxes)", "Users and roles"). */
   where: string
+  /** How many boxes of the matrix it ticks (0: a More or Security & system key). */
+  boxes: number
 }
 
-/** Every key of a read, once, with where it shows. */
+/** Every key of a read, once, with where it shows: a key shared by verbs, or by entities (one permission for a whole
+ *  module's records), names every one, so one click never changes more than the words say. */
 export function keyIndex(read: AccessRead): Map<string, KeyInfo> {
+  const at = new Map<string, { cell: AccessKeyCell; ents: string[]; verbs: Set<Verb>; boxes: number }>()
   const idx = new Map<string, KeyInfo>()
   for (const m of read.modules) {
     for (const e of m.entities) {
       for (const v of VERBS) {
         const c = e.cells[v]
-        if (c && !idx.has(c.key)) {
-          const verbs = VERBS.filter((x) => e.cells[x]?.key === c.key).map((x) => VERB_LABEL[x])
-          idx.set(c.key, { cell: c, where: `${e.label} › ${verbs.join(' · ')}` })
-        }
+        if (!c) continue
+        const a = at.get(c.key) ?? { cell: c, ents: [], verbs: new Set<Verb>(), boxes: 0 }
+        if (!a.ents.includes(e.label)) a.ents.push(e.label)
+        a.verbs.add(v)
+        a.boxes++
+        at.set(c.key, a)
       }
     }
-    for (const c of m.more) if (!idx.has(c.key)) idx.set(c.key, { cell: c, where: m.label })
   }
+  for (const [k, a] of at) {
+    const verbs = VERBS.filter((v) => a.verbs.has(v)).map((v) => VERB_LABEL[v]).join(' · ')
+    idx.set(k, { cell: a.cell, boxes: a.boxes, where: `${a.ents.join(', ')} › ${verbs}${a.boxes > 1 ? ` (${a.boxes} boxes)` : ''}` })
+  }
+  for (const m of read.modules) for (const c of m.more) if (!idx.has(c.key)) idx.set(c.key, { cell: c, where: m.label, boxes: 0 })
   return idx
 }
 
@@ -256,7 +267,7 @@ export function changeLines(read: AccessRead, idx: Map<string, KeyInfo>, draft: 
     const info = idx.get(k)
     const id = `key:${k}`
     lines.push({ id, kind: on ? 'add' : 'remove', refused: refusedOf(id),
-      text: `${on ? 'Give' : 'Take away'} “${info?.cell.key_label ?? k}” (${info?.where ?? k})` })
+      text: `${info?.where ?? k}: ${on ? 'give' : 'take away'} “${info?.cell.key_label ?? k}”` })
   }
   const ents = read.modules.flatMap((m) => m.entities)
   for (const [k, s] of Object.entries(draft.scopes).sort()) {

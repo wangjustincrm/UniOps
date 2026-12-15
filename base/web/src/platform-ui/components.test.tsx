@@ -156,10 +156,11 @@ describe('SchemaForm', () => {
     expect(onSubmit.mock.calls[0][0]).toEqual({ a: 7, b: null })
   })
 
-  it('read-only: every input disabled and no save (the editable form has one)', () => {
+  it('read-only: every value as text and no save (the editable form has one)', () => {
     const { unmount } = render(<SchemaForm schema={schema} fields={fields} defaultValues={{ code: 'A' }} readOnly onCancel={() => {}} onSubmit={vi.fn()} />)
-    expect(screen.getByLabelText(/Code/)).toBeDisabled()
-    expect(screen.getByLabelText(/Email/)).toBeDisabled()
+    expect(screen.getByLabelText(/Code/)).toHaveTextContent('A')
+    expect(screen.getByLabelText(/Email/)).toHaveTextContent('—')
+    expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByText('Save')).not.toBeInTheDocument()
     expect(screen.getByText('Close')).toBeInTheDocument()
     unmount()

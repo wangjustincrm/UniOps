@@ -3,5 +3,5 @@
 export const NOT_VISUAL: string[] = [
   'ActionRefused', 'ApiError', 'HelpProvider', 'OpenRecordProvider', 'PageActivityContext', 'PermissionProvider',
   'ReadOnlyContext', 'RecordContainerContext', 'RecordFromContext', 'RecordNavContext', 'RecordSheetHostContext',
-  'RefCellsProvider', 'SheetLayerContext', 'ShellRoutesContext', 'TabActivity', 'ToastProvider', 'TourManager', 'ViewsProvider',
+  'RefCellsProvider', 'SheetDockContext', 'SheetLayerContext', 'ShellRoutesContext', 'TabActivity', 'ToastProvider', 'TourManager', 'ViewsProvider',
 ]

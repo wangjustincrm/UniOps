@@ -1,10 +1,12 @@
 import { Check, Link2, Lock, Minus } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { DisabledReason } from '../help/DisabledReason'
 import { cn } from '../lib/cn'
 import { Checkbox } from '../primitives/Checkbox'
 import { ChipPopover } from '../primitives/ChipPopover'
 import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitives/MatrixGrid'
 import { Popover } from '../primitives/Popover'
+import { SheetWidenContext } from '../primitives/sheetLayer'
 import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleType, ScopeAction, ScopeMode, Verb } from './client'
 import {
   COLUMNS, VERB_ACTION, VERB_LABEL, endsSoon, entityKeys, hasScope, rowsOf, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
@@ -22,10 +24,15 @@ export interface AccessView {
   refs: Map<string, RowRef>
 }
 
-const FieldsLater = () => (
-  <span title="Field permissions come later (P1.2 L2)" aria-label="Fields: later"
-    className="ml-2 rounded border border-dashed border-neutral-300 px-1.5 text-[11px] font-normal text-neutral-400">Fields (later)</span>
+/** An icon's words, shown on hover, focus and tap (not a title: a phone has no hover). */
+const IconHint = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => (
+  <DisabledReason hint title={title} reason={text}>
+    <button type="button" tabIndex={-1} aria-label={title} className="inline-flex shrink-0 items-center rounded p-0.5 hover:bg-neutral-100">{children}</button>
+  </DisabledReason>
 )
+
+/** A Security & system group's box: never a bulk give (each key is a power of its own); tick its keys one by one. */
+export const SYSTEM_GROUP_WORDS = 'Tick its keys one by one: each is a security power of its own, so the group never gives them all at once.'
 
 /** The matrix's rows: modules → entities (a child type a line under its parent), the Security & system groups → their
  *  keys. `keep` filters entities and keys (a module stays while any of its rows does). */
@@ -46,7 +53,7 @@ export function accessRows(read: AccessRead, keep: (ref: RowRef) => boolean = ()
         const ref: RowRef = { kind: 'entity', m, e }
         if (!keep(ref)) continue
         refs.set(`e:${e.record_type}`, ref)
-        kids.push({ id: `e:${e.record_type}`, label: e.label, content: <>{e.label}<FieldsLater /></> })
+        kids.push({ id: `e:${e.record_type}`, label: e.label })
         e.children.forEach((c, i) => kids.push({ id: `c:${e.record_type}:${i}`, label: c, line: true, note: `follows ${e.label}` }))
       }
     }
@@ -101,6 +108,10 @@ export interface AccessMatrixProps {
 export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, refusals = [], view, extra, ariaLabel }: AccessMatrixProps) {
   const [openChip, setOpenChip] = useState<string | null>(null)
   const keysEditable = !!onDraft && !read.locks.keys
+  // The matrix needs every column: in a record sheet it opens full width (the person's own width comes back after).
+  const widen = useContext(SheetWidenContext)
+  useEffect(() => (widen ? widen() : undefined), [widen])
+  const groupOnly = (ref: RowRef) => ref.kind === 'module' && ref.m.system
   const typeOf = (rt: string) => types.find((t) => t.key === rt)
   const refusedKey = (k: string) => refusals.find((r) => refusalId(r) === `key:${k}` || r.part === 'keys')
   const toggle = (keys: string[]) => {
@@ -124,6 +135,12 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     return scopeWords(scopeOf(e, draft, action), type, read.owner, templates(type, yoursOf(e, action), action))
   }
 
+  /** A linked box: the one permission behind it and every box it ticks (one click changes them all). */
+  const linkWords = (key: string) => {
+    const info = idx.get(key)
+    return `One permission, “${info?.cell.key_label ?? key}”: ${info?.where ?? key}. Ticking one ticks them all.`
+  }
+
   const cellWords = (row: MatrixRow, col: { id: string; label: string }): string => {
     const ref = view.refs.get(row.id)
     if (!ref) return `${row.label}, ${col.label}: nothing here`
@@ -134,9 +151,10 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     else {
       const s = stateOf(keys)
       parts.push(s === 'mixed' ? 'some given' : s ? 'given' : 'not given')
+      if (groupOnly(ref) && keysEditable) parts.push(SYSTEM_GROUP_WORDS)
       if (ref.kind === 'entity' && c !== 'access' && c !== 'more') {
         const cell = ref.e.cells[c as Verb]!
-        if (cell.shared_with?.length) parts.push(`one permission with ${cell.shared_with.map((v) => VERB_LABEL[v]).join(' and ')}: ${cell.key_label}`)
+        if (cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1) parts.push(linkWords(cell.key).replace(/\.$/, ''))
         const action = actionOf(c)
         if (isGiven(idx, draft, cell.key)) {
           if (action && hasScope(ref.e, action)) parts.push(`rows: ${rowsWords(ref.e, action)}`)
@@ -163,8 +181,17 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     if (!keys.length) return <span className="text-neutral-400">—</span>
     const s = stateOf(keys)
     const lockedAll = keys.every((k) => !isGiven(idx, draft, k) && !mayGive(idx, k))
-    const box = <Box state={s} locked={lockedAll || !keysEditable} onClick={keysEditable ? () => toggle(keys) : undefined} />
-    if (ref.kind !== 'entity' || colId === 'access') return <span className="flex items-center gap-1">{box}{lockedAll && keysEditable && <Lock aria-hidden className="h-3 w-3 text-neutral-400" />}{x?.node}</span>
+    const box = <Box state={s} locked={lockedAll || !keysEditable || groupOnly(ref)} onClick={keysEditable && !groupOnly(ref) ? () => toggle(keys) : undefined} />
+    if (ref.kind !== 'entity' || colId === 'access') {
+      const lockText = ref.kind === 'key' ? ref.k.lock?.message ?? 'You may not give this key.' : 'You may not give these keys.'
+      return (
+        <span className="flex items-center gap-1">{box}
+          {groupOnly(ref) && keysEditable && <IconHint title="One by one" text={SYSTEM_GROUP_WORDS}><Lock aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint>}
+          {lockedAll && keysEditable && !groupOnly(ref) && <IconHint title="Locked" text={lockText}><Lock aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint>}
+          {x?.node}
+        </span>
+      )
+    }
     const cell = ref.e.cells[colId as Verb]!
     const on = isGiven(idx, draft, cell.key)
     const scope = ref.e.scope
@@ -204,9 +231,9 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     return (
       <span className={cn('flex min-w-0 items-center gap-1.5', compact && 'flex-wrap')}>
         {box}
-        {cell.shared_with?.length ? <span title={`One permission: ${cell.key_label} (also ${cell.shared_with.map((v) => VERB_LABEL[v]).join(', ')})`}>
-          <Link2 aria-hidden className="h-3 w-3 text-neutral-400" /></span> : null}
-        {cell.lock && !on && onDraft && <span title={cell.lock.message}><Lock aria-hidden className="h-3 w-3 text-neutral-400" /></span>}
+        {cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1
+          ? <IconHint title="Linked boxes" text={linkWords(cell.key)}><Link2 aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint> : null}
+        {cell.lock && !on && onDraft && <IconHint title="Locked" text={cell.lock.message}><Lock aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint>}
         {rows}
         {x?.node}
       </span>
@@ -227,6 +254,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
   }
 
   return (
+    <div className="flex flex-col gap-2">
     <MatrixGrid ariaLabel={ariaLabel} rowHeader="Entity" rows={view.rows} columns={COLUMNS}
       renderCell={({ row, column, compact }) => render(row, column.id as ColId, compact)}
       cellLabel={cellWords}
@@ -237,8 +265,13 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
         if (changed(ref, col.id as ColId)) return 'bg-warning-50'
         return extra?.(ref, col.id as ColId)?.className
       }}
-      onToggle={({ row, col }) => { const ref = view.refs.get(row); if (ref) toggle(keysAt(ref, col as ColId)) }}
+      onToggle={({ row, col }) => { const ref = view.refs.get(row); if (ref && !groupOnly(ref)) toggle(keysAt(ref, col as ColId)) }}
       onOpen={onOpen} />
+    <p className="text-xs text-neutral-600">
+      <span className="mr-1 rounded border border-dashed border-neutral-400 px-1.5">Fields (later)</span>
+      Permissions per field (hide or lock one field of a record) are not here yet.
+    </p>
+    </div>
   )
 }
 

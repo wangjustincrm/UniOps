@@ -520,6 +520,17 @@ def spec_for(session: AsyncSession | Session, cls: type, action: str = "read") -
     return _scoped_spec(ctx, cls, action)
 
 
+def action_words(session: AsyncSession | Session, cls: type, action: str) -> list[str]:
+    """The names of the person's blocks that narrow `action` on `cls` (a refusal's words; empty: none known)."""
+    s = _sync(session)
+    ask = getattr(_policy, "action_words", None)
+    rt = record_type_of(cls)
+    ctx = s.info.get(CONTEXT)
+    if ask is None or rt is None or ctx is None or ctx.grant is UNRESTRICTED:
+        return []
+    return ask(ctx, rt.key, action)
+
+
 def export_cap(session: AsyncSession | Session, cls: type) -> int | None:
     """The most rows one export of `cls` may hold for this session's person (P1.2 §3.4; None: no cap): the policy's
     `export_cap`, for a type it restricts, where the scoped filter is on."""

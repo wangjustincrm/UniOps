@@ -1,11 +1,11 @@
 import { UnsavedBoundary, useUnsavedScope, whenDiscarded, type UnsavedScope } from './unsaved'
 import * as RD from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { useContext, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useContext, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { useReturnFocus } from './focusReturn'
 import { SHEET_SIZES, type SheetSize } from './sheetSizes'
-import { SheetLayerContext } from './sheetLayer'
+import { INNER_ESCAPE, INNER_LAYER, SheetDockContext, SheetLayerContext } from './sheetLayer'
 import { BREAKPOINTS, useMediaQuery } from './useResponsive'
 
 const PHONE = `(max-width: ${BREAKPOINTS.sm - 0.02}px)`
@@ -69,6 +69,16 @@ export function Sheet({
   const layer = useContext(SheetLayerContext)
   const phone = useMediaQuery(PHONE)
   const inTab = !!layer && !phone
+  const [dock, setDock] = useState<HTMLElement | null>(null)
+  const content = useRef<HTMLDivElement>(null)
+  /** Escape with an inner layer open (a side panel): that layer closes, the sheet stays. */
+  const innerEscape = (e: KeyboardEvent) => {
+    const inner = [...(content.current?.querySelectorAll<HTMLElement>(`[${INNER_LAYER}]`) ?? [])].pop()
+    if (!inner) return false
+    e.preventDefault()
+    inner.dispatchEvent(new CustomEvent(INNER_ESCAPE))
+    return true
+  }
   const change = (next: boolean) => { if (next) onOpenChange?.(true); else whenDiscarded(unsaved, () => onOpenChange?.(false)) }
   return (
     <RD.Root open={open} modal={!inTab} onOpenChange={change}>
@@ -81,11 +91,13 @@ export function Sheet({
           onKeyDown={(e) => { if (inTab) keepTabInside(e); onKeyDown?.(e) }}
           {...returnFocus}
           // In a tab: the tab bar, another tab, a menu or a dialog opened from the sheet is not "outside" it.
-          {...(inTab ? {
-            onInteractOutside: (e: Event) => e.preventDefault(),
+          {...(inTab ? { onInteractOutside: (e: Event) => e.preventDefault() } : {})}
+          ref={content}
+          onEscapeKeyDown={(e: KeyboardEvent) => {
             // Esc in another tab never closes this one's hidden sheet.
-            onEscapeKeyDown: (e: KeyboardEvent) => { if (layer!.closest('[hidden]')) e.preventDefault() },
-          } : {})}
+            if (inTab && layer!.closest('[hidden]')) { e.preventDefault(); return }
+            innerEscape(e)
+          }}
           className={cn(
             inTab ? 'pointer-events-auto absolute inset-y-0 right-0 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl focus:outline-none'
               : 'fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl focus:outline-none',
@@ -104,7 +116,10 @@ export function Sheet({
             </div>
           )}
           {(header || !description) && <RD.Description className="sr-only">{description ?? title}</RD.Description>}
-          <div className={bodyClassName ?? 'flex-1 overflow-y-auto px-4 py-4 sm:px-6'}>{children}</div>
+          <SheetDockContext.Provider value={dock}>
+            <div className={bodyClassName ?? 'flex-1 overflow-y-auto px-4 py-4 sm:px-6'}>{children}</div>
+          </SheetDockContext.Provider>
+          <div ref={setDock} data-sheet-dock className="shrink-0 empty:hidden" />
           {statusBar}
           {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-100 px-4 py-4 sm:px-6">{footer}</div>}
           </UnsavedBoundary>

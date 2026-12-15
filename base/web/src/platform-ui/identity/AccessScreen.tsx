@@ -14,7 +14,7 @@ import { SidePanel } from '../primitives/SidePanel'
 import { Text } from '../primitives/Text'
 import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
-import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft } from './accessModel'
+import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
 
 export interface AccessScreenSlots {
@@ -24,8 +24,8 @@ export interface AccessScreenSlots {
   keep?: (ref: RowRef, ctx: { draft: Draft; read: AccessRead }) => boolean
   /** A tint and words per cell beside the draft's (Compare). */
   extra?: (read: AccessRead) => ((ref: RowRef, col: ColId) => { className?: string; words?: string; node?: ReactNode } | null) | undefined
-  /** Instead of the matrix (e.g. Advanced: all keys). */
-  replace?: ReactNode
+  /** Instead of the matrix (Advanced: all keys): its changes go into the same draft, change bar and reason. */
+  replace?: (ctx: { read: AccessRead; draft: Draft; setDraft: (d: Draft) => void; idx: Map<string, KeyInfo> }) => ReactNode
 }
 
 /** A role's or a unit's whole access on one screen (role-management-ux.md, option C): the matrix, the side panel for a
@@ -99,7 +99,7 @@ function Screen({ client, owner, read, types, slots }: {
       <Cluster gap={2} justify="between">
         <Text size="sm" tone="muted">
           {owner === 'role'
-            ? 'What this role gives, per entity: a box per verb, and for View which rows. Space gives or takes, Enter opens a cell.'
+            ? 'Tick a box to give it; click a chip to choose which rows. (Keyboard: Space ticks, Enter opens.)'
             : `What this unit gives its members: its roles’ permissions (${read.roles?.map((r) => r.label).join(', ') || 'none yet'}), and the rows it adds.`}
           {!read.owner_active && ' Retired or archived: this counts for nothing.'}
         </Text>
@@ -114,7 +114,7 @@ function Screen({ client, owner, read, types, slots }: {
           {read.unknown.join(', ')}: they give nothing. Take them away under Advanced: all keys.
         </Callout>
       )}
-      {slots.replace ?? (
+      {slots.replace?.({ read, draft, setDraft, idx }) ?? (
         <SidePanel open={!!entity} title={entity ? `${entity.label} · ${verb} rows` : ''} onClose={() => void closePanel()}
           panel={entity && (
             <ScopePanel key={`${entity.record_type}|${action}`} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}

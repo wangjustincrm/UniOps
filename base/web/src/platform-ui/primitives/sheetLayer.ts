@@ -8,3 +8,12 @@ export const SheetLayerContext = createContext<HTMLElement | null>(null)
 /** A sheet that may be widened by what is inside it (RecordSheet): `widen()` makes it full width while something needs
  *  the room (a side panel beside a matrix) and returns the release; the person's own width choice is untouched. */
 export const SheetWidenContext = createContext<(() => () => void) | null>(null)
+
+/** The sheet's dock: a strip pinned at its bottom, outside the scroll (a ChangeBar goes there, so it never covers the
+ *  sheet's content). None outside a sheet: the bar sticks to the bottom of the page instead. */
+export const SheetDockContext = createContext<HTMLElement | null>(null)
+
+/** An inner layer (a SidePanel inside a sheet) marks itself with this attribute and listens for this event: Escape
+ *  closes the innermost layer only, never the sheet with it. */
+export const INNER_LAYER = 'data-inner-layer'
+export const INNER_ESCAPE = 'platform-ui:inner-escape'

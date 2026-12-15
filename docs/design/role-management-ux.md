@@ -382,3 +382,23 @@ heading a tab focuses at load; a sheet's sticky tabs stick flush to its top (no 
 that do not fit scroll sideways with a fade at each edge that has more; on a phone the header's own controls (the
 demo's pickers) fold into the person's menu. H1 wording: "No roles given directly". A condition line in a narrow
 place: the field and its trash, then the operator and the value (a container query; one line from 42rem).
+
+**UX round 2 (done, its own commit), from the second independent UX review of 2026-12-15:**
+- H1: a key shared by verbs or by entities names every one, with the boxes it ticks ("Company, Contact, Region ›
+  Create · Edit · Delete (9 boxes)"), in the change bar, Review changes, the cell's words and the link's hint.
+- H2: an Edit, Delete or Export preview counts inside the holder's own View ("Eve Editor may edit 19 of the 24 rows
+  they see"); as you, of the rows you can see, inside this View. `POST /identity/data-rules/preview` takes `action`.
+- H3: `GET <resource>/{id}/allowed` says what the person may do to one record now ({write, remove}, each allowed or
+  the code and reason), from the same engine as the operations (the write key, then Edit's and Delete's data rules).
+  The record opens read-only with the reason; Deactivate is greyed with Delete's reason. The operations still decide.
+- H4 (base-ui, every module): a read-only form shows its values as text in the normal text colour (an `<output>`
+  labelled by its field), not grey disabled inputs; a reference and a file keep their control.
+- M1: the Security & system group's box never gives its keys at once: they are ticked one by one (chosen over a
+  confirm; its hint says so). M2: Escape closes the innermost layer only (the side panel, then the sheet). M3: the lock
+  and link icons explain themselves on hover, focus and tap (`DisabledReason` with `hint`), not a title. M5: the
+  Access tab opens the sheet full width while the matrix shows (the person's own width comes back after). M6: in a
+  sheet the change bar docks at its bottom, outside the scroll; its lines start with the entity and wrap, never cut.
+  M8: "Advanced: all keys" ticks go into the same change bar and reason; no "Grant all" or "Select all" there. M9: Eve
+  Editor and Sam Seasonal in the demo's person picker. L4, L5 ("Fields (later)" once, as a legend), L7: wording.
+
+**Later, from the second review:** M4, M7, L1, L2, L3, L6, L8 and L9 (as that review words them; not yet built).

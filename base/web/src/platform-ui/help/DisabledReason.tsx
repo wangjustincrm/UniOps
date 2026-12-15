@@ -18,7 +18,14 @@ type Handlers = {
  *  leaving hides it. The child is one control that forwards its ref; while a reason is shown its own
  *  onClick is dropped and it can't submit a form, so nothing runs whatever it is. No reason: the
  *  control as it is. Used by ActionButton, IconButton (so RowActions) and the shell's menu. */
-export function DisabledReason({ reason, children }: { reason?: string | null; children: ReactElement }) {
+export function DisabledReason({ reason, children, title = 'Not available now', hint = false }: {
+  reason?: string | null; children: ReactElement
+  /** The popover's heading. */
+  title?: string
+  /** A hint on something that is not a control (an icon in a matrix: a lock, a link): shown the same way (hover,
+   *  focus, tap), but not marked disabled. */
+  hint?: boolean
+}) {
   const descId = useId()
   // 'hover' and 'focus' close when the pointer or focus leaves; 'tap' stays till Esc or a tap elsewhere.
   const [open, setOpen] = useState<null | 'hover' | 'focus' | 'tap'>(null)
@@ -34,9 +41,9 @@ export function DisabledReason({ reason, children }: { reason?: string | null; c
           {cloneElement(children as ReactElement<Handlers & Record<string, unknown>>, {
             onClick: () => setOpen('tap'),
             type: 'button',
-            'aria-disabled': 'true',
+            ...(hint ? {} : { 'aria-disabled': 'true' }),
             'aria-describedby': descId,
-            'data-disabled-reason': '',
+            [hint ? 'data-hint' : 'data-disabled-reason']: '',
             onPointerEnter: (e: PointerEvent<HTMLElement>) => {
               own.onPointerEnter?.(e)
               if (e.pointerType === 'touch') return  // a touch is a tap: the click opens it
@@ -48,9 +55,9 @@ export function DisabledReason({ reason, children }: { reason?: string | null; c
             onBlur: (e: FocusEvent<HTMLElement>) => { own.onBlur?.(e); setOpen(null) },
           })}
         </RP.Anchor>
-        <HelpContent entry={{ title: 'Not available now', body: reason }} keepFocus />
+        <HelpContent entry={{ title, body: reason }} keepFocus />
       </RP.Root>
-      <span id={descId} className="sr-only">Unavailable: {reason}</span>
+      <span id={descId} className="sr-only">{hint ? `${title}: ` : 'Unavailable: '}{reason}</span>
     </>
   )
 }

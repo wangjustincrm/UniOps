@@ -5,6 +5,8 @@ export const PEOPLE = [
   { login: 'ivy', name: 'Ivy Impersonator', note: 'administrator who may log in as others' },
   { login: 'ray', name: 'Ray Reader', note: 'contacts reader' },
   { login: 'tom', name: 'Tom Toronto', note: 'contacts reader through North' },
+  { login: 'eve', name: 'Eve Editor', note: 'contacts editor in East: edits active contacts only' },
+  { login: 'sam', name: 'Sam Seasonal', note: 'Ontario desk, Quebec cover for a week, edits from the intranet' },
   { login: 'nia', name: 'Nia Nobody', note: 'no roles' },
 ] as const
 export type Login = (typeof PEOPLE)[number]['login']

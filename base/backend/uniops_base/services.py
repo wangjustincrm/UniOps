@@ -36,7 +36,7 @@ from uniops_base.audit import AuditEntryRead, jsonable
 from uniops_base.authorization import authorize, may, note_action
 from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
-from uniops_base.data_filter import acting, export_cap
+from uniops_base.data_filter import acting, action_words, export_cap, spec_for
 from uniops_base.errors import BusinessError, InvalidInput
 from uniops_base.options import ResourceOptions, options
 from uniops_base.query import Page, QuerySpec
@@ -518,6 +518,37 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         entity.active = False
         await self.uow.session.flush()
         return await self._read_one(entity)
+
+    async def allowed(self, id: int) -> dict[str, Any]:
+        """What the person may do to this one record now (UX round 2 H3), from the same engine as the operations: its
+        write key, then the data rules of Edit (`write`) and of Delete (`remove`: deactivate, archive, delete). Each
+        {allowed, code, reason}; a screen shows the record read-only, and the removal verbs disabled, with the reason.
+        The operations still decide on their own."""
+        await self._authorize(self.read_permission)
+        await self._see(id)
+        entity = await self.repo.get(id)
+        model = self.repo_cls.model
+        rt = record_type_of(model)
+        label = (rt.label if rt else model.__name__).lower()
+        out: dict[str, Any] = {}
+        if not await may(self.uow, self.write_permission):
+            no = {"allowed": False, "code": "auth.forbidden",
+                  "reason": f"You may not change a {label}: that needs {self.write_permission}."}
+            out = {"write": no, "remove": no}
+        else:
+            for verb, action, what in (("write", "write", "change it"), ("remove", "delete", "remove it")):
+                spec = spec_for(self.uow.session, model, action) if rt is not None and rt.parent is None else None
+                if spec is None or spec.admits(entity):
+                    out[verb] = {"allowed": True, "code": None, "reason": None}
+                    continue
+                words = action_words(self.uow.session, model, action)
+                cell = "Edit" if action == "write" else "Delete"
+                out[verb] = {"allowed": False, "code": f"data_rule.{action}_denied",
+                             "reason": f"You may see this {label} but not {what}"
+                             + (f": your {cell} rows are {', '.join(words)}." if words else ".")}
+        if not isinstance(entity, Deactivatable):
+            out.pop("remove", None)
+        return out
 
     # ── CSV ──────────────────────────────────────────────────────────────────
     async def import_csv(self, file: bytes, *, dry_run: bool) -> ImportReport:

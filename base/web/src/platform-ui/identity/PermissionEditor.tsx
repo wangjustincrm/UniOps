@@ -21,6 +21,9 @@ export interface PermissionEditorProps {
   /** A person's key is taken away only by someone holding it (R4); a role's key by anyone who may edit it (R3). */
   removeNeedsHeld?: boolean
   disabled?: boolean
+  /** "Grant all permissions" and "Select all in this group" (default on). Off on a role's Advanced: all keys, whose
+   *  changes go through the role screen's change bar one key at a time (role-management-ux.md UX round 2, M8). */
+  bulk?: boolean
 }
 
 function index(groups: PermissionGroup[]) {
@@ -39,7 +42,7 @@ function filtered(ns: PermissionNode[], q: string): PermissionNode[] {
   })
 }
 
-export function PermissionEditor({ groups, value, onChange, locked = new Map(), removeNeedsHeld = false, disabled = false }: PermissionEditorProps) {
+export function PermissionEditor({ groups, value, onChange, locked = new Map(), removeNeedsHeld = false, disabled = false, bulk = true }: PermissionEditorProps) {
   const [query, setQuery] = useState('')
   const nodes = index(groups)
   const canAdd = (k: string) => nodes.get(k)?.held === true && !locked.has(k)
@@ -93,7 +96,7 @@ export function PermissionEditor({ groups, value, onChange, locked = new Map(), 
   return (
     <Stack gap={3}>
       <Cluster gap={4} justify="between">
-        <Checkbox checked={allOn(all)} disabled={disabled} onCheckedChange={(v) => setAll(all, v)} label="Grant all permissions" />
+        {bulk ? <Checkbox checked={allOn(all)} disabled={disabled} onCheckedChange={(v) => setAll(all, v)} label="Grant all permissions" /> : <span />}
         <Input aria-label="Search permissions" placeholder="Search permissions" value={query} className="w-64"
           onChange={(e) => setQuery(e.target.value)} />
       </Cluster>
@@ -113,7 +116,7 @@ export function PermissionEditor({ groups, value, onChange, locked = new Map(), 
                 value: g.name, label: g.label, count: keys.filter(on).length,
                 content: (
                   <Stack gap={2}>
-                    <Checkbox checked={allOn(keys)} disabled={disabled} onCheckedChange={(v) => setAll(keys, v)} label="Select all in this group" />
+                    {bulk && <Checkbox checked={allOn(keys)} disabled={disabled} onCheckedChange={(v) => setAll(keys, v)} label="Select all in this group" />}
                     {tree(g.permissions)}
                   </Stack>
                 ),

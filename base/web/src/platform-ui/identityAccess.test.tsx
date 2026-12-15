@@ -77,7 +77,9 @@ function client(over: Partial<IdentityClient> = {}, r: AccessRead = read()) {
   return {
     access: vi.fn(async () => r),
     dataRuleTypes: vi.fn(async () => TYPES),
-    previewDataCell: vi.fn(async (...a: unknown[]) => ({ rows: 40, of: 120, for: a[5] === 7 ? 'Ray Reader' : null })),
+    previewDataCell: vi.fn(async (...a: unknown[]) => (a[6] && a[6] !== 'read'
+      ? { rows: 19, of: 24, for: a[5] === 7 ? 'Ray Reader' : null, action: a[6], within: a[5] === 7 ? 'theirs' : 'yours' }
+      : { rows: 40, of: 120, for: a[5] === 7 ? 'Ray Reader' : null })),
     holders: vi.fn(async () => [{ id: 7, login: 'ray', display_name: 'Ray Reader', active: true, direct: true, via: [] }]),
     changeRoleAccess: vi.fn(async () => r),
     changeUnitAccess: vi.fn(async () => r),
@@ -115,7 +117,7 @@ describe('accessModel', () => {
     const d = { ...setKeys(idx, EMPTY_DRAFT, ['contacts.manage'], true).draft, zone: 'intranet', isDefault: true,
       scopes: { 'contacts.contact': rowsOf('all') } }
     expect(changeLines(read(), idx, d, TYPES).map((l) => l.text)).toEqual([
-      'Give “Add and change contacts” (Company › Create · Edit · Delete)', 'Contact › View rows: Own → All',
+      'Company, Contact › Create · Edit · Delete (6 boxes): give “Add and change contacts”', 'Contact › View rows: Own → All',
       'Counts from: anywhere → intranet only', 'Default: given to every new user'])
     expect(toPatch(d)).toEqual({ keys: { add: ['contacts.manage'], remove: [] }, zone: 'intranet', is_default: true,
       scopes: [{ record_type: 'contacts.contact', action: 'read', mode: 'all', condition: null }] })
@@ -186,15 +188,16 @@ describe('the role screen', () => {
     const grid = await screen.findByRole('grid', { name: 'Contacts reader: access' })
     expect(within(grid).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Entity', 'Access', 'View', 'Create', 'Edit', 'Delete', 'Export', 'More'])
-    expect(cell(/^Contact, Edit: not given\. one permission with Create and Delete: Add and change contacts$/)).toBeInTheDocument()
-    expect(cell(/^Contact, View: given\. one permission with Export: View contacts\. rows: Own$/)).toBeInTheDocument()
+    expect(cell(/^Contact, Edit: not given\. One permission, “Add and change contacts”: Company, Contact › Create · Edit · Delete \(6 boxes\)\. Ticking one ticks them all$/)).toBeInTheDocument()
+    expect(cell(/^Contact, View: given\. One permission, “View contacts”: Company, Contact › View · Export \(4 boxes\)\. Ticking one ticks them all\. rows: Own$/)).toBeInTheDocument()
     expect(screen.getByRole('rowheader', { name: /Contact note.*follows Contact/ })).toBeInTheDocument()
-    expect(within(grid).getAllByLabelText('Fields: later')).toHaveLength(2)
+    expect(screen.getAllByText('Fields (later)')).toHaveLength(1)  // once, as a legend (L5)
+    expect(within(grid).queryByText('Fields (later)')).toBeNull()
     const rows = within(grid).getAllByRole('rowheader').map((r) => r.textContent)
     expect(rows.at(-3)).toMatch(/Users and roles.*Security & system/)
     expect(cell(/^Log in as, Access: not given\. locked: Login-as is off on this server$/)).toBeInTheDocument()
     expect(cell(/^Contacts, More: not given$/)).toHaveTextContent('0 of 1')
-    expect(cell(/^Company, Edit/)).toHaveTextContent('')  // no rows to choose: Company has no scope
+    expect(within(cell(/^Company, Edit/)).queryByRole('button', { name: /rows/ })).toBeNull()  // no rows to choose: Company has no scope
     expect(within(cell(/^Contact, Edit/)).queryByText('Same as View')).toBeNull()  // not given: no rows
   })
 
@@ -206,7 +209,7 @@ describe('the role screen', () => {
     expect(cell(/^Contact, Create: given/)).toHaveAccessibleName(/changed, not saved/)
     expect(cell(/^Company, Delete: given/)).toBeInTheDocument()  // one key, every cell
     expect(within(cell(/^Contact, Edit/)).getByText('Same as View')).toBeInTheDocument()
-    expect(bar()).toHaveTextContent('Give “Add and change contacts”')
+    expect(bar()).toHaveTextContent('Company, Contact › Create · Edit · Delete (6 boxes): give “Add and change contacts”')  // H1: every box it ticks
     await saveWith('desk needs it')
     expect(c.changeRoleAccess).toHaveBeenCalledWith(3, { reason: 'desk needs it', base_version: 3, keys: { add: ['contacts.manage'], remove: [] } })
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull())
@@ -238,7 +241,7 @@ describe('the role screen', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Own or my unit' }))
     expect(await within(panel).findByText(/For Ray Reader: this shows 40 of the 120/)).toBeInTheDocument()
     expect(within(panel).getByText(/“Me” and “My units” mean each holder/)).toBeInTheDocument()
-    expect(c.previewDataCell).toHaveBeenLastCalledWith('role', 3, 'contacts.contact', 'conditions', expect.anything(), 7)
+    expect(c.previewDataCell).toHaveBeenLastCalledWith('role', 3, 'contacts.contact', 'conditions', expect.anything(), 7, 'read')
     fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
     expect(bar()).toHaveTextContent('Contact › View rows: Own → Own or my unit')
     await saveWith('wider')
@@ -337,7 +340,10 @@ describe('the role screen', () => {
     expect(within(panel).getByText('Export: the rows of View.')).toBeInTheDocument()
     expect(c.previewDataCell).not.toHaveBeenCalled()  // nothing to count for Same as View
     fireEvent.click(within(panel).getByRole('button', { name: 'Own' }))
-    expect(await within(panel).findByText(/For Ray Reader: the condition matches 40 of the 120/)).toBeInTheDocument()
+    // H2: counted inside Ray's own View (19 of the 24 rows he sees), never of the 120 rows you see
+    expect(await within(panel).findByText(/Ray Reader may export 19 of the 24 rows they see/)).toBeInTheDocument()
+    expect(within(panel).queryByText(/of the 120/)).toBeNull()
+    expect(c.previewDataCell).toHaveBeenLastCalledWith('role', 3, 'contacts.contact', 'conditions', expect.anything(), 7, 'export')
     fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
     expect(bar()).toHaveTextContent('Contact › Export rows: Same as View → Own')
     await saveWith('desk edits active ones')

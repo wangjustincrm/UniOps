@@ -300,6 +300,8 @@ class DataPreview(BaseModel):
     mode: Literal["all", "conditions", "none"]
     condition: dict[str, Any] | None = None
     for_user: int | None = None  # a person's id: "for" them, not "as you"
+    # Edit / Delete / Export: counted inside the View rows (the holder's, or this owner's for you): UX round 2 H2
+    action: Literal["read", "write", "delete", "export"] = "read"
 
 
 # ── the role screen's one matrix (role-management-ux.md) ──

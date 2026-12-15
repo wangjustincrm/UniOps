@@ -158,7 +158,9 @@ export interface DataCellRead {
 export type DataRuleOwner = 'role' | 'org_unit'
 export interface DataCells { owner: DataRuleOwner; owner_id: number; owner_label: string; owner_active: boolean; cells: DataCellRead[] }
 export interface DataCellChange { mode: CellMode; condition: RuleNode | null; reason: string }
-export interface DataPreview { rows: number; of: number; for?: string | null }
+/** A preview's count. View: `rows` of the `of` rows you can see. Edit, Delete, Export (`action`): counted inside View:
+ *  for a person (`within` theirs) of the rows they see; as you (`within` yours) of the rows this owner shows you. */
+export interface DataPreview { rows: number; of: number; for?: string | null; action?: ScopeAction; within?: 'theirs' | 'yours' }
 export interface Holder {
   id: number; login: string; display_name: string; active: boolean; direct: boolean
   via: { org_unit_id: number; org_unit_name: string; member_of: string | null }[]
@@ -277,10 +279,12 @@ export function createIdentityClient(http: IdentityHttp) {
     /** A cell's new state: its live blocks retired and the new one added (none: retired only), with a reason. */
     setDataCell: (owner: DataRuleOwner, id: number, recordType: string, action: string, change: DataCellChange) =>
       http.put<DataCells>(`/identity/${owner === 'role' ? 'roles' : 'org-units'}/${id}/data-rules/${recordType}/${action}`, change),
-    /** "As you": how many of the rows you can see this block shows. */
-    previewDataCell: (owner: DataRuleOwner, id: number, recordType: string, mode: CellMode, condition: RuleNode | null, forUser?: number | null) =>
+    /** How many rows a block gives: View's of the rows you can see; Edit's, Delete's, Export's inside View (a person's
+     *  own View when `forUser`). */
+    previewDataCell: (owner: DataRuleOwner, id: number, recordType: string, mode: CellMode, condition: RuleNode | null, forUser?: number | null,
+      action: ScopeAction = 'read') =>
       http.post<DataPreview>('/identity/data-rules/preview', { owner, owner_id: id, record_type: recordType, mode, condition,
-        ...(forUser != null ? { for_user: forUser } : {}) }),
+        ...(forUser != null ? { for_user: forUser } : {}), ...(action !== 'read' ? { action } : {}) }),
     /** Who holds a role (directly or through units), or who is in a unit or below it. */
     holders: (owner: DataRuleOwner, id: number) =>
       http.get<Holder[]>(`/identity/${owner === 'role' ? 'roles' : 'org-units'}/${id}/holders`),

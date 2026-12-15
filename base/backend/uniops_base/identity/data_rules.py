@@ -111,6 +111,12 @@ class RuleScopePolicy:
     def requires_context(self, record_type: str) -> bool:
         return record_type in rule_types()
 
+    def action_words(self, ctx: Any, record_type: str, action: str) -> list[str]:
+        """The names of the person's blocks that narrow `action` (what a refusal says: "your Edit rows: While
+        Active")."""
+        state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
+        return state.words.get((record_type, action), []) if state is not None else []
+
     def export_cap(self, ctx: Any, record_type: str) -> int | None:
         """The most rows one export of the type may hold for this person (§3.4; None: no cap)."""
         state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
@@ -130,6 +136,8 @@ class RuleState:
     conds: dict[tuple[str, str], Cond] = field(default_factory=dict)
     own_blocks: dict[tuple[str, str], list[dict[str, Any]]] = field(default_factory=dict)
     caps: dict[str, int | None] = field(default_factory=dict)  # per type: the export cap (§3.4; None: none)
+    # per (type, action other than read): the names of the blocks that narrow it (a refusal's words, UX round 2 H3)
+    words: dict[tuple[str, str], list[str]] = field(default_factory=dict)
 
     def is_all(self, record_type: str, action: str = "read") -> bool:
         return self.conds.get((record_type, action), FALSE).const is True
@@ -289,6 +297,7 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
             conds: list[Cond] = []
             own: list[dict[str, Any]] = []
             caps: list[Any] = []
+            words: list[str] = []
             if akey is not None and read_held and held_keys.get(akey, False):
                 for s in (r for r in rows if r.key == akey):
                     b = base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
@@ -306,6 +315,8 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
                             caps.append(unlimited)
                     else:
                         given = all_of([read_s, any_of(compiled(acts, rt, b))])
+                        words += [("None" if x.mode == "none" else x.label or "a condition") for x in acts
+                                  if x.id in counting and x.mode != "all"]
                         conds.append(given)
                         if read_s.const is True:
                             own += out(acts)
@@ -314,6 +325,7 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
                             caps += [unlimited if x.max_rows is None else x.max_rows for x in live]
             state.conds[(key, action)] = any_of(conds)
             state.own_blocks[(key, action)] = own
+            state.words[(key, action)] = list(dict.fromkeys(words))
             if action == "export":
                 state.caps[key] = None if not caps or unlimited in caps else max(caps)
     return state
@@ -696,13 +708,17 @@ class DataRuleService(Service):
 
     @requires(DATA_RULES_READ)
     async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any,
-                      for_user: int | None = None) -> dict[str, Any]:
+                      for_user: int | None = None, action: str = "read") -> dict[str, Any]:
         """How many of the rows you can see this block shows (it is always intersected with your own Read: the
         session's filter applies to both counts) — "as you", or `for_user`: for a person (a holder of the role or a
         member of the unit), with their id and units as "Me" and "My units". For a person needs
         `identity.users.read` and holding every key they hold (`data_rule.preview_escalation`: not a window onto
         someone stronger). `source.org_unit` is the unit itself for a unit's cell, and the units that give the role for
-        a role's."""
+        a role's.
+
+        Edit, Delete and Export (UX round 2 H2): the block counts inside the owner's View rows (an action only narrows
+        View), and is counted against the rows the person sees — for a person, their own View (every source); as you,
+        yours: "Eve may edit 19 of the 24 rows she sees"."""
         rt = self._type(record_type)
         owner = await self._owner(kind, owner_id)
         if mode == "conditions":
@@ -717,7 +733,7 @@ class DataRuleService(Service):
                 OrgUnitRole.role_ref == owner.id, OrgUnitRole.revoked_at.is_(None)))).scalars().all())
         base = state.bindings if state is not None else Bindings(self.actor.user_id, (), (), clock().today(), {},
                                                                      _day_start)
-        who = None
+        who, person_actor = None, None
         if for_user is not None:
             await authorize(self.uow, USERS_READ)
             person = (await self.s.execute(select(User).where(User.id == for_user))).scalar_one_or_none()
@@ -728,16 +744,35 @@ class DataRuleService(Service):
             base = Bindings(person.user_id, tuple(await _my_units(self.s, person.user_id)), (), base.today, {},
                             _day_start)
             who = person.display_name
+            person_actor = Actor(person.user_id, person.display_name, network=self.actor.network)
         named = defaultdict(set, {k: set(v) for k, v in tree_ids_named(condition, fields_of(rt)).items()} if
                             mode == "conditions" else {})
         named["identity.org_unit"].update(sources)
         named["identity.org_unit"].update(base.org_units)
         b = Bindings(base.user_id, base.org_units, tuple(sources), base.today, await read_subtrees(self.s, rt, named),
                      _day_start)
-        if mode == "conditions":
-            await read_related(self.s, rt, [condition], b)
+        reads: list[DataRule] = []
+        if action != "read":
+            zones = self.actor.network.zones if self.actor.network is not None else frozenset()
+            reads = [x for x in (await self.s.execute(select(DataRule).where(
+                self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == "read",
+                DataRule.revoked_at.is_(None)))).scalars().all() if counts_now(x, zones)]
+            for x in reads:
+                for tree, ids in tree_ids_named(x.condition, fields_of(rt)).items():
+                    named[tree].update(ids)
+            b.subtrees = await read_subtrees(self.s, rt, named)
+        await read_related(self.s, rt, ([condition] if mode == "conditions" else [])
+                           + [x.condition for x in reads if x.mode == "conditions"], b)
         cond = compile_block(mode, condition, rt, b)
         model = rt.model
-        total = await self.s.scalar(select(func.count()).select_from(model))
-        shown = await self.s.scalar(select(func.count()).select_from(model).where(cond.where(model)))
-        return {"rows": int(shown or 0), "of": int(total or 0), "for": who}
+        within: Cond | None = None
+        if action != "read":  # an action narrows View: the owner's View rows AND the block
+            cond = all_of([any_of(compile_block(x.mode, x.condition, rt, b) for x in reads), cond])
+            if person_actor is not None:  # counted against what the person sees
+                within = (await read_state(self.s, person_actor, None)).conds.get((record_type, "read"), FALSE)
+        q = select(func.count()).select_from(model)
+        total = await self.s.scalar(q.where(within.where(model)) if within is not None else q)
+        both = all_of([within, cond]) if within is not None else cond
+        shown = await self.s.scalar(q.where(both.where(model)))
+        return {"rows": int(shown or 0), "of": int(total or 0), "for": who, "action": action,
+                "within": None if action == "read" else "theirs" if within is not None else "yours"}

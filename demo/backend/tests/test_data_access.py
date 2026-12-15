@@ -151,6 +151,33 @@ async def test_the_contacts_editor_edits_active_contacts_of_her_unit_and_deletes
     assert len(lines) == 1 + 24
 
 
+async def test_a_contact_says_up_front_what_eve_may_do_to_it(http, demo):
+    """UX round 2 H3: `GET /contacts/{id}/allowed` answers from the same engine as the operations, so the record opens
+    read-only with the reason instead of failing on Save."""
+    east = [c for c in (await http.get("/contacts?page_size=200", headers=as_("eve"))).json()["items"] if c["active"]]
+    on, off = east[0], east[1]
+    assert (await http.post(f"/contacts/{off['id']}/deactivate", headers=as_("ava"))).status_code == 200
+    # deny: the inactive one may not be changed (Edit While Active), and nothing may be removed (Delete None)
+    a = (await http.get(f"/contacts/{off['id']}/allowed", headers=as_("eve"))).json()
+    assert a["write"]["allowed"] is False and a["write"]["code"] == "data_rule.write_denied", a
+    assert "While Active" in a["write"]["reason"], a
+    assert a["remove"]["code"] == "data_rule.delete_denied", a
+    assert a["remove"]["reason"].endswith("your Delete rows are None."), a
+    # and the operation agrees
+    version = (await _contact(http, off["id"]))["version"]
+    r = await http.put(f"/contacts/{off['id']}?version={version}", json={"city": "X"}, headers=as_("eve"))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "data_rule.write_denied"
+    # admit: the active one may be changed; the administrator may do both
+    a = (await http.get(f"/contacts/{on['id']}/allowed", headers=as_("eve"))).json()
+    assert a["write"] == {"allowed": True, "code": None, "reason": None} and a["remove"]["allowed"] is False
+    a = (await http.get(f"/contacts/{off['id']}/allowed", headers=as_("ava"))).json()
+    assert a["write"]["allowed"] is True and a["remove"]["allowed"] is True
+    # a reader holds no write key: said as such
+    ray = (await http.get("/contacts?page_size=1", headers=as_("ray"))).json()["items"][0]
+    a = (await http.get(f"/contacts/{ray['id']}/allowed", headers=as_("ray"))).json()
+    assert a["write"]["code"] == "auth.forbidden", a
+
+
 async def test_the_editor_s_cells_show_on_the_matrix_and_the_seed_run_again_keeps_a_change(http, demo):
     editor = await _id(demo, Role, Role.key, "contacts_editor")
     data = (await http.get(f"/identity/roles/{editor}/access", headers=as_("ava"))).json()

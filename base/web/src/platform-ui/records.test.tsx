@@ -113,7 +113,7 @@ describe('one record view, two containers', () => {
     expect(within(dialog).queryByRole('button', { name: 'Edit item' })).toBeNull()
     expect(within(dialog).queryByRole('button', { name: 'Open in its tab' })).toBeNull()
     expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(/Open in its tab to change it/)
-    expect(within(dialog).getByLabelText('Note')).toBeDisabled()  // a form in it too: read-only
+    expect(within(dialog).getByLabelText('Note').tagName).toBe('OUTPUT')  // a form in it too: read-only (its value as text)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Go to its tab' }))
     expect(nav.opens).toEqual([{ type: 'item', key: 'CF0093' }])
   })

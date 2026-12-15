@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 import { useContext, useEffect, useRef, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { IconButton } from './IconButton'
-import { SheetWidenContext } from './sheetLayer'
+import { INNER_ESCAPE, INNER_LAYER, SheetWidenContext } from './sheetLayer'
 import { useElementWidth, useMediaQuery } from './useResponsive'
 
 // Docked beside the page only when both fit: the panel (26rem) and the page at a usable width (a matrix: 35rem).
@@ -56,12 +56,24 @@ export function SidePanel({ children, open, title, onClose, panel, returnFocus, 
     if (returnFocus) returnFocus()
     else if (before.current instanceof HTMLElement && before.current.isConnected) before.current.focus()
   }
+  // Escape from a sheet around it (Sheet sends it to its innermost layer): this panel closes, the sheet stays.
+  const aside = useRef<HTMLElement>(null)
+  const closeRef = useRef(close)
+  closeRef.current = close
+  useEffect(() => {
+    const el = aside.current
+    if (!open || !el) return
+    const on = () => closeRef.current()
+    el.addEventListener(INNER_ESCAPE, on)
+    return () => el.removeEventListener(INNER_ESCAPE, on)
+  }, [open])
   return (
     <div ref={box} data-panel-docked={open ? String(wide) : undefined} className={cn('flex min-w-0 items-start gap-4', className)}>
       <div className="min-w-0 flex-1">{children}</div>
       {open && (
-        <aside aria-label={title}
-          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close() } }}
+        <aside aria-label={title} ref={aside} {...{ [INNER_LAYER]: '' }}
+          // In a sheet, the sheet's Escape has already handed it here (defaultPrevented); alone, Escape inside closes it.
+          onKeyDown={(e) => { if (e.key === 'Escape' && !e.nativeEvent.defaultPrevented) { e.preventDefault(); close() } }}
           className={cn('flex flex-col gap-3 border-neutral-200 bg-white p-4',
             wide ? 'sticky top-2 max-h-[calc(100vh-1rem)] w-[26rem] shrink-0 overflow-y-auto rounded-lg border shadow-sm'
               : 'fixed inset-0 z-40 overflow-y-auto')}>

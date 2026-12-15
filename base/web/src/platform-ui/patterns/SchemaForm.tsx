@@ -22,6 +22,8 @@ import { applyServerError, emptyToNull, hiddenFields, notShown, prepare, toInput
 import { Section } from './Section'
 import { zodResolver } from './zodResolver'
 import { ActionBar } from '../primitives/Layout'
+import { cn } from '../lib/cn'
+import { formatDate, formatDateTime } from '../primitives/format'
 
 // Each type has its control: select → Select, checkbox → Checkbox, number →
 // NumberInput, date → DateInput ("YYYY-MM-DD", a string), textarea →
@@ -213,6 +215,32 @@ function Advanced({ failed, children }: { failed: boolean; children: ReactNode }
   )
 }
 
+/** The field types a read-only form shows as text (a reference and a file keep their control: it knows the label). */
+const READS_AS_TEXT = new Set<string>(['text', 'email', 'number', 'textarea', 'checkbox', 'select', 'date', 'datetime', 'multiselect',
+  'segmented', 'presets', 'days', 'tags'])
+
+/** A field's value in words: an option's label, Yes / No, a date as it is typed (never through Date), a list joined. */
+export function readText(f: FieldSpec, v: unknown): string {
+  const label = (x: unknown) => f.options?.find((o) => String(o.value) === String(x))?.label ?? String(x)
+  if (f.type === 'checkbox') return v ? 'Yes' : 'No'
+  if (v === null || v === undefined || v === '') return ''
+  if (Array.isArray(v)) return v.map(label).join(', ')
+  if (f.type === 'datetime') return formatDateTime(String(v))
+  if (f.type === 'date') return formatDate(String(v))
+  if (f.options) return label(v)
+  return String(v)
+}
+
+/** A read-only value: text a person reads (and copies), labelled by its field (an <output> is labelable). */
+function ReadValue({ id, text, multiline }: { id: string; text: string; multiline?: boolean }) {
+  return (
+    <output id={id} data-read-only-value
+      className={cn('block min-h-9 break-words py-2 text-sm text-neutral-900', multiline && 'whitespace-pre-wrap')}>
+      {text || <span className="text-neutral-600">—</span>}
+    </output>
+  )
+}
+
 /** The fields of a SchemaForm on a react-hook-form form — also the header of
  *  a MasterDetailForm. Each FieldSpec type has its primitive (see FieldType);
  *  those with a `section` are grouped under its title, `advanced` ones collapsed,
@@ -232,7 +260,10 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
         const err = errorOf(errors[f.name])
         const common = { id, disabled: readOnly || f.readOnly, 'aria-invalid': err ? true : undefined }
         let control
-        if (f.type === 'checkbox') {
+        if (common.disabled && READS_AS_TEXT.has(f.type ?? 'text')) {
+          // Read-only: the value as text in the normal text colour (AA on white), not a grey disabled input (UX round 2 H4).
+          control = <ReadValue id={id} text={readText(f, values[f.name])} multiline={f.type === 'textarea'} />
+        } else if (f.type === 'checkbox') {
           control = (
             <Controller control={form.control} name={f.name} render={({ field }) => (
               <Checkbox id={id} checked={!!field.value} onCheckedChange={field.onChange} onBlur={field.onBlur}

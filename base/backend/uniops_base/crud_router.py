@@ -128,6 +128,11 @@ def _write_routes(r: APIRouter, service_cls: type[CrudService], UoW: Any) -> Non
     async def update_(u: UoW, id: int, data: Update, version: Annotated[int | None, Query()] = None):  # type: ignore[valid-type]
         return await service_cls(u).update(id, data, version)
 
+    @r.get("/{id}/allowed")
+    async def allowed(u: UoW, id: int) -> dict:
+        """What the person may do to this record now: write, remove (UX round 2 H3)."""
+        return await service_cls(u).allowed(id)
+
     if issubclass(service_cls.repo_cls.model, Deactivatable):
         @r.post("/{id}/deactivate", response_model=Read)
         async def deactivate(u: UoW, id: int):

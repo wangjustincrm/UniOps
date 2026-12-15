@@ -22,6 +22,8 @@ import { errorText } from '../resource/businessError'
 import { RecordSheet, type RecordFact, type RecordTab } from './RecordSheet'
 import { RecordContainerContext, type RecordKey } from './recordNav'
 import { Badge, Button } from '../primitives/shell'
+import { Callout } from '../primitives/Callout'
+import { useLookup } from './useRecord'
 
 interface Row {
   id: number
@@ -254,11 +256,21 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const fields = (props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
   const singular = props.singular ?? props.title
   const deactivateLabel = props.deactivateLabel ?? 'Deactivate'
+  // What the server says this person may do to this row (its data rules too): read-only with the reason, before any
+  // typing, rather than a refusal on Save. Unknown (no answer yet, or none): the operations still decide on Save.
+  const allowed = useLookup(canWrite && props.client.allowed ? ['record-allowed', props.client.basePath, row.id, row.version ?? null] : null,
+    () => props.client.allowed!(row.id), { retry: false, errors: 'inline' })
+  const writeDenied = allowed.data?.write.allowed === false ? allowed.data.write.reason ?? 'You may not change this record.' : null
+  const removeDenied = allowed.data?.remove?.allowed === false ? allowed.data.remove.reason ?? 'You may not remove this record.' : null
+  const readOnly = !canWrite || !!writeDenied
   const details: RecordTab = {
     id: 'details', label: 'Details', render: () => (
-      <SavingForm key={row.id} save={save} onCancel={inTab ? undefined : close}
-        form={{ version: row.version ?? undefined, schema: props.updateSchema, fields, defaultValues: props.toFormValues(row),
-          readOnly: !canWrite, errorMessages: props.errorMessages, fieldLabels: props.fieldLabels }} />
+      <>
+        {writeDenied && <Callout tone="info" title="Read only">{writeDenied}</Callout>}
+        <SavingForm key={row.id} save={save} onCancel={inTab ? undefined : close}
+          form={{ version: row.version ?? undefined, schema: props.updateSchema, fields, defaultValues: props.toFormValues(row),
+            readOnly, errorMessages: props.errorMessages, fieldLabels: props.fieldLabels }} />
+      </>
     ),
   }
   // The server says whether the list keeps one (/meta capabilities).
@@ -271,14 +283,15 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
         subtitle={props.recordSubtitle?.(row)}
         badges={<>
           {row.active === false && <Badge variant="neutral">Inactive</Badge>}
-          {!canWrite && <Badge variant="neutral">Read only</Badge>}
+          {readOnly && <Badge variant="neutral">Read only</Badge>}
         </>}
         facts={props.recordFacts?.(row)}
         record={props.recordKey?.(row)}
         actions={props.recordActions?.(row)}
         // Only a record that has `active` can be deactivated: one without it (a buyer part number) offers no Deactivate.
         more={canWrite && row.active === true
-          ? [{ label: `${deactivateLabel}…`, onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive', changes: true }] : undefined}
+          ? [{ label: `${deactivateLabel}…`, onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive', changes: true,
+            disabled: !!removeDenied, disabledReason: removeDenied ?? undefined }] : undefined}
         tabs={[...(props.detailTabs ? props.detailTabs(row, details) : [details]), ...(kept ? [history] : [])]}
       />
       <ConfirmAction

@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { SheetDockContext } from '../primitives/sheetLayer'
 import { cn } from '../lib/cn'
 import { Input } from '../primitives/shell'
 import { useReportUnsaved } from '../primitives/unsaved'
@@ -34,25 +36,27 @@ export interface ChangeBarProps {
 
 const MARK = { add: '+', remove: '−', change: '~' } as const
 
-/** The sticky bar of a screen's unsaved changes (≈ a profile's Update / Cancel): the count and each change in words,
+/** The bar of a screen's unsaved changes (in a sheet docked at its bottom, else sticky at the page's) (≈ a profile's Update / Cancel): the count and each change in words,
  *  Discard, Review and one Save with a required reason — everything goes as one change. While there are changes,
  *  leaving the screen asks first (the unsaved-changes guard). Nothing is shown when nothing changed. */
 export function ChangeBar({ changes, onDiscard, onSave, permission, errorMessages, review, disabledReason, shown = 3, className }: ChangeBarProps) {
   const [reason, setReason] = useState('')
   const [reviewing, setReviewing] = useState(false)
+  const dock = useContext(SheetDockContext)
   useReportUnsaved(changes.length > 0)
   if (changes.length === 0) return null
   const refused = changes.filter((c) => c.refused).length
   const line = (c: ChangeLine) => (
-    <li key={c.id} className={cn('truncate', c.refused && 'text-danger-700')}>
+    <li key={c.id} className={cn('break-words', c.refused && 'text-danger-700')}>
       <span aria-hidden className="mr-1 font-mono">{MARK[c.kind ?? 'change']}</span>{c.text}
       {c.refused && <span className="ml-1">— refused: {c.refused}</span>}
     </li>
   )
   const count = `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}${refused ? `, ${refused} refused` : ''}`
-  return (
+  const bar = (
     <section aria-label="Unsaved changes"
-      className={cn('sticky bottom-0 z-30 flex flex-col gap-2 border-t-4 border-primary-600 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]', className)}>
+      className={cn('flex flex-col gap-2 border-t-4 border-primary-600 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]',
+        dock ? 'max-h-[40vh] overflow-y-auto px-4 sm:px-6' : 'sticky bottom-0 z-30', className)}>
       <p className="text-sm font-semibold text-neutral-900" aria-live="polite">{count}</p>
       <ul className="flex flex-col text-sm text-neutral-700">
         {changes.slice(0, shown).map(line)}
@@ -75,4 +79,6 @@ export function ChangeBar({ changes, onDiscard, onSave, permission, errorMessage
       )}
     </section>
   )
+  // In a sheet: docked at its bottom, outside the scroll, so it never covers what it describes.
+  return dock ? createPortal(bar, dock) : bar
 }

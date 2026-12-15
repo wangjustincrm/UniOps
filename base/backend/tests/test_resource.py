@@ -56,7 +56,8 @@ def test_only_what_is_declared_is_mounted_and_the_id_route_is_last_of_the_gets()
     async def special(): ...
 
     gets = [p for m, p in paths(WidgetService, custom=custom) if m == "GET"]
-    assert gets.index("/widgets/special") < gets.index("/widgets/{id}") and gets[-1] == "/widgets/{id}"
+    ones = [g for g in gets if g.count("/") == 2]  # /{id}/allowed (two segments) never shadows a one-segment route
+    assert gets.index("/widgets/special") < gets.index("/widgets/{id}") and ones[-1] == "/widgets/{id}"
     with pytest.raises(ValueError):
         resource_router(WidgetService, uow=lambda: None, custom=APIRouter(prefix="/other"))
     with pytest.raises(TypeError):

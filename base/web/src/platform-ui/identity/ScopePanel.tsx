@@ -8,7 +8,7 @@ import { Select } from '../primitives/Select'
 import { Button } from '../primitives/shell'
 import { Text } from '../primitives/Text'
 import { ConditionBuilder } from './ConditionBuilder'
-import type { AccessEntity, DataRuleOwner, DataRuleType, IdentityClient, RuleNode, ScopeAction, ScopeMode } from './client'
+import type { AccessEntity, DataPreview, DataRuleOwner, DataRuleType, IdentityClient, RuleNode, ScopeAction, ScopeMode } from './client'
 import {
   ACTION_VERB, VERB_LABEL, dayWords, hasLimits, limitWords, sameScope, templates, yoursOf, type BlockLimits, type ScopeBlock, type ScopeState,
 } from './accessModel'
@@ -54,6 +54,14 @@ function LimitsEditor({ limits, onChange, zones, cap, window = true, n }: {
   )
 }
 
+/** The preview in words. View: of the rows you can see. Edit, Delete, Export: counted inside the holder's own View
+ *  ("Eve may edit 19 of the 24 rows they see"), or, as you, inside this View among the rows you can see. */
+export function previewWords(p: DataPreview, read: boolean, shortDo: string): string {
+  if (read) return `${p.for ? `For ${p.for}` : 'As you'}: this shows ${p.rows} of the ${p.of} rows you can see`
+  if (p.within === 'theirs' && p.for) return `${p.for} may ${shortDo} ${p.rows} of the ${p.of} rows they see`
+  return `As you: of the ${p.of} rows you can see, holders may ${shortDo} ${p.rows} (inside this View)`
+}
+
 export function ScopePanel({ client, owner, ownerId, entity, type, action = 'read', value, zones = [], onApply, onClose, onState }: {
   client: IdentityClient; owner: DataRuleOwner; ownerId: number; entity: AccessEntity; type: DataRuleType | undefined
   action?: ScopeAction
@@ -95,10 +103,12 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
   useEffect(() => { onState({ value: current, dirty }) })
   const read = action === 'read'
   const verb = VERB_LABEL[ACTION_VERB[action]]
+  const doWords = action === 'write' ? 'edit (and create)' : action === 'delete' ? 'delete or deactivate' : 'export'
+  const shortDo = action === 'write' ? 'edit' : action === 'delete' ? 'delete' : action === 'export' ? 'export' : 'see'
   // View counts any mode; another action only its conditions (the rows of View that also match them)
   const counted = !missing && (read || mode === 'conditions') && mode !== 'same'
-  const key = counted ? ['identity', 'data-preview', owner, ownerId, entity.record_type, mode, JSON.stringify(condition), forUser] : null
-  const preview = useLookup(key, () => client.previewDataCell(owner, ownerId, entity.record_type, mode as 'all' | 'conditions' | 'none', condition, forUser),
+  const key = counted ? ['identity', 'data-preview', owner, ownerId, entity.record_type, action, mode, JSON.stringify(condition), forUser] : null
+  const preview = useLookup(key, () => client.previewDataCell(owner, ownerId, entity.record_type, mode as 'all' | 'conditions' | 'none', condition, forUser, action),
     { retry: false, errors: 'inline' })
   const ts = templates(type, yoursOf(entity, action), action)
   const noneLabel = owner === 'role' ? 'None' : 'Adds nothing'
@@ -111,8 +121,7 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
         <Text size="sm" tone="muted">Which {entity.label} rows this {owner === 'role' ? 'role gives its holders' : 'unit adds for its members'} to
           View.</Text>
       ) : (
-        <Text size="sm" tone="muted">Which of the rows {owner === 'role' ? 'it gives' : 'it adds'} to View its {owner === 'role' ? 'holders' : 'members'} may
-          {' '}{action === 'write' ? 'edit (and create)' : action === 'delete' ? 'delete or deactivate' : 'export'}: never more than View.
+        <Text size="sm" tone="muted">{owner === 'role' ? 'Holders' : 'Members'} may {doWords} only rows they can view. Choose which.
           {action !== 'export' && states.length > 0 && ` ${states.join(', ')}: judged by the row as it stands before the change.`}</Text>
       )}
       <Segmented aria-label="Which rows" value={mode} onChange={(m) => setMode(m as ScopeMode)}
@@ -175,8 +184,7 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
       </Cluster>}
       {(counted || missing) && <Text size="sm" tone="muted">
         {missing ?? (preview.data
-          ? `${preview.data.for ? `For ${preview.data.for}` : 'As you'}: ${read ? 'this shows' : 'the condition matches'} ${preview.data.rows} of the ${preview.data.of} rows you can see${
-            current?.blocks.some((b) => hasLimits(b.limits)) ? ' (windows, zones and caps aside)' : ''}.`
+          ? `${previewWords(preview.data, read, shortDo)}${current?.blocks.some((b) => hasLimits(b.limits)) ? ' (windows, zones and caps aside)' : ''}.`
           : preview.isError ? 'The preview is not available for this condition or person.' : 'Counting…')}
         {people.length === 0 && holders.isSuccess && ` Nobody ${owner === 'role' ? 'holds this role' : 'is in this unit'} yet.`}
       </Text>}

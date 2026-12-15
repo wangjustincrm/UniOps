@@ -302,7 +302,8 @@ async def test_the_preview_for_a_holder_uses_their_me_and_never_shows_someone_st
     body = {"owner": "role", "owner_id": rid, "record_type": T, "mode": "conditions", "condition": OWN_ROWS}
     r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "for_user": ids["tom"]}, headers=who("ava"))
     assert r.status_code == 200, r.text
-    assert r.json() == {"rows": 1, "of": 6, "for": "Tom Toronto"}  # Tom owns one ledger
+    # Tom owns one ledger
+    assert r.json() == {"rows": 1, "of": 6, "for": "Tom Toronto", "action": "read", "within": None}
     assert (await http.post(f"{P}/identity/data-rules/preview", json=body, headers=who("ava"))).json()["rows"] == 0
     r = await http.post(f"{P}/identity/data-rules/preview", json={**body, "for_user": ids["ava"]}, headers=who("pat"))
     assert r.status_code == 403 and code(r) == "data_rule.preview_escalation"

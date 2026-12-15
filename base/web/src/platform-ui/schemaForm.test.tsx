@@ -36,7 +36,7 @@ describe('SchemaForm controls', () => {
       active: true, kind: 'B', due: '2026-11-01', item: 'CF0092', notes: 'two\nlines', qty: 2.5 }, { version: undefined }))
   })
 
-  it('a blank select, date and reference submit null; read-only disables every control', async () => {
+  it('a blank select, date and reference submit null; read-only shows the values as text', async () => {
     const onSubmit = vi.fn()
     const { unmount } = render(<SchemaForm schema={schema} fields={fields} onSubmit={onSubmit}
       defaultValues={{ active: true, kind: 'A', due: '2026-10-30', item: 'CF0092', notes: null, qty: 1 }} />)
@@ -48,9 +48,19 @@ describe('SchemaForm controls', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ kind: null, due: null, item: 'CF0092' }), { version: undefined }))
     unmount()
     render(<SchemaForm schema={schema} fields={fields} onSubmit={onSubmit} readOnly
-      defaultValues={{ active: true, kind: 'A', due: null, item: null, notes: null, qty: null }} />)
-    for (const name of ['Active']) expect(screen.getByRole('checkbox', { name })).toBeDisabled()
-    for (const name of ['Kind', 'Item']) expect(screen.getByRole('combobox', { name })).toBeDisabled()
-    expect(screen.getByLabelText('Due')).toBeDisabled()
+      defaultValues={{ active: true, kind: 'A', due: '2026-10-30', item: null, notes: 'two\nlines', qty: 2.5 }} />)
+    // UX round 2 H4: readable text in the normal text colour, labelled by its field; no grey disabled inputs
+    const text = (name: string) => screen.getByLabelText(name)
+    expect(text('Active').tagName).toBe('OUTPUT')
+    expect(text('Active')).toHaveTextContent('Yes')
+    expect(text('Kind')).toHaveTextContent('Apple')               // the option's label, not its value
+    expect(text('Due')).toHaveTextContent('Oct 30, 2026')         // a plain date: no day lost
+    expect(text('Notes')).toHaveTextContent('two lines')
+    expect(text('Qty')).toHaveTextContent('2.5')
+    for (const name of ['Active', 'Kind', 'Due', 'Notes', 'Qty']) expect(text(name)).toHaveClass('text-neutral-900')
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Item' })).toBeDisabled()  // a reference keeps its control (it knows the label)
+    expect(screen.queryByText('Save')).toBeNull()
   })
 })

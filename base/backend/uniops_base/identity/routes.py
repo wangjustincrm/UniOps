@@ -193,7 +193,7 @@ def data_rules_router(app: Any) -> Router:
     @r.post("/data-rules/preview")
     async def preview_data_rule(data: DataPreview, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).preview(data.owner, data.owner_id, data.record_type, data.mode, data.condition,
-                                    data.for_user)
+                                    data.for_user, data.action)
 
     return r
 
