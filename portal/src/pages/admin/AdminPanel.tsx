@@ -199,9 +199,12 @@ function CompanySettings() {
   const dlg = useConfirmDialog()
   const { data: cfg, isLoading } = useConfig()
   const save = useSaveConfig()
-  // tagline: undefined = not touched; '' = cleared (the Portal then shows its
-  // built-in tagline, LP-003; a blank module tagline uses the Portal one, §5.2).
-  const [form, setForm] = useState<{ name: string; tagline?: string; delivery_address: string }>({ name: '', delivery_address: '' })
+  // undefined = not touched (show the saved value). tagline '' = cleared (the
+  // Portal then shows its built-in tagline, LP-003; a blank module tagline uses
+  // the Portal one, §5.2). Name and delivery address may be emptied while
+  // editing but are required on Save (PORTAL §5.2, EPMS PO-007; ISS-0431).
+  const [form, setForm] = useState<{ name?: string; tagline?: string; delivery_address?: string }>({})
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; delivery_address?: string }>({})
   const [timeZone, setTimeZone] = useState<string | undefined>(undefined) // undefined = not touched
   const [defaultTheme, setDefaultTheme] = useState<string | undefined>(undefined) // undefined = not touched
   const [logoDataUrl, setLogoDataUrl] = useState<string | null | undefined>(undefined) // undefined = not touched
@@ -211,14 +214,16 @@ function CompanySettings() {
   const [moduleTaglines, setModuleTaglines] = useState<Record<string, string> | undefined>(undefined)
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
 
-  const f = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const f = (k: 'name' | 'delivery_address') => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((p) => ({ ...p, [k]: e.target.value }))
+    setFieldErrors((p) => ({ ...p, [k]: undefined }))
+  }
 
-  const values = cfg ? {
-    name:             form.name             || cfg.name,
-    tagline:          form.tagline          ?? cfg.tagline,
-    delivery_address: form.delivery_address || cfg.delivery_address,
-  } : { ...form, tagline: form.tagline ?? '' }
+  const values = {
+    name:             form.name             ?? cfg?.name             ?? '',
+    tagline:          cfg ? (form.tagline ?? cfg.tagline) : (form.tagline ?? ''),
+    delivery_address: form.delivery_address ?? cfg?.delivery_address ?? '',
+  }
 
   const currentLogo     = logoDataUrl  !== undefined ? logoDataUrl  : cfg?.logo_data_url  ?? null
   const currentFileName = logoFileName !== undefined ? logoFileName : cfg?.logo_file_name ?? null
@@ -258,6 +263,12 @@ function CompanySettings() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const missing = {
+      name: values.name.trim() ? undefined : 'Company name is required.',
+      delivery_address: values.delivery_address.trim() ? undefined : 'Delivery address is required.',
+    }
+    setFieldErrors(missing)
+    if (missing.name || missing.delivery_address) return
     // Asked in-page (was the browser's confirm).
     if (zoneChanged && !(await dlg.confirm({
       title: 'Change time zone',
@@ -323,7 +334,7 @@ function CompanySettings() {
         </div>
       </FormField>
 
-      <FormField label="Company Name"><Input value={values.name} onChange={f('name')} required /></FormField>
+      <FormField label="Company Name" required error={fieldErrors.name}><Input value={values.name} onChange={f('name')} /></FormField>
 
       {/* Per-module taglines — shared logo + name, but each module shows its own tagline */}
       <div className="flex flex-col gap-3">
@@ -338,7 +349,7 @@ function CompanySettings() {
           </FormField>
         ))}
       </div>
-      <FormField label="Delivery Address" hint="Default delivery address on purchase orders.">
+      <FormField label="Delivery Address" required error={fieldErrors.delivery_address} hint="Default delivery address on purchase orders.">
         <Textarea className="resize-none" rows={3} value={values.delivery_address} onChange={f('delivery_address')} />
       </FormField>
       <FormField label="Time Zone"

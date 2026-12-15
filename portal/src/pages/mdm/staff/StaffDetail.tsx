@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
+import { userResyncMessage } from '@/lib/routingResync'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@uniops/shell'
-import { Checkbox, FormField, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
+import { ActionMessage, Checkbox, FormField, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
 } from './shared'
@@ -108,6 +109,9 @@ export default function StaffDetail() {
   // Edit mode holds every field here until Save, so nobody changes a record without knowing it.
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saved, setSaved] = useState(false)
+  // Result of "Apply to user": how many documents awaiting approval were
+  // re-routed, or a warning when that failed (PORTAL ROLE-004, ISS-0433).
+  const [userNotice, setUserNotice] = useState<ReturnType<typeof userResyncMessage>>(null)
 
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return
@@ -131,7 +135,11 @@ export default function StaffDetail() {
       confirmLabel: 'Continue',
       tone: 'primary',
     }))) return
-    run(() => epmsApi.patch(`/users/${e.user!.id}`, { [d.field]: d.value }))
+    setUserNotice(null)
+    run(async () => {
+      const res = await epmsApi.patch<{ routing_resync?: string | null }>(`/users/${e.user!.id}`, { [d.field]: d.value })
+      setUserNotice(userResyncMessage(res?.routing_resync))
+    })
   }
   const markLeft = () => run(async () => {
     await mdmApi.post(`/staff/${e.id}/leave`, { left_on: leftOn })
@@ -336,6 +344,11 @@ export default function StaffDetail() {
                     </TBody>
                   </Table>
                   </TableScroll>
+                )}
+                {userNotice && (
+                  <div className="mt-3">
+                    <ActionMessage tone={userNotice.tone} onDismiss={() => setUserNotice(null)}>{userNotice.text}</ActionMessage>
+                  </div>
                 )}
               </>
             ) : <p className="text-sm text-fg-muted">No user account.</p>}

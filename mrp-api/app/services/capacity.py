@@ -91,11 +91,15 @@ async def resolve_default_min_lot(db: AsyncSession, week_start: date) -> Decimal
 class ExceptionShiftConflict(Exception):
     """Two exceptions would land on the same week after a grid change.
 
-    Carries the colliding week-start dates so the caller can name them; the
+    Carries the colliding week-start dates so the caller can name them, and
+    per week the exceptions that would land on it (`clashes`: new week ->
+    the rows' current week_start and whether each is active, ISS-0434); the
     shift writes nothing when this is raised."""
 
-    def __init__(self, weeks: list[date]):
+    def __init__(self, weeks: list[date],
+                 clashes: dict[date, list[tuple[date, bool]]] | None = None):
         self.weeks = weeks
+        self.clashes = clashes or {}
         super().__init__(
             "capacity exceptions would collide on "
             + ", ".join(w.isoformat() for w in weeks)
@@ -135,15 +139,18 @@ async def shift_capacity_exceptions(
         # not depend on the start day at all, so nothing moves.
         targets[id(row)] = week_start_of(row.week_start, mode, start_dow=new_dow)
 
-    seen: dict[tuple, int] = {}
-    collisions: set[date] = set()
+    groups: dict[tuple, list] = {}
     for row in rows:
         key = (targets[id(row)], row.scope_type, row.scope_ref, row.constraint_type)
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] > 1:
-            collisions.add(targets[id(row)])
-    if collisions:
-        raise ExceptionShiftConflict(sorted(collisions))
+        groups.setdefault(key, []).append(row)
+    clashes: dict[date, list[tuple[date, bool]]] = {}
+    for key, members in groups.items():
+        if len(members) > 1:
+            clashes.setdefault(key[0], []).extend(
+                (m.week_start, m.is_active is not False) for m in members)
+    if clashes:
+        raise ExceptionShiftConflict(
+            sorted(clashes), {w: sorted(set(c)) for w, c in clashes.items()})
 
     moved = 0
     for row in rows:

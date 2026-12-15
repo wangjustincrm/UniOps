@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
+import { userResyncMessage } from '@/lib/routingResync'
 import { cn } from '@/lib/utils'
 import { acronymCase } from '@/lib/labels'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
@@ -394,7 +395,7 @@ function UserRolesTab() {
   const [filter, setFilter] = useState('')
   const [edits, setEdits] = useState<Record<string, RowEdit>>({})
   const [saving, setSaving] = useState<Record<string, boolean>>({})
-  const [rowMsg, setRowMsg] = useState<Record<string, { ok: boolean; msg: string } | undefined>>({})
+  const [rowMsg, setRowMsg] = useState<Record<string, { tone: 'success' | 'warning' | 'error'; msg: string } | undefined>>({})
 
   const activeRoles = useMemo(
     () => [...(defsQ.data?.roles ?? [])].filter((r) => r.is_active).sort((a, b) => a.sort - b.sort),
@@ -434,8 +435,12 @@ function UserRolesTab() {
     setSaving((s) => ({ ...s, [u.id]: true }))
     setRowMsg((m) => ({ ...m, [u.id]: undefined }))
     try {
-      await epmsApi.put(`/config/users/${u.id}/roles`, { primary: row.primary, additional: row.additional })
-      setRowMsg((m) => ({ ...m, [u.id]: { ok: true, msg: 'Saved' } }))
+      const res = await epmsApi.put<{ routing_resync?: string | null }>(`/config/users/${u.id}/roles`, { primary: row.primary, additional: row.additional })
+      // A primary-role change re-routes the user's documents awaiting approval;
+      // say how many, or warn when that failed (PORTAL ROLE-004, ISS-0433).
+      // Null = only additional roles changed, nothing was re-routed.
+      const resync = userResyncMessage(res?.routing_resync)
+      setRowMsg((m) => ({ ...m, [u.id]: resync ? { tone: resync.tone, msg: resync.text } : { tone: 'success', msg: 'Saved' } }))
       setEdits((prev) => {
         const next = { ...prev }
         delete next[u.id]
@@ -445,7 +450,7 @@ function UserRolesTab() {
       qc.invalidateQueries({ queryKey: ['authz-user-roles'] })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Save failed'
-      setRowMsg((m) => ({ ...m, [u.id]: { ok: false, msg } }))
+      setRowMsg((m) => ({ ...m, [u.id]: { tone: 'error', msg } }))
     } finally {
       setSaving((s) => ({ ...s, [u.id]: false }))
     }
@@ -566,8 +571,9 @@ function UserRolesTab() {
                           Save
                         </Button>
                         {msg && (
-                          <span className={cn('flex items-center gap-1 text-xs', msg.ok ? 'text-success-fg' : 'text-danger-fg')}>
-                            {msg.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertCircle className="h-3.5 w-3.5" />}
+                          <span className={cn('flex max-w-xs items-start gap-1 text-xs',
+                            msg.tone === 'success' ? 'text-success-fg' : msg.tone === 'warning' ? 'text-warning-fg' : 'text-danger-fg')}>
+                            {msg.tone === 'success' ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />}
                             {msg.msg}
                           </span>
                         )}

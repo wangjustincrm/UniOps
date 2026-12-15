@@ -174,6 +174,23 @@ async def test_partial_update_preserves_other_fields(admin_client):
     assert data["tagline"] == "New tagline"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,label", [
+    ("name", "Company name is required."),
+    ("delivery_address", "Delivery address is required."),
+])
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_blank_name_or_delivery_address_refused(admin_client, field, label, blank):
+    """ISS-0431: both are required (PORTAL §5.2, EPMS PO-007); blank is refused, nothing saved."""
+    await admin_client.patch(CONFIG_URL, json={"name": "Keep Corp", "delivery_address": "1 Keep St"})
+    r = await admin_client.patch(CONFIG_URL, json={field: blank})
+    assert r.status_code == 422
+    assert label in r.text
+    data = (await admin_client.patch(CONFIG_URL, json={"tagline": "t"})).json()
+    assert data["name"] == "Keep Corp"
+    assert data["delivery_address"] == "1 Keep St"
+
+
 # ── Per-module taglines ──────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
