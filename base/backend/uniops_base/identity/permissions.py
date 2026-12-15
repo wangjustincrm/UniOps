@@ -2,17 +2,25 @@
 the same gate (definitions + grants in the database) as any module's keys, no built-in administrator."""
 from __future__ import annotations
 
+from uniops_base.features import FeatureDefinition
 from uniops_base.permissions import PermissionDefinitionProvider
 
 USERS_READ = "identity.users.read"
 USERS_MANAGE = "identity.users.manage"
 USERS_ROLES = "identity.users.roles"
 USERS_PERMISSIONS = "identity.users.permissions"
+USERS_IMPERSONATE = "identity.users.impersonate"
 ROLES_READ = "identity.roles.read"
 ROLES_MANAGE = "identity.roles.manage"
 ORG_UNITS_READ = "identity.org_units.read"
 ORG_UNITS_MANAGE = "identity.org_units.manage"
 ORG_UNITS_MEMBERS = "identity.org_units.members"
+
+# Login-as is off unless the server's environment turns it on (env ceiling; a stored value can only turn it off). Off,
+# identity.users.impersonate counts for nobody and is not in the permission tree.
+IMPERSONATION = FeatureDefinition("IDENTITY_IMPERSONATION", "Login-as",
+                                  "An administrator may act as a weaker person for 30 minutes, with a reason.",
+                                  default=False, env_is_ceiling=True)
 
 
 class IdentityPermissions(PermissionDefinitionProvider):
@@ -22,6 +30,8 @@ class IdentityPermissions(PermissionDefinitionProvider):
         users.child(USERS_MANAGE, "Add, change and deactivate users", sort=2)
         users.child(USERS_ROLES, "Grant and revoke a person's roles", sort=3)
         users.child(USERS_PERMISSIONS, "Grant and revoke a person's own permissions", sort=4)
+        users.child(USERS_IMPERSONATE, "Log in as a person who holds no key you lack (Login-as)", sort=5,
+                    requires_feature=IMPERSONATION.name)
         roles = g.add(ROLES_READ, "View roles, their permissions and the permission list", sort=5)
         roles.child(ROLES_MANAGE, "Create, rename and retire roles; set their permissions and the Default flag", sort=6)
         units = g.add(ORG_UNITS_READ, "View organization units, their members and roles", sort=7)

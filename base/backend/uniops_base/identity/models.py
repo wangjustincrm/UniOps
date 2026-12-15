@@ -15,6 +15,8 @@
   and never changed; archived only when nothing active is below it. `OrgUnitMember` / `OrgUnitRole` (retire-only, as
   the grants above): who is in a unit, which roles a unit gives. A member holds the roles of the unit AND of every
   unit above it (Q2) — through the same one statement (access.KEY_SOURCES).
+- `Impersonation` (P1.1b slice 4): a Login-as session — who, as whom, why, until when, and how it ended. One insert at
+  start, one update at the end; never deleted. Not an audited entity: it is itself the log.
 
 The permission keys themselves are not a table: they are the modules' definitions in code (permissions.py). A
 `RolePermission` whose key no module defines any more grants nothing (an unknown key is denied), and the screens show
@@ -28,7 +30,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -143,3 +145,21 @@ class OrgUnitRole(Revocable, Audited, IdentityBase):
 
     org_unit_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=False, index=True)
     role_ref: Mapped[int] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=False, index=True)
+
+
+class Impersonation(IdentityBase):
+    __tablename__ = "identity_impersonations"
+    __table_args__ = (Index("ix_identity_impersonations_live", "actor_user_id",
+                            postgresql_where=text("ended_at IS NULL")),)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    target_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    target_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # back | expired | rights_changed | target_inactive
+    end_cause: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

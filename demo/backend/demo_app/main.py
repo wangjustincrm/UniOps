@@ -30,7 +30,8 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     sign_in = DevSignIn()
     network = ZoneResolver.from_env(env, peer_override=demo_client_ip)  # the fake address: dev mode only
     app = BaseApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
-                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, network=network)
+                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, network=network,
+                  environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     sign_in.bind(app.session_factory)
     return app
 

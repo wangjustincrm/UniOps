@@ -26,6 +26,7 @@ export const frame: GallerySection = {
             ['Tabs', 'Every page opens in a tab that keeps its state (a typed search stays when you come back)'],
             ['No access', "A page whose permission the person lacks: not in the menu, and \"no access\" if opened by its address"],
             ['Loading and errors', "Nothing shows until the person's permissions are read; a failed read is never shown as \"no access\""],
+            ['Banner', "`banner`: a band above every screen, no-access ones too, e.g. identity's ImpersonationBanner while a Login-as lasts"],
           ]} />
           <Text size="sm" tone="muted">This demo's whole declaration:</Text>
           <pre className="overflow-x-auto rounded bg-neutral-900 p-3 font-mono text-xs text-neutral-100">{DECLARATION}</pre>

@@ -80,7 +80,7 @@ export function orgUnitMemory({ AT, users, roles, roleKeys, refused, notHeld, no
     if (missing.length) throw refused('org_unit.move_escalation', 'you do not hold every permission the move gives or takes', { keys: missing })
   }
   function treeGet(p: string, query: URLSearchParams): unknown {
-    if (p === 'rules') return { kinds: { unit: ['', 'unit'] }, kind_order: ['unit'], coded: { unit: null } }
+    if (p === 'rules') return { kinds: { unit: ['', 'unit'] }, kind_order: ['unit'], coded: { unit: null }, reviewable: false }
     if (p === 'children') {
       const parent = query.get('parent')
       return units.filter((u) => u.parent_id === (parent === null ? null : Number(parent))).map(node)

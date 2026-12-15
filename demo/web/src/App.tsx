@@ -1,18 +1,23 @@
-import { useQuery, MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, Cluster, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
-import { useState } from 'react'
+import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AppShell, AskHost, Cluster, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { useEffect, useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { api, identity, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
 import { Gallery } from './gallery/Gallery'
-import { currentNetwork, currentPerson, NETWORKS, PEOPLE, pickNetwork, pickPerson, type DemoNetwork, type Login } from './devIdentity'
+import { currentImpersonation, currentNetwork, currentPerson, keepImpersonation, NETWORKS, PEOPLE, pickNetwork, pickPerson, SESSION_EVENT, type DemoNetwork, type Login } from './devIdentity'
+
+// A Login-as session the server ended (Back elsewhere, expired, rights changed): forget it; the app reads everything
+// again as the real person and the banner goes.
+const ended = (e: unknown) => { if (businessErrorOf(e)?.code === 'impersonation.ended') keepImpersonation(null) }
 
 const queryClient: QueryClient = new QueryClient({
   // Window focus refetches only failed queries (base-ui shell/recoverFailedQueries).
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus } },
+  queryCache: new QueryCache({ onError: ended }),
   // A write that worked: everything on screen is read again (as in Sales).
-  mutationCache: new MutationCache({ onSuccess: () => queryClient.invalidateQueries() }),
+  mutationCache: new MutationCache({ onSuccess: () => queryClient.invalidateQueries(), onError: ended }),
 })
 
 /** The demo's pages, declared once: the shell builds the menu, the routes and the tabs from them. */
@@ -20,7 +25,7 @@ const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
   { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records' },
   // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
-  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} />, section: 'Administration' },
+  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} onLoginAs={(s) => keepImpersonation(s.session_id)} />, section: 'Administration' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
   // Every base-ui component live; needs no permission (in-memory data only).
@@ -63,8 +68,12 @@ function Shell({ person, onPick, network, onNetwork }: {
     : me.isPending ? { status: 'loading' }
       : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
         : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) }
+  // "Back to my account": the session ends on the server, then is forgotten here (also when the server says it already
+  // has: a 409 impersonation.ended).
+  const back = async () => { try { await identity.endImpersonation() } finally { keepImpersonation(null) } }
   return (
     <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
+      banner={<ImpersonationBanner me={me.data} onEnd={back} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: [where, me.data.permissions.join(', ')].filter(Boolean).join(' — ') } : undefined}
       noAccessHint={<>Pick another person or network: {header}</>} />
   )
@@ -76,12 +85,19 @@ export default function App() {
   const pick = (l: Login) => { pickPerson(l); queryClient.clear(); setPerson(l) }
   // Another address: everything read again from there (a new frame, as for a new person).
   const pickNet = (n: DemoNetwork) => { pickNetwork(n); queryClient.clear(); setNetwork(n) }
+  // A Login-as session started or ended: a new frame, everything read again as whoever the requests act as now.
+  const [session, setSession] = useState<string | null>(currentImpersonation)
+  useEffect(() => {
+    const changed = () => { queryClient.clear(); setSession(currentImpersonation()) }
+    window.addEventListener(SESSION_EVENT, changed)
+    return () => window.removeEventListener(SESSION_EVENT, changed)
+  }, [])
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
           {/* A new person: a new frame (tabs, kept-alive pages and their state belong to who opened them). */}
-          <Shell key={`${person ?? ''}@${network}`} person={person} onPick={pick} network={network} onNetwork={pickNet} />
+          <Shell key={`${person ?? ''}@${network}#${session ?? ''}`} person={person} onPick={pick} network={network} onNetwork={pickNet} />
         </BrowserRouter>
         <AskHost />
       </ToastProvider>

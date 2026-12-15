@@ -12,7 +12,7 @@ from uniops_base.identity import held_keys, key_sources
 from uniops_base.identity.models import IdentityBase, OrgUnit, OrgUnitMember, OrgUnitRole, Role, User
 from uniops_base.identity.seed import ensure_role, ensure_user
 from uniops_base.tree import add as add_node
-from tests.test_identity import P, build, identity_tables, me, who  # noqa: F401 — identity_tables: the fixture
+from tests.test_identity import P, admin_keys, build, identity_tables, me, who  # noqa: F401 — identity_tables: the fixture
 
 OU = f"{P}/identity/org-units"
 
@@ -25,7 +25,7 @@ async def app(identity_tables, clean):  # noqa: F811
             await c.execute(t.delete())
     async with a.uow_factory(SYSTEM_ACTOR) as uow:
         s, d = uow.session, a.permissions
-        await ensure_role(s, d, "admin", d.keys(), system=True)
+        await ensure_role(s, d, "admin", admin_keys(d), system=True)  # every key but Login-as (Q9)
         await ensure_role(s, d, "clerk", ["shop.read", "shop.operate"])
         await ensure_role(s, d, "reader", ["shop.read"])
         # a lesser administrator of units: of the shop holds only shop.read
@@ -251,3 +251,11 @@ async def test_the_tree_is_behind_its_keys_and_a_code_is_required_unique_and_fix
     async with app.session_factory() as s:  # the members' rows point at units, never removed
         assert await s.scalar(sa.select(sa.func.count()).select_from(OrgUnitMember)) == 0
         assert await s.scalar(sa.select(sa.func.count()).select_from(OrgUnitRole)) == 0
+
+
+async def test_units_are_never_made_automatically_so_nothing_is_to_review(http, app):
+    rules = (await http.get(f"{OU}/rules", headers=who("uma"))).json()
+    assert rules["reviewable"] is False  # the page offers no "To review"
+    assert (await http.get(f"{OU}/search?q=&auto_created=true", headers=who("uma"))).json() == []
+    found = (await http.get(f"{OU}/search?q=&auto_created=false", headers=who("uma"))).json()
+    assert {n["name"] for n in found} == {"North", "Toronto", "East", "West"}  # the plain search still finds them

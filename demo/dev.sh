@@ -9,6 +9,7 @@
 # Network zones (P1.1b §10): PLACEHOLDERS, not the office's ranges — "intranet" is DEMO_NETWORK_ZONES (default
 # intranet=10.10.0.0/16) and the trusted proxy is this stack's docker network (Vite forwards the browser's address).
 # The page's "Network (demo)" picker fakes the address (X-Demo-Client-IP) or leaves the real one.
+# Login-as (P1.1b slice 4) is on here (IDENTITY_IMPERSONATION=1): demo only, off wherever the environment says nothing.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "$HERE/../base/backend" && pwd)"
@@ -58,7 +59,7 @@ up() {
   export DEMO_DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@${PG}:5432/base_demo"
   docker run -d --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
     -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL -e DEMO_DEV_IDENTITY=1 \
-    -e NETWORK_ZONES -e TRUSTED_PROXIES \
+    -e NETWORK_ZONES -e TRUSTED_PROXIES -e IDENTITY_IMPERSONATION=1 \
     -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE/backend:/work" -w /work \
     python:3.12-slim bash scripts/in_container.sh --serve >/dev/null
   echo "[dev.sh] waiting for the api (the first start builds its venv)"

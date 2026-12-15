@@ -17,6 +17,11 @@ class Actor:
     # Where the request comes from (network zones, P1.1b §10): set by BaseApp for a request; None for a job or a call
     # with no request — no zone, so a zoned key fails closed. Not part of who the actor is (compare=False).
     network: Any = field(default=None, compare=False)
+    # Login-as (P1.1b R11/R12): the real person behind a session acting as this one (None: nobody). The audit trail
+    # records both; `impersonation` is the session as /me shows it ({user_id, name, session_id, expires_at}).
+    impersonator_id: uuid.UUID | None = None
+    impersonator_name: str | None = None
+    impersonation: Any = field(default=None, compare=False)
 
     @property
     def is_system(self) -> bool:

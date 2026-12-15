@@ -60,12 +60,17 @@ async def create_tables(url: str) -> None:
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
               "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
               "identity.org_units.members", "contacts.read", "contacts.manage")
+# Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
+# the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
+# seed gives it to Ivy, an administrator who may also log in as others.
 ROLES = {  # key: (label, keys, system, default: given to every new user)
     "admin": ("Administrator", ADMIN_KEYS, True, False),
+    "impersonator": ("Impersonator", ("identity.users.read", "identity.users.impersonate"), False, False),
     "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
+    "ivy": ("Ivy Impersonator", ("admin", "impersonator")),
     "ray": ("Ray Reader", ("contacts_reader",)),
     "nia": ("Nia Nobody", ()),
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)

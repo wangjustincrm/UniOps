@@ -2,6 +2,7 @@
 // password, no session. The pick only says who: what each one may do is their roles in the database (Users / Roles).
 export const PEOPLE = [
   { login: 'ava', name: 'Ava Admin', note: 'administrator' },
+  { login: 'ivy', name: 'Ivy Impersonator', note: 'administrator who may log in as others' },
   { login: 'ray', name: 'Ray Reader', note: 'contacts reader' },
   { login: 'tom', name: 'Tom Toronto', note: 'contacts reader through North' },
   { login: 'nia', name: 'Nia Nobody', note: 'no roles' },
@@ -15,6 +16,21 @@ export function currentPerson(): Login | null {
 }
 export function pickPerson(login: Login): void {
   localStorage.setItem(KEY, login)
+  keepImpersonation(null)  // a session is the person's who started it
+}
+
+// Login-as (P1.1b slice 4): the live session's id, sent in X-Impersonation until it ends. Per browser tab
+// (sessionStorage). Started, ended (Back, or the server's "ended" answer): SESSION_EVENT, on which the app reads
+// everything again (App.tsx).
+const IMP_KEY = 'demo-impersonation'
+export const SESSION_EVENT = 'demo-impersonation'
+export function currentImpersonation(): string | null {
+  return sessionStorage.getItem(IMP_KEY)
+}
+export function keepImpersonation(id: string | null): void {
+  if (id) sessionStorage.setItem(IMP_KEY, id)
+  else sessionStorage.removeItem(IMP_KEY)
+  window.dispatchEvent(new Event(SESSION_EVENT))
 }
 
 // DEV ONLY: the address the demo backend takes the request to come from (X-Demo-Client-IP: P1.1b §10), so one browser

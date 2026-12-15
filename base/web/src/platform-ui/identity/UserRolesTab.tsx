@@ -31,7 +31,7 @@ export function UserRolesTab({ client, user }: { client: IdentityClient; user: P
   const live: ColumnDef<UserRoleGrant, unknown>[] = [
     { id: 'role', header: 'Role', cell: ({ row }) => row.original.role_active ? row.original.role_label : `${row.original.role_label} (retired: grants nothing)` },
     { id: 'granted', header: 'Granted', cell: ({ row }) => `${formatDateTime(row.original.granted_at)} · ${row.original.granted_by_name}` },
-    { id: 'revoke', header: '', cell: ({ row }) => (
+    { id: 'revoke', header: '', meta: { card: 'badge' }, cell: ({ row }) => (
       <ActionButton size="sm" variant="secondary" permission="identity.users.roles" errorMessages={IDENTITY_ERRORS}
         disabled={own} disabledReason={OWN_ROLES_REASON}
         done="Revoked" onAction={() => client.revokeRole(userId, row.original.id)}>Revoke</ActionButton>

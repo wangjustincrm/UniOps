@@ -58,7 +58,7 @@ function Members({ client, unitId, live, history, active }: {
   const own = pick !== null && ownRow(Number(pick))
   const columns: ColumnDef<OrgUnitMemberGrant, unknown>[] = [
     { id: 'who', header: 'Member', cell: ({ row }) => `${row.original.user_name} (${row.original.user_login})` },
-    { id: 'remove', header: '', cell: ({ row }) => (
+    { id: 'remove', header: '', meta: { card: 'badge' }, cell: ({ row }) => (
       <ActionButton size="sm" variant="secondary" permission="identity.org_units.members" errorMessages={IDENTITY_ERRORS}
         disabled={ownRow(row.original.user_id)} disabledReason={OWN_UNITS_REASON}
         done="Removed" onAction={() => client.removeOrgUnitMember(unitId, row.original.id)}>Remove</ActionButton>
@@ -90,7 +90,7 @@ function Roles({ client, unitId, data }: { client: IdentityClient; unitId: numbe
   const options = (choices.data?.items ?? []).filter((r) => !has.has(r.id)).map((r) => ({ value: String(r.id), label: r.label }))
   const columns: ColumnDef<OrgUnitRoleGrant, unknown>[] = [
     { id: 'role', header: 'Role', cell: ({ row }) => `${row.original.role_label}${zoneNote(row.original.role_zone)}${row.original.role_active ? '' : ' (retired: gives nothing)'}` },
-    { id: 'remove', header: '', cell: ({ row }) => (
+    { id: 'remove', header: '', meta: { card: 'badge' }, cell: ({ row }) => (
       <ActionButton size="sm" variant="secondary" permission="identity.org_units.manage" errorMessages={IDENTITY_ERRORS}
         done="Removed" onAction={() => client.removeOrgUnitRole(unitId, row.original.id)}>Remove</ActionButton>
     ) },

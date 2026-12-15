@@ -544,3 +544,55 @@ Where the build differs from §1–§7, or adds to them:
   OU to the top level is not offered by the tree picker (the API allows it).
 - **Demo**: Tom (not Ray) is the member in Toronto: North gives "Contacts reader". Ray's revoke tests rely on him
   losing `contacts.read`.
+
+## 12. As built in slice 4: Login-as (2026-12-15)
+
+Where the build differs from §1–§8, or adds to them:
+
+- **Where the session is read**: not in each app's sign-in adapter but in identity, through a new BaseApp hook:
+  `ModuleDef.actor_resolvers`. They run in `actor_here` after the sign-in and the network, so every route and `/me`
+  see the same actor. Identity's resolver (`identity/impersonation.py`) reads `X-Impersonation`, so the demo's
+  adapter is unchanged. P1.3 moves the session id into the token there.
+- **The feature**: `ModuleDef.features` + `BaseApp(environ=)`. A feature a module defines is answered by the base's
+  FeatureManager from the environment (`IDENTITY_IMPERSONATION=1|true|yes|on`), whatever the app's own `feature_on`
+  says. Off: the key counts for nobody and is not in the tree. It is on in `demo/dev.sh` and the demo's `test.sh`
+  only.
+- **Per request**, all from the request's own network:
+  - the session is live, the sender's own, and not expired;
+  - the real person still holds `identity.users.impersonate`;
+  - the target is active and holds no key the real person lacks (compared through the gate itself, keys as they
+    count from here).
+  - A failure ends the session (`expired` / `rights_changed` / `target_inactive`) and answers 409
+    `impersonation.ended` with `details.cause`.
+  - A header naming an unknown session, or someone else's, is the same 409 with `cause: unknown`, and ends nothing.
+  - `actor_inactive` is never written: a deactivated person is refused at sign-in (401) before the session is read,
+    and the session simply expires.
+- **R12** is a path rule in the resolver: any non-GET under `{api_prefix}/identity/` except
+  `/identity/impersonation/end`. So a Login-as started from inside a session is `impersonation.identity_write`, and
+  `impersonation.nested` is the real person starting a second one while one is live.
+- **Codes**:
+  - `impersonation.reason_required` is 422;
+  - `impersonation.self` and `.escalation` are 403;
+  - `.nested` and `user.inactive` are 409.
+- **Audit**: `AuditRecordMixin` (the entity trail) and `AuditLogMixin` (the request log) gained
+  `impersonator_user_id` / `impersonator_name`. The trail fills them on every row of a session, and the request line
+  carries `impersonator_user_id`. The demo's tables come from `create_all`: a fresh volume is needed.
+- **SecurityEvent**: base has no store yet, so start and end are logged as `SecurityEvent`s on the
+  `uniops_base.identity.security` logger (WARNING), beside the session row.
+- **The seed**: Q9 is kept (the administrator lacks the key). Granting the Impersonator role needs every key of it
+  (R2), and nobody else holds it, so no one could grant it through the screens. The demo seeds **Ivy Impersonator**
+  (Administrator + Impersonator).
+- **UI**:
+  - `ImpersonationBanner` (a status band; Back to my account; no dismiss);
+  - AppShell's `banner` slot, shown above every screen including no-access ones;
+  - the Users row action **Log in as**, shown only when the app passes `onLoginAs`. It is disabled on your own row,
+    on a deactivated person, and while you already act as someone;
+  - the reason dialog (`LoginAsDialog`, internal);
+  - the demo keeps the session per browser tab and forgets it on Back or on any `impersonation.ended` answer.
+- **Slice-3 nits**:
+  - the identity tables' Remove / Revoke buttons sit on the card's title row (`card: 'badge'`);
+  - GrantHistory's last column is **Status** ("Live", or "Revoked <when> · <who>");
+  - the tree API's rules carry `reviewable` (whether the model has `auto_created`), and TreePage offers "To review"
+    only then, with a title saying what it lists;
+  - a search for `auto_created=true` on a tree without that column now returns nothing. Before this fix it returned
+    every node, which is why "To review" listed all the units.

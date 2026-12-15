@@ -65,6 +65,9 @@ export interface AppShellProps {
   wrap?: (children: ReactNode, routes: RouteDef[]) => ReactNode
   /** Rendered inside a frame of another app: one page, no menu, no tabs. Default: detected. */
   embedded?: boolean
+  /** A band above everything, on every screen (no-access ones too), that the page cannot hide: e.g. identity's
+   *  ImpersonationBanner while a Login-as session lasts. */
+  banner?: ReactNode
 }
 
 /** The module's route table, for pages that need it (a record page's Back link and tab title): the routes import the
@@ -83,7 +86,7 @@ function detectIframeEmbed(): boolean {
 }
 
 function Centered({ children }: { children: ReactNode }) {
-  return <div className="flex h-screen flex-col items-center justify-center gap-3 px-4 text-center text-sm text-neutral-500">{children}</div>
+  return <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm text-neutral-500">{children}</div>
 }
 
 function NoPage({ appName, page, reason }: { appName: string; page: ShellPage; reason?: string | null }) {
@@ -99,6 +102,15 @@ function NoPage({ appName, page, reason }: { appName: string; page: ShellPage; r
 const NO_REASON: WhyNot = () => null
 
 export function AppShell(props: AppShellProps) {
+  return (
+    <div className="flex h-screen flex-col">
+      {props.banner}
+      <div className="min-h-0 flex-1"><ShellContent {...props} /></div>
+    </div>
+  )
+}
+
+function ShellContent(props: AppShellProps) {
   const { appName, appId, pages, access, backLink, noAccessHint, redirect } = props
   const location = useLocation()
   // Before the first render of the tab bar reads the cap (a useState initializer runs once, in this render); an appId
@@ -134,7 +146,7 @@ export function AppShell(props: AppShellProps) {
   }
 
   // Wait for the permission list before deciding what to show.
-  if (access.status === 'loading') return <div className="flex h-screen items-center justify-center text-sm text-neutral-500">Loading…</div>
+  if (access.status === 'loading') return <div className="flex h-full items-center justify-center text-sm text-neutral-500">Loading…</div>
 
   // A failed permission request must not read as "no access": with no list everything would look revoked when the
   // real cause is the browser never reaching the server (e.g. Chrome blocking the call under VPN: local network access).
@@ -202,7 +214,7 @@ function Providers({ appName, views, can, whyNot, children }: AppShellProps & { 
 function Embedded({ routes }: { routes: RouteDef[] }) {
   return (
     <ShellRoutesContext.Provider value={routes}>
-      <div className="h-screen overflow-y-auto bg-neutral-50">
+      <div className="h-full overflow-y-auto bg-neutral-50">
         <div className="mx-auto max-w-[1440px] p-4 md:p-6">
           <Routes>{routes.map((r) => <Route key={r.path} path={r.path} element={r.element} />)}</Routes>
         </div>
@@ -223,7 +235,7 @@ function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap,
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const body = (
-    <div className="relative flex h-screen overflow-hidden bg-neutral-50">
+    <div className="relative flex h-full overflow-hidden bg-neutral-50">
       {mobileOpen && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />}
       <Sidebar appName={appName} brand={brand} backLink={backLink} nav={nav} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)}
         collapsed={collapsed} onToggleCollapse={() => setCollapsed((v) => !v)} />
@@ -268,7 +280,7 @@ function Sidebar({ appName, brand, backLink, nav, mobileOpen, onClose, collapsed
 
   return (
     <aside className={cn(
-      'flex h-screen shrink-0 flex-col bg-primary-700 transition-all duration-200',
+      'flex h-full shrink-0 flex-col bg-primary-700 transition-all duration-200',
       collapsed ? 'w-16' : 'w-60',
       'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:w-60 max-md:shadow-2xl',
       mobileOpen ? 'max-md:translate-x-0 max-md:opacity-100' : 'max-md:-translate-x-full max-md:opacity-0',

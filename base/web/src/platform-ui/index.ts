@@ -143,8 +143,8 @@ export { allowLinkHosts, fillTemplate, isAllowedHref, templateFields, type LinkT
 // ── identity (the base's Users / Roles screens, for any module: mounted with its own HttpClient). Only the pages are
 // exported: their tabs (a person's roles, a role's permissions) are inside them and may be redesigned freely. ─────
 export {
-  IDENTITY_ERRORS, createIdentityClient, whyNotFromMe,
-  type GrantRow, type IdentityClient, type InheritedRole, type OrgUnitMemberGrant, type OrgUnitMembers, type OrgUnitRoleGrant,
+  IDENTITY_ERRORS, IMPERSONATION_HEADER, createIdentityClient, whyNotFromMe,
+  type GrantRow, type ImpersonationRead, type ImpersonationStarted, type Impersonator, type IdentityClient, type InheritedRole, type OrgUnitMemberGrant, type OrgUnitMembers, type OrgUnitRoleGrant,
   type OrgUnitRoles, type UserOrgUnits, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
   type PermissionGrant, type PermissionGroup, type PermissionNode, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
@@ -153,6 +153,7 @@ export {
 export { UsersPage } from './identity/UsersPage'
 export { RolesPage } from './identity/RolesPage'
 export { OrgUnitsPage } from './identity/OrgUnitsPage'
+export { ImpersonationBanner } from './identity/ImpersonationBanner'
 
 // ── shell (the app's frame: menu, tabs, header, providers) ───────────────────
 export { AppShell, ShellRoutesContext, useShellRoutes, type AppShellProps, type ShellAccess, type ShellUser, type ShellUserAction } from './shell/AppShell'

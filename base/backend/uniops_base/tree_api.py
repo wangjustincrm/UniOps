@@ -117,7 +117,9 @@ class TreeService(Service):
         await self._authorize(self.read_permission)
         return {"kinds": {k: sorted(p or "" for p in v) for k, v in self.under.items()}, "kind_order": list(self.kind_order),
                 "coded": {k: sorted(v) if v else None for k, v in self.coded.items()}, "reserved": sorted(self.reserved),
-                "refs": {k: {"label": label, "options": await self._ref_options(k)} for k, label in self.refs.items()}}
+                "refs": {k: {"label": label, "options": await self._ref_options(k)} for k, label in self.refs.items()},
+                # whether nodes are ever made automatically (to review): a tree without them offers no "To review"
+                "reviewable": hasattr(self.model, "auto_created")}
 
     async def children(self, parent_id: int | None) -> list[dict[str, Any]]:
         """One level: the nodes under `parent_id` (None: the roots), each with how many it has under it."""
@@ -149,6 +151,8 @@ class TreeService(Service):
             stmt = stmt.where(cond)
         if auto_created is not None and hasattr(m, "auto_created"):
             stmt = stmt.where(m.auto_created.is_(auto_created))
+        elif auto_created:  # a tree that never makes a node by itself has none to review
+            return []
         nodes = list((await self.s.execute(stmt.order_by(m.depth, m.name).limit(max(1, min(limit, 100))))).scalars())
         paths = await self._paths(nodes)
         return [{**self._node(n), "path": paths[n.id]} for n in nodes]

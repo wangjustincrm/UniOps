@@ -20,10 +20,16 @@ may count only from some. The request's network is resolved once (the auditing m
 (`Actor.network`) and composed in the same gate: a key whose zone the request is not in does not count — for the API,
 `/me` (and so the pages and the menu) and the no-escalation checks alike. No zones configured: every zoned key is held
 by nobody, said at start.
+
+Features a module defines (`ModuleDef.features`, e.g. identity's IDENTITY_IMPERSONATION) are answered by the base's
+FeatureManager from the environment, whatever the app's own `feature_on` says: an env-ceiling switch is off unless the
+server's environment turns it on. `ModuleDef.actor_resolvers` may change the person a request acts as, after the
+network is known (identity's Login-as): they run in `actor_here`, so every route and `/me` see the same actor.
 """
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+import os
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 import logging
 from dataclasses import dataclass, replace
@@ -38,8 +44,10 @@ from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base.errors import install_error_handlers
+from uniops_base.features import EnvFlags, FeatureDefinition, FeatureManager
 from uniops_base.network import ZoneResolver, RequestNetwork, network_of, zoned_key_warning
 from uniops_base.permissions import PermissionDefinitionProvider, PermissionDefinitions
+from uniops_base.request_log import note_actor
 from uniops_base.records import finalize_record_types, record_types_of, validate_record_types
 from uniops_base.uow import UnitOfWorkFactory
 
@@ -49,6 +57,9 @@ Grants = Callable[[Any, Actor, str], Awaitable[bool]]
 RouterBuilder = Callable[[Callable[..., Any]], APIRouter]
 # a module's routes that need the application itself (its permission definitions, its session factory)
 AppRouterBuilder = Callable[["BaseApp"], APIRouter]
+# (request, the person with their network) -> the actor the request acts as; built once with the application
+ActorResolver = Callable[[Request, Actor], Awaitable[Actor]]
+ActorResolverBuilder = Callable[["BaseApp"], ActorResolver]
 
 
 @dataclass(frozen=True)
@@ -63,6 +74,9 @@ class ModuleDef:
     permissions: PermissionDefinitionProvider | None = None
     # a floor on every key the module defines: they count only from these network zones (None: from anywhere)
     zones: tuple[str, ...] | None = None
+    # switches the module's keys may require; answered from the environment (see the module docstring)
+    features: tuple[FeatureDefinition, ...] = ()
+    actor_resolvers: tuple[ActorResolverBuilder, ...] = ()
 
 
 def _zones(actor: Actor) -> frozenset[str]:
@@ -74,7 +88,7 @@ class BaseApp:
     def __init__(self, *, name: str, database_url: str, audit_model: type, modules: Sequence[ModuleDef],
                  actor: Callable[..., Awaitable[Actor]], grants: Grants,
                  feature_on: Callable[[str], bool] = lambda _name: True, api_prefix: str = "/api/v1",
-                 network: ZoneResolver | None = None) -> None:
+                 network: ZoneResolver | None = None, environ: Mapping[str, str] | None = None) -> None:
         names = [m.name for m in modules]
         if len(set(names)) != len(names):
             raise ValueError(f"app.module_duplicate: {names}")
@@ -90,9 +104,16 @@ class BaseApp:
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
         self._actor = actor
-        self._feature_on = feature_on
+        defined = [f for m in modules for f in m.features]
+        self.features = FeatureManager(defined, EnvFlags(os.environ if environ is None else environ))
+        own = {f.name for f in defined}
+
+        def feature_on_here(name: str) -> bool:
+            return self.features.effective(name) if name in own else feature_on(name)
+
+        self._feature_on = feature_on_here
         # public: what a screen may show (the permission tree hides a key whose feature is off)
-        self.feature_on = feature_on
+        self.feature_on = feature_on_here
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
                                              permissions=self.check_permission, explain=self.zones_where)
         factory = self.uow_factory
@@ -102,7 +123,11 @@ class BaseApp:
         # Depends in the default: under `from __future__ import annotations` an Annotated[...] naming a local is a
         # string FastAPI cannot resolve
         async def actor_here(request: Request, person: Actor = Depends(actor)) -> Actor:  # noqa: B008
-            return replace(person, network=network_of(request.scope, config))
+            who = replace(person, network=network_of(request.scope, config))
+            for resolve in self._resolvers:
+                who = await resolve(request, who)
+            note_actor(who)
+            return who
 
         async def get_uow(person: Actor = Depends(actor_here)):  # noqa: B008
             async with factory(person) as uow:
@@ -110,6 +135,7 @@ class BaseApp:
 
         self.actor_here = actor_here
         self.get_uow = get_uow
+        self._resolvers = [build(self) for m in modules for build in m.actor_resolvers]
 
     def _check_zones(self) -> None:
         """At start: a zone the code names but a configured NETWORK_ZONES lacks is a typo (refused); with no zones
@@ -176,7 +202,7 @@ class BaseApp:
                         elsewhere[k] = zs  # granted, but not from this network: the screens say where it counts
             net = person.network.as_dict() if person.network else {"ip": None, "zones": []}
             return {"user_id": str(person.user_id), "name": person.name, "permissions": keys,
-                    "network": net, "elsewhere": elsewhere}
+                    "network": net, "elsewhere": elsewhere, "impersonator": person.impersonation}
 
         return r
 

@@ -28,7 +28,7 @@ export function UserOrgUnitsTab({ client, user }: { client: IdentityClient; user
     .map((u) => ({ value: String(u.id), label: pathText(u.path) }))
   const columns: ColumnDef<OrgUnitMemberGrant, unknown>[] = [
     { id: 'unit', header: 'Unit', cell: ({ row }) => `${row.original.org_unit_path}${row.original.org_unit_active ? '' : ' (archived: gives nothing)'}` },
-    { id: 'leave', header: '', cell: ({ row }) => (
+    { id: 'leave', header: '', meta: { card: 'badge' }, cell: ({ row }) => (
       <ActionButton size="sm" variant="secondary" permission="identity.org_units.members" errorMessages={IDENTITY_ERRORS}
         disabled={own} disabledReason={OWN} done="Removed"
         onAction={() => client.leaveOrgUnit(user.id, row.original.id)}>Remove</ActionButton>

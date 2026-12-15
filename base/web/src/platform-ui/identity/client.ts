@@ -81,7 +81,18 @@ export interface RequestNetwork { ip: string | null; ingress?: string | null; zo
 export interface IdentityMe {
   user_id: string; name: string; permissions: string[]
   network?: RequestNetwork; elsewhere?: Record<string, string[]>
+  /** A Login-as session: the real person behind this one, and when it ends (null / absent: none). */
+  impersonator?: Impersonator | null
 }
+export interface Impersonator { user_id: string; name: string; session_id: string; expires_at: string }
+/** A Login-as session as started: send `session_id` in X-Impersonation on every request until it ends. */
+export interface ImpersonationStarted { session_id: string; expires_at: string; target_name: string }
+export interface ImpersonationRead {
+  id: string; actor_user_id: string; actor_name: string; target_user_id: string; target_name: string; reason: string
+  started_at: string; expires_at: string; ended_at: string | null; end_cause: string | null
+}
+/** The header a module's HttpClient sends a Login-as session in (P1.3: in the token instead). */
+export const IMPERSONATION_HEADER = 'X-Impersonation'
 
 /** The shell's `whyNot` from /me: a key held elsewhere says where it counts and where this request came from. */
 export function whyNotFromMe(me: Pick<IdentityMe, 'network' | 'elsewhere'>): WhyNot {
@@ -141,12 +152,24 @@ export function createIdentityClient(http: IdentityHttp) {
     userOrgUnits: (id: number) => http.get<UserOrgUnits>(`/identity/users/${id}/org-units`),
     joinOrgUnit: (id: number, unitId: number) => http.post<UserOrgUnits>(`/identity/users/${id}/org-units`, { org_unit_id: unitId }),
     leaveOrgUnit: (id: number, grantId: number) => http.post<UserOrgUnits>(`/identity/users/${id}/org-units/${grantId}/revoke`),
+    /** Login-as (R11): needs identity.users.impersonate, a reason, and a person holding no key you lack. */
+    impersonate: (id: number, reason: string) => http.post<ImpersonationStarted>(`/identity/users/${id}/impersonate`, { reason }),
+    /** "Back to my account": ends the caller's Login-as session. */
+    endImpersonation: () => http.post<{ ended: number }>('/identity/impersonation/end'),
+    impersonations: () => http.get<ImpersonationRead[]>('/identity/impersonations'),
   }
 }
 export type IdentityClient = ReturnType<typeof createIdentityClient>
 
 /** The identity service's refusals in the screens' words. `{keys}` is filled from the refusal's details (errorText). */
 export const IDENTITY_ERRORS: Record<string, string> = {
+  'impersonation.self': 'You cannot log in as yourself.',
+  'impersonation.escalation': 'This person holds permissions you do not hold, so you cannot log in as them: {keys}.',
+  'impersonation.nested': 'You are already logged in as someone: go back to your account first.',
+  'impersonation.reason_required': 'Say why you log in as this person.',
+  'impersonation.identity_write': 'While logged in as someone, users, roles and units are not changed: go back to your account first.',
+  'impersonation.ended': 'The Login-as session has ended: you are yourself again.',
+  'user.inactive': 'This person is deactivated.',
   'user.login_taken': 'A user with this login already exists.',
   'user.deactivate_self': 'You cannot deactivate yourself.',
   'role.key_taken': 'A role with this key already exists.',

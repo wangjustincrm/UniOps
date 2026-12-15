@@ -35,6 +35,12 @@ class Lab(PermissionDefinitionProvider):
 
 
 FEATURES_OFF: set[str] = set()  # a test turns a feature off here, and back on in its finally
+IMPERSONATE = "identity.users.impersonate"
+
+
+def admin_keys(definitions) -> list[str]:
+    """Every key except Login-as: the seeded administrator's (Q9)."""
+    return sorted(k for k in definitions.keys() if k != IMPERSONATE)
 
 
 @pytest.fixture(scope="module")
@@ -72,7 +78,9 @@ async def app(identity_tables, clean):
             await c.execute(t.delete())
     async with a.uow_factory(SYSTEM_ACTOR) as uow:
         s, d = uow.session, a.permissions
-        await ensure_role(s, d, "admin", d.keys(), system=True)  # every key: may give anything (not to themselves)
+        # every key but Login-as (Q9: the administrator does not hold identity.users.impersonate; a separate
+        # Impersonator role does, test_impersonation.py): may give anything else (not to themselves)
+        await ensure_role(s, d, "admin", admin_keys(d), system=True)
         await ensure_role(s, d, "clerk", ["shop.read", "shop.operate"])
         await ensure_role(s, d, "orphan_child", ["shop.operate"])  # a child key without its parent
         # a lesser administrator: manages people's roles and roles' keys, but of the shop holds only shop.read
@@ -311,8 +319,9 @@ async def live_grant(http, user_id: int, role_key: str) -> int:
 
 
 
-async def test_the_seeded_admin_holds_every_key(http, app):
-    assert await me(http, "ava") == sorted(app.permissions.keys())
+async def test_the_seeded_admin_holds_every_key_except_login_as(http, app):
+    # Q9: Login-as is a separate role's (and off here: IDENTITY_IMPERSONATION is not in this environment)
+    assert await me(http, "ava") == admin_keys(app.permissions)
 
 
 async def test_nobody_grants_themselves_a_role(http, app):
@@ -329,7 +338,7 @@ async def test_nobody_revokes_their_own_role(http, app):
     r = await http.post(f"{P}/identity/users/{ava}/roles/{await live_grant(http, ava, 'admin')}/revoke",
                         headers=who("ava"))  # deny
     assert r.status_code == 403 and r.json()["error"]["code"] == "user_role.self"
-    assert await me(http, "ava") == sorted(app.permissions.keys())
+    assert await me(http, "ava") == admin_keys(app.permissions)
     r = await http.post(f"{P}/identity/users/{cal}/roles/{await live_grant(http, cal, 'clerk')}/revoke",
                         headers=who("ava"))  # admit: someone else's
     assert r.status_code == 200 and r.json()["live"] == []
@@ -352,7 +361,7 @@ async def test_the_admin_grants_admin_to_someone_else(http, app):
     assert (await grant(http, nia, admin, "uma")).json()["error"]["code"] == "user_role.escalation"  # deny
     r = await grant(http, nia, admin, "ava")  # admit
     assert r.status_code == 200 and [g["role_key"] for g in r.json()["live"]] == ["admin"]
-    assert await me(http, "nia") == sorted(app.permissions.keys())
+    assert await me(http, "nia") == admin_keys(app.permissions)
 
 
 async def test_a_role_is_revoked_only_by_someone_holding_all_its_keys(http, app):

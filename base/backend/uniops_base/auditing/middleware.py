@@ -129,7 +129,8 @@ class AuditingMiddleware:
                         a.parameters = _mask_parameters(a.service_name, params)  # sensitive paths masked as stored
                 line = {"event": "request", "request_id": cid, "method": method, "route": info.route or scope.get("path"),
                         "status": info.http_status, "duration_ms": None, "user_id": info.user_id, "user_name": info.user_name,
-                        "role": info.role, "client_ip": info.client_ip,
+                        "role": info.role, "impersonator_user_id": info.impersonator_user_id,
+                        "client_ip": info.client_ip,
                         "error": info.error_code or getattr(audit, "error_type", None)}
                 audit.stdout = (self.logger, line)  # written when the scope ends (its duration known)
 

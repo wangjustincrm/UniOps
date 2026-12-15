@@ -48,6 +48,9 @@ class AuditRecordMixin:
     before: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     after: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Login-as (P1.1b R12): the real person when `user_*` is the person they act as; None otherwise
+    impersonator_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    impersonator_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class AuditEntryRead(BaseModel):  # one entry of a record's history (GET /{id}/audit)
@@ -212,6 +215,10 @@ class AuditTrail:
                 "after": after,
                 "reason": reason,
             })
+        if "impersonator_user_id" in self.model.__table__.c:  # both people on every row of a Login-as session
+            for r in rows:
+                r["impersonator_user_id"] = getattr(actor, "impersonator_id", None)
+                r["impersonator_name"] = getattr(actor, "impersonator_name", None)
         # The audit log of the work running now (platform/auditing): its id on each row — once the table has the
         # column (the module's migration) — and its count of entity changes (≈ ABP's AuditLog.EntityChanges).
         from uniops_base.auditing.scope import current_scope

@@ -1,14 +1,17 @@
+import { useState } from 'react'
 import { z } from 'zod'
-import { KeyRound } from 'lucide-react'
+import { KeyRound, UserRoundCog } from 'lucide-react'
 import { CrudPage } from '../patterns/CrudPage'
 import { RowActions } from '../patterns/RowActions'
+import { useLookup } from '../patterns/useRecord'
 import { Icon } from '../primitives/Icon'
 import { requestOpen } from '../resource/viewRequests'
 import type { FieldSpec } from '../patterns/SchemaForm'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { Badge } from '../primitives/shell'
-import { IDENTITY_ERRORS, type IdentityClient, type UserCreate, type UserRead, type UserUpdate } from './client'
+import { IDENTITY_ERRORS, type IdentityClient, type ImpersonationStarted, type UserCreate, type UserRead, type UserUpdate } from './client'
+import { LoginAsDialog } from './LoginAsDialog'
 import { UserPermissionsTab } from './UserPermissionsTab'
 import { UserOrgUnitsTab } from './UserOrgUnitsTab'
 import { UserRolesTab } from './UserRolesTab'
@@ -42,9 +45,16 @@ const columns: ColumnDef<UserRead, unknown>[] = [
 
 /** Users: who may sign in. Deactivated: refused on their next request. Their roles, organization units and their
  *  permissions (what the roles and units give, and keys given directly) are on the record's tabs; the row's Permissions action opens that tab. Any
- *  module mounts it with its own identity client (createIdentityClient over the module's HttpClient). */
-export function UsersPage({ client }: { client: IdentityClient }) {
+ *  module mounts it with its own identity client (createIdentityClient over the module's HttpClient).
+ *  `onLoginAs`: the app keeps a started Login-as session (sends it in X-Impersonation) — the row's "Log in as" shows
+ *  only with it and identity.users.impersonate, disabled on your own row and while you already act as someone. */
+export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLoginAs?: (session: ImpersonationStarted) => void }) {
+  const [loginAs, setLoginAs] = useState<UserRead | null>(null)
+  const me = useLookup(['identity', 'me'], client.me)
+  const loginAsState = (r: UserRead) => (me.data?.impersonator ? 'Go back to your account first.'
+    : me.data?.user_id === r.user_id ? 'You cannot log in as yourself.' : !r.active ? 'This person is deactivated.' : null)
   return (
+    <>
     <CrudPage<UserRead, UserCreate, UserUpdate>
       title="Users" singular="user" client={client.users} columns={columns}
       writePermission="identity.users.manage" createSchema={createSchema} updateSchema={updateSchema}
@@ -58,7 +68,15 @@ export function UsersPage({ client }: { client: IdentityClient }) {
         { id: 'org-units', label: 'Organization units', render: () => <UserOrgUnitsTab client={client} user={r} /> },
         { id: 'permissions', label: 'Permissions', render: () => <UserPermissionsTab client={client} user={r} /> }]}
       rowActions={(r) => <RowActions actions={[{ key: 'permissions', label: 'Permissions', icon: <Icon icon={KeyRound} />,
-        permission: 'identity.users.read', onAction: () => requestOpen(client.users.basePath, r.id, 'permissions') }]} />}
+        permission: 'identity.users.read', onAction: () => requestOpen(client.users.basePath, r.id, 'permissions') },
+        { key: 'login-as', label: 'Log in as', icon: <Icon icon={UserRoundCog} />, permission: 'identity.users.impersonate',
+          hidden: !onLoginAs, disabled: loginAsState(r) !== null, disabledReason: loginAsState(r) ?? undefined,
+          onAction: () => setLoginAs(r) }]} />}
     />
+    {loginAs && onLoginAs && (
+      <LoginAsDialog client={client} user={loginAs} onOpenChange={(o) => { if (!o) setLoginAs(null) }}
+        onStarted={(s) => { setLoginAs(null); onLoginAs(s) }} />
+    )}
+    </>
   )
 }

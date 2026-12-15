@@ -18,6 +18,9 @@ class AuditLogMixin:
     correlation_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     user_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Login-as (P1.1b R12): the real person behind user_id, when it is a Login-as session
+    impersonator_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    impersonator_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[str | None] = mapped_column(String(60), nullable=True)
     client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # the network zones of client_ip (P1.1b §10); a module's store copies AuditLogInfo.network_zones here

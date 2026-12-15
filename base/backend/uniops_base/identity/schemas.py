@@ -238,3 +238,33 @@ class AddMember(BaseModel):
 class JoinOrgUnit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     org_unit_id: int
+
+
+class Impersonate(BaseModel):
+    """Login-as: why (required; kept on the session row and in the security log)."""
+    model_config = ConfigDict(extra="forbid")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+
+
+class ImpersonationStarted(BaseModel):
+    session_id: uuid.UUID
+    expires_at: datetime
+    target_name: str
+
+
+class ImpersonationEnded(BaseModel):
+    ended: int
+
+
+class ImpersonationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    actor_user_id: uuid.UUID
+    actor_name: str
+    target_user_id: uuid.UUID
+    target_name: str
+    reason: str
+    started_at: datetime
+    expires_at: datetime
+    ended_at: datetime | None
+    end_cause: str | None

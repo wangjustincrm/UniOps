@@ -25,6 +25,8 @@ export interface TreeMeta {
   reserved?: string[]
   /** Kinds that are the node OF something (a partner, a GLN): its label, and the choices (null: typed). */
   refs?: Record<string, { label: string; options: { value: string; label: string }[] | null }>
+  /** Whether nodes are ever made automatically (to review). False: TreePage offers no "To review". */
+  reviewable?: boolean
 }
 
 export interface TreeClient {

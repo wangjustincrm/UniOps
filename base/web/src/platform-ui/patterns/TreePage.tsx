@@ -46,11 +46,12 @@ export function TreePage({ title, client, kinds, canWrite, autoCreatedNote = 'Ma
   const [topError, setTopError] = useState<string | null>(null)
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={title} actions={
+      <PageHeader title={title} actions={meta?.reviewable === false ? undefined : (
         <button type="button" aria-pressed={review !== null} onClick={() => (review ? setReview(null) : loadReview())}
+          title={review ? undefined : `${autoCreatedNote}: the nodes made automatically, to check and keep or fix`}
           className="rounded border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50">
           {review ? 'Back to the tree' : 'To review'}
-        </button>} />
+        </button>)} />
       {hint && <p className="-mt-2 text-sm text-neutral-600">{hint}</p>}
       <div className="grid gap-4 md:grid-cols-[minmax(16rem,1fr)_minmax(18rem,1.2fr)]">
         <div className="min-w-0 rounded-lg border border-neutral-200 bg-white p-2">

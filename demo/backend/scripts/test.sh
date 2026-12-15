@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The demo's tests in a disposable stack (as base/backend/scripts/test.sh): its own Docker network, a PostgreSQL 15
 # container (tmpfs data), a Python 3.12 container with the base mounted read-only beside the demo; all removed on exit.
-# NETWORK_ZONES: a placeholder (P1.1b §10; the real ranges are the deployment's). Arguments go to pytest.
+# NETWORK_ZONES: a placeholder (P1.1b §10; the real ranges are the deployment's). IDENTITY_IMPERSONATION=1: Login-as on
+# (demo only; off wherever the environment does not say so). Arguments go to pytest.
 # Never reads a host .env and never touches another container or database.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,5 +21,5 @@ timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres 
 export DEMO_DATABASE_URL="postgresql+asyncpg://postgres:${PGPASS}@${PG}:5432/demo_test"
 docker run --rm --name "$PY" --network "$ID" --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL -e DEMO_DEV_IDENTITY=1 \
-  -e NETWORK_ZONES="intranet=10.10.0.0/16" \
+  -e NETWORK_ZONES="intranet=10.10.0.0/16" -e IDENTITY_IMPERSONATION=1 \
   -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE:/work" -w /work python:3.12-slim bash scripts/in_container.sh "$@"

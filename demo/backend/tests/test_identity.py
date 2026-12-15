@@ -7,6 +7,7 @@ from dataclasses import replace
 import sqlalchemy as sa
 
 from uniops_base.identity import Role, RolePermission, User, UserRole, principal_by_login
+from demo_app.db import AuditRecord
 from uniops_base.network import network_of
 
 from demo_app.main import build
@@ -32,7 +33,8 @@ async def test_me_is_the_seeded_grants(http, demo):
     r = await http.get("/me", headers=as_("ray"))
     assert r.status_code == 200 and r.json()["name"] == "Ray Reader" and r.json()["permissions"] == ["contacts.read"]
     r = await http.get("/me", headers=as_("ava"))
-    assert r.json()["permissions"] == sorted(demo.permissions.keys())  # the admin holds every key: may grant any role
+    # Q9: the administrator holds every key except Login-as (the Impersonator role's alone): may grant any other role
+    assert r.json()["permissions"] == sorted(k for k in demo.permissions.keys() if k != "identity.users.impersonate")
     assert (await http.get("/me", headers=as_("nia"))).json()["permissions"] == []
 
 
@@ -78,7 +80,7 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 12  # admin 11, contacts reader 1
+                              .where(RolePermission.revoked_at.is_(None))) == 14  # admin 11, reader 1, impersonator 2
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
 
 
@@ -110,7 +112,8 @@ async def test_me_shows_the_address_and_where_the_missing_keys_count(http, demo)
     assert "contacts.read" in out["permissions"]
     assert not [k for k in out["permissions"] if k.startswith("identity.")]
     assert out["elsewhere"] and all(v == ["intranet"] for v in out["elsewhere"].values())
-    assert sorted(out["permissions"] + list(out["elsewhere"])) == sorted(demo.permissions.keys())
+    every_but_login_as = sorted(k for k in demo.permissions.keys() if k != "identity.users.impersonate")  # Q9
+    assert sorted(out["permissions"] + list(out["elsewhere"])) == every_but_login_as
     inside = (await http.get("/me", headers=as_("ava"))).json()
     assert inside["network"] == {"ip": INTRANET, "ingress": None, "zones": ["intranet"]} and inside["elsewhere"] == {}
 
@@ -144,3 +147,30 @@ async def test_a_unit_gives_its_role_to_the_members_below_it(http, demo):
     r = await http.get("/identity/org-units/children", headers=as_("ava", OUTSIDE))
     assert r.status_code == 403 and r.json()["error"]["code"] == "auth.network_zone"
     assert (await http.get("/identity/org-units/children", headers=as_("ava"))).status_code == 200
+
+
+async def test_login_as_acts_as_the_target_and_says_who_really_did_it(http, demo):
+    """Login-as (P1.1b slice 4): on in the demo (IDENTITY_IMPERSONATION=1). Ivy (Impersonator) may; Ava may not (Q9)."""
+    ava = await _id(demo, User, User.login, "ava")
+    r = await http.post(f"/identity/users/{ava}/impersonate", json={"reason": "demo"}, headers=as_("ava"))
+    assert r.status_code == 403  # deny: the administrator does not hold Login-as
+    r = await http.post(f"/identity/users/{ava}/impersonate", json={"reason": "demo"}, headers=as_("ivy", OUTSIDE))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "auth.network_zone"  # deny: identity is intranet-only
+    r = await http.post(f"/identity/users/{ava}/impersonate", json={"reason": "check Ava's view"}, headers=as_("ivy"))
+    assert r.status_code == 200, r.text
+    session = {**as_("ivy"), "X-Impersonation": r.json()["session_id"]}
+    me = (await http.get("/me", headers=session)).json()
+    assert me["name"] == "Ava Admin" and me["impersonator"]["name"] == "Ivy Impersonator"
+    r = await http.post("/contacts", json={"name": "Imp Ersonated", "email": "imp@example.com"}, headers=session)
+    assert r.status_code == 201, r.text  # Q3: a write as Ava
+    async with demo.session_factory() as s:
+        row = (await s.execute(sa.select(AuditRecord).where(AuditRecord.entity == "contacts",
+                                                            AuditRecord.action == "create")
+                               .order_by(AuditRecord.id.desc()).limit(1))).scalar_one()
+    assert (row.user_name, row.impersonator_name) == ("Ava Admin", "Ivy Impersonator")
+    nia = await _id(demo, User, User.login, "nia")
+    r = await http.patch(f"/identity/users/{nia}/permissions", json={"add": ["contacts.read"]}, headers=session)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "impersonation.identity_write"  # R12
+    assert (await http.post("/identity/impersonation/end", headers=session)).json() == {"ended": 1}
+    assert (await http.get("/me", headers=session)).status_code == 409  # the banner goes
+    assert (await http.get("/me", headers=as_("ivy"))).json()["name"] == "Ivy Impersonator"

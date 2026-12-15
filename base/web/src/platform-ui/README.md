@@ -21,7 +21,9 @@ identity/    the base's Users / Roles screens for any module: createIdentityClie
              filled from the refusal's details); their tabs are internal, among them PermissionEditor (≈ ABP's
              permission dialog: group tabs, search, a parent/child tree, Grant all / Select all in this group,
              keys you do not hold locked, a person's role and unit keys ticked and locked with the source
-             named; a person's Organization units tab)
+             named; a person's Organization units tab); ImpersonationBanner ({ me, onEnd }: the Login-as band,
+             for AppShell's `banner`) and UsersPage's "Log in as" (with `onLoginAs`; the app keeps the session and
+             sends it in IMPERSONATION_HEADER)
              → may import identity, patterns, primitives, resource, lib; no shell, no router
 lib/         cn
 ```

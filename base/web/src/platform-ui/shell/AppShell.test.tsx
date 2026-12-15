@@ -281,3 +281,20 @@ describe('routesOf', () => {
     expect(typeof r[3].tab?.title).toBe('function')
   })
 })
+
+describe('the banner slot', () => {
+  it('stands above every screen, the no-access one too; nothing when the app gives none', () => {
+    const band = <div role="status">Signed in as Nia (by Ivy)</div>
+    const { unmount } = app(ready(new Set()), '/', { banner: band })  // a person who may open nothing
+    expect(screen.getByText('Signed in as Nia (by Ivy)')).toBeInTheDocument()
+    expect(screen.getByText(/You don't have access to People/)).toBeInTheDocument()
+    unmount()
+    app(ready(READER), '/people', { banner: band })
+    expect(screen.getByText('Signed in as Nia (by Ivy)')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'People' })).toBeInTheDocument()
+  })
+  it('is absent without one', () => {
+    app(ready(READER), '/people')
+    expect(screen.queryByText(/Signed in as/)).toBeNull()
+  })
+})

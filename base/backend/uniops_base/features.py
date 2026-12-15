@@ -11,6 +11,7 @@ The stored values are read into an in-process cache (refreshed on every change a
 outside a database session reads them synchronously. `FeatureSettingsView` (Proxy) answers a feature's name with its
 effective value and anything else from the settings it wraps, so code that read `settings.<SWITCH>` keeps working.
 """
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,6 +62,19 @@ class FeatureManager:
         return [{"name": d.name, "display_name": d.display_name, "description": d.description,
                  "env": self.env.get(d, s), "stored": self.stored.get(d), "effective": self.effective(d.name, s),
                  "env_is_ceiling": d.env_is_ceiling} for d in self.definitions.values()]
+
+
+class EnvFlags:
+    """An environment mapping as the settings object EnvironmentValueProvider reads: `NAME=1|true|yes|on` is True,
+    anything else (or unset) False."""
+
+    def __init__(self, environ: Mapping[str, str]) -> None:
+        self._environ = environ
+
+    def __getattr__(self, name: str) -> bool:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return str(self._environ.get(name, "")).strip().lower() in {"1", "true", "yes", "on"}
 
 
 class FeatureSettingsView:

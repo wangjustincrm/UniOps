@@ -22,7 +22,7 @@ from uniops_base.identity.seed import ensure_role, ensure_user
 from uniops_base.network import ZoneResolver, RequestNetwork
 from uniops_base.permissions import PermissionDefinitionProvider
 from tests.conftest import ASYNC_URL, AuditRow
-from tests.test_identity import identity_tables  # noqa: F401 — the fixture (the identity tables, once per module)
+from tests.test_identity import admin_keys, identity_tables  # noqa: F401 — identity_tables: the fixture
 
 P = "/api/v1"
 INSIDE, VPN, OUTSIDE, PROXY = "10.10.1.5", "10.8.0.7", "203.0.113.9", "10.10.50.65"
@@ -73,7 +73,7 @@ async def app(identity_tables, clean):  # noqa: F811
             await c.execute(t.delete())
     async with a.uow_factory(SYSTEM_ACTOR) as uow:
         s, d = uow.session, a.permissions
-        await ensure_role(s, d, "admin", d.keys(), system=True)
+        await ensure_role(s, d, "admin", admin_keys(d), system=True)  # every key but Login-as (Q9)
         await ensure_role(s, d, "clerk_in", ["shop.read", "shop.operate"])  # zoned to the intranet below
         await ensure_role(s, d, "reader", ["shop.read"])  # anywhere
         await ensure_role(s, d, "user_admin", ["identity.users.read", "identity.users.roles", "identity.roles.read",

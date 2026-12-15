@@ -49,6 +49,8 @@ class AuditLogInfo:
     user_id: str | None = None
     user_name: str | None = None
     role: str | None = None
+    impersonator_user_id: str | None = None  # Login-as: the real person behind user_id
+    impersonator_name: str | None = None
     client_ip: str | None = None  # as the network resolver saw it (P1.1b §10), never a forwarded header from anyone
     network_zones: list[str] = field(default_factory=list)  # the zones of client_ip
     browser_info: str | None = None
@@ -79,6 +81,9 @@ class AuditScope:
     def set_actor(self, actor: Any) -> None:
         self.log.user_id = str(actor.user_id) if getattr(actor, "user_id", None) else None
         self.log.user_name, self.log.role = getattr(actor, "name", None), getattr(actor, "role", None)
+        real = getattr(actor, "impersonator_id", None)
+        self.log.impersonator_user_id = str(real) if real else None
+        self.log.impersonator_name = getattr(actor, "impersonator_name", None)
 
     def add_action(self, service_name: str, method_name: str) -> None:
         self.log.actions.append(AuditLogAction(service_name, method_name, self.parameters))

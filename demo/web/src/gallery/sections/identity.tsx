@@ -1,4 +1,5 @@
-import { OrgUnitsPage, PermissionProvider, RolesPage, Stack, UsersPage, ViewsProvider } from '@uniops/base-ui'
+import { useState } from 'react'
+import { Cluster, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, Stack, Text, UsersPage, ViewsProvider } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 import { galleryIdentity } from '../identityMemory'
@@ -17,7 +18,7 @@ export const identity: GallerySection = {
     + "open a role's Permissions (ABP's permission editor) or a person's Permissions (keys from roles are locked). "
     + "Organization units: North gives Clerk to everyone below it (Dana, in Toronto); try East (your own unit, refused) "
     + 'or giving a unit the Auditor role (a key you do not hold).',
-  shows: ['UsersPage', 'RolesPage', 'OrgUnitsPage'],
+  shows: ['UsersPage', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -28,6 +29,9 @@ export const identity: GallerySection = {
           <Sample name="RolesPage" use="Roles: Properties (Default), Permissions in the permission editor; Retire, never delete">
             <RolesPage client={galleryIdentity} />
           </Sample>
+          <Sample name="ImpersonationBanner" use="While a Login-as session lasts: AppShell's banner, above every screen; it cannot be dismissed">
+            <BannerSample />
+          </Sample>
           <Sample name="OrgUnitsPage" use="Organization units: a tree; a unit's members hold its roles and the roles of every unit above it">
             <OrgUnitsPage client={galleryIdentity} />
           </Sample>
@@ -35,4 +39,14 @@ export const identity: GallerySection = {
       </ViewsProvider>
     </PermissionProvider>
   ),
+}
+
+// A session as /me reports it (placeholders); Back ends it here, and "Start again" brings it back for the sample.
+const SESSION = { user_id: 'u-you', name: 'You (gallery)', session_id: 'gallery', expires_at: '2026-12-15T15:30:00Z' }
+function BannerSample() {
+  const [on, setOn] = useState(true)
+  return on
+    ? <ImpersonationBanner me={{ name: 'Dana Clarke', impersonator: SESSION }} onEnd={() => setOn(false)} />
+    : <Cluster gap={2}><Text size="sm">Back to your own account: the banner is gone.</Text>
+      <button type="button" className="text-sm font-medium text-primary-600 hover:underline" onClick={() => setOn(true)}>Start again</button></Cluster>
 }

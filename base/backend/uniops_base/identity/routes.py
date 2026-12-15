@@ -9,6 +9,10 @@ from uniops_base.identity.schemas import (
     AddMember,
     ChangePermissions,
     GrantRole,
+    Impersonate,
+    ImpersonationEnded,
+    ImpersonationRead,
+    ImpersonationStarted,
     JoinOrgUnit,
     PermissionGroupOut,
     NetworkInfo,
@@ -21,6 +25,7 @@ from uniops_base.identity.schemas import (
     UserPermissions,
     UserRoles,
 )
+from uniops_base.identity.impersonation import ImpersonationService
 from uniops_base.identity.services import GrantService
 from uniops_base.identity.org_units import OrgUnitTree
 from uniops_base.routes import Router
@@ -124,3 +129,23 @@ def identity_router(app: Any) -> Router:
 def org_units_router(app: Any) -> Router:
     """The units as a tree, by the base tree API (browse, search, add, rename, move, archive): /identity/org-units."""
     return tree_router(OrgUnitTree, uow=app.get_uow, prefix="/identity/org-units", tags=["identity"])
+
+
+def impersonation_router(app: Any) -> Router:
+    """Login-as (R11/R12): start, "Back to my account", and the sessions' log."""
+    r = Router(prefix="/identity", tags=["identity"])
+    get_uow = app.get_uow
+
+    @r.post("/users/{id}/impersonate", response_model=ImpersonationStarted)
+    async def impersonate(id: int, data: Impersonate, u: Any = Depends(get_uow)):  # noqa: B008
+        return await ImpersonationService(u, app).start(id, data.reason)
+
+    @r.post("/impersonation/end", response_model=ImpersonationEnded)
+    async def end_impersonation(u: Any = Depends(get_uow)):  # noqa: B008
+        return await ImpersonationService(u, app).end()
+
+    @r.get("/impersonations", response_model=list[ImpersonationRead])
+    async def impersonations(limit: int = 100, u: Any = Depends(get_uow)):  # noqa: B008
+        return await ImpersonationService(u, app).sessions(limit)
+
+    return r
