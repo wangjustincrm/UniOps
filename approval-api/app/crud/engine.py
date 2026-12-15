@@ -822,6 +822,24 @@ async def _resolve_supervisor(
     return await _active_user_id(db, supervisor_id)
 
 
+async def _supervisor_setup(
+    db: AsyncSession, routing_uid: uuid.UUID, dept_supervisor_enabled: dict,
+) -> str:
+    """How the requester's Supervisor level is set up, for the timeline reason
+    when the supervisor step is skipped (ISS-0420 A9). Read from the same place
+    _resolve_supervisor decides from, the requester's OWN department (EPMS
+    §3.2.6), never the department selected on the PR:
+      "off"        their department does not use the Supervisor level
+      "unassigned" it does, but they have no Supervisor on their user record
+      "assigned"   they have one (skipped only if that person is inactive)"""
+    row = (await db.execute(
+        select(User.department_id, User.supervisor_id).where(User.id == routing_uid)
+    )).first()
+    if row is None or not row[0] or not dept_supervisor_enabled.get(str(row[0])):
+        return "off"
+    return "assigned" if row[1] else "unassigned"
+
+
 async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any,
                            submitter_id: uuid.UUID | None = None) -> uuid.UUID:
     """Return the user whose department drives department-based approval routing
@@ -1008,7 +1026,7 @@ def first_actionable_step(
     director_uid: uuid.UUID | None,
     supervisor_uid: uuid.UUID | None,
     dept_has_director: bool,
-    dept_has_supervisor: bool,
+    dept_has_supervisor: "bool | str",
     cross_dept_pa: bool,
     start: int = 0,
     cfg_ob_mode: str | None = None,
@@ -1584,8 +1602,14 @@ def _should_skip_step(role, doc_type, doc, director_uid, supervisor_uid,
                   if dept_has_director else "Auto-skipped (department has no Director)")
         return True, reason
     if role == "supervisor" and supervisor_uid is None:
-        reason = ("Auto-skipped ⚠ configured Supervisor is inactive/missing"
-                  if dept_has_supervisor else "Auto-skipped (no Supervisor assigned)")
+        # dept_has_supervisor is _supervisor_setup's value (a bool from older
+        # callers: True = the level is on and a Supervisor is configured).
+        if dept_has_supervisor is True or dept_has_supervisor == "assigned":
+            reason = "Auto-skipped ⚠ configured Supervisor is inactive/missing"
+        elif dept_has_supervisor == "unassigned":
+            reason = "Auto-skipped (no Supervisor assigned)"
+        else:
+            reason = "Auto-skipped (requester's department has no Supervisor level)"
         return True, reason
     return False, ""
 
@@ -1709,7 +1733,7 @@ class ActionContext:
     director_uid: uuid.UUID | None
     supervisor_uid: uuid.UUID | None
     dept_has_director: bool
-    dept_has_supervisor: bool
+    dept_has_supervisor: "bool | str"  # _supervisor_setup's value
     workflow: list[dict]
     over_budget_mode: str
     # Budget Config's over-budget mode right now ("" for non-PR) — drives the
@@ -1765,7 +1789,9 @@ async def load_action_context(db: AsyncSession, doc_type: str,
     supervisor_uid = await _resolve_supervisor(db, routing_uid, dept_supervisor)
     # dept-level "configured?" flags — distinguish opt-out vs misconfig in skip reasons
     dept_has_director = bool(routing_dept_id) and str(routing_dept_id) in (dept_director or {})
-    dept_has_supervisor = bool(routing_dept_id) and bool((dept_supervisor or {}).get(str(routing_dept_id)))
+    # Not a bool any more: how the requester's own Supervisor level is set up
+    # ("off" / "unassigned" / "assigned"), only used for the skip reason.
+    dept_has_supervisor = await _supervisor_setup(db, routing_uid, dept_supervisor or {})
 
     # Build the effective workflow for this document: base workflow_defs plus the
     # over-budget steps frozen on the PR at submission. Optional supervisor/director
@@ -2339,7 +2365,9 @@ async def _resync_document(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -
     director_uid = await _resolve_director(db, routing_dept_id, dept_director)
     supervisor_uid = await _resolve_supervisor(db, routing_uid, dept_supervisor)
     dept_has_director = bool(routing_dept_id) and str(routing_dept_id) in (dept_director or {})
-    dept_has_supervisor = bool(routing_dept_id) and bool((dept_supervisor or {}).get(str(routing_dept_id)))
+    # Not a bool any more: how the requester's own Supervisor level is set up
+    # ("off" / "unassigned" / "assigned"), only used for the skip reason.
+    dept_has_supervisor = await _supervisor_setup(db, routing_uid, dept_supervisor or {})
     workflow = await build_effective_workflow(db, doc_type, doc, cfg)
     cfg_ob_mode = config_ob_mode(cfg) if doc_type == "pr" else None
 
