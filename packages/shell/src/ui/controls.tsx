@@ -31,12 +31,12 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
 }
 
 export type SelectLook = 'native' | 'themed'
-const SelectLookContext = React.createContext<SelectLook>('native')
+const SelectLookContext = React.createContext<SelectLook>('themed')
 
 /**
- * ISS-0432 step 1: inside look="themed" every Select opens the theme-coloured
- * list (select-themed.tsx) instead of the browser's. Portal wraps its app in
- * it; without it (every other app today) Select stays the native one.
+ * ISS-0432: every Select opens the theme-coloured list (select-themed.tsx)
+ * instead of the browser's, in every app. look="native" keeps the browser's
+ * own list for a part of a page that needs it.
  */
 export function SelectLookProvider({ look, children }: { look: SelectLook; children: React.ReactNode }) {
   return <SelectLookContext.Provider value={look}>{children}</SelectLookContext.Provider>
@@ -47,7 +47,7 @@ function coarsePointer(): boolean {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
 }
 
-/** Select: native, or the themed list inside SelectLookProvider look="themed". */
+/** Select: the themed list, or native inside SelectLookProvider look="native". */
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>((props, ref) => {
   const look = React.useContext(SelectLookContext)
   return look === 'themed' && !props.multiple && !coarsePointer()

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { Select, SelectLookProvider } from './controls'
 import { Modal } from './overlay'
+import { Pagination } from './Pagination'
 
 function Controlled({ options = ['Apple', 'Banana', 'Cherry'], onChange }: { options?: string[]; onChange?: (v: string) => void }) {
   const [v, setV] = useState('Banana')
@@ -19,8 +20,14 @@ function Controlled({ options = ['Apple', 'Banana', 'Cherry'], onChange }: { opt
 const trigger = () => screen.getByRole('button', { name: 'Fruit' })
 
 describe('ISS-0432 themed Select', () => {
-  it('without the provider stays the native select', () => {
+  it('without a provider (every app) opens the themed list', () => {
     render(<Select aria-label="Plain"><option>One</option></Select>)
+    expect(screen.getByRole('button', { name: 'Plain' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('look="native" keeps the browser\'s own select', () => {
+    render(<SelectLookProvider look="native"><Select aria-label="Plain"><option>One</option></Select></SelectLookProvider>)
     expect(screen.getByRole('combobox', { name: 'Plain' })).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
   })
@@ -118,6 +125,33 @@ describe('ISS-0432 themed Select', () => {
     fireEvent.keyDown(b, { key: 'Escape' })
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('the search box is marked so typing in it does not make the tab unsaved', () => {
+    const many = Array.from({ length: 12 }, (_, i) => `Option ${i + 1}`)
+    render(<Controlled options={['Banana', ...many]} />)
+    fireEvent.click(trigger())
+    expect(screen.getByRole('textbox', { name: 'Search options' })).toHaveAttribute('data-unsaved-ignore')
+  })
+
+  it('letters typed on the button while the list opens go into the search', () => {
+    const many = Array.from({ length: 12 }, (_, i) => `Option ${i + 1}`)
+    render(<Controlled options={['Banana', ...many]} />)
+    fireEvent.click(trigger())
+    fireEvent.keyDown(trigger(), { key: '1' })
+    fireEvent.keyDown(trigger(), { key: '2' })
+    expect(screen.getByRole('textbox', { name: 'Search options' })).toHaveValue('12')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Option 12'])
+  })
+
+  it('the table pager Per page is the themed list too, and a pick resets to page 1', () => {
+    const onSize = vi.fn()
+    const onPage = vi.fn()
+    render(<Pagination page={3} pageSize={20} total={200} onPageChange={onPage} onPageSizeChange={onSize} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Per page' }))
+    fireEvent.click(screen.getByRole('option', { name: '50' }))
+    expect(onSize).toHaveBeenCalledWith(50)
+    expect(onPage).toHaveBeenCalledWith(1)
   })
 
   it('Enter on the closed button does not submit the form', () => {

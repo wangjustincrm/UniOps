@@ -315,7 +315,8 @@ describe('control state', () => {
     expect(e.className).not.toContain('border-warning-line')
     expect(e).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByLabelText('t').className).toContain('border-warning-line')
-    expect(screen.getByLabelText('s').className).toContain('border-warning-line')
+    // The themed Select (ISS-0432): the visible button carries the frame.
+    expect(screen.getByRole('button', { name: 's' }).className).toContain('border-warning-line')
   })
 })
 

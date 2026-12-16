@@ -1,8 +1,8 @@
 /**
  * ISS-0432 step 1: the open list of a Select in the theme's own look (the
  * DropdownPortal + MenuItem of every Shell picker) instead of the browser's
- * grey list. An app opts in with <SelectLookProvider look="themed"> (Portal
- * first); every other app keeps the native select unchanged.
+ * grey list, in every app (ISS-0432 step 1 Portal, step 2 all apps).
+ * <SelectLookProvider look="native"> keeps the browser's list where needed.
  *
  * The native <select> stays in the page, invisible: it holds the value, takes
  * the ref / name / required / form post, keeps the width the options give it,
@@ -154,7 +154,12 @@ export const ThemedSelect = React.forwardRef<HTMLSelectElement, SelectProps>(fun
       e.stopPropagation()
       close()
     } else if (e.key === 'Tab') close(false)
-    else if (!searchable && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    else if (searchable && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Typed right after the click, before the search box is there to take
+      // focus: the letters go into the search, not lost on the button.
+      e.preventDefault()
+      onSearch(query + e.key)
+    } else if (!searchable && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const k = e.key.toLowerCase()
       for (let t = 1; t <= shown.length; t++) {
         const i = (kb + t + shown.length) % shown.length
@@ -250,6 +255,9 @@ export const ThemedSelect = React.forwardRef<HTMLSelectElement, SelectProps>(fun
                   value={query}
                   placeholder="Search…"
                   aria-label="Search options"
+                  // Typing a search is not an edit of the form: the tab's
+                  // unsaved mark (TabPane) skips it. A pick still counts.
+                  data-unsaved-ignore=""
                   onChange={(e) => onSearch(e.target.value)}
                   onKeyDown={onKey}
                   className={cn(controlClass(false, 'sm'), 'pl-8')}
