@@ -32,6 +32,7 @@ from uniops_base.records import Capability, RecordType, record_type_of
 LEVELS = ("hidden", "masked", "read_only", "editable")
 RANK: Mapping[str, int] = MappingProxyType({lv: i for i, lv in enumerate(LEVELS)})
 STATE = "field_access"  # ScopeContext.data key: {record type: {field: level below editable}}
+REASONS = "field_access_reasons"  # ScopeContext.data key: {record type: {field: why it is below editable, in words}}
 WHOLE_VALUE_OPS = frozenset({"eq", "in"})  # what a sensitive (or masked) field may be filtered by (§4.3)
 NEVER = frozenset({"id", "version", "active", "created_at", "created_by", "created_by_name", "updated_at",
                    "updated_by", "updated_by_name"})
@@ -142,6 +143,36 @@ def plan_of(session: Any, model: Any) -> Mapping[str, str]:
     return plans.get(rt.key, defaults_of(rt))
 
 
+def reasons_of(session: Any, model: Any) -> Mapping[str, str]:
+    """Why each field of the acting person's plan is below editable, in words naming its sources (identity's; slice 2:
+    the form's reason). Empty where nothing says (the system, no identity)."""
+    from uniops_base.data_filter import CONTEXT, _sync
+    rt = model if isinstance(model, RecordType) else record_type_of(model)
+    if rt is None or "fields" not in rt.capabilities:
+        return {}
+    ctx = _sync(session).info.get(CONTEXT)
+    if ctx is None:
+        return {}
+    return (ctx.data.get(REASONS) or {}).get(rt.key, {})
+
+
+def reason_for(rt: RecordType, name: str, lv: str, reasons: Mapping[str, str] | None = None) -> str | None:
+    """A field's reason for this person: their sources' words, else the level's own. None for hidden and editable."""
+    if lv in ("hidden", "editable"):
+        return None
+    if reasons and reasons.get(name):
+        return reasons[name]
+    label = access_fields_of(rt)[name].label if name in access_fields_of(rt) else name
+    return f"You see {label} masked." if lv == "masked" else f"You may see {label} but not change it."
+
+
+def field_levels(rt: RecordType, plan: Mapping[str, str], reasons: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """`{field: {level, reason}}` for every declared field below editable (§4.6): what a form and a list are built
+    from. A hidden field has no reason (the form simply leaves it out)."""
+    return {n: {"level": lv, "reason": reason_for(rt, n, lv, reasons)}
+            for n in access_fields_of(rt) if (lv := plan.get(n, "editable")) != "editable"}
+
+
 def level(plan: Mapping[str, str], name: str) -> str:
     return plan.get(name, "editable")
 
@@ -155,6 +186,28 @@ def whole_value_only(model: type, plan: Mapping[str, str]) -> frozenset[str]:
     column (Q8) and every masked one."""
     from uniops_base.sensitive import sensitive_of
     return frozenset({p for p in sensitive_of(model) if "." not in p} | {n for n, lv in plan.items() if lv == "masked"})
+
+
+def for_person(state: Any, gone: frozenset[str], whole: frozenset[str]) -> Any:
+    """A saved or system view's state as this person may run it (§4.3): what names a field hidden from them, and a
+    sort, a group or a partial filter on a whole-value-only field (sensitive, Q8; masked), is left out — the rest of
+    the view stays. The view itself is not changed (a direct request naming them is still refused)."""
+    if not isinstance(state, dict) or not (gone or whole):
+        return state
+    out = dict(state)
+
+    def keep(entries: Any, drop: Any) -> Any:
+        return [e for e in entries if not (isinstance(e, dict) and drop(e))] if isinstance(entries, list) else entries
+    for part in ("sort", "group"):
+        if part in out:
+            out[part] = keep(out[part], lambda e: e.get("field") in gone or e.get("field") in whole)
+    if "filters" in out:
+        out["filters"] = keep(out["filters"], lambda e: e.get("field") in gone
+                              or (e.get("field") in whole and e.get("op") not in WHOLE_VALUE_OPS))
+    for part in ("columns", "hidden"):
+        if isinstance(out.get(part), list):
+            out[part] = [c for c in out[part] if c not in gone]
+    return out
 
 
 # ── reads ────────────────────────────────────────────────────────────────────
@@ -188,16 +241,17 @@ def withhold(side: dict[str, Any] | None, plan: Mapping[str, str]) -> tuple[dict
 
 
 # ── writes ───────────────────────────────────────────────────────────────────
-def denied(rt: RecordType, name: str, lv: str) -> BusinessError:
+def denied(rt: RecordType, name: str, lv: str, reasons: Mapping[str, str] | None = None) -> BusinessError:
     label = access_fields_of(rt)[name].label if name in access_fields_of(rt) else name
-    reason = (f"You may see {label} but not change it." if lv == "read_only" else
-              "You may not change this field.")
+    # A hidden field's reason never says it is hidden, nor names who hides it (§4.2)
+    reason = (reason_for(rt, name, lv, reasons) if lv in ("read_only", "masked") else "You may not change this field.")
     return BusinessError("field_access.denied", f"you may not change {label}",
                          {"record_type": rt.key, "field": name, "level": "read_only" if lv == "read_only" else "denied",
                           "reason": reason}, status_code=403)
 
 
-def check_writes(model: type, plan: Mapping[str, str], changes: Mapping[str, Any], stored: Any = None) -> None:
+def check_writes(model: type, plan: Mapping[str, str], changes: Mapping[str, Any], stored: Any = None,
+                 reasons: Mapping[str, str] | None = None) -> None:
     """§4.2: a change to a field below editable is refused (the first one named; nothing is saved). `stored`: the row
     being changed (an unchanged value is not a change); None for a new row (a value other than empty or the column's
     default is a change)."""
@@ -219,4 +273,21 @@ def check_writes(model: type, plan: Mapping[str, str], changes: Mapping[str, Any
             default = getattr(getattr(col, "default", None), "arg", None) if col is not None else None
             if value is None or value == "" or (default is not None and not callable(default) and value == default):
                 continue
-        raise denied(rt, name, lv)
+        raise denied(rt, name, lv, reasons)
+
+
+def snapshot(record: Any, plan: Mapping[str, str]) -> dict[str, Any]:
+    """The values of a record's fields below editable, before a record action runs (`check_changed` after)."""
+    return {n: getattr(record, n, None) for n in plan if plan[n] != "editable"}
+
+
+def check_changed(record: Any, plan: Mapping[str, str], before: Mapping[str, Any],
+                  reasons: Mapping[str, str] | None = None) -> None:
+    """§4.2 for a record action (one record or many): a field below editable whose value the action changed is
+    refused (`field_access.denied`); the action's savepoint undoes the record."""
+    rt = record_type_of(type(record))
+    if rt is None:
+        return
+    for name, was in before.items():
+        if getattr(record, name, None) != was:
+            raise denied(rt, name, plan[name], reasons)

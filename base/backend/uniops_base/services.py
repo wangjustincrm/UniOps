@@ -38,8 +38,8 @@ from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
 from uniops_base.data_filter import acting, action_words, export_cap, spec_for
 from uniops_base.errors import BusinessError, InvalidInput
-from uniops_base.field_access import (access_fields_of, attach, check_writes, hidden, level, plan_of, whole_value_only,
-                                      withhold)
+from uniops_base.field_access import (access_fields_of, attach, check_writes, field_levels, for_person, hidden, level,
+                                      plan_of, reasons_of, whole_value_only, withhold)
 from uniops_base.options import ResourceOptions, options
 from uniops_base.query import Page, QuerySpec
 from uniops_base.record_access import RECORD_ACCESS, RecordAccess
@@ -133,6 +133,21 @@ class ReadOnlyService(Service, Generic[T, R]):
     def field_plan(self) -> Mapping[str, str]:
         """The person's field plan for this list's record type (P1.4: {field: level} below editable)."""
         return plan_of(self.s, self.repo_cls.model)
+
+    def field_reasons(self) -> Mapping[str, str]:
+        """Why each field of the plan is below editable, naming its sources (P1.4 slice 2: the form's reason)."""
+        return reasons_of(self.s, self.repo_cls.model)
+
+    def field_levels(self) -> dict[str, Any]:
+        """`{field: {level, reason}}` below editable (§4.6), for /allowed and /meta; {} where the type declares none."""
+        rt = record_type_of(self.repo_cls.model)
+        if rt is None or "fields" not in rt.capabilities:
+            return {}
+        return field_levels(rt, self.field_plan(), self.field_reasons())
+
+    async def create_meta(self) -> dict[str, Any] | None:
+        """Whether this person may create one here (a list with no create: None). CrudService says."""
+        return None
 
     @classmethod
     def resolved(cls) -> ResolvedResource:
@@ -394,10 +409,19 @@ class ReadOnlyService(Service, Generic[T, R]):
                          operators=[o for o in f.get("operators", []) if o in ("eq", "in")])
             if level(plan, f["name"]) in ("read_only", "masked"):
                 f["editable"] = False
+        levels = self.field_levels()
+        for f in fields:
+            if f["name"] in levels:
+                f["reason"] = levels[f["name"]]["reason"]
+        gone = hidden(plan)
         return {"version": self.META_VERSION, "fields": fields,
                 "searchable": bool(repo.search_fields), "default_sort": list(repo.default_sort),
+                # what the search box looks in, for its hint (P1.4: never a hidden field)
+                "search_fields": [f for f in repo.search_fields if f not in gone],
+                **({"field_access": levels} if levels else {}),
                 "client_columns": list(repo.client_columns),
-                "views": [p.as_dict() for p in repo.presets],
+                "views": [{**v, "state": for_person(v["state"], gone, whole)}
+                          for v in (p.as_dict() for p in repo.presets)],
                 "groups": repo.group_labels(), "relative_dates": relative_dates(),
                 "capabilities": await self.capabilities(), "refs": await self.ref_access(), **await self._sensitive_meta()}
 
@@ -423,6 +447,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         res = self.resolved()
         registry = res.action_registry()
         return {
+            **({"create": made} if (made := await self.create_meta()) is not None else {}),
             "export": {"allowed": await may(self.uow, res.export_permission or self.read_permission),
                        "computed": [{"id": k, "label": c.label} for k, c in res.computed.items()]} if res.export else None,
             "history": res.history,
@@ -524,7 +549,8 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         await self._authorize(self.write_permission)
         self._reason("create")
         await self.validate_create(data)
-        check_writes(self.model, self.field_plan(), data.model_dump(exclude_unset=True))  # P1.4 §4.2
+        check_writes(self.model, self.field_plan(), data.model_dump(exclude_unset=True),  # P1.4 §4.2
+                     reasons=self.field_reasons())
         entity = self.build(data.model_dump())
         try:
             async with self.uow.session.begin_nested():
@@ -542,7 +568,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
             check_version(entity, version)
         # exclude_unset: a field sent as null is cleared, an absent field is untouched.
         changes = data.model_dump(exclude_unset=True)
-        check_writes(self.model, self.field_plan(), changes, entity)  # P1.4 §4.2
+        check_writes(self.model, self.field_plan(), changes, entity, self.field_reasons())  # P1.4 §4.2
         await self.before_update(entity, changes)
         await self.apply_changes(entity, changes)
         try:
@@ -593,7 +619,30 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                              + (f": your {cell} rows are {', '.join(words)}." if words else ".")}
         if not isinstance(entity, Deactivatable):
             out.pop("remove", None)
+        if levels := self.field_levels():  # P1.4 §4.6: a form leaves out the hidden, shows read-only with the reason
+            out["fields"] = levels
         return out
+
+    async def create_meta(self) -> dict[str, Any] | None:
+        """May this person create one: the write key, and (P1.4) no field they may not set is required on create —
+        Eve, with Email read-only, cannot make a contact; the page says why rather than failing on Save."""
+        rt = record_type_of(self.model)
+        label = (rt.label if rt else self.model.__name__).lower()
+        if not await may(self.uow, self.write_permission):
+            return {"allowed": False, "reason": f"You may not create a {label}: that needs {self.write_permission}."}
+        required = {n for n, f in self.create_schema.model_fields.items() if f.is_required()}
+        for name, lv in self.field_levels().items():
+            if name not in required:
+                continue
+            if lv["level"] == "hidden":
+                return {"allowed": False,
+                        "reason": f"You cannot create a {label}: a field you may not set is required."}
+            words = access_fields_of(rt)[name].label
+            why = (lv["reason"] or "").partition(": ")[2]
+            sources = f" ({why.rstrip('.')})" if why else ""
+            return {"allowed": False,
+                    "reason": f"You cannot create a {label}: {words} is required, and you may not set it{sources}."}
+        return {"allowed": True, "reason": None}
 
     # ── CSV ──────────────────────────────────────────────────────────────────
     async def import_csv(self, file: bytes, *, dry_run: bool) -> ImportReport:
@@ -679,7 +728,8 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                 if current is None:
                     data = self.create_schema.model_validate(values)
                     await self.validate_create(data)
-                    check_writes(self.model, self.field_plan(), data.model_dump(exclude_unset=True))
+                    check_writes(self.model, self.field_plan(), data.model_dump(exclude_unset=True),
+                                 reasons=self.field_reasons())
                     changes = data.model_dump()
                     planned.append((RowPlan(i, key, "create", None, jsonable(changes)), None, changes))
                 else:
@@ -688,7 +738,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                         {k: v for k, v in values.items() if k not in keys})
                     sent = data.model_dump(exclude_unset=True)
                     changes = {k: v for k, v in sent.items() if not self._same(current, k, v)}
-                    check_writes(self.model, self.field_plan(), changes, current)
+                    check_writes(self.model, self.field_plan(), changes, current, self.field_reasons())
                     if changes:
                         await self.before_update(current, changes)
                     before = {k: jsonable(getattr(current, k)) for k in changes}

@@ -22,8 +22,8 @@ from uniops_base.actors import Actor
 from uniops_base.clock import utc_now
 from uniops_base.data_filter import CONTEXT, POLICY
 from uniops_base.errors import BusinessError
-from uniops_base.field_access import (LEVELS, RANK, STATE, access_fields_of, access_types, effective,
-                                      masked_allowed)
+from uniops_base.field_access import (LEVEL_WORDS, LEVELS, RANK, REASONS, STATE, access_fields_of, access_types,
+                                      effective, masked_allowed)
 from uniops_base.identity.access import counts_from, key_sources
 from uniops_base.identity.models import FieldAccessLevel
 from uniops_base.identity.org_units import keys_of_roles
@@ -59,27 +59,62 @@ def source_level(s: Any, rt: RecordType, name: str, by_role: Levels, by_unit: Le
     return access_fields_of(rt)[name].default
 
 
+def source_name(s: Any) -> str:
+    """A key source in a reason's words: its role, through its unit; a key given directly."""
+    if s.kind == "direct":
+        return "A key given to you directly"
+    return f"{s.role_label} (through {s.org_unit_name})" if s.kind == "org_unit" else str(s.role_label)
+
+
+def _why(rt: RecordType, name: str, lv: str, reads: list[tuple[Any, str]], writes: list[tuple[Any, str]]) -> str:
+    """Why a field is below editable for this person (the form's reason, §7): the sources that set it, by name."""
+    label = access_fields_of(rt)[name].label
+
+    def gives(pairs: list[tuple[Any, str]]) -> str:
+        said = list(dict.fromkeys(f"{source_name(s)} gives {label} {LEVEL_WORDS[slv]}" for s, slv in pairs))
+        return "; ".join(said)
+    if lv == "masked":
+        return f"You see {label} masked: {gives(reads)}."
+    if max(RANK[slv] for _, slv in reads) <= RANK["read_only"]:
+        return f"You may see {label} but not change it: {gives(reads)}."
+    if not writes:
+        return f"You may see {label} but not change it: you do not hold the key that changes a {rt.label.lower()}."
+    return f"You may see {label} but not change it: {gives(writes)}."
+
+
 async def compute_plans(session: Any, actor: Actor) -> dict[str, dict[str, str]]:
     """The person's plan per access type: {field: level} for the fields below editable (no read key: all hidden)."""
+    return (await compute_plans_and_reasons(session, actor))[0]
+
+
+async def compute_plans_and_reasons(session: Any, actor: Actor) -> tuple[dict[str, dict[str, str]],
+                                                                          dict[str, dict[str, str]]]:
+    """The plans, and per field below editable (but hidden) why, naming the sources (`_why`)."""
     types = access_types()
     if not types or actor.user_id is None:
-        return {}
+        return {}, {}
     zones = actor.network.zones if actor.network is not None else frozenset()
     rows = [r for r in await key_sources(session, actor.user_id) if counts_from(r, zones)]
     by_role, by_unit = await owner_levels(session, {r.role_id for r in rows if r.role_id is not None},
                                           {r.org_unit_id for r in rows if r.kind == "org_unit"})
     plans: dict[str, dict[str, str]] = {}
+    reasons: dict[str, dict[str, str]] = {}
     for key, rt in types.items():
         reads = [r for r in rows if r.key == rt.read]
         writes = [r for r in rows if rt.write is not None and r.key == rt.write]
         plan: dict[str, str] = {}
+        why: dict[str, str] = {}
         for name in access_fields_of(rt):
-            lv = effective([source_level(s, rt, name, by_role, by_unit) for s in reads],
-                           [source_level(s, rt, name, by_role, by_unit) for s in writes]) or "hidden"
+            rl = [(s, source_level(s, rt, name, by_role, by_unit)) for s in reads]
+            wl = [(s, source_level(s, rt, name, by_role, by_unit)) for s in writes]
+            lv = effective([x for _, x in rl], [x for _, x in wl]) or "hidden"
             if lv != "editable":
                 plan[name] = lv
+            if lv in ("masked", "read_only"):
+                why[name] = _why(rt, name, lv, rl, wl)
         plans[key] = plan
-    return plans
+        reasons[key] = why
+    return plans, reasons
 
 
 def prepare_fields(app: Any) -> Callable[[Any], Any]:  # noqa: ARG001
@@ -90,7 +125,7 @@ def prepare_fields(app: Any) -> Callable[[Any], Any]:  # noqa: ARG001
             return
         if not access_types():
             return
-        ctx.data[STATE] = await compute_plans(uow.session, ctx.actor)
+        ctx.data[STATE], ctx.data[REASONS] = await compute_plans_and_reasons(uow.session, ctx.actor)
     return prepare
 
 

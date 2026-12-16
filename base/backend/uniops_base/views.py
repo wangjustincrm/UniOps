@@ -30,6 +30,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from uniops_base.authorization import authorize, may
 from uniops_base.entities import Audited, Versioned
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
+from uniops_base.field_access import for_person, hidden, plan_of, whole_value_only
 from uniops_base.query import MAX_FILTERS, MAX_GROUP_KEYS, MAX_PAGE_SIZE
 from uniops_base.routes import Router
 
@@ -204,8 +205,13 @@ class ViewService:
         return frozenset([n for n, p in gated.items() if not await may(self.uow, p)])
 
     def _read(self, v, repo, denied: frozenset[str] = frozenset()) -> ViewRead:
-        return ViewRead(id=v.id, resource=v.resource, name=v.name, state=v.state, is_default=v.is_default,
-                        sort=v.sort, version=v.version, stale=is_stale(v.state, repo, denied))
+        # P1.4 §4.3: what this person may not run (a hidden field; a sort, a group or a partial filter on a sensitive or
+        # masked one) is left out of the state they get, the rest of the view kept — a view never starts failing for
+        # someone who did nothing wrong. The stored view is unchanged; "stale" asks them to review and save it.
+        plan = plan_of(self.s, repo.model)
+        state = for_person(v.state, hidden(plan), whole_value_only(repo.model, plan))
+        return ViewRead(id=v.id, resource=v.resource, name=v.name, state=state, is_default=v.is_default,
+                        sort=v.sort, version=v.version, stale=state != v.state or is_stale(v.state, repo, denied))
 
     async def _own(self, id: int, *, for_update: bool = False):
         m = self.model

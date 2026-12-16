@@ -30,7 +30,9 @@ from uniops_base.registry import Registry
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.sensitive import MaskedRead, declare
+from uniops_base.bulk_actions import Action, ActionRegistry
 from uniops_base.services import CrudService
+from uniops_base.views import Preset, UserViewMixin, ViewService, views_router
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 
@@ -89,7 +91,24 @@ class CardRepository(Repository[Card]):
     list_fields = ("name", "email", "phone", "note")
     suggestable = ("note", "phone")
     groupable = ("note", "phone", "name")
+    presets = (Preset("by_phone", "By phone", {"sort": [{"field": "phone", "desc": False}],
+                                               "filters": [{"field": "note", "op": "eq", "value": "x"},
+                                                           {"field": "name", "op": "eq", "value": "Alpha"}]}),)
     default_sort = ("name",)
+
+
+async def _scrub(uow, record, data) -> None:  # a record action that changes note
+    record.note = None
+
+
+async def _rename(uow, record, data) -> None:  # one that changes only the name
+    record.name = record.name + " (renamed)"
+
+
+CARD_ACTIONS = ActionRegistry(CardRepository, [Action("scrub", permission="fa.write", run=_scrub, label="Scrub",
+                                                      versioned=False),
+                                               Action("rename", permission="fa.write", run=_rename, label="Rename",
+                                                      versioned=False)])
 
 
 class CardService(CrudService[Card, CardRead, CardWrite, CardUpdate]):
@@ -99,9 +118,18 @@ class CardService(CrudService[Card, CardRead, CardWrite, CardUpdate]):
     update_schema = CardUpdate
     read_permission = "fa.read"
     write_permission = "fa.write"
-    resource = Resource(path="/cards", history=True, suggest=True)
+    resource = Resource(path="/cards", history=True, suggest=True, actions=CARD_ACTIONS)
     csv_columns = ("name", "email", "phone", "note")
     csv_key = "name"
+
+
+class CardView(UserViewMixin, CBase):
+    __tablename__ = "fa_views"
+
+
+class CardViews(ViewService):
+    model = CardView
+    lists = {"cards": CardService}
 
 
 class Keys(PermissionDefinitionProvider):
@@ -131,7 +159,8 @@ def build() -> BaseApp:
 
     app = BaseApp(name="fields", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
                   grants=identity.grants, network=NETWORK, environ={"IDENTITY_IMPERSONATION": "1"},
-                  modules=[identity.MODULE, ModuleDef(name="fa", permissions=Keys(), services=(CardService,))])
+                  modules=[identity.MODULE, ModuleDef(name="fa", permissions=Keys(), services=(CardService,),
+                                                     app_routers=(lambda a: views_router(CardViews, uow=a.get_uow),))])
     holder["app"] = app
     return app
 
@@ -498,3 +527,85 @@ async def test_a_persons_access_says_each_fields_level_and_where_it_comes_from(a
     note = next(f for f in ent["fields"] if f["name"] == "note")
     assert note["level"] == "hidden"                                                              # from outside
     assert {(s["role_label"], s["counts_here"]) for s in note["sources"]} == {("Reader", True), ("Zoned", False)}
+
+
+# ── slice 2: /allowed, /meta, record actions, views ──────────────────────────
+async def test_allowed_says_each_field_below_editable_with_its_reason(app, http):
+    cid = await card_id(app)
+    wes = (await http.get(f"{P}/cards/{cid}/allowed", headers=who("wes"))).json()
+    assert wes["fields"] == {"email": {"level": "read_only", "reason":
+                                       "You may see Email but not change it: Writer gives Email read-only."}}  # deny
+    dan = (await http.get(f"{P}/cards/{cid}/allowed", headers=who("dan"))).json()["fields"]
+    assert dan["note"] == {"level": "hidden", "reason": None} and dan["phone"]["level"] == "masked"
+    assert "Reader gives Phone masked" in dan["phone"]["reason"]
+    assert "fields" not in (await http.get(f"{P}/cards/{cid}/allowed", headers=who("ava"))).json()     # admit
+
+
+async def test_a_refused_change_names_the_role(app, http):
+    r = await http.put(f"{P}/cards/{await card_id(app)}", json={"email": "x@example.com"}, headers=who("wes"))
+    assert r.status_code == 403 and r.json()["error"]["details"]["reason"] == \
+        "You may see Email but not change it: Writer gives Email read-only."
+    r = await http.put(f"{P}/cards/{await card_id(app)}", json={"note": "x"}, headers=who("dan"))
+    assert r.json()["error"]["details"]["reason"] == "You may not change this field."   # hidden: never says why
+
+
+async def test_meta_says_the_levels_the_search_fields_and_whether_one_may_create(app, http, monkeypatch):
+    ray = (await http.get(f"{P}/cards/meta", headers=who("ray"))).json()
+    assert ray["field_access"]["note"] == {"level": "hidden", "reason": None}
+    assert ray["search_fields"] == ["name", "phone"]                                          # deny: no note
+    pia = (await http.get(f"{P}/cards/meta", headers=who("pia"))).json()
+    assert pia["search_fields"] == ["name", "phone", "note"]                                  # admit
+    assert pia["field_access"]["note"]["level"] == "read_only"  # no write key: she reads every field, changes none
+    assert "field_access" not in (await http.get(f"{P}/cards/meta", headers=who("ava"))).json()
+    wes = (await http.get(f"{P}/cards/meta", headers=who("wes"))).json()
+    assert wes["capabilities"]["create"] == {"allowed": True, "reason": None}                 # email is optional
+
+    class Strict(CardWrite):
+        email: str
+    monkeypatch.setattr(CardService, "create_schema", Strict)
+    wes = (await http.get(f"{P}/cards/meta", headers=who("wes"))).json()
+    assert wes["capabilities"]["create"] == {"allowed": False, "reason": "You cannot create a card: Email is required, "
+                                             "and you may not set it (Writer gives Email read-only)."}  # deny
+    assert (await http.get(f"{P}/cards/meta", headers=who("ava"))).json()["capabilities"]["create"]["allowed"] is True
+    assert (await http.get(f"{P}/cards/meta", headers=who("pia"))).json()["capabilities"]["create"]["allowed"] is False
+
+
+async def test_a_record_action_that_changes_a_field_you_may_not_change_fails_that_record(app, http):
+    cid = await card_id(app)
+    r = await http.post(f"{P}/cards/actions/scrub", json={"ids": {str(cid): None}}, headers=who("dan"))
+    assert r.status_code == 200, r.text
+    res = r.json()["results"][0]
+    assert res["status"] == "failed" and res["code"] == "field_access.denied"               # deny: note hidden
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        assert (await uow.session.get(Card, cid)).note == "secret one"                       # undone
+    r = await http.post(f"{P}/cards/actions/rename", json={"ids": {str(cid): None}}, headers=who("dan"))
+    assert r.json()["results"][0]["status"] == "done"                     # admit: a field he may change
+    r = await http.post(f"{P}/cards/actions/scrub", json={"ids": {str(cid): None}}, headers=who("ava"))
+    assert r.json()["results"][0]["status"] == "done"                                       # admit
+
+
+async def test_a_view_loses_for_this_person_what_they_may_not_run_and_keeps_the_rest(app, http):
+    state = {"version": 1, "sort": [{"field": "phone", "desc": False}, {"field": "name", "desc": False}],
+             "filters": [{"field": "note", "op": "eq", "value": "secret one"},
+                         {"field": "phone", "op": "contains", "value": "416"},
+                         {"field": "phone", "op": "eq", "value": PHONE}],
+             "group": [{"field": "phone"}]}
+    r = await http.post(f"{P}/views", json={"resource": "cards", "name": "Mine", "state": state}, headers=who("ray"))
+    assert r.status_code == 201, r.text
+    got = r.json()
+    assert got["stale"] is True and got["state"]["sort"] == [{"field": "name", "desc": False}]  # sort on phone dropped
+    assert got["state"]["filters"] == [{"field": "phone", "op": "eq", "value": PHONE}] and got["state"]["group"] == []
+    # the rest of the view runs; the dropped parts asked directly are still refused
+    params = {"sort": "name", "filter": f"phone:eq:{PHONE}"}
+    assert (await http.get(f"{P}/cards", params=params, headers=who("ray"))).json()["total"] == 1
+    assert (await http.get(f"{P}/cards", params={"sort": "phone"}, headers=who("ray"))).status_code == 422
+    # Pia (nothing set) keeps her note filter; the sensitive sort goes for everyone (Q8)
+    r = await http.post(f"{P}/views", json={"resource": "cards", "name": "Hers", "state": state}, headers=who("pia"))
+    assert {f["field"] for f in r.json()["state"]["filters"]} == {"note", "phone"}
+    assert r.json()["state"]["sort"] == [{"field": "name", "desc": False}]
+    # a system view too
+    ray = (await http.get(f"{P}/cards/meta", headers=who("ray"))).json()["views"][0]["state"]
+    assert ray["sort"] == [] and ray["filters"] == [{"field": "name", "op": "eq", "value": "Alpha"}]
+    pia = (await http.get(f"{P}/cards/meta", headers=who("pia"))).json()["views"][0]["state"]
+    assert len(pia["filters"]) == 2
+

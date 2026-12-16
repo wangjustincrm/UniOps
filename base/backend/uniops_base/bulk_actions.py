@@ -37,6 +37,7 @@ from starlette.datastructures import QueryParams
 from uniops_base.authorization import authorize
 from uniops_base.commands import Stale, check_version, require_reason
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
+from uniops_base.field_access import check_changed, plan_of, reasons_of, snapshot
 from uniops_base.query import MAX_SCOPE, QuerySpec, parse_filter, query_spec
 from uniops_base.uow import Savepoint
 from uniops_base.routes import Router, own_commit
@@ -199,6 +200,8 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
     model = registry.repo_cls.model
     out: list[ActionResult] = []
     targets = await _targets(uow, registry, body)
+    # P1.4 §4.2: a field below editable for this person that the run changes refuses that record (field_access.denied)
+    plan, reasons = plan_of(s, model), reasons_of(s, model)
     if action.prepare is not None and not body.dry_run:
         ctx.prepared = await action.prepare(uow, list(targets), ctx)
     for rid, version in targets.items():
@@ -220,7 +223,9 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
             if version is not None and action.versioned:
                 check_version(record, version, "this record")
             if not body.dry_run:
+                before = snapshot(record, plan)
                 await action.run(uow, record, data, *([ctx] if action.context else []))
+                check_changed(record, plan, before, reasons)
                 await s.flush()
             out.append(ActionResult(id=rid, status="done", version=getattr(record, "version", None), note=ctx.note, problem=ctx.problem))
             if body.dry_run:
