@@ -39,6 +39,7 @@ from app.platform.entities import Deactivatable, Versioned
 from app.platform.errors import BusinessError, InvalidInput
 from app.platform.options import ResourceOptions, options
 from app.platform.query import Page, QuerySpec
+from app.platform.table_settings import effective_settings, settings_capability
 from app.platform.record_access import RECORD_ACCESS, RecordAccess
 from app.platform.records import record_type_of
 from app.platform.repository import Repository, _humanise
@@ -346,6 +347,8 @@ class ReadOnlyService(Service, Generic[T, R]):
                 "client_columns": list(repo.client_columns),
                 "views": [p.as_dict() for p in repo.presets],
                 "groups": repo.group_labels(), "relative_dates": relative_dates(),
+                # How the list behaves for everyone (platform/table_settings.py): the saved override, else the code default.
+                "table_settings": await effective_settings(self.uow, type(self)),
                 "capabilities": await self.capabilities(), "refs": await self.ref_access(), **await self._sensitive_meta()}
 
     async def _sensitive_meta(self) -> dict[str, Any]:
@@ -374,6 +377,8 @@ class ReadOnlyService(Service, Generic[T, R]):
             "attachments": {"type": kind.entity_type, "allowed": await may(self.uow, kind.change), "max_bytes": kind.max_bytes,
                             "extensions": list(kind.extensions)} if (kind := res.attachments) is not None else None,
             "suggest": res.suggest and bool(self.repo_cls.suggestable),
+            # Whether this person may change the list's table settings (None: the list has no store for them).
+            "table_settings": await settings_capability(self.uow, type(self)),
             "files": [{"path": f.path, "media_type": f.media_type, "over": f.over,
                        "allowed": await may(self.uow, f.permission) if f.permission else True} for f in res.files],
             "actions": [{"id": a.id, "allowed": await may(self.uow, a.permission), "label": a.label, "bulk": a.bulk,

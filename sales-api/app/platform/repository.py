@@ -36,6 +36,7 @@ from app.platform.relative_dates import is_relative, period
 from app.platform.data_filter import admitted
 from app.platform.entities import SoftDeletable
 from app.platform.errors import InvalidInput, NotFound
+from app.platform.table_settings import check_doc
 from app.platform.views import Preset
 from app.platform.records import record_type_of
 from app.platform.tree import child_of
@@ -122,6 +123,9 @@ class Repository(Generic[T]):
     # not exist — /meta leaves it out, and a query naming it (filter, scope, sort, group) is refused as an unknown
     # field, as one that is not there. Its holders use it as any other. Never for the system actor (`may`).
     gated: ClassVar[Mapping[str, str]] = {}
+    # The list's table settings in code (platform/table_settings.py): e.g. which rows are "in progress", so a page
+    # showing them reads itself again until the work ends. None: nothing live. An administrator's saved override wins.
+    table_settings: ClassVar[Mapping[str, Any] | None] = None
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
@@ -135,6 +139,11 @@ class Repository(Generic[T]):
         missing = [n for n in cls.suggestable if n not in cls.filterable]
         if missing:
             raise TypeError(f"{cls.__name__}.suggestable: not filterable: {missing}")
+        if cls.__dict__.get("table_settings") is not None:  # filterable, ops and enum values; in-row: a guard test
+            try:
+                cls.table_settings = check_doc(cls.table_settings, cls)
+            except InvalidInput as e:
+                raise TypeError(f"{cls.__name__}.table_settings: {e.message}") from e
         if cls.money_fields and not (cls.money_currency or cls.sum_currency):
             raise TypeError(f"{cls.__name__}.money_fields: no currency field (money_currency or sum_currency)")
         if cls.money_fields and cls.sum_currency is None:
@@ -405,7 +414,7 @@ class Repository(Generic[T]):
         out = []
         for n in names:
             out.append({
-                "name": n, "label": cls.labels.get(n) or _humanise(n), "type": cls.field_kind(n),
+                "name": n, "label": cls.field_label(n), "type": cls.field_kind(n),
                 "enum_values": list(cls.enums.get(n, ())), "filterable": n in cls.filterable,
                 "sortable": n in cls.sortable, "groupable": n in cls.groupable, "operators": list(cls.field_ops(n)),
                 "in_row": n in in_row,  # else a key to filter or sort on only: never offered as a column
@@ -417,6 +426,10 @@ class Repository(Generic[T]):
                 **({"tree": _tree_key(t)} if (t := getattr(cls.filterable.get(n), "tree", None)) is not None else {}),
             })
         return out
+
+    @classmethod
+    def field_label(cls, name: str) -> str:
+        return cls.labels.get(name) or _humanise(name)
 
     @classmethod
     def group_of(cls, name: str) -> str:
