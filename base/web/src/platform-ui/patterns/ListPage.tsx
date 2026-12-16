@@ -103,6 +103,8 @@ export interface ListPageProps<T extends { id: number }> {
   defaultLocked?: number
   /** The Export button's icon: default the platform's (actionIcons.ts). */
   exportIcon?: ReactNode
+  /** One line at the foot of the Export menu (CrudPage with import: what a re-import can check). */
+  exportHint?: string
   /** Export CSV in the toolbar: every row as filtered and sorted now. Shown when the server offers it to this person
    *  (/meta capabilities) on a list that is a page (it has a title). False: never; true: in a part of a page too. */
   exportable?: boolean
@@ -269,7 +271,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   const toolbar = (
     <>
       <TourMark help="list.refresh" slot="list.refresh" className="inline-flex"><RefreshControl state={refresh} /></TourMark>
-      {canExport && <ExportMenu columns={exportCols} run={(columns) => resource.exportCsv!(spec, columns)} notices={notices} errorMessages={props.errorMessages} icon={props.exportIcon} />}
+      {canExport && <ExportMenu columns={exportCols} run={(columns) => resource.exportCsv!(spec, columns)} notices={notices} errorMessages={props.errorMessages} icon={props.exportIcon} hint={props.exportHint} />}
       {props.toolbar?.(ctx)}
       {create && <ActionButton size="sm" permission={create.permission} disabled={!!create.disabledReason}
         disabledReason={create.disabledReason ?? undefined} onAction={() => setCreating(true)}>{actionIcon('create', create.icon)}{create.label}</ActionButton>}

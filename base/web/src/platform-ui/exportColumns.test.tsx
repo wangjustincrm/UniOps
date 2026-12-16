@@ -43,6 +43,17 @@ describe('Export CSV', () => {
     await waitFor(() => expect(exportCsv).toHaveBeenLastCalledWith(expect.anything(), undefined))
   })
 
+  it('UX round 3 M2: a hint line says what a re-import can check, only where the page gives one', async () => {
+    const { unmount } = show(caps())
+    await open()
+    await screen.findByText('All fields')
+    expect(screen.queryByText(/a re-import cannot check/)).toBeNull()                          // deny: none given
+    unmount()
+    show(caps(), { exportHint: 'Visible columns: a re-import cannot check them for later changes (All fields can)' })
+    await open()
+    expect(await screen.findByText(/Visible columns: a re-import cannot check them/)).toBeInTheDocument()  // admit
+  })
+
   it("the page's own column the server computes is in the file, and the row's controls are never named", async () => {
     show(caps([{ id: 'place', label: 'Place' }]), { rowActions: () => 'x' })
     await open()

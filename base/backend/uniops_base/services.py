@@ -190,9 +190,8 @@ class ReadOnlyService(Service, Generic[T, R]):
             return await self._export_columns(spec, self._known_columns(columns))
         res = self.resolved()
         gone = hidden(self.field_plan())  # P1.4: a hidden field is not a column of the export
-        if res.export_headers == "labels":  # for people: their labels, no internal column (UX round 3 M2)
-            return await self._export_columns(spec, [c for c in res.export_fields or self._csv_export_columns()
-                                                     if c not in gone and c != "version"])
+        if res.export_headers == "labels":  # for people: their labels (UX round 3 M2)
+            return await self._export_columns(spec, self._label_columns())
         columns = [c for c in res.export_fields or self._csv_export_columns() if c not in gone]
         hide = await self._export_masks()
         rows: list[list[Any]] = []
@@ -224,6 +223,23 @@ class ReadOnlyService(Service, Generic[T, R]):
             await self._authorize(key)
         note_action(type(self).__name__, "export_csv")
 
+    def _label_columns(self) -> list[str]:
+        """A labelled full export's columns (UX round 3 M2): its declared `export_fields` as they are; else a superset
+        of any "Visible columns" file — the import's columns first, then every other column the rows carry for
+        this person (read-only ones such as Owner; the import ignores them), and the row version LAST, labelled
+        "do not edit", so a re-import still refuses a row changed since the export (the stale check is never
+        lost to the header style)."""
+        res = self.resolved()
+        gone = hidden(self.field_plan())
+        if res.export_fields:
+            return [c for c in res.export_fields if c not in gone]
+        own = [c for c in self._csv_export_columns() if c != "version" and c not in gone]
+        rows = [f["name"] for f in self.repo_cls.field_meta(self.read_schema, without=sorted(gone)) if f["in_row"]]
+        cols = own + [c for c in rows if c not in own and c not in ("id", "version")]
+        if "version" in self._csv_export_columns():
+            cols.append("version")
+        return cols
+
     def _known_columns(self, columns: list[str]) -> list[str]:
         fields = {f["name"] for f in self.repo_cls.field_meta(self.read_schema) if f["in_row"]}
         fields -= hidden(self.field_plan())
@@ -238,7 +254,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         """The header of each column as people read it; a date-time says its zone."""
         repo, computed = cls.repo_cls, cls.resolved().computed
         place = f" ({cls.export_timezone.rsplit('/', 1)[-1].replace('_', ' ')})" if cls.export_timezone else ""
-        return [computed[c].label if c in computed else
+        return [computed[c].label if c in computed else VERSION_LABEL if c == "version" else
                 (repo.labels.get(c) or _humanise(c)) + (place if repo.field_kind(c) == "datetime" else "") for c in columns]
 
     async def _export_columns(self, spec: QuerySpec, columns: list[str]) -> bytes:
@@ -664,14 +680,18 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
             return report
         reader = csv.DictReader(io.StringIO(text))
         known = self._csv_export_columns()
-        # a file exported with labels ("Name", not "name") reads back: each label names its column (UX round 3 M2)
-        by_label = {lbl.strip().casefold(): c for c, lbl in zip(known, self.export_labels(known), strict=True)}
+        # a file exported with labels ("Name", not "name") reads back: each label names its column, and the labelled
+        # export's read-only columns (Owner, Created…) are ignored, not refused (UX round 3 M2)
+        shown = self._label_columns() if self.resolved().export_headers == "labels" else []
+        readonly = {c for c in shown if c not in known}
+        cols = [*known, *sorted(readonly)]
+        by_label = {lbl.strip().casefold(): c for c, lbl in zip(cols, self.export_labels(cols), strict=True)}
         if reader.fieldnames:
             reader.fieldnames = [h if h in known else by_label.get(h.strip().casefold(), h) for h in reader.fieldnames]
         header = reader.fieldnames or []
         versioned = issubclass(self.model, Versioned)
         gone = hidden(self.field_plan())  # P1.4: a hidden field is a column the file may not have
-        unknown = [h for h in header if h not in known or h in gone]
+        unknown = [h for h in header if (h not in known and h not in readonly) or h in gone]
         for h in unknown:
             report.errors.append(RowIssue(0, h, "csv.unknown_column", f"unknown column {h!r}"))
         keys = self._key_columns
@@ -700,7 +720,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
             if None in raw:  # more cells than header columns
                 report.errors.append(RowIssue(i, None, "csv.extra_cells", "the row has more cells than the header"))
                 continue
-            values = {k: _csv_in(v) for k, v in raw.items()}
+            values = {k: _csv_in(v) for k, v in raw.items() if k not in readonly}
             sent_version = values.pop("version", None)
             empty = [kc for kc in keys if values.get(kc) is None or not str(values[kc]).strip()]
             if empty:
@@ -821,6 +841,10 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         if issubclass(self.model, Versioned) and "version" not in self.csv_columns:
             return (*self.csv_columns, "version")
         return self.csv_columns
+
+
+# The row version in a labelled export: kept so a re-import can refuse a row changed since the export
+VERSION_LABEL = "Row version (do not edit)"
 
 
 def csv_bytes(header: Sequence[Any], rows: Iterable[Sequence[Any]]) -> bytes:

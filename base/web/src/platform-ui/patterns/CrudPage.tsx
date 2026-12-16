@@ -98,10 +98,13 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
   // Import can still change existing records in the columns this person may set (UX round 3 M1): it stays enabled and
   // says up front, beside the button, which columns they cannot set and why — the same reasons as New and the form.
   const locked = props.fields.filter((f) => { const lv = meta?.field_access?.[f.name]?.level; return lv === 'read_only' || lv === 'masked' })
-  const importLimits = locked.length || createRefused ? [
-    locked.length ? `You cannot set ${locked.map((f) => f.label).join(', ')}: rows changing ${locked.length > 1 ? 'them' : 'it'} are refused.` : '',
-    ...new Set(locked.map((f) => meta?.field_access?.[f.name]?.reason).filter((r): r is string => !!r)),
-    createRefused ? `Rows for new ${props.title.toLowerCase()} are refused: ${createRefused}` : '',
+  // One or two sentences: "You can update existing contacts. Rows that add a new contact or change Email will be
+  // refused (your role gives Email read-only)."
+  const what = [createRefused ? `add a new ${props.singular ?? props.title}` : '', locked.length ? `change ${locked.map((f) => f.label).join(' or ')}` : ''].filter(Boolean)
+  const gives = locked.map((f) => `${f.label} ${meta?.field_access?.[f.name]?.level === 'masked' ? 'masked' : 'read-only'}`).join(', ')
+  const importLimits = what.length ? [
+    createRefused ? `You can update existing ${props.title.toLowerCase()}.` : '',
+    `Rows that ${what.join(' or ')} will be refused${locked.length ? ` (your role gives ${gives})` : `: ${createRefused}`}.`,
   ].filter(Boolean).join(' ') : null
   const [preview, setPreview] = useState<{ file: File; report: ImportReport } | null>(null)
   // The list's status row: import and export say there what they did.
@@ -130,6 +133,8 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
       notice={props.notice}
       notices={notices}
       exportIcon={props.exportIcon}
+      // UX round 3 M2: "All fields" carries the row version, "Visible columns" does not — said where one chooses
+      exportHint={props.csvImport ? 'Visible columns: a re-import cannot check them for later changes (All fields can)' : undefined}
       detailSize={props.detailSize ?? 'md'}
       renderDetail={(row, close) => props.renderRecord ? props.renderRecord(row, close) : (
         <RecordForm row={row} close={close} canWrite={canWrite} props={props}

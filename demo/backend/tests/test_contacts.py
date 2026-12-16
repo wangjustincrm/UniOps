@@ -68,15 +68,37 @@ async def test_the_list_meta_and_the_csv(http):
     r = await http.get("/contacts/export.csv", headers=as_("ava"))
     assert r.status_code == 200
     lines = r.content.decode("utf-8-sig").splitlines()
-    # UX round 3 M2: "All fields" in labels, as "Visible columns", and no internal column (version)
-    assert lines[0] == "Name,Email,Phone,Company,City,Active" and len(lines) == 121
+    # UX round 3 M2: "All fields" in labels, as "Visible columns", and a superset of them (Owner, Unit…); the row
+    # version last, so a re-import checks it
+    head = lines[0].split(",")
+    assert head[:6] == ["Name", "Email", "Phone", "Company", "City", "Active"] and len(lines) == 121, head
+    assert {"Owner name", "Org unit name"} <= set(head) and head[-1] == "Row version (do not edit)", head
+    assert "Id" not in head and "Version" not in head
 
 
-async def test_a_file_exported_with_labels_imports_back(http):
+async def test_the_whole_all_fields_file_imports_back_cleanly(http):
+    """A round trip of the All-fields file: its read-only columns (Owner, Unit, Created…) are ignored, every row is
+    unchanged, and nothing is refused."""
+    body = (await http.get("/contacts/export.csv", headers=as_("ava"))).content
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", body, "text/csv")}, headers=as_("ava"))
+    assert r.json()["ok"] is True, r.text[:500]
+    assert {p["action"] for p in r.json()["rows"]} == {"unchanged"} and len(r.json()["rows"]) == 120
+
+
+async def test_a_file_exported_with_labels_imports_back_and_is_checked_for_later_changes(http):
     lines = (await http.get("/contacts/export.csv", headers=as_("ava"))).content.decode("utf-8-sig").splitlines()
     body = "\n".join(lines[:2]).replace(lines[1].split(",")[0], "Renamed by import", 1).encode()
     r = await http.post("/contacts/import.csv", files={"file": ("c.csv", body, "text/csv")}, headers=as_("ava"))
-    assert r.json()["ok"] is True and [p["action"] for p in r.json()["rows"]] == ["update"], r.text  # admit: labels
+    assert r.json()["ok"] is True and [p["action"] for p in r.json()["rows"]] == ["update"], r.text  # admit: fresh
+    # someone changes that contact after the export: the same file is now stale (the version label maps back)
+    email = lines[1].split(",")[1]
+    one = next(c for c in (await http.get("/contacts", params={"search": email}, headers=as_("ava"))).json()["items"]
+               if c["email"] == email)
+    r = await http.put(f"/contacts/{one['id']}?version={one['version']}", json={"city": "Changed later"},
+                       headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", body, "text/csv")}, headers=as_("ava"))
+    assert r.json()["ok"] is False and r.json()["errors"][0]["code"] == "entity.stale", r.text   # deny: stale
     bad = b"Nickname,Email\nx,a@example.com\n"
     r = await http.post("/contacts/import.csv", files={"file": ("c.csv", bad, "text/csv")}, headers=as_("ava"))
     assert r.json()["ok"] is False and r.json()["errors"][0]["code"] == "csv.unknown_column"        # deny: not a label

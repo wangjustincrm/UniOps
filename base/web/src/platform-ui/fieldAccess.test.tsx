@@ -136,7 +136,7 @@ describe('UX round 3 on a CrudPage', () => {
     const info = await screen.findByRole('button', { name: 'Import CSV: what you cannot set' })
     expect(screen.getByRole('button', { name: 'Import CSV' })).not.toBeDisabled()
     fireEvent.focus(info)
-    expect(await screen.findAllByText(/You cannot set Email: rows changing it are refused\. You may see Email but not change it: Contacts editor gives Email read-only\. Rows for new contacts are refused: You cannot create a contact/)).not.toHaveLength(0)
+    expect(await screen.findAllByText('You can update existing contacts. Rows that add a new contact or change Email will be refused (your role gives Email read-only).')).not.toHaveLength(0)
   })
   it('M1 admit: nothing locked, nothing said', async () => {
     page({}, undefined, { csvImport: true })

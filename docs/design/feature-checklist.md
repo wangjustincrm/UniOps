@@ -68,7 +68,9 @@ From vms-co, with the user's OK on 2026-12-16. Not designed yet: each gets its o
 ## UX round 3 (2026-12-16): fixed, and later
 
 Fixed in the round's commit: H1 (row refusals in the person's words), M1 (Import says up front what cannot be set;
-its row errors name the role), M2 (the full export in labels, no version; the import reads labels back), M3 (a role's
+its row errors name the role), M2 (the full export in labels and a superset of "Visible columns", the row version last as "Row version (do not
+edit)"; the import reads labels back, ignores the read-only columns and still refuses a row changed since the
+export; the menu says "Visible columns" files cannot be so checked), M3 (a role's
 Fields panel says what it yields without the Edit key), M4 (Masked in the help only when offered), M5 (the explainer
 names the unit that gives the role on a refusal), M6 (the explainer's network line, the cheap wording), L1 (no
 required marks on read-only fields), L2 (a record without the write key says why).
