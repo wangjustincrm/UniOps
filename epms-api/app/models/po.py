@@ -118,6 +118,10 @@ class PurchaseOrder(UUIDPrimaryKey, TimestampMixin, Base):
     place_order_email_to: Mapped[str | None] = mapped_column(String(255), nullable=True)
     place_order_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The PO email to the vendor did not go out (ISS-0386): when the last try
+    # failed and why. Both NULL once an email is sent (Resend Email clears them).
+    vendor_email_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    vendor_email_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     line_items: Mapped[list["PoLineItem"]] = relationship(
         "PoLineItem", back_populates="po", cascade="all, delete-orphan", lazy="selectin",

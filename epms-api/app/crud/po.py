@@ -101,6 +101,7 @@ async def get_all(
     is_prepaid: bool | None = None,
     created_by: uuid.UUID | None = None,
     search: str | None = None,
+    email_not_sent: bool = False,
     po_ids_subq=None,
     page: int = 1,
     page_size: int = 20,
@@ -130,6 +131,9 @@ async def get_all(
         ))
     if created_by:
         q = q.where(PurchaseOrder.created_by == created_by)
+    if email_not_sent:
+        # The vendor has not got the PO email (ISS-0386).
+        q = q.where(PurchaseOrder.vendor_email_failed_at.is_not(None))
     if search:
         term = f"%{search}%"
         # Match what the UI advertises: PO#, title, vendor name, budget code.
@@ -760,11 +764,14 @@ async def place_order(
     actor_role: str,
     vendor_email: str | None = None,
     email_sent: bool | None = None,
+    email_error: str | None = None,
 ) -> PurchaseOrder:
     """Transition PO from approved → issued and record placement method.
 
-    `email_sent=False`: the order is placed all the same (PT-005), and History
-    says that the vendor did not get the email (ISS-0386)."""
+    `email_sent=False`: the order is placed all the same (PT-005), History
+    says that the vendor did not get the email, and the PO keeps that
+    (vendor_email_failed_at / vendor_email_error, `email_error` = why) until
+    Resend Email gets it out (ISS-0386)."""
     if po.status != "approved":
         raise ValueError(f"Cannot place order for PO in status '{po.status}'")
 
@@ -775,6 +782,9 @@ async def place_order(
 
     if req.method == "email":
         po.place_order_email_to = req.to or vendor_email
+        if email_sent is False:
+            po.vendor_email_failed_at = now
+            po.vendor_email_error = (email_error or "Unknown error")[:255]
     elif req.method == "online":
         po.place_order_reference = req.reference
 
@@ -805,6 +815,44 @@ async def place_order(
         ),
     ))
 
+    await db.flush()
+    await db.refresh(po)
+    return po
+
+
+# Resend Email: an order placed by email, and not ended (ISS-0386).
+RESEND_EMAIL_CLOSED_STATUSES = ("cancelled", "closed")
+
+
+async def record_resent_email(
+    db: AsyncSession,
+    po: PurchaseOrder,
+    to: str,
+    email_error: str | None,
+    actor_id: uuid.UUID,
+    actor_role: str,
+) -> PurchaseOrder:
+    """Record a Resend Email try (ISS-0386). Sent (`email_error` None): the
+    "not sent" mark is cleared and History says so. Not sent: the mark stays,
+    with this try's time and reason; History is not written."""
+    if po.place_order_method != "email" or po.status in RESEND_EMAIL_CLOSED_STATUSES:
+        raise ValueError("Resend Email is only for an order placed by email that is not cancelled or closed")
+    if email_error is None:
+        po.vendor_email_failed_at = None
+        po.vendor_email_error = None
+        db.add(ApprovalEvent(
+            document_type="po",
+            document_id=po.id,
+            document_number=po.number,
+            step_idx=po.approval_step_idx,
+            action="email_sent",
+            actor_id=actor_id,
+            actor_role=actor_role,
+            comment=f"PO email resent to {to}",
+        ))
+    else:
+        po.vendor_email_failed_at = datetime.now(timezone.utc)
+        po.vendor_email_error = email_error[:255]
     await db.flush()
     await db.refresh(po)
     return po

@@ -16,6 +16,14 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
 
 DRAFT = "draft"
 EXECUTED = "executed"
+# Executed, but only some lines were paid / no line was paid (ISS-0415): the
+# batch status follows its lines, so an all-failed run no longer shows Executed.
+PARTLY_PAID = "partly_paid"
+FAILED = "failed"
+# Statuses of a batch that has been run (its lines are paid or failed).
+RAN = (EXECUTED, PARTLY_PAID, FAILED)
+# Statuses of a run that has payments standing: remittance and Reverse Batch.
+HAS_PAYMENTS = (EXECUTED, PARTLY_PAID)
 CANCELLED = "cancelled"
 # Executed, then undone because the money never went out (payment_reverse.py).
 REVERSED = "reversed"

@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
-import { formatAmount, formatDate, formatQty, formatUnitPrice, cn } from '@/lib/utils'
+import { formatAmount, formatDate, formatDateTime, formatQty, formatUnitPrice, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus, WorkflowNodeDef } from '@/types'
 import { useAuthStore } from '@/stores/auth.store'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
@@ -20,7 +20,7 @@ import { generatePoHtml } from '@/lib/po-document'
 import { buildEmailVars, renderTemplate } from '@/lib/email-template'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, usePoWorkflowSteps, useRegeneratePoPdf, usePoSignoff } from '@/hooks/usePos'
+import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, useResendPoEmail, usePoWorkflowSteps, useRegeneratePoPdf, usePoSignoff } from '@/hooks/usePos'
 import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { useGrs } from '@/hooks/useGrs'
 
@@ -38,7 +38,7 @@ import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
 import { canCreateGrForPo, canRecallDocument, canWithdrawDocument, mayReceiveGoods } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
-import { placeOrderResult } from '@/lib/placeOrderResult'
+import { canResendPoEmail, placeOrderResult } from '@/lib/placeOrderResult'
 import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
 import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
@@ -121,20 +121,26 @@ type PlaceOrderDoneMethod = 'email' | 'online'
 interface PlaceOrderModalProps {
   po: ApiPo
   onClose: () => void
+  /** Resend Email (ISS-0386): the same composer on a PO already placed by
+   *  email; sends the email again and does not place the order. */
+  resend?: boolean
 }
 
-function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
+function PlaceOrderModal({ po, onClose, resend = false }: PlaceOrderModalProps) {
   const { data: config } = useConfig()
   const { user } = useAuthStore()
   const placeOrder = usePlaceOrder(po.id)
-  const [step, setStep] = useState<PlaceOrderStep>('choose')
-  const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>('online')
+  const resendEmail = useResendPoEmail(po.id)
+  const pending = placeOrder.isPending || resendEmail.isPending
+  const [step, setStep] = useState<PlaceOrderStep>(resend ? 'email_compose' : 'choose')
+  const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>(resend ? 'email' : 'online')
   const [emailSent, setEmailSent] = useState<boolean | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [reference, setReference] = useState('')
   const [error, setError] = useState('')
 
   // Fetch vendor contact email
-  const { data: vendor } = useQuery({
+  const { data: vendor, isFetched: vendorFetched } = useQuery({
     queryKey: ['vendors', po.vendor_id],
     queryFn: () => vendorService.get(po.vendor_id),
     enabled: Boolean(po.vendor_id),
@@ -151,11 +157,22 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
   const [emailBody, setEmailBody] = useState('')
 
   // Pre-fill email fields when vendor loads or user opens email step
-  const initEmail = () => {
-    setEmailTo(vendorEmail)
+  const fillEmail = (to: string) => {
+    setEmailTo(to)
     setEmailSubject(renderTemplate(config?.po_email_subject ?? '', emailVars ?? {} as any))
     setEmailBody(renderTemplate(config?.po_email_body ?? '', emailVars ?? {} as any))
+  }
+  const initEmail = () => {
+    fillEmail(vendorEmail)
     setStep('email_compose')
+  }
+
+  // Resend opens on the composer: filled once the template and the vendor are
+  // in, To = where the order was emailed (set while rendering, not in an effect).
+  const [resendFilled, setResendFilled] = useState(false)
+  if (resend && !resendFilled && config && vendorFetched) {
+    setResendFilled(true)
+    fillEmail(po.place_order_email_to || vendorEmail)
   }
 
   const handleOnlineConfirm = () => {
@@ -177,10 +194,29 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
       {
         onSuccess: (placed) => {
           setEmailSent(placed.place_order_email_sent ?? null)
+          setEmailError(placed.vendor_email_error ?? null)
           setDoneMethod('email')
           setStep('done')
         },
         onError: (e) => setError(e instanceof Error ? e.message : 'Failed to place order'),
+      }
+    )
+  }
+
+  // Resend Email: sent → done; not sent → stays on the composer with the
+  // reason, the PO keeps its "not sent" notice (ISS-0386).
+  const handleResend = () => {
+    if (!emailTo.trim()) { setError('Recipient email is required'); return }
+    if (!emailSubject.trim() || !emailBody.trim()) { setError('Subject and body are required'); return }
+    setError('')
+    resendEmail.mutate(
+      { to: emailTo, cc: emailCc.trim() || undefined, subject: emailSubject, body: emailBody },
+      {
+        onSuccess: (po) => {
+          if (po.place_order_email_sent) { setEmailSent(true); setStep('done') }
+          else setError(`The email was not sent: ${po.vendor_email_error ?? 'unknown error'}`)
+        },
+        onError: (e) => setError(e instanceof Error ? e.message : 'Failed to resend the email'),
       }
     )
   }
@@ -190,18 +226,31 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
       open
       onClose={onClose}
       dismissible={step !== 'done'}
-      busy={placeOrder.isPending}
+      busy={pending}
       // Closed only by its buttons, as before: Escape must not drop what was typed.
       closeOnEscape={false}
       size="lg"
       icon={<ShoppingCart />}
-      title="Place Order"
+      title={resend ? 'Resend Email' : 'Place Order'}
       description={`${po.number} · ${po.vendor_name}`}
       footer={<>
           {step === 'choose' && (
             <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
           )}
-          {step === 'email_compose' && (
+          {step === 'email_compose' && resend && (
+            <>
+              <Button variant="secondary" size="sm" onClick={onClose} disabled={pending}>Cancel</Button>
+              <Button size="sm"
+                onClick={handleResend}
+                loading={resendEmail.isPending}
+                icon={<Send className="h-3.5 w-3.5" />}
+                disabled={pending || !resendFilled}
+              >
+                Resend Email
+              </Button>
+            </>
+          )}
+          {step === 'email_compose' && !resend && (
             <>
               <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
               <Button size="sm"
@@ -334,7 +383,9 @@ Confirm Order Placed
                 <span className="text-xs text-fg-muted">Auto-attached · cannot remove</span>
               </div>
               <p className="text-xs text-fg-muted">
-                Template customisable in Admin Panel → Email Templates. PO will be marked <strong>Issued</strong> on send.
+                Template customisable in Admin Panel → Email Templates.{resend
+                  ? ' The order is already placed; this sends the email again.'
+                  : <> PO will be marked <strong>Issued</strong> on send.</>}
               </p>
             </div>
           )}
@@ -363,7 +414,9 @@ Confirm Order Placed
           {/* Step: Done */}
           {step === 'done' && (() => {
             // The order is placed either way; a failed email is said (ISS-0386).
-            const result = placeOrderResult(doneMethod, emailSent, emailTo)
+            const result = resend
+              ? { tone: 'success' as const, title: 'Email Sent', lines: [`PO email sent to ${emailTo}.`] }
+              : placeOrderResult(doneMethod, emailSent, emailTo, emailError)
             const warn = result.tone === 'warning'
             return (
               <div className="flex flex-col items-center gap-4 py-8 text-center">
@@ -514,6 +567,7 @@ export default function PoDetailPage() {
   const [activeTab, setActiveTab] = useState<Tab>('Details')
   const [pendingAction, setPendingAction] = useState<ApprovalAction | null>(null)
   const [showPlaceOrder, setShowPlaceOrder] = useState(false)
+  const [showResendEmail, setShowResendEmail] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
   useCloseOnEscape(moreOpen, () => setMoreOpen(false))
@@ -556,6 +610,9 @@ export default function PoDetailPage() {
     APPROVABLE_STATUSES.includes(po.status) &&
     hasApproveTask
   const canPlaceOrder = isProcurementOfficer && po?.status === 'approved'
+  // Resend Email (ISS-0386): Place Order's people, on an order placed by email
+  // that has not ended; the API checks epms.po.write as for Place Order.
+  const canResendEmail = isProcurementOfficer && !!po && canResendPoEmail(po)
   const canEdit = isProcurementOfficer && po && ['draft', 'returned'].includes(po.status)
   // NC-imported POs never reach draft/returned, so canEdit above can never fire
   // for them. Buyer detail (supplier item IDs, samples, Incoterms, delivery,
@@ -779,6 +836,11 @@ export default function PoDetailPage() {
                 Place Order
               </DocAction>
             )}
+            {canResendEmail && (
+              <DocAction action="send" onClick={() => setShowResendEmail(true)}>
+                Resend Email
+              </DocAction>
+            )}
             {canCreateGr && (
               <DocAction action="receive" variant="primary"
                 onClick={() => navigate(`/gr/new?poId=${po.id}`)}
@@ -796,6 +858,15 @@ export default function PoDetailPage() {
           </>
         }
       />
+
+      {/* The vendor has not got the PO email (ISS-0386) — until one is sent. */}
+      {po.vendor_email_failed_at && (
+        <Alert tone="danger" title="Email to vendor not sent">
+          {`The PO email to ${po.place_order_email_to ?? 'the vendor'} was not sent, so the vendor may not have this order.`}
+          {`\nReason: ${po.vendor_email_error ?? 'not known'} · ${formatDateTime(po.vendor_email_failed_at)}`}
+          {canResendEmail ? '\nUse Resend Email to send it again.' : ''}
+        </Alert>
+      )}
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -1216,6 +1287,13 @@ export default function PoDetailPage() {
         <PlaceOrderModal
           po={po}
           onClose={() => setShowPlaceOrder(false)}
+        />
+      )}
+      {showResendEmail && (
+        <PlaceOrderModal
+          po={po}
+          resend
+          onClose={() => setShowResendEmail(false)}
         />
       )}
     </div>

@@ -57,6 +57,8 @@ export default function PoListPage() {
   const [deptFilter, setDeptFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
   const [prepaidFilter, setPrepaidFilter] = useState('all')
+  // 'not_sent' = only POs whose vendor email was not sent (ISS-0386).
+  const [emailFilter, setEmailFilter] = useState('all')
   const [page, setPage] = useState(1)
   // Paged by the API, so the API sorts; a new order starts again at page 1.
   // Starts on Created ↓ — the API's own default order.
@@ -72,6 +74,7 @@ export default function PoListPage() {
     department_id: deptFilter !== 'all' ? deptFilter : undefined,
     pr_type: typeFilter !== 'all' ? Number(typeFilter) : undefined,
     is_prepaid: prepaidFilter === 'all' ? undefined : prepaidFilter === 'yes',
+    email_not_sent: emailFilter === 'not_sent' ? true : undefined,
     ...sortParams(sort),
     page,
     page_size: pageSize,
@@ -188,6 +191,13 @@ export default function PoListPage() {
             <option value="yes">Prepaid</option>
             <option value="no">Not Prepaid</option>
           </Select>
+          <Select
+            value={emailFilter}
+            onChange={(e) => { setEmailFilter(e.target.value); setPage(1) }}
+          >
+            <option value="all">All (Vendor Email)</option>
+            <option value="not_sent">Email Not Sent</option>
+          </Select>
           <span className="text-sm text-fg-muted">{isLoading ? 'Loading…' : `${total} result${total !== 1 ? 's' : ''}`}</span>
         </div>
       </div>
@@ -268,6 +278,12 @@ export default function PoListPage() {
                   <Td>
                     <StatusBadge status={po.status as DocumentStatus} />
                     <CurrentStepHint current_step={po.current_step} />
+                    {/* The vendor has not got the PO email (ISS-0386). */}
+                    {po.vendor_email_failed_at && (
+                      <div className="mt-1">
+                        <Badge variant="danger" size="sm">Email not sent</Badge>
+                      </div>
+                    )}
                   </Td>
                   <Td>
                     {po.fee_status && <FeeStatusBadge status={po.fee_status} />}

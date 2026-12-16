@@ -1147,7 +1147,8 @@ async def test_batch_isolates_a_line_naming_an_unavailable_credit(db_session):
         None, credit_ids_by_doc={bad_pa_id: [voided.id]})
     await db_session.flush()
 
-    assert result.status == "executed"
+    # One line paid, one failed: partly paid since ISS-0415 (was "executed").
+    assert result.status == "partly_paid"
 
     lines = (await db_session.execute(sa.select(PaymentBatchLine).where(
         PaymentBatchLine.batch_id == batch_id))).scalars().all()

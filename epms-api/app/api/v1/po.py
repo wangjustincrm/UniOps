@@ -23,7 +23,7 @@ from app.models.admin_audit_log import AdminAuditLog
 from app.models.user import User
 
 from app.models.pr import PurchaseRequest
-from app.schemas.po import PlaceOrderRequest, PoActionRequest, PoCreate, PoImportedDetailsUpdate, PoListResponse, PoResponse, PoUpdate
+from app.schemas.po import PlaceOrderRequest, PoActionRequest, PoCreate, PoImportedDetailsUpdate, PoListResponse, PoResponse, PoUpdate, ResendPoEmailRequest
 from app.schemas.pr import ApprovalEventResponse
 from app.schemas.reminder import ReminderResponse
 from app.services.manual_reminder import remind_document
@@ -47,6 +47,8 @@ async def list_pos(
     is_prepaid: bool | None = Query(default=None),
     mine: bool = False,
     search: str | None = Query(default=None),
+    # Only POs whose vendor email was not sent (ISS-0386).
+    email_not_sent: bool = False,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, le=200),
     sort: str | None = Query(default=None),
@@ -63,7 +65,7 @@ async def list_pos(
     items, total = await po_crud.get_all(
         db, status=status, vendor_id=vendor_id, pr_id=pr_id,
         pr_type=pr_type, department_id=department_id, is_prepaid=is_prepaid,
-        created_by=created_by, search=search,
+        created_by=created_by, search=search, email_not_sent=email_not_sent,
         po_ids_subq=po_subq,
         page=page, page_size=page_size, sort=sort, dir=dir,
     )
@@ -435,6 +437,85 @@ async def po_action(
     return po
 
 
+# Why a vendor email did not go out when its PO PDF is missing (ISS-0386).
+PO_PDF_NOT_ATTACHED = "PO PDF could not be attached"
+
+
+async def _send_po_email(db, po, to: str, cc: str | None, subject: str, body: str) -> str | None:
+    """Send the PO email to the vendor with the PO PDF attached (PT-004).
+
+    Returns None when it went out, else why not. Never sent without the PDF:
+    PT-004 says the PDF is always attached, so a PO whose PDF cannot be found
+    or read is "not sent" (PO_PDF_NOT_ATTACHED) and can be resent once the PDF
+    is there (ISS-0386). Shared by Place Order and Resend Email."""
+    from app.crud import config as config_crud
+    from app.models.po_attachment import PoAttachment
+    from app.services.email import send_email
+    import logging as _logging
+    cfg = await config_crud.get_or_create(db)
+    # PO-to-vendor SMTP profile (po_smtp_*) with per-field fallback to
+    # the internal task-notification profile (smtp_*). Allows an admin
+    # to override only the From address while still relaying through
+    # the same server, if desired.
+    smtp = {
+        "smtp_host":     cfg.po_smtp_host     if cfg.po_smtp_host     is not None else cfg.smtp_host,
+        "smtp_port":     cfg.po_smtp_port     if cfg.po_smtp_port     is not None else cfg.smtp_port,
+        "smtp_user":     cfg.po_smtp_user     if cfg.po_smtp_user     is not None else cfg.smtp_user,
+        "smtp_password": cfg.po_smtp_password if cfg.po_smtp_password is not None else cfg.smtp_password,
+        "smtp_use_tls":  cfg.po_smtp_use_tls  if cfg.po_smtp_use_tls  is not None else cfg.smtp_use_tls,
+        "smtp_from":     cfg.po_smtp_from     if cfg.po_smtp_from     is not None else cfg.smtp_from,
+    }
+    # Fetch the PO PDF attachment and include it in the email
+    attachments: list[tuple[str, bytes, str]] = []
+    pdf_filename = f"{po.number}.pdf"
+    pdf_row = (await db.execute(
+        select(PoAttachment).where(
+            PoAttachment.po_id == po.id,
+            PoAttachment.filename == pdf_filename,
+        )
+    )).scalar_one_or_none()
+    if pdf_row:
+        try:
+            if pdf_row.storage_key:
+                import httpx
+                from app.core.config import settings as _settings
+                from app.services.service_token import mint_service_token
+                # file-api serves files to a service token only (ISS-0312).
+                async with httpx.AsyncClient(timeout=20.0) as _client:
+                    _resp = await _client.get(
+                        f"{_settings.FILE_SERVER_URL}/files/{pdf_row.storage_key}",
+                        headers={"Authorization": f"Bearer {mint_service_token()}"},
+                    )
+                if _resp.is_success:
+                    attachments.append((pdf_filename, _resp.content, "application/pdf"))
+            elif pdf_row.file_data:
+                attachments.append((pdf_filename, pdf_row.file_data, "application/pdf"))
+        except Exception as _exc:
+            _logging.getLogger(__name__).warning(
+                "Could not fetch PO PDF for email attachment (%s): %s", po.number, _exc
+            )
+    if not attachments:
+        _logging.getLogger(__name__).warning("PO email not sent for %s: no PO PDF to attach", po.number)
+        return PO_PDF_NOT_ATTACHED
+    try:
+        html_body = body.replace("\n", "<br>")
+        await send_email(to, subject, html_body, cc=cc or None, **smtp, attachments=attachments)
+    except Exception as exc:
+        _logging.getLogger(__name__).warning("PO email send failed for %s: %s", po.number, exc)
+        return f"The mail server did not send it: {str(exc) or type(exc).__name__}"[:255]
+    return None
+
+
+async def _lock_po(db, po) -> None:
+    """Lock the PO row and re-read its state before an email can go out
+    (ISS-0436): a second Place Order / Resend for the same PO waits here and
+    then sees the first one's result, so a refused request never contacts the
+    vendor."""
+    from app.models.po import PurchaseOrder
+    await db.execute(select(PurchaseOrder.id).where(PurchaseOrder.id == po.id).with_for_update())
+    await db.refresh(po, attribute_names=["status", "place_order_method", "vendor_email_failed_at"])
+
+
 @router.post("/{po_id}/place-order", response_model=PoResponse)
 async def place_order(
     po_id: uuid.UUID,
@@ -446,6 +527,10 @@ async def place_order(
     po = await po_crud.get_by_id(db, po_id)
     if po is None:
         raise HTTPException(status_code=404, detail="PO not found")
+    # ISS-0436: checked BEFORE the email, not only in po_crud.place_order after it.
+    await _lock_po(db, po)
+    if po.status != "approved":
+        raise HTTPException(status_code=409, detail=f"Cannot place order for PO in status '{po.status}'")
 
     # Fetch vendor contact email for the audit trail / email send
     vendor = await vendor_crud.get_by_id(db, po.vendor_id)
@@ -453,8 +538,8 @@ async def place_order(
 
     # Whether the PO email went out; None for an online order (ISS-0386).
     email_sent: bool | None = None
+    email_error: str | None = None
     if body.method == "email":
-        email_sent = False
         if not body.to and not vendor_email:
             raise HTTPException(
                 status_code=422,
@@ -462,61 +547,12 @@ async def place_order(
             )
         # Send the email using the body provided by the frontend (already rendered from template)
         if body.to and body.subject and body.body:
-            from app.crud import config as config_crud
-            from app.models.po_attachment import PoAttachment
-            from app.services.attachment_helper import proxy_download
-            from app.services.email import send_email
-            import logging as _logging
-            cfg = await config_crud.get_or_create(db)
-            # PO-to-vendor SMTP profile (po_smtp_*) with per-field fallback to
-            # the internal task-notification profile (smtp_*). Allows an admin
-            # to override only the From address while still relaying through
-            # the same server, if desired.
-            smtp = {
-                "smtp_host":     cfg.po_smtp_host     if cfg.po_smtp_host     is not None else cfg.smtp_host,
-                "smtp_port":     cfg.po_smtp_port     if cfg.po_smtp_port     is not None else cfg.smtp_port,
-                "smtp_user":     cfg.po_smtp_user     if cfg.po_smtp_user     is not None else cfg.smtp_user,
-                "smtp_password": cfg.po_smtp_password if cfg.po_smtp_password is not None else cfg.smtp_password,
-                "smtp_use_tls":  cfg.po_smtp_use_tls  if cfg.po_smtp_use_tls  is not None else cfg.smtp_use_tls,
-                "smtp_from":     cfg.po_smtp_from     if cfg.po_smtp_from     is not None else cfg.smtp_from,
-            }
-            # Fetch the PO PDF attachment and include it in the email
-            attachments: list[tuple[str, bytes, str]] = []
-            pdf_filename = f"{po.number}.pdf"
-            pdf_row = (await db.execute(
-                select(PoAttachment).where(
-                    PoAttachment.po_id == po_id,
-                    PoAttachment.filename == pdf_filename,
-                )
-            )).scalar_one_or_none()
-            if pdf_row:
-                try:
-                    if pdf_row.storage_key:
-                        import httpx
-                        from app.core.config import settings as _settings
-                        from app.services.service_token import mint_service_token
-                        # file-api serves files to a service token only (ISS-0312).
-                        async with httpx.AsyncClient(timeout=20.0) as _client:
-                            _resp = await _client.get(
-                                f"{_settings.FILE_SERVER_URL}/files/{pdf_row.storage_key}",
-                                headers={"Authorization": f"Bearer {mint_service_token()}"},
-                            )
-                        if _resp.is_success:
-                            attachments.append((pdf_filename, _resp.content, "application/pdf"))
-                    elif pdf_row.file_data:
-                        attachments.append((pdf_filename, pdf_row.file_data, "application/pdf"))
-                except Exception as _exc:
-                    _logging.getLogger(__name__).warning(
-                        "Could not fetch PO PDF for email attachment (%s): %s", po.number, _exc
-                    )
-            try:
-                html_body = body.body.replace("\n", "<br>")
-                await send_email(body.to, body.subject, html_body, cc=body.cc or None, **smtp, attachments=attachments)
-                email_sent = True
-            except Exception as exc:
-                _logging.getLogger(__name__).warning("PO email send failed for %s: %s", po.number, exc)
-                # Non-blocking: still mark as issued even if email fails
-                # (PT-005); the response tells the page it was not sent.
+            email_error = await _send_po_email(db, po, body.to, body.cc, body.subject, body.body)
+        else:
+            email_error = "The email had no subject or text"
+        # Non-blocking: still mark as issued even if the email did not go out
+        # (PT-005); the PO keeps the reason and the page offers Resend Email.
+        email_sent = email_error is None
 
     try:
         po = await po_crud.place_order(
@@ -525,11 +561,50 @@ async def place_order(
             actor_role=user.get("role", ""),
             vendor_email=vendor_email,
             email_sent=email_sent,
+            email_error=email_error,
         )
         po.place_order_email_sent = email_sent   # transient, read by PoResponse
         return po
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.post("/{po_id}/resend-email", response_model=PoResponse)
+async def resend_po_email(
+    po_id: uuid.UUID,
+    body: ResendPoEmailRequest,
+    db: SessionDep,
+    user: PoWriteDep,
+):
+    """Resend Email (ISS-0386): the PO email again, with the PO PDF, on an order
+    placed by email that is not cancelled or closed. Same permission as Place
+    Order. Sent: the "not sent" mark is cleared and History says so. Not sent:
+    the mark stays with the new reason, and the answer says so
+    (place_order_email_sent False) — the try is not an error."""
+    po = await po_crud.get_by_id(db, po_id)
+    if po is None:
+        raise HTTPException(status_code=404, detail="PO not found")
+    await _lock_po(db, po)   # ISS-0436: a double click cannot mail twice
+    if po.place_order_method != "email" or po.status in po_crud.RESEND_EMAIL_CLOSED_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="Resend Email is only for an order placed by email that is not cancelled or closed",
+        )
+    if po.vendor_email_failed_at is None:
+        # Only a PO whose vendor email did not go out (ISS-0386, Cassie
+        # 15/12/2026): no second copy of a sent PO by mistake.
+        raise HTTPException(
+            status_code=409,
+            detail="The PO email was already sent to the vendor; Resend Email is only for an email that was not sent",
+        )
+    email_error = await _send_po_email(db, po, body.to, body.cc, body.subject, body.body)
+    po = await po_crud.record_resent_email(
+        db, po, body.to, email_error,
+        actor_id=uuid.UUID(user["sub"]),
+        actor_role=user.get("role", ""),
+    )
+    po.place_order_email_sent = email_error is None   # transient, read by PoResponse
+    return po
 
 
 @router.post("/{po_id}/remind", response_model=ReminderResponse)

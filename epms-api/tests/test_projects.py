@@ -101,3 +101,42 @@ async def test_everybody_else_reads_only(test_engine, admin_client, role):
         assert (await c.get(f"{URL}/{p['id']}")).status_code == 200
         assert (await c.post(URL, json=_payload(code=f"PROJ-X-{role[:12]}"))).status_code == 403
         assert (await c.patch(f"{URL}/{p['id']}", json={"name": "No"})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_cancel_project_keeps_it_0411(admin_client):
+    # ISS-0411: a project is cancelled, never deleted; Completed stays "closed".
+    p = await _create(admin_client, code="PROJ-CAN-01")
+    resp = await admin_client.patch(f"{URL}/{p['id']}", json={"status": "cancelled"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "cancelled"
+    again = await admin_client.get(f"{URL}/{p['id']}")
+    assert again.json()["status"] == "cancelled"
+    done = await admin_client.patch(f"{URL}/{p['id']}", json={"status": "closed"})
+    assert done.json()["status"] == "closed"
+
+
+@pytest.mark.asyncio
+async def test_unknown_project_status_refused_0411(admin_client):
+    p = await _create(admin_client, code="PROJ-CAN-02")
+    bad = await admin_client.patch(f"{URL}/{p['id']}", json={"status": "deleted"})
+    assert bad.status_code == 422
+    bad_new = await admin_client.post(URL, json=_payload(code="PROJ-CAN-03", status="completed"))
+    assert bad_new.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_only_managers_cancel_or_reopen_0411(test_engine, admin_client):
+    p = await _create(admin_client, code="PROJ-CAN-04")
+    async with await _client_as(test_engine, "procurement_officer") as c:
+        r = await c.patch(f"{URL}/{p['id']}", json={"status": "cancelled"})
+        assert r.status_code == 403, r.text
+        assert (await c.post(URL, json=_payload(code="PROJ-CAN-05", status="cancelled"))).status_code == 403
+        # other edits, and resending the same status, still work
+        assert (await c.patch(f"{URL}/{p['id']}", json={"status": "on_hold"})).status_code == 200
+    async with await _client_as(test_engine, "procurement_manager") as m:
+        r = await m.patch(f"{URL}/{p['id']}", json={"status": "cancelled"})
+        assert r.status_code == 200, r.text
+    async with await _client_as(test_engine, "procurement_officer") as c:
+        assert (await c.patch(f"{URL}/{p['id']}", json={"status": "active"})).status_code == 403
+        assert (await c.patch(f"{URL}/{p['id']}", json={"name": "Renamed", "status": "cancelled"})).status_code == 200

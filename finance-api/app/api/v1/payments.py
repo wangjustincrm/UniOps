@@ -24,7 +24,7 @@ from app.crud.remittance import applied_credit_notes_by_payment
 from app.models.bank import BankAccount
 from app.models.mirrors import ExpenseClaim
 from app.models.payment import PaymentRecord
-from app.models.payment_batch import DRAFT, PaymentBatch, PaymentBatchLine
+from app.models.payment_batch import DRAFT, RAN, PaymentBatch, PaymentBatchLine
 from app.models.remittance import SENT
 from app.schemas.payment import PaymentListResponse, PaymentResponse, PaymentSummaryRow
 from app.schemas.payment_execute import PaymentExecuteRequest, PaymentExecuteResponse
@@ -308,10 +308,29 @@ class BatchOut(BaseModel):
     total: str
     payment_method: str
     bank_account_id: uuid.UUID | None = None
+    # A batch that has run (executed / partly paid / failed): the sum of its
+    # paid lines, what it actually paid (ISS-0415). None before it runs.
+    paid_total: str | None = None
 
     @field_validator("total", mode="before")
     @classmethod
     def _tot(cls, v): return str(v)
+
+    @field_validator("paid_total", mode="before")
+    @classmethod
+    def _paid(cls, v): return None if v is None else str(v)
+
+
+async def _batches_out(db: AsyncSession, batches: list[PaymentBatch]) -> list[dict]:
+    """BatchOut rows, paid_total filled in for every batch that has run."""
+    paid = await batch_crud.paid_totals(db, [b.id for b in batches if b.status in RAN])
+    out = []
+    for b in batches:
+        d = BatchOut.model_validate(b).model_dump()
+        if b.status in RAN:
+            d["paid_total"] = str(paid.get(b.id, Decimal("0.00")))
+        out.append(d)
+    return out
 
 
 class DocRef(BaseModel):
@@ -404,7 +423,7 @@ async def list_batches(user: CurrentUser, db: AsyncSession = Depends(get_db),
     rows = (await db.execute(
         select(PaymentBatch).order_by(*order).offset(offset).limit(limit)
     )).scalars().all()
-    return {"total": total, "items": list(rows)}
+    return {"total": total, "items": await _batches_out(db, list(rows))}
 
 
 @router.get("/batches/{batch_id}")
@@ -419,7 +438,7 @@ async def get_batch(batch_id: uuid.UUID, user: CurrentUser, db: AsyncSession = D
         raise HTTPException(status_code=404, detail="Batch not found")
     lines = await batch_crud.batch_lines(db, batch_id)
     return {
-        "batch": BatchOut.model_validate(batch).model_dump(),
+        "batch": (await _batches_out(db, [batch]))[0],
         "lines": await _lines_out(db, lines),
     }
 
@@ -511,7 +530,7 @@ async def execute_batch(batch_id: uuid.UUID, token: BearerToken, user: CurrentUs
         raise HTTPException(status_code=409, detail=str(e))
     lines = await batch_crud.batch_lines(db, batch_id)
     return {
-        "batch": BatchOut.model_validate(batch).model_dump(),
+        "batch": (await _batches_out(db, [batch]))[0],
         "paid": sum(1 for l in lines if l.status == "paid"),
         "failed": sum(1 for l in lines if l.status == "failed"),
         "lines": await _lines_out(db, lines),

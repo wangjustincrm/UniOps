@@ -14,7 +14,9 @@ from app.models.number_counter import FinanceNumberCounter
 from app.crud.payment_execute import PaymentPermissionError
 from app.models.mirrors import ExpenseClaim, ExpenseInvoice, Invoice
 from app.models.pa import PaymentApplication
-from app.models.payment_batch import CANCELLED, DRAFT, EXECUTED, PaymentBatch, PaymentBatchLine
+from app.models.payment_batch import (
+    CANCELLED, DRAFT, EXECUTED, FAILED, PARTLY_PAID, PaymentBatch, PaymentBatchLine,
+)
 from app.schemas.payment_execute import PaymentExecuteRequest
 from app.services import nc_invoice_paid
 
@@ -364,6 +366,20 @@ async def cancel_batch(db: AsyncSession, batch: PaymentBatch) -> PaymentBatch:
     return batch
 
 
+async def paid_totals(db: AsyncSession,
+                      batch_ids: list[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+    """{batch id: sum of its paid lines} — what a run actually paid (ISS-0415).
+    A batch with no paid line is absent."""
+    if not batch_ids:
+        return {}
+    rows = (await db.execute(
+        select(PaymentBatchLine.batch_id, func.sum(PaymentBatchLine.amount))
+        .where(PaymentBatchLine.batch_id.in_(batch_ids), PaymentBatchLine.status == "paid")
+        .group_by(PaymentBatchLine.batch_id)
+    )).all()
+    return {bid: amount for bid, amount in rows}
+
+
 async def batch_lines(db: AsyncSession, batch_id: uuid.UUID) -> list[PaymentBatchLine]:
     """A batch's lines in the one order it is shown, planned and executed in. The
     lines of a batch share their created_at, so the document number decides:
@@ -467,7 +483,11 @@ async def execute_batch(db: AsyncSession, batch: PaymentBatch, user: dict,
             ln.status = "failed"
             ln.error = str(e)[:500]
 
-    batch.status = EXECUTED
+    # The batch says what its lines did (ISS-0415): every line paid ->
+    # executed, some -> partly_paid, none -> failed. A failed line's document
+    # stays approved and goes into a new batch, as before.
+    paid = sum(1 for ln in lines if ln.status == "paid")
+    batch.status = EXECUTED if paid == len(lines) else PARTLY_PAID if paid else FAILED
     from datetime import datetime, timezone
     batch.executed_at = datetime.now(timezone.utc)
     await db.flush()

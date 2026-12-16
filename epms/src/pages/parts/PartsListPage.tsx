@@ -170,9 +170,11 @@ interface PartFormProps {
   /** Why the server refused the save; the form stays open with it (ISS-0385). */
   saveError: string | null
   saving: boolean
+  /** Edit form: Part Code is read-only, the server keeps the saved code (ISS-0412 ②, Cassie 15/12/2026). */
+  editing: boolean
 }
 
-function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors, saveError, saving }: PartFormProps) {
+function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors, saveError, saving, editing }: PartFormProps) {
   const set = (k: keyof PartFormData, v: string | boolean | null) =>
     onChanges({ ...form, [k]: v })
 
@@ -206,7 +208,8 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
             <label className="text-xs font-medium text-fg-secondary">
               Part Code <span className="text-danger-fg">*</span>
             </label>
-            <Input error={!!errors.code} value={form.code}
+            <Input error={!!errors.code} value={form.code} disabled={editing}
+              title={editing ? 'The Part Code cannot be changed after the part is created.' : undefined}
               onChange={(e) => set('code', e.target.value)} placeholder="PART-0001" />
             {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
           </div>
@@ -470,7 +473,6 @@ export default function PartsListPage() {
       createPart.mutate(body, saveCallbacks)
     } else if (typeof mode === 'object' && 'edit' in mode) {
       const body: UpdatePartBody = {
-        code: formData.code.trim(),
         category: formData.category.trim(),
         name: formData.name.trim(),
         description: formData.description.trim() || undefined,
@@ -605,6 +607,7 @@ export default function PartsListPage() {
           onSave={handleSave}
           saveError={saveError}
           saving={createPart.isPending || updatePart.isPending}
+          editing={mode !== 'add'}
           onCancel={() => setMode('none')}
         />
       )}

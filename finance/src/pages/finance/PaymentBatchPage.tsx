@@ -119,6 +119,8 @@ interface Batch {
   id: string; batch_number: string; batch_date: string; status: string
   currency: string; total: string; payment_method: string
   bank_account_id: string | null
+  // Sum of the paid lines once the batch has run (ISS-0415); null before.
+  paid_total?: string | null
 }
 interface BankAccount { id: string; name: string; bank_name: string; currency: string; account_masked: string | null }
 interface BatchLine {
@@ -133,6 +135,11 @@ function fmtMoney(v: string, ccy?: string | null): string {
   return formatAmount(Number(v), ccy || 'CAD')
 }
 
+// A batch that has run shows what it actually paid; when that is not the
+// planned total (some or all lines failed), the planned total too (ISS-0415).
+const paidShort = (b: Batch) =>
+  b.paid_total != null && Number(b.paid_total) !== Number(b.total)
+
 /** The label the Type column shows — sorting by it must follow what is on screen. */
 function dueTypeLabel(d: Due): string {
   return d.doc_kind === 'expense_claim' ? `Claim · ${d.claim_type ?? ''}`
@@ -145,6 +152,8 @@ function dueTypeLabel(d: Due): string {
 const { StatusBadge: StatusPill } = createStatusBadge({
   draft: { label: 'Draft', tone: 'neutral' },
   executed: { label: 'Executed', tone: 'success' },
+  // Some lines paid, some failed (ISS-0415). An all-failed batch is `failed` below.
+  partly_paid: { label: 'Partly paid', tone: 'warning' },
   cancelled: { label: 'Cancelled', tone: 'outline' },
   reversed: { label: 'Reversed', tone: 'warning' },
   paid: { label: 'Paid', tone: 'dark' },
@@ -548,7 +557,12 @@ export default function PaymentBatchPage() {
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
                   <Td><StatusPill status={b.status} /></Td>
                   <Td className="text-xs text-fg-muted">{paymentMethodLabel(b.payment_method)}</Td>
-                  <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(b.total, b.currency)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">
+                    {paidShort(b) ? (<>
+                      {fmtMoney(b.paid_total!, b.currency)}
+                      <div className="text-2xs text-fg-muted">of {fmtMoney(b.total, b.currency)}</div>
+                    </>) : fmtMoney(b.total, b.currency)}
+                  </Td>
                   <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     <Button variant="secondary" size="md" onClick={() => setOpenBatch(b.id)}>Open</Button>
                   </Td>
@@ -752,7 +766,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
         (Cassie 09/12, ISS-0348). */}
     <ShellModal open onClose={onClose} title={<>{batch ? `Batch ${batch.batch_number}` : 'Batch'}
             {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnEscape={false} size="full" className="max-w-2xl"
-      footer={isLoading ? undefined : batch?.status === 'executed' ? (
+      footer={isLoading ? undefined : batch?.status === 'executed' || batch?.status === 'partly_paid' ? (
         <>
           {canPay && lines.some((ln) => ln.status === 'paid') && (
             <Button type="button" variant="danger-outline" size="md" onClick={() => {
@@ -762,10 +776,20 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
               Reverse Batch
             </Button>
           )}
-          <span className="flex items-center gap-1.5 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" /> Executed
-          </span>
+          {batch.status === 'executed' ? (
+            <span className="flex items-center gap-1.5 text-sm text-success-fg">
+              <CheckCircle2 className="h-4 w-4" /> Executed
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-sm text-warning-fg">
+              <AlertTriangle className="h-4 w-4" /> Partly paid — failed lines were not paid
+            </span>
+          )}
         </>
+      ) : batch?.status === 'failed' ? (
+        <span className="flex items-center gap-1.5 text-sm text-danger-fg">
+          <AlertTriangle className="h-4 w-4" /> Failed — nothing was paid
+        </span>
       ) : batch?.status === 'reversed' ? (
         <span className="flex items-center gap-1.5 text-sm text-warning-fg">
           <Undo2 className="h-4 w-4" /> Reversed — payments cancelled
@@ -807,7 +831,9 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             <div className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-fg-secondary">
               <span>Date: {formatDate(batch.batch_date)}</span>
               <span>Currency: {batch.currency}</span>
-              <span>Total: <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>
+              {paidShort(batch)
+                ? <span>Paid: <span className="font-mono">{fmtMoney(batch.paid_total!, batch.currency)}</span> of <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>
+                : <span>Total: <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>}
               {creditLines.length > 0 && plan.data && (<>
                 <span>Credits: <span className="font-mono">{fmtMoney(plan.data.credit_applied, batch.currency)}</span></span>
                 <span>To pay: <span className="font-mono font-semibold text-fg">{fmtMoney(plan.data.net, batch.currency)}</span></span>
@@ -887,7 +913,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             </div>
           )}
 
-          {batch?.status === 'executed' && (
+          {(batch?.status === 'executed' || batch?.status === 'partly_paid') && (
             <div className="mt-6">
               <h3 className="mb-2 text-sm font-semibold text-fg-secondary">Remittance</h3>
               <RemittancePanel scope={{ kind: 'batch', id: batchId }} />
