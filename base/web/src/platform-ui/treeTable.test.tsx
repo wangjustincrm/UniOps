@@ -61,8 +61,10 @@ describe('TreeTable', () => {
     expect((shown.mock.calls.at(-1)![0] as unknown[]).length).toBe(2)
     expect(screen.queryByText('Stale')).toBeNull()
     expect(open('Retail')).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(open('Retail'))
-    expect(await screen.findByText('Loblaws')).toBeInTheDocument()  // the admission half: loaded again for the new key
+    // act flushes the answer AND onShown's effect before asserting (findByText saw the row before the effect ran: the
+    // 12-16 flake, "expected 2 to be 4"); no polling, no timeout
+    await act(async () => { fireEvent.click(open('Retail')) })
+    expect(screen.getByText('Loblaws')).toBeInTheDocument()  // the admission half: loaded again for the new key
     expect(load).toHaveBeenCalledTimes(2)
     expect((shown.mock.calls.at(-1)![0] as unknown[]).length).toBe(4)
     expect(within(screen.getByRole('treegrid')).getAllByRole('row').length).toBe(5)  // the header and 4 rows
