@@ -183,3 +183,60 @@ async def test_probe_20_a_new_user_gets_no_phone_key(http, demo):
     names = [f["name"] for f in (await http.get("/contacts/meta", headers=as_("neo"))).json()["fields"]]
     assert "phone" not in names
     assert (await http.get(f"/contacts/{cid}", headers=as_("ava"))).json()["phone"]          # admit
+
+
+# ── slice 2: probes 7–10, Eve's create ───────────────────────────────────────
+EMAIL_RO = "You may see Email but not change it: Contacts editor gives Email read-only."
+
+
+async def _eves_contact(http) -> dict:
+    return next(c for c in await _items(http, "eve") if c["active"])
+
+
+async def test_probe_7_eve_cannot_change_email_but_changes_the_name(http, demo):
+    c = await _eves_contact(http)
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"email": "new@example.com"},
+                       headers=as_("eve"))
+    assert r.status_code == 403 and code(r) == "field_access.denied"                        # deny
+    assert r.json()["error"]["details"] == {"record_type": T, "field": "email", "level": "read_only",
+                                            "reason": EMAIL_RO}
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"name": "Renamed"}, headers=as_("eve"))
+    assert r.status_code == 200, r.text                                                     # admit
+
+
+async def test_probe_8_email_sent_unchanged_with_a_name_change_is_fine(http, demo):
+    c = await _eves_contact(http)
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"email": c["email"], "name": "Again"},
+                       headers=as_("eve"))
+    assert r.status_code == 200 and r.json()["name"] == "Again", r.text
+
+
+async def test_probe_9_allowed_says_email_is_read_only_for_eve(http, demo):
+    c = await _eves_contact(http)
+    eve = (await http.get(f"/contacts/{c['id']}/allowed", headers=as_("eve"))).json()
+    assert eve["fields"] == {"email": {"level": "read_only", "reason": EMAIL_RO}}             # deny
+    assert "fields" not in (await http.get(f"/contacts/{c['id']}/allowed", headers=as_("ava"))).json()  # admit
+
+
+async def test_probe_10_an_import_changing_an_email_is_a_row_error_naming_it(http, demo):
+    c = await _eves_contact(http)
+    body = f"email,name\n{c['email']},{c['name']}\n".encode()
+    renamed = body.replace(c["name"].encode(), b"Imported name")
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", renamed, "text/csv")}, headers=as_("eve"))
+    assert r.json()["ok"] is True                    # admit: her contact's email as its key, only the name changed
+    # Email is the import's key, so a row with another email is a new contact: setting an email she may not set
+    new = b"email,name\nfresh@example.com,Fresh\n"
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", new, "text/csv")}, headers=as_("eve"))
+    err = r.json()["errors"][0]
+    assert r.json()["ok"] is False and err["code"] == "field_access.denied" and err["column"] == "email"   # deny
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", new, "text/csv")}, headers=as_("ava"))
+    assert r.json()["ok"] is True                                                           # admit
+
+
+async def test_eve_is_told_why_she_cannot_create_a_contact(http, demo):
+    eve = (await http.get("/contacts/meta", headers=as_("eve"))).json()["capabilities"]["create"]
+    assert eve == {"allowed": False, "reason": "You cannot create a contact: Email is required, and you may not set it "
+                                               "(Contacts editor gives Email read-only)."}  # deny
+    r = await http.post("/contacts", json={"name": "N", "email": "n@example.com"}, headers=as_("eve"))
+    assert r.status_code == 403 and code(r) == "field_access.denied"
+    assert (await http.get("/contacts/meta", headers=as_("ava"))).json()["capabilities"]["create"]["allowed"] is True
