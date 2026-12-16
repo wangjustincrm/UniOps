@@ -1,6 +1,6 @@
 # Audit log page and request-log reader in the base (design note)
 
-Status: r1, **draft, waiting for the user's approval**. No code until then. Branch `feat/base-demo`.
+Status: r1, **approved by the user 2026-12-16, Q1–Q7 as recommended** (the first answer of each). Slices in §4. Branch `feat/base-demo`.
 Checklist row: "Audit log page and request-log reader in the base" (p1-4 limit 5). Rule: the base is not weaker than
 Sales.
 

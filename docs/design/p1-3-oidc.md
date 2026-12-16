@@ -1,6 +1,6 @@
 # P1.3: OIDC sign-in with Dex (design note, no code yet)
 
-Status: **DRAFT 2026-12-16, for the user's approval. No code until it is approved.** Branch `feat/base-demo`, on top
+Status: **approved by the user 2026-12-16, Q1–Q12 as recommended.** Slices in §10, built in order. Branch `feat/base-demo`, on top
 of 9ecdaf56 (P1.4 complete, feature checklist). The approved order: P1.2 → P1.4 → P1.3 (this note).
 
 Today the demo has no sign-in. The page picks a person and sends `X-Demo-User`, the backend resolves it through the
