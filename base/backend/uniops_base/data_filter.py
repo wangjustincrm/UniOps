@@ -26,8 +26,10 @@ Not covered, by design (and stated, never silent):
 - Core statements on a `__table__` (a column read through `Model.__table__.c`, `__mapper__.columns[...]` or the table
   itself carries no entity, so no criterion is added): `CORE_BYPASS` catches one on a table whose type is restricted
   for this person — REFUSE in the tests, WARN (once per call site) in production. A statement meant to see every row
-  (a data rule's own meaning, the platform's bookkeeping) says so: `.execution_options(unscoped=<why>)`. Raw `text()`
-  is not inspected: never on a record type's table in a person's session.
+  (a data rule's own meaning, the platform's bookkeeping) says so: `.execution_options(unscoped=<why>)`. Judged per
+  SELECT: a Core read of a restricted table is admitted only where the same SELECT names the mapped class itself in
+  its columns or its own FROM (not an alias, not a WHERE, not another arm or subquery). Raw `text()` is not
+  inspected: never on a record type's table in a person's session.
 - A many-to-one lazy load answered from the identity map (e.g. `shipment.order` when the order is loaded): no statement
   runs. Async code rarely lazy-loads; a test shows the behaviour. One that does run is filtered: once a policy restricts,
   a many-to-one to a hidden target loads as None (today the only relationship between record types is Item.units, a
@@ -61,6 +63,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import Table
 from sqlalchemy.orm import Mapper, ORMExecuteState, Session, with_loader_criteria
 from sqlalchemy.sql import Select, visitors
+from sqlalchemy.sql.selectable import SelectBase
 from sqlalchemy.sql.schema import Column
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -313,40 +316,60 @@ def _record_tables() -> dict[Any, type]:
 _tables_cache: dict[str, Any] = {}
 
 
-def _core_tables(statement: Any) -> tuple[set[Any], set[type]]:
-    """The tables a statement reaches through Core (a plain Table, or a plain Column's table: no ORM annotation), and
-    the classes it names as entities (an annotated table or column: the criterion reaches those)."""
-    core, entities = set(), set()
-
-    def entity(ann: Any) -> None:
-        ent = ann.get("parententity") or ann.get("parentmapper")
-        if getattr(ent, "mapper", None) is not None:
-            entities.add(ent.mapper.class_)
-    for el in visitors.iterate(statement):
-        if isinstance(el, Select):  # select_from(Model): the entity is in its FROM list, which iterate does not walk
-            for f in el._from_obj:
-                if fa := getattr(f, "_annotations", None):
-                    entity(fa)
-        ann = getattr(el, "_annotations", None)
-        if ann:
-            entity(ann)
+def _own(el: Any) -> Any:
+    """An element's own parts, never into a nested SELECT (each SELECT is judged by itself) nor below an ORM-annotated
+    element (an entity's attribute: its plain table underneath is the entity's, filtered)."""
+    for child in el.get_children():
+        if isinstance(child, SelectBase):
             continue
-        if isinstance(el, Table):
-            core.add(el)
-        elif isinstance(el, Column) and isinstance(el.table, Table):
-            core.add(el.table)
-    return core, entities
+        yield child
+        if not getattr(child, "_annotations", None):
+            yield from _own(child)
+
+
+def _entity_of(el: Any) -> type | None:
+    """The mapped class an ORM-annotated element names (`Model`, `Model.attr`, `select_from(Model)`); None for a plain
+    Core one, and for an alias (`aliased(Model)`: its FROM is the alias, not the table read through Core)."""
+    ann = getattr(el, "_annotations", None)
+    ent = ann and (ann.get("parententity") or ann.get("parentmapper"))
+    if ent is None or getattr(ent, "is_aliased_class", False) or getattr(ent, "mapper", None) is None:
+        return None
+    return ent.mapper.class_
+
+
+def _core_reads(statement: Any) -> set[Any]:
+    """The tables some SELECT of the statement reads through Core (a plain Table or a plain Column's table, in any of
+    its clauses) without naming the table's mapped class itself, in its columns or its own FROM (`select_from(Model)`).
+    Per SELECT: an entity in another SELECT (a union's other arm, a subquery), in the WHERE only, or an alias of the
+    class does not filter this one's Core FROM (the reviewer's probes: each returned the hidden row)."""
+    out: set[Any] = set()
+    for sel in visitors.iterate(statement):
+        if not isinstance(sel, Select):
+            continue
+        named: set[type] = set()
+        for top in (*sel._raw_columns, *sel._from_obj):
+            for el in (top, *(() if getattr(top, "_annotations", None) else _own(top))):
+                if (cls := _entity_of(el)) is not None:
+                    named.add(cls)
+        for el in _own(sel):
+            if getattr(el, "_annotations", None):
+                continue
+            table = el if isinstance(el, Table) else el.table if isinstance(el, Column) else None
+            if isinstance(table, Table):
+                cls = _record_tables().get(table)
+                if cls is not None and cls not in named:
+                    out.add(table)
+    return out
 
 
 def _check_core(state: ORMExecuteState, ctx: ScopeContext | None) -> None:
-    """CORE_BYPASS: a restricted record table read through Core, with no entity of its class in the statement (the
-    name of a select's first entity alone is not one: `select(Model).with_only_columns(<a Core column>)` loses it)."""
+    """CORE_BYPASS: a restricted record table read through Core by a SELECT that does not name its class (_core_reads).
+    The name of a select's first entity alone is not one: `select(Model).with_only_columns(<a Core column>)` loses it."""
     if ctx is None or ctx.grant is UNRESTRICTED or state.execution_options.get(UNSCOPED):
         return
     tables = _record_tables()
-    core, entities = _core_tables(state.statement)
-    bad = sorted(c.__name__ for tab in core if (c := tables.get(tab)) is not None
-                 and c not in entities and _scoped_spec(ctx, c) is not None)
+    bad = sorted(c.__name__ for tab in _core_reads(state.statement)
+                 if _scoped_spec(ctx, c := tables[tab]) is not None)
     if bad:
         CORE_BYPASS.seen(bad)
 

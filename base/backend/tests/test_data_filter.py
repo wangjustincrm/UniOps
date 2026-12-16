@@ -13,7 +13,7 @@ import pytest_asyncio
 import sqlalchemy as sa
 from sqlalchemy import ForeignKey, String, delete, event, select, update
 from sqlalchemy.ext.asyncio import AsyncAttrs, async_sessionmaker
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, aliased, mapped_column, relationship
 
 from uniops_base.db import SESSION_OPTIONS
 from uniops_base import data_filter as df
@@ -157,7 +157,12 @@ async def test_a_join_and_a_subquery_are_filtered_too(uows, restrictive):
     lambda: select(sa.func.count()).select_from(Item.__table__),           # the table itself
     lambda: select(Part.id).where(Part.item_id.in_(select(Item.__table__.c.id))),  # in a subquery, beside an entity
     lambda: select(Item).with_only_columns(Item.__mapper__.primary_key[0]),  # the entity's name left, its FROM gone
-], ids=["table_column", "mapper_column", "table_count", "subquery", "only_columns"])
+    lambda: select(Item.__table__.c.code).where(Item.id > 0),               # the entity in the WHERE only
+    lambda: select(Item.code).union_all(select(Item.__table__.c.code)),     # the entity in the other arm
+    lambda: select(Item.__table__.c.code).select_from(aliased(Item)),       # an alias beside the Core table
+    lambda: select(Item.__table__.c.code).join_from(Item.__table__, Part, Part.item_id == Item.__table__.c.id),
+], ids=["table_column", "mapper_column", "table_count", "subquery", "only_columns", "where_entity", "union_arm",
+        "alias_from", "core_join"])
 async def test_a_core_read_of_a_restricted_table_is_refused(uows, restrictive, statement):
     """No criterion reaches a Core column or table (it carries no entity): CORE_BYPASS refuses it in the tests (an audit
     log's record titles once came from such a select: every record, the person's or not)."""
@@ -172,6 +177,9 @@ async def test_the_same_reads_through_the_model_or_said_to_see_every_row_are_adm
         assert (await u.session.execute(select(sa.func.count()).select_from(Item))).scalar() == 2
         pk = Item.__mapper__.primary_key[0]  # a Core column FROM the entity (Repository._only): filtered with it
         assert sorted((await u.session.execute(select(Item).with_only_columns(pk).select_from(Item))).scalars()) == [1, 3]
+        mixed = select(Item.__table__.c.code, Item.id)  # the class named in the same SELECT's columns: one FROM, filtered
+        assert sorted(r[0] for r in (await u.session.execute(mixed)).all()) == ["open", "spare"]
+        assert sorted((await u.session.execute(select(sa.func.count(Item.id)))).scalars()) == [2]  # inside a function
         everyone = select(Item.__table__.c.code).execution_options(unscoped="test: a rule's own meaning")
         assert len((await u.session.execute(everyone)).all()) == 3  # admit: said so, with why
     async with uows(SYSTEM_ACTOR) as u:  # admit: an unrestricted grant has nothing to bypass

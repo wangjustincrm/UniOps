@@ -49,7 +49,9 @@ async def in_scope(uow: Any, rt: RecordType, keys: list[Any]) -> set[Any]:
     spec = spec_for(uow.session, rt.model)
     if spec is None or not keys:
         return set(keys)
-    column = rt.model.__mapper__.columns[rt.key_field]
+    # the model's attribute (an ORM entity): this SELECT names its class, so CORE_BYPASS admits it (the spec is
+    # also the criterion's; said here too, so the hook never depends on the filter being on)
+    column = rt.model.__mapper__.get_property_by_column(rt.model.__mapper__.columns[rt.key_field]).class_attribute
     return set((await uow.session.execute(
         select(column).where(column.in_(list(keys)), spec.where(rt.model)))).scalars())
 
