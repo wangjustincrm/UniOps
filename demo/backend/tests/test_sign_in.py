@@ -39,8 +39,9 @@ class Stack:
         self.api = app.create()
 
     def browser(self, at: str = INTRANET) -> AsyncClient:
-        return AsyncClient(transport=ASGITransport(app=self.api, raise_app_exceptions=False), base_url=BASE,
-                           headers={"X-Demo-Client-IP": at})
+        """A browser at this address (the socket's: X-Demo-Client-IP does not count with the sign-in)."""
+        return AsyncClient(transport=ASGITransport(app=self.api, raise_app_exceptions=False, client=(at, 50000)),
+                           base_url=BASE)
 
 
 @pytest_asyncio.fixture
@@ -194,3 +195,21 @@ async def test_probe_7_from_outside_the_zoned_keys_do_not_count(stack):
     async with stack.browser() as inside:
         await sign_in(stack, inside, "ava")
         assert (await inside.get(f"{P}/identity/users")).status_code == 200  # admit
+
+
+async def test_the_demo_client_ip_header_is_ignored_with_the_sign_in_unless_said_so(stack):
+    async with stack.browser(OUTSIDE) as http:
+        await sign_in(stack, http, "ava")
+        r = await http.get(f"{P}/identity/users", headers={"X-Demo-Client-IP": INTRANET})
+        assert r.status_code == 403  # deny: the header names no zone
+    async with stack.app.session_factory() as s:
+        assert set((await s.execute(sa.select(SignInSession.ip))).scalars()) == {OUTSIDE}  # nor the kept address
+    app = build(URL, {**environ(), "DEMO_FAKE_CLIENT_IP": "1"}, oidc_transport=stack.idp.transport())
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False,
+                                                       client=(OUTSIDE, 50000)), base_url=BASE) as http:
+            http.headers["X-Demo-Client-IP"] = INTRANET
+            await sign_in(stack, http, "ava")
+            assert (await http.get(f"{P}/identity/users")).status_code == 200  # admit: said so (a dev machine)
+    finally:
+        await app.engine.dispose()

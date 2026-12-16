@@ -8,6 +8,8 @@ may do comes from the base's identity (roles and grants in the database); who th
   root (DemoApp.create).
 - else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), for the tests and until the page signs in
   (slice 3). Neither set: the app refuses to start.
+- X-Demo-Client-IP (the page's "Network (demo)" picker) counts with the dev header, and with the sign-in only when
+  DEMO_FAKE_CLIENT_IP=1.
 
 Network zones (P1.1b §10): NETWORK_ZONES / TRUSTED_PROXIES / EDGE_ADDRESSES from the environment (dev.sh and
 scripts/test.sh set placeholders; nothing real is written here). The identity screens count only from the zone named
@@ -72,8 +74,11 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
         raise RuntimeError("the demo signs in through Dex (DEMO_SIGN_IN=oidc) or, on a dev machine, with its dev "
                            "header (DEMO_DEV_IDENTITY=1)")
     sign_in: Any = oidc_sign_in(env, oidc_transport) if oidc else DevSignIn()
-    # X-Demo-Client-IP (DEV ONLY, §7 of the note): one browser can still try the intranet and the outside
-    network = ZoneResolver.from_env(env, peer_override=demo_client_ip)
+    # X-Demo-Client-IP (DEV ONLY, §7 of the note): one browser can try the intranet and the outside. With the dev
+    # header only, or said so (DEMO_FAKE_CLIENT_IP=1): with the sign-in, anyone could otherwise name their own zone
+    # and the address a session keeps
+    fake_ip = not oidc or env.get("DEMO_FAKE_CLIENT_IP") == "1"
+    network = ZoneResolver.from_env(env, peer_override=demo_client_ip if fake_ip else None)
     app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
                   modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, network=network,
                   environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
