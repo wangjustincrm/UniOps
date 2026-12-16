@@ -1,6 +1,6 @@
 # P1.4: field access, one mechanism for which fields a person sees and changes (design note)
 
-Status: r1, **design only: no code until the user approves**. Branch `feat/base-demo`, on top of 74d4081e (P1.2
+Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slice 1 is being built. Branch `feat/base-demo`, on top of 74d4081e (P1.2
 complete). The order approved by the user on 2026-12-15 is P1.2 → field access (this note) → P1.3 OIDC.
 
 This note was called L2 in P1.2 (`p1-2-data-rules.md` §12). The role screen already has a place for it: the legend
@@ -72,6 +72,11 @@ A person's level for field F of type T is computed like this:
   default (§2).
 - **Write side** (Read-only vs Editable): the highest level among the sources that give T's **write key** and count
   from here. A source with only the read key says nothing about writing.
+- **You cannot edit what you cannot see (F1).** The effective write level is the lower of the write side and the
+  read side: a field that is not visible whole (Hidden or Masked on the read side) is never Editable. Example: a
+  person who holds `contacts.manage` directly (no levels: default Editable) and `contacts.read` only from Contacts
+  reader (Phone Hidden) reads Phone as Hidden, so writes it as Hidden too, not blind-Editable. This is P1.2's
+  write ⊆ read, one axis more.
 - **Direct key grants** carry no field levels and count as the default. This matches P1.2: a direct key gives no
   rows.
 - **Consequence (deliberate, like keys and rows).** Hiding phone on "Contacts reader" does not hide it from someone
@@ -195,6 +200,8 @@ A person's level for field F of type T is computed like this:
 
 - Refused if the target's plan is above the asker's for any declared field of any type the target reads, with
   `impersonation.field_escalation` `{fields}` (P1.2's `impersonation.data_escalation`, one axis more).
+- Both sides are compared (F4): the read level, and the effective write level after F1's clamp. A target who may
+  edit a field the asker may only read is refused too.
 - While impersonating, the plan is the target's.
 
 ### 4.9 Data rules on hidden fields
@@ -212,6 +219,9 @@ A person's level for field F of type T is computed like this:
 - Events, outbox and webhooks, jobs, `integrity()`, and seeds run as the system actor: full values, as today.
 - A unique constraint still says "already exists" (e.g. `contact.email_taken`) for a value in a field or row you
   cannot see. This is the existence oracle P1.2 also has (Q9).
+- `eq` / `in` and whole-value search on a **Masked** field are a guessing oracle ("is phone = 416-555-0101?"): a
+  person who guesses the whole value learns whether it is right. Accepted (F2), because whole-value search is what
+  Sales relies on; written here beside the uniqueness oracle as a known limit.
 
 ## 5. Compared with Sales masking and reveal
 
@@ -272,6 +282,8 @@ The user's rule: admin screens must be correct and clear, not polished.
 - **Contacts editor**: Email **Read-only**. This applies to Eve (editor only).
 - Sam (Ontario desk, reader and editor keys, nothing set) keeps everything as today. That shows "most visible wins"
   for someone who also holds the reader role, if a probe gives it to him.
+- **Contacts reader is the Default role (F3)**: every new user gets it, so every new user without another read
+  source does not see Phone. That is intended and part of the demo (probe 20).
 
 **Probes the coordinator will run** (each deny with its admit):
 
@@ -291,13 +303,16 @@ The user's rule: admin screens must be correct and clear, not polished.
 | 12 | ray | open the Contacts page | no Phone column, chooser or filter; as ava all three |
 | 13 | delegate holding Phone Hidden | set Phone Editable on another role | 403 `field_access.escalation`; ava: saved |
 | 14 | the same delegate | grant Contacts editor (phone visible) to someone | 403 `user_role.field_escalation`; ava: granted |
-| 15 | a Login-as holder who sees Phone Hidden | log in as Eve | 403 `impersonation.field_escalation`; as Ray: allowed |
+| 15 | fay (sees Phone Hidden) | log in as a person holding `contacts.read` directly (no rows, Phone default) | 403 `impersonation.field_escalation`; as Ray: allowed |
 | 16 | ava | give Sam the reader role too | Sam still sees phone (editor-side source silent → default) |
 | 17 | ray | the explainer about a contact | not available (P1.2 rule); ava explaining Ray: values shown |
 | 18 | ava | Roles → Contacts reader → Access → Contact → Fields | Phone: Hidden; the change bar shows the edit; the person view for Ray shows the source |
+| 19 | ray + a direct `contacts.manage` | `PUT` changing phone (F1) | 403 `field_access.denied` `{field: "phone"}`; ava's change: 200 |
+| 20 | a user just created | `GET /contacts/{id}` (F3) | no `phone` key; ava: present |
 
 A delegate for 13–15 is seeded: **Fay Fields**, holding "Contacts reader" plus the identity keys for roles and
-Login-as. Placeholders only.
+Login-as. Placeholders only. Slice 1 also carries the write refusal on update and create (enough for probe 19);
+import's row errors, `/allowed` and the forms stay in slice 2.
 
 ## 9. Slices
 
