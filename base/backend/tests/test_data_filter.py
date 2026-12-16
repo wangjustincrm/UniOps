@@ -151,6 +151,36 @@ async def test_a_join_and_a_subquery_are_filtered_too(uows, restrictive):
         assert (await u.session.execute(select(sa.func.count()).select_from(over))).scalar() == 2
 
 
+@pytest.mark.parametrize("statement", [
+    lambda: select(Item.__table__.c.code),                                 # a column of the table
+    lambda: select(Item.__mapper__.columns["code"]),                       # the mapper's column (the same Core column)
+    lambda: select(sa.func.count()).select_from(Item.__table__),           # the table itself
+    lambda: select(Part.id).where(Part.item_id.in_(select(Item.__table__.c.id))),  # in a subquery, beside an entity
+    lambda: select(Item).with_only_columns(Item.__mapper__.primary_key[0]),  # the entity's name left, its FROM gone
+], ids=["table_column", "mapper_column", "table_count", "subquery", "only_columns"])
+async def test_a_core_read_of_a_restricted_table_is_refused(uows, restrictive, statement):
+    """No criterion reaches a Core column or table (it carries no entity): CORE_BYPASS refuses it in the tests (an audit
+    log's record titles once came from such a select: every record, the person's or not)."""
+    async with uows(actor_with("pt.read")) as u:
+        with pytest.raises(df.DataScopeBypass):  # deny
+            await u.session.execute(statement())
+
+
+async def test_the_same_reads_through_the_model_or_said_to_see_every_row_are_admitted(uows, restrictive):
+    async with uows(actor_with("pt.read")) as u:  # admit: the model's attributes carry the entity, so the criterion
+        assert sorted((await u.session.execute(select(Item.code))).scalars()) == ["open", "spare"]
+        assert (await u.session.execute(select(sa.func.count()).select_from(Item))).scalar() == 2
+        pk = Item.__mapper__.primary_key[0]  # a Core column FROM the entity (Repository._only): filtered with it
+        assert sorted((await u.session.execute(select(Item).with_only_columns(pk).select_from(Item))).scalars()) == [1, 3]
+        everyone = select(Item.__table__.c.code).execution_options(unscoped="test: a rule's own meaning")
+        assert len((await u.session.execute(everyone)).all()) == 3  # admit: said so, with why
+    async with uows(SYSTEM_ACTOR) as u:  # admit: an unrestricted grant has nothing to bypass
+        assert len((await u.session.execute(select(Item.__table__.c.code))).all()) == 3
+    df.use_scope_policy(df.Unrestricted())
+    async with uows(actor_with("pt.read")) as u:  # admit: a type nobody restricts
+        assert len((await u.session.execute(select(Item.__table__.c.code))).all()) == 3
+
+
 async def test_the_python_side_agrees_with_the_sql_side(uows, restrictive):
     async with uows(SYSTEM_ACTOR) as u:
         every = (await u.session.execute(select(Item))).scalars().all()

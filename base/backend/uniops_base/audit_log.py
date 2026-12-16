@@ -186,9 +186,15 @@ def targets_of(registry: Registry[str, RecordType]) -> dict[str, Target]:
     return out
 
 
+def _attr(model: type, column: Any) -> Any:
+    """The model's attribute for a table column: a select of it carries the entity, so the data filter reaches it
+    (a Core column would not: data_filter.CORE_BYPASS)."""
+    return model.__mapper__.get_property_by_column(column).class_attribute
+
+
 def _pk(model: type) -> Any:
     (pk,) = model.__table__.primary_key.columns
-    return pk
+    return _attr(model, pk)
 
 
 class Reader:
@@ -283,9 +289,9 @@ class Reader:
             ids = sorted({rid for _, rid in items if rid is not None})
             plan = plan_of(s, model)
             title = rt.title if rt.title and rt.title not in hidden(plan) else None
-            cols = [cast(pk, String), model.__mapper__.columns[rt.key_field]]
+            cols = [cast(pk, String), _attr(model, model.__mapper__.columns[rt.key_field])]
             if title:
-                cols.append(model.__mapper__.columns[title])
+                cols.append(_attr(model, model.__mapper__.columns[title]))
             q = select(*cols).where(cast(pk, String).in_(ids))
             spec = spec_for(s, model)  # the reader's own rows only: named and linked as on the list, never past it
             q = q.where(spec.where(model)) if spec is not None else q

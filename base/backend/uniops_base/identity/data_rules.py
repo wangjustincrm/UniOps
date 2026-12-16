@@ -216,6 +216,9 @@ async def read_related(session: Any, rt: RecordType, conditions: Iterable[Any], 
                 b.related[key] = frozenset()
                 continue
             q = select(pk) if cond.const is True else select(pk).where(cond.where(table.c))
+            # a rule means the same related rows for everyone (they are only the IN list of the person's own spec, never
+            # shown): every row, said so (data_filter.CORE_BYPASS)
+            q = q.execution_options(unscoped="a data rule's related keys mean the same rows for everyone")
             b.related[key] = frozenset((await session.execute(q)).scalars().all())
 
 
@@ -301,12 +304,14 @@ async def read_subtrees(session: Any, rt: RecordType,
             out[key] = {}
             continue
         t = tree.model.__table__
-        paths = dict((await session.execute(select(t.c.id, t.c.path).where(t.c.id.in_(ids)))).all())
+        whole = {"unscoped": "a rule's subtree is the whole subtree, for everyone (only resolved, never shown)"}
+        paths = dict((await session.execute(select(t.c.id, t.c.path).where(t.c.id.in_(ids))
+                                            .execution_options(**whole))).all())
         if not paths:
             out[key] = {}
             continue
         nodes = (await session.execute(select(t.c.id, t.c.path).where(
-            or_(*(t.c.path.startswith(p, autoescape=True) for p in set(paths.values())))))).all()
+            or_(*(t.c.path.startswith(p, autoescape=True) for p in set(paths.values())))).execution_options(**whole))).all()
         out[key] = {i: frozenset(n for n, path in nodes if path.startswith(p)) for i, p in paths.items()}
     return out
 
@@ -604,9 +609,9 @@ class DataRuleService(Service):
         tree = tree_type(rt, rf.tree)
         if tree is None:
             return []
-        t = tree.model.__table__
-        label = t.c.name if "name" in t.c else t.c.id
-        rows = (await self.s.execute(select(t.c.id, label, t.c.path, t.c.depth).order_by(t.c.path)
+        m = tree.model  # its attributes: only the nodes the person sees (never a node they cannot, by its name)
+        label = m.name if "name" in m.__table__.c else m.id
+        rows = (await self.s.execute(select(m.id, label, m.path, m.depth).order_by(m.path)
                                      .limit(MAX_CHOICES))).all()
         return [{"value": r[0], "label": str(r[1]), "depth": r[3]} for r in rows]
 
@@ -987,9 +992,9 @@ class _Words:
         if want and rf.kind == "tree":
             tree = tree_type(self.rt, rf.tree) or tree_named(rf.tree)
             if tree is not None:
-                t = tree.model.__table__
-                label = t.c.name if "name" in t.c else t.c.id
-                for i, n in (await self.s.execute(select(t.c.id, label).where(t.c.id.in_(
+                m = tree.model  # its attributes: a node the person cannot see keeps its id, never its name
+                label = m.name if "name" in m.__table__.c else m.id
+                for i, n in (await self.s.execute(select(m.id, label).where(m.id.in_(
                         [v for v in want if isinstance(v, int)])))).all():
                     self.names[("tree", i)] = str(n)
         elif want and rf.kind == "person":
@@ -1028,9 +1033,13 @@ class _Words:
             fk = getattr(row, rf.through.fk)
             if target is None or fk is None:
                 return "none"
-            t = target.model.__table__
-            pk = list(t.primary_key.columns)[0]
-            value = await self.s.scalar(select(t.c[rf.through.column_of(name)]).where(pk == fk))
+            m, t = target.model, target.model.__table__
+            pk = m.__mapper__.get_property_by_column(list(t.primary_key.columns)[0]).class_attribute
+            col = m.__mapper__.get_property_by_column(t.c[rf.through.column_of(name)]).class_attribute
+            found = (await self.s.execute(select(pk, col).where(pk == fk))).first()  # the person's rows only
+            if found is None:
+                return "a value you cannot see"
+            value = found[1]
         else:
             value = getattr(row, name, None)
         if value is None or value == "":

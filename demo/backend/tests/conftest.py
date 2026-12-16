@@ -8,8 +8,13 @@ import pytest_asyncio
 import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
 
+from uniops_base import data_filter
+
 from demo_app.main import build
 from demo_app.seed import seed
+
+# A restricted record table read through Core (no criterion reaches it): refused in the tests (data_filter.CORE_BYPASS).
+data_filter.CORE_BYPASS.mode = data_filter.REFUSE
 
 URL = os.environ.get("DEMO_DATABASE_URL", "")
 if not URL.rsplit("/", 1)[-1].endswith("_test"):

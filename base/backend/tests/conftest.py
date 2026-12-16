@@ -35,6 +35,8 @@ root_locks.install()
 # The data filter's no-context mode: WARN as in Sales' production unless BASE_TEST_DATA_SCOPE says refuse / allow.
 _data_filter.MISSING.mode = {"refuse": _data_filter.REFUSE, "allow": _data_filter.ALLOW}.get(
     os.getenv("BASE_TEST_DATA_SCOPE", "").lower(), _data_filter.WARN)
+# A restricted record table read through Core (no criterion reaches it): always refused in the tests.
+_data_filter.CORE_BYPASS.mode = _data_filter.REFUSE
 
 # A disposable database only (scripts/test.sh): the schema is dropped below, so a name not ending in _test is refused.
 ASYNC_URL = os.environ.get("BASE_TEST_DATABASE_URL", "")

@@ -23,7 +23,11 @@ is `MissingContext.mode`: WARN (runs unrestricted, one warning per call site, co
 (`DataScopeMissing`) or ALLOW. Production runs WARN until F5.2; the strict tests run REFUSE.
 
 Not covered, by design (and stated, never silent):
-- Core statements on a `__table__` (they carry no entity): an explicit allowlist (tests/platform/test_data_filter_guards.py).
+- Core statements on a `__table__` (a column read through `Model.__table__.c`, `__mapper__.columns[...]` or the table
+  itself carries no entity, so no criterion is added): `CORE_BYPASS` catches one on a table whose type is restricted
+  for this person — REFUSE in the tests, WARN (once per call site) in production. A statement meant to see every row
+  (a data rule's own meaning, the platform's bookkeeping) says so: `.execution_options(unscoped=<why>)`. Raw `text()`
+  is not inspected: never on a record type's table in a person's session.
 - A many-to-one lazy load answered from the identity map (e.g. `shipment.order` when the order is loaded): no statement
   runs. Async code rarely lazy-loads; a test shows the behaviour. One that does run is filtered: once a policy restricts,
   a many-to-one to a hidden target loads as None (today the only relationship between record types is Item.units, a
@@ -54,8 +58,10 @@ from typing import Any, Protocol
 
 from sqlalchemy import event, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import Table
 from sqlalchemy.orm import Mapper, ORMExecuteState, Session, with_loader_criteria
 from sqlalchemy.sql import Select, visitors
+from sqlalchemy.sql.schema import Column
 from sqlalchemy.sql.elements import ColumnElement
 
 from uniops_base.actors import Actor
@@ -255,6 +261,95 @@ class MissingContext:
 
 MISSING = MissingContext()
 
+UNSCOPED = "unscoped"  # execution option: this Core statement is meant to see every row; its value says why
+
+
+class DataScopeBypass(BusinessError):
+    status_code = 500
+
+    def __init__(self, tables: list[str]) -> None:
+        super().__init__("data_scope.bypass", "a Core statement read a restricted record table without its data scope",
+                         {"tables": tables})
+
+
+@dataclass
+class CoreBypass:
+    """A Core statement (a column of `Model.__table__`, of `__mapper__.columns`, or the table itself) on a record table
+    that is restricted for the person: no criterion reaches it. REFUSE in the tests; WARN logs it once per call site."""
+
+    mode: str = WARN
+    sites: Counter = field(default_factory=Counter)
+
+    def seen(self, tables: list[str]) -> None:
+        if self.mode == REFUSE:
+            raise DataScopeBypass(tables)
+        if self.mode == ALLOW:
+            return
+        site = _call_site()
+        self.sites[site] += 1
+        if self.sites[site] == 1:
+            log.warning("data scope bypassed: %s read %s through Core (no criterion): use the model's attributes",
+                        site, ", ".join(tables))
+
+
+CORE_BYPASS = CoreBypass()
+
+
+def _record_tables() -> dict[Any, type]:
+    """Every record type's table (a real one) → its class; recomputed when a mapper is configured."""
+    if "tables" not in _tables_cache:
+        out: dict[Any, type] = {}
+        from uniops_base.records import Record
+        todo = list(Record.__subclasses__())
+        while todo:
+            c = todo.pop()
+            todo.extend(c.__subclasses__())
+            if record_type_of(c) is not None and isinstance(getattr(c, "__table__", None), Table):
+                out[c.__table__] = c
+        _tables_cache["tables"] = out
+    return _tables_cache["tables"]
+
+
+_tables_cache: dict[str, Any] = {}
+
+
+def _core_tables(statement: Any) -> tuple[set[Any], set[type]]:
+    """The tables a statement reaches through Core (a plain Table, or a plain Column's table: no ORM annotation), and
+    the classes it names as entities (an annotated table or column: the criterion reaches those)."""
+    core, entities = set(), set()
+
+    def entity(ann: Any) -> None:
+        ent = ann.get("parententity") or ann.get("parentmapper")
+        if getattr(ent, "mapper", None) is not None:
+            entities.add(ent.mapper.class_)
+    for el in visitors.iterate(statement):
+        if isinstance(el, Select):  # select_from(Model): the entity is in its FROM list, which iterate does not walk
+            for f in el._from_obj:
+                if fa := getattr(f, "_annotations", None):
+                    entity(fa)
+        ann = getattr(el, "_annotations", None)
+        if ann:
+            entity(ann)
+            continue
+        if isinstance(el, Table):
+            core.add(el)
+        elif isinstance(el, Column) and isinstance(el.table, Table):
+            core.add(el.table)
+    return core, entities
+
+
+def _check_core(state: ORMExecuteState, ctx: ScopeContext | None) -> None:
+    """CORE_BYPASS: a restricted record table read through Core, with no entity of its class in the statement (the
+    name of a select's first entity alone is not one: `select(Model).with_only_columns(<a Core column>)` loses it)."""
+    if ctx is None or ctx.grant is UNRESTRICTED or state.execution_options.get(UNSCOPED):
+        return
+    tables = _record_tables()
+    core, entities = _core_tables(state.statement)
+    bad = sorted(c.__name__ for tab in core if (c := tables.get(tab)) is not None
+                 and c not in entities and _scoped_spec(ctx, c) is not None)
+    if bad:
+        CORE_BYPASS.seen(bad)
+
 
 def _call_site() -> str:
     """Who ran the statement: the newest frame of our own code (not the standard library, not a package, not this
@@ -379,6 +474,7 @@ def _soft_deletable_mapped() -> bool:
 @event.listens_for(Mapper, "mapper_configured")
 def _forget_mapped(*_: Any) -> None:
     _soft_cache.clear()
+    _tables_cache.clear()
 
 
 def touched(statement: Any) -> list[type]:
@@ -433,6 +529,8 @@ def _filter_statement(state: ORMExecuteState) -> None:
     classes = touched(state.statement)
     if state.is_update or state.is_delete:  # the subject of an ORM UPDATE/DELETE
         classes += [m.class_ for m in state.all_mappers if m.class_ not in classes]
+    if SCOPED in filters:
+        _check_core(state, ctx)
     if not classes:
         return
     # the action each class serves: the subject of an UPDATE is written, of a DELETE removed; a SELECT reads, or

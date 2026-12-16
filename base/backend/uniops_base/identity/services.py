@@ -604,9 +604,9 @@ class GrantService(Service):
         tree = tree_named(a.tree) if a.kind == "tree" else None
         if tree is None:
             return []
-        t = tree.model.__table__
-        label = t.c.name if "name" in t.c else t.c.id
-        rows = (await self.s.execute(select(t.c.id, label, t.c.depth).order_by(t.c.path).limit(500))).all()
+        m = tree.model  # its attributes: only the nodes the person sees (never a node they cannot, by its name)
+        label = m.name if "name" in m.__table__.c else m.id
+        rows = (await self.s.execute(select(m.id, label, m.depth).order_by(m.path).limit(500))).all()
         return [{"value": r[0], "label": str(r[1]), "depth": r[2]} for r in rows]
 
     async def _unit_attributes(self, unit: OrgUnit) -> dict[str, Any]:
