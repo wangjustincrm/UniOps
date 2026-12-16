@@ -1,0 +1,244 @@
+# P1.3: OIDC sign-in with Dex (design note, no code yet)
+
+Status: **DRAFT 2026-12-16, for the user's approval. No code until it is approved.** Branch `feat/base-demo`, on top
+of 9ecdaf56 (P1.4 complete, feature checklist). The approved order: P1.2 → P1.4 → P1.3 (this note).
+
+Today the demo has no sign-in. The page picks a person and sends `X-Demo-User`, the backend resolves it through the
+identity tables (`DevSignIn`, refused unless `DEMO_DEV_IDENTITY=1`), Login-as rides in `X-Impersonation`, and the
+network picker fakes the address in `X-Demo-Client-IP`. P1.3 replaces the first two with a real sign-in. The base code
+stays the same whichever OpenID provider a deployment uses: Dex in the demo, the company's provider in production.
+
+The reference is `feat/platform-structure` (`platform-core/backend/platform_core/identity`, `http/auth.py`, its
+`scripts/dev.sh` with Dex). It was built and tested there; §9 says what to port. Read with `git show`, never checked
+out here.
+
+## 1. The flow: Authorization Code + PKCE, completed by the server
+
+The browser never holds a token. The backend is the OIDC client (a "backend for frontend"). It does the code exchange
+and keeps a **server-side session**; the browser holds only an HttpOnly session cookie.
+
+1. **`GET /auth/login?return_to=/contacts`**. The server makes `state`, `nonce` and a PKCE verifier (S256). It stores
+   them in a login-state row under the SHA-256 of a random cookie value (`__Host-login`, HttpOnly, SameSite=Lax,
+   10 minutes). Then 302 to the provider's authorization endpoint (`scope=openid profile email`, `code_challenge`,
+   `state`, `nonce`).
+2. **The provider** signs the person in (its own page, its own MFA and lockout) and redirects to `/auth/callback`.
+3. **`GET /auth/callback?code&state`**. The login-state row is taken once (single use, not expired). Then `state`
+   is compared in constant time and the code exchanged with the verifier and the client secret (server to server).
+   The ID token is verified: signature against JWKS (refetched once for an unknown `kid`), `iss` (exactly the
+   configured issuer, also in discovery), `aud` / `azp`, `nonce`, `exp` / `iat` against the platform clock with a
+   small leeway.
+4. The person is found by **(issuer, subject)** in a new table `identity_external_identities`, **never by e-mail**.
+   They must be active. A new session row is written and the cookies set. Then 302 to the stored `return_to`, which
+   is relative only (`safe_return_to`: one leading `/`, no `//`, no scheme or host, no control characters, at most
+   2 000 characters).
+5. Any failure: 303 to `/auth/failed?cid=<correlation id>`. The reason (state mismatch, unknown identity, bad
+   signature…) goes to a `login_failed` security event, never to the browser.
+
+The provider's tokens are not kept. The ID token is verified and dropped, and no refresh token is asked for (no
+`offline_access`). The base's session is the one thing that lasts.
+
+## 2. Session, cookies, CSRF
+
+- **Table `identity_sessions`**:
+  - `id_hash` (SHA-256 of the cookie value; the value itself is never stored) and `user_id`;
+  - `csrf_hash`, `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`;
+  - `ip` and `user_agent` at sign-in, `revoked_at` and `revoked_reason`;
+  - `impersonation_id` (§4).
+- **Cookies**:
+  - `__Host-session`: HttpOnly, Secure, SameSite=Lax, Path=/.
+  - `__Host-csrf`: readable by the page, SameSite=Strict.
+  - Neither outlives the absolute expiry.
+  - Each sign-in rotates the session id, and a session cookie the browser already held is revoked (`rotated`).
+- **Expiry** (trial values, as in platform-core): idle 30 minutes, absolute 12 hours.
+  - Each request moves the idle expiry, never past the absolute one.
+  - A request marked `X-Request-Kind: background` (polling, the notices' refresh) does not extend it, so an idle tab
+    does expire.
+- **CSRF**. Every unsafe method (POST, PUT, PATCH, DELETE) on a cookie session needs two things:
+  - `Origin` (or `Referer`) must be the deployment's origin;
+  - `X-CSRF-Token` must equal the `__Host-csrf` cookie, and that value must hash to the session's `csrf_hash`.
+  - Otherwise 403 `auth.csrf`. base-ui's `createHttpClient` sends the header from the cookie.
+- **The actor**: BaseApp keeps its `actor` dependency. In OIDC mode it is the session principal: the cookie, then the
+  session row joined to `identity_users`. The rest is unchanged: network zones, `actor_here`, Login-as, grants.
+- **A cookie and an `Authorization` header together**: 401 `auth.ambiguous`. Bearer tokens are not accepted in P1.3
+  (Q12).
+
+## 3. Signing out, expiry, a deactivated person
+
+- **`POST /auth/logout`** (CSRF checked when the session is live):
+  - revokes the session (`logout`) and ends a live Login-as on it;
+  - clears both cookies, answers 204 with `Clear-Site-Data: "cache"`;
+  - `GET` answers 405.
+- **Signing out of the provider too**: if its discovery names an `end_session_endpoint`, the page then goes there
+  (with `id_token_hint` not kept, so `client_id` and `post_logout_redirect_uri`). Dex is not expected to advertise
+  one (to be confirmed when built), so in the demo signing out is local.
+- **Deactivated or deleted person**:
+  - the session lookup joins `identity_users.active` on every request and answers 401 `auth.user_inactive`;
+  - deactivating a user also revokes their sessions (`user_deactivated`) and ends Login-as sessions by or of them;
+  - the system actor and background jobs are not checked (they have no session).
+  - Sales keeps a 30 s cache of "is this person active" because its check is an extra query. Here it rides on the
+    session query the request makes anyway, so it is immediate and costs nothing (Q5).
+- **Expired or revoked session**: 401 `auth.unauthenticated`. What the page does is §6.
+
+## 4. What becomes of X-Demo-User and X-Impersonation
+
+- **`X-Demo-User`** goes from the running demo. Every person signs in through Dex as one of the seeded people (§5).
+  - `DevSignIn` stays only as the tests' injectable actor: base tests already use their own `X-Login`.
+  - The person picker in the demo's header is replaced by the person's menu: their name, "Sign out".
+  - The OIDC mode is the default. The header mode is refused outside tests (Q3).
+- **`X-Impersonation`** moves onto the session row (`identity_sessions.impersonation_id`).
+  - Starting Login-as sets it; "Back to my account", expiry (30 minutes, as now), sign-out and every refusal of
+    `impersonation_resolver` clear it.
+  - The resolver reads the session's id instead of a header; its checks are unchanged.
+  - The consequence: Login-as covers the whole browser session (every tab), not one tab as today. The banner shows on
+    every tab, which is H5 of the first UX review (Q4).
+- **`X-Demo-Client-IP`** stays, DEV ONLY, so one browser can still try the intranet and the outside (§7).
+
+## 5. Dex in the demo stack
+
+- `demo/dev.sh up` starts one more container, `dexidp/dex` (image pinned by digest), on the stack's network.
+  - Storage: memory. The password connector only: `enablePasswordDB: true`, `staticPasswords`.
+  - One client, `uniops-demo`; its redirect URI is `https://<host>:<web port>/auth/callback`.
+  - `skipApprovalScreen: true`.
+- **Static users = the seeded people**: ava, ivy, ray, tom, eve, sam, max, rita, fay, nia, with logins as usernames
+  and `<login>@example.test` (a reserved test domain) as e-mails.
+  - Each `userID` is stable, so Dex's `sub` is predictable. platform-core's `dex_subject()` derives it.
+  - The demo seed binds each person's (issuer, subject) in `identity_external_identities`.
+- **No secret in git**. At `up`, dev.sh makes the client secret and one password per person (random). It hashes them
+  (bcrypt, in a throw-away container) into `.devstack/dex.yaml` and writes `.devstack/users.txt` (mode 600) for the
+  person at the keyboard. `.devstack/` is already git-ignored.
+- **HTTPS**, needed by `__Host-` cookies and the provider's redirect from another machine on the office network (Q2).
+  - Ported from platform-core's `make_tls`: a throw-away CA and a server certificate for the host address, valid
+    2 days, CA key deleted.
+  - Vite serves HTTPS with it and proxies `/api` and `/auth` to the backend, so the page, the API and the cookies
+    share one origin.
+  - The API trusts the CA for discovery and JWKS (`OIDC_CA_FILE`). Dex serves TLS with the same certificate.
+- **`dev.sh check`**: discovery reachable from the host and from inside the API container, naming exactly the issuer
+  (platform-core's `check_issuer.py`).
+- Configuration only from the environment dev.sh passes: `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
+  `OIDC_CA_FILE`, `BASE_URL`, `SESSION_IDLE_SECONDS`, `SESSION_ABSOLUTE_SECONDS`. The host `.env` is never read.
+
+## 6. The page: signed out, expired, inactive, and no redirect loop
+
+The loop we know from Sales (the Portal's ReturnUrlGate handed an expired token back, about once a second) came from
+two things:
+- a page that redirects automatically on "no token";
+- a sign-in step that returns a stored credential without checking it.
+
+Both are designed out:
+
+1. **No credential to hand back.** The browser has no token, and `/auth/login` always goes to the provider. The only
+   way to a session is `/auth/callback` with a fresh code, which always opens a new session the server has just
+   checked.
+2. **No automatic redirect on 401.** A 401 `auth.unauthenticated` puts the app in a "signed out" state. The page
+   shows "Your session ended. Sign in again", with one button to `/auth/login?return_to=<this page>`. Requests stop
+   (TanStack Query paused) until then.
+3. **The first visit** (no session yet) is the same page, with "Sign in", so arriving is one click. Q10 offers an
+   automatic first redirect instead, with a guard.
+4. **401 `auth.user_inactive`**: an "account deactivated" page, no button, no redirect (as Sales since 1f3a2df8).
+5. **`/auth/failed?cid=`**: a page saying sign-in failed, with the correlation id to quote and a "Try again" button.
+   It never redirects by itself.
+6. A test drives the loop's shape: an expired session plus every API answering 401. It checks that the page settles
+   on "signed out" with no navigation after the first.
+
+## 7. Network zones with sessions
+
+- Zones stay a property of **each request**: the socket's address, or X-Forwarded-For from `TRUSTED_PROXIES` only.
+  They are never taken from the session or the provider. A session opened on the intranet and used from outside gets
+  the outside's zones on that request, so a zoned role does not count there.
+- The sign-in IP and user agent are stored on the session for the audit trail. They are not compared on later
+  requests: addresses change on the move, and that check would lock people out without stopping a stolen cookie.
+- Sign-in itself is open from any zone (Q11). What a person may do from outside is already the zones' job.
+- `X-Demo-Client-IP` stays DEV ONLY, as the ZoneResolver's `peer_override`, so the demo can still show zones.
+
+## 8. Unlock (P1.1b Q1, deferred to here)
+
+Passwords, failed attempts and lockout belong to the provider (Dex in the demo, the company's provider in
+production). The base still stores no password and no `locked_*` column, and has no `identity.users.unlock` key.
+
+The base offers instead:
+- **deactivate** (already there; it now also revokes sessions);
+- **"Sign out everywhere"** on a person: revoke every live session, needing `identity.users.manage`. It is the base's
+  answer to a lost laptop or a suspected stolen cookie.
+
+An administrator who needs an account unlocked does it in the provider (Q8).
+
+## 9. What to port from `feat/platform-structure` (by `git show`, adapted)
+
+| From (platform-core/backend/…) | To (base/backend/uniops_base/…) | Changes |
+|---|---|---|
+| `platform_core/identity/oidc.py` (OidcClient, OidcSettings, Pkce, Claims, OidcError) | `identity/oidc.py` | `PlatformError` → `BusinessError`; the base's clock |
+| `platform_core/identity/sessions.py` (Sessions, SessionConfig, LiveSession, digest, new_token, client_ip) | `identity/sessions.py` | tables `identity_*`, create_all; the base's audit / security log; the session joins `identity_users.active` |
+| `platform_core/identity/csrf.py` | `identity/csrf.py` | as is (errors as `BusinessError` 403 `auth.csrf`) |
+| `platform_core/http/auth.py` (auth_router, Principal, safe_return_to, cookies) | `identity/sign_in.py` | the base's actor and correlation; `ActorTags` / `X-Actor` left out (no consumer yet) |
+| `platform_core/identity/models.py` (ExternalIdentity, LoginState, UserSession) | `identity/models.py` | `ExternalIdentity` points at `identity_users`; `UserSession` gains `impersonation_id` |
+| `tests/identity/fake_idp.py` (in-process provider: discovery, JWKS, token endpoint, PKCE, single-use code) | `base/backend/tests/fake_idp.py` | as is |
+| `devstack/check_issuer.py`, `scripts/dev.sh` (`make_tls`, `dex_subject`, the Dex config and hashing) | `demo/dev.sh`, `demo/backend/scripts/` | the demo's names and ports; the seeded people |
+| `devstack/browser/sign_in.mjs` (a real Chromium signs in through Dex) | demo browser check | through the playwright container (`--network host`) |
+
+Not ported: platform-core's `platform.user` and its anonymisation (the base keeps `identity_users`), its kernel types,
+and its API keys and Bearer (not in P1.3).
+
+## 10. Slices
+
+1. **Server sign-in** (base):
+   - the tables;
+   - OidcClient, Sessions, CSRF, `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/failed` (a plain page for
+     an API without a web app);
+   - the session principal as BaseApp's actor, deactivation revoking sessions, Login-as on the session;
+   - tests against the fake provider, a deny and an admit for each rule: state, nonce, PKCE, single use, issuer,
+     audience, expiry, unknown identity, inactive person, CSRF, rotation, idle and absolute expiry, background
+     requests, sign-out, Login-as across sign-out.
+2. **Dex in the demo**:
+   - dev.sh: TLS, Dex, users.txt, the check;
+   - the seed binds the people's subjects; the demo backend in OIDC mode;
+   - the demo backend tests through the fake provider (the probes below).
+3. **The page** (base-ui and demo web):
+   - `createHttpClient` with the CSRF header and `X-Request-Kind`;
+   - the signed-out, inactive and failed pages; the person's menu with "Sign out"; the picker removed;
+   - the Login-as banner from `/me`;
+   - the loop test (§6 item 6); a browser check that a person signs in through Dex and back.
+4. **Admin**:
+   - on a person: their external identities (link by issuer and subject, unlink, with history) and their sessions
+     (live ones, "Sign out everywhere");
+   - the feature checklist and §8's answer recorded in P1.1b.
+
+**Probes** (each with its admit):
+1. Sign in as ray through Dex: Ray's contacts. A tampered `state` goes to `/auth/failed`.
+2. A reused callback: refused (single use).
+3. A person deactivated by ava: their next request is 401 `auth.user_inactive`, and the page shows the inactive page.
+4. A POST without `X-CSRF-Token`: 403 `auth.csrf`; the same with it: 200.
+5. Idle past 30 minutes (the test clock): 401, the signed-out page, no redirect loop.
+6. Ivy's Login-as as Ray: every tab shows the banner; signing out ends it.
+7. Sign in from outside (the network picker): zoned roles do not count, the same as today.
+
+## 11. Questions (my recommendation first)
+
+- **Q1. Tokens in the browser, or a server session?** **The server session** (§1–§2): no token in the page, so no
+  token to steal through script, to refresh, or to hand back in a loop. The cost: CSRF (handled) and one origin for
+  page and API (the demo has it through Vite, production through the edge proxy).
+- **Q2. HTTPS in the demo stack?** **Yes, with a throw-away CA** (platform-core's `make_tls`). `__Host-` cookies need
+  `Secure`, and the demo is opened from other machines by address, not only `localhost`. The person at the keyboard
+  trusts the CA once per stack, or accepts the warning.
+- **Q3. Keep the X-Demo-User picker in the running demo?** **No.** Sign in through Dex. The header stays only in
+  tests, and a running app refuses it. Switching people means signing out and in, with the passwords in
+  `.devstack/users.txt`.
+- **Q4. Login-as per browser session or per tab?** **Per session** (every tab): it follows from the cookie and gives
+  H5's banner on every tab.
+- **Q5. The deactivated-person check: on every request or with Sales' 30 s cache?** **Every request**, on the session
+  query already made. Deactivation also revokes the sessions.
+- **Q6. Session lifetimes?** **Idle 30 minutes, absolute 12 hours**, set per deployment, trial values as in
+  platform-core.
+- **Q7. A first sign-in by someone with no linked identity?** **Refused** (`identity_unknown`, the failed page). An
+  administrator links (issuer, subject) to a user. Never matched by e-mail, and no automatic user creation. The demo
+  seed links the seeded people.
+- **Q8. Unlock?** **In the provider.** The base offers deactivate and "Sign out everywhere" (§8). P1.1b's Q1 closes
+  with this answer.
+- **Q9. Sign out of the provider too?** **When the provider offers it** (`end_session_endpoint`); local only with
+  Dex.
+- **Q10. The first visit without a session: a "Sign in" page, or straight to the provider?** **The page, one click.**
+  The alternative is one automatic redirect, then the page if a 401 follows within 30 s of a callback.
+- **Q11. Sign-in from any zone?** **Yes.** Zones decide what counts on each request, not who may sign in. A key
+  "may sign in from outside" could come later if wanted.
+- **Q12. Bearer tokens (another service, a script)?** **Later**, with its own note: the provider's access tokens or
+  the base's API keys. P1.3 answers 401 `auth.ambiguous` to a cookie with an `Authorization` header, and 401 to a
+  Bearer alone.
