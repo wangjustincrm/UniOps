@@ -1,30 +1,43 @@
 #!/usr/bin/env bash
-# The demo on this machine, to look at in a browser: ./dev.sh up | down | status | sync
+# The demo on this machine, to look at in a browser: ./dev.sh up [--dev] | down | status | sync
 #   database  PostgreSQL 15 in a container, data in the docker volume udemo-dev-pgdata (synthetic data only)
 #   api       the demo backend in a python:3.12 container, 127.0.0.1:${DEMO_API_PORT:-8799}
-#   web       Vite in a node:22 container, published on :${DEMO_WEB_PORT:-5199} (/api proxied to the api)
+#   web       the normal path: a vite build of demo/web served by nginx:alpine (udemo-dev-static, nginx.dev.conf) on
+#             :${DEMO_WEB_PORT:-5198}, /api proxied to the api; the build lives in .devstack/web (ignored by git)
+#   --dev     instead of the static web: the Vite dev server (udemo-dev-web) on :${DEMO_DEV_PORT:-5199}
 #   sync      after a change in base/web: copies it into web/node_modules (npm installs a copy, as with the shell, and
-#             does not refresh it) and restarts Vite
+#             does not refresh it), then rebuilds and swaps the new build in at once (static), or restarts Vite (--dev)
+#   down      removes every container of the stack (static and dev web, api, database) and its network
 # Phase 0: no login (a person is picked in the page). Synthetic data only; never point it at a real database.
 # Network zones (P1.1b §10): PLACEHOLDERS, not the office's ranges — "intranet" is DEMO_NETWORK_ZONES (default
-# intranet=10.10.0.0/16) and the trusted proxy is this stack's docker network (Vite forwards the browser's address).
+# intranet=10.10.0.0/16) and the trusted proxy is this stack's docker network (nginx, or Vite, sets the browser's
+# address in X-Forwarded-For; the api believes it from that network only).
 # The page's "Network (demo)" picker fakes the address (X-Demo-Client-IP) or leaves the real one.
 # Login-as (P1.1b slice 4) is on here (IDENTITY_IMPERSONATION=1): demo only, off wherever the environment says nothing.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "$HERE/../base/backend" && pwd)"
 STATE="$HERE/.devstack"; mkdir -p "$STATE"
-NET=udemo-dev; PG=udemo-dev-pg; API=udemo-dev-api; WEB=udemo-dev-web; VOL=udemo-dev-pgdata
-API_PORT="${DEMO_API_PORT:-8799}"; WEB_PORT="${DEMO_WEB_PORT:-5199}"
+NET=udemo-dev; PG=udemo-dev-pg; API=udemo-dev-api; WEB=udemo-dev-web; STATIC=udemo-dev-static; VOL=udemo-dev-pgdata
+SHOWN=""; API_PORT="${DEMO_API_PORT:-8799}"; WEB_PORT="${DEMO_WEB_PORT:-5198}"; DEV_PORT="${DEMO_DEV_PORT:-5199}"
+DIST="$STATE/web"  # builds: dist-<time>/, and `current` -> the one served
 
 stop_web() {
-  docker rm -f "$WEB" >/dev/null 2>&1 || true
+  docker rm -f "$WEB" "$STATIC" >/dev/null 2>&1 || true
+}
+
+on_network() {
+  docker network inspect "$NET" -f '{{range .Containers}}{{.Name}} {{end}}' 2>/dev/null || true
 }
 
 down() {
   stop_web
   docker rm -f "$API" "$PG" >/dev/null 2>&1 || true
-  docker network rm "$NET" >/dev/null 2>&1 || true
+  if docker network inspect "$NET" >/dev/null 2>&1 && ! docker network rm "$NET" >/dev/null 2>&1; then
+    # not ours to remove: say whose they are instead of failing later with "network already exists"
+    echo "[dev.sh] network $NET is still used by: $(on_network)— stop those first" >&2
+    return 1
+  fi
   echo "[dev.sh] down (data kept in volume $VOL; 'docker volume rm $VOL' to forget it)"
 }
 
@@ -33,25 +46,71 @@ sync_base() {
   cp "$HERE/../base/web/package.json" "$HERE/web/node_modules/@uniops/base-ui/package.json"
 }
 
-start_web() {
+# The Vite dev server (up --dev): live source, hot reload.
+start_dev_web() {
   stop_web
   # Vite's dep cache keeps the old browserHash (?v=), so browsers keep the old base-ui modules (cached immutable): a
   # synced base-ui then fails with "does not provide an export named ..." (12-16). A fresh cache = a new hash.
   rm -rf "$HERE/web/node_modules/.vite"
   # In a container like the api: a port Docker publishes is reachable from the office network (the host's firewall
   # stops a port a host process opens). node:22-slim = the host's Node and glibc, so node_modules' native parts load.
-  docker run -d --name "$WEB" --network "$NET" --user "$(id -u):$(id -g)" -p "$WEB_PORT:$WEB_PORT" \
-    -e HOME=/tmp -e DEMO_API_URL="http://$API:8000" -e DEMO_WEB_PORT="$WEB_PORT" \
+  docker run -d --name "$WEB" --network "$NET" --user "$(id -u):$(id -g)" -p "$DEV_PORT:$DEV_PORT" \
+    -e HOME=/tmp -e DEMO_API_URL="http://$API:8000" -e DEMO_WEB_PORT="$DEV_PORT" \
     -v "$HERE/web:/web" -w /web node:22-slim node_modules/.bin/vite >/dev/null
-  timeout 60 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$WEB_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$WEB"; exit 1; }
+  timeout 60 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$DEV_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$WEB"; exit 1; }
+  SHOWN="$DEV_PORT"
+}
+
+# A vite build of demo/web in a throwaway container, into a new dist dir; then `current` points at it in one step
+# (a rename of a symlink: nginx serves either the old build or the new one, never half of one). Older builds go.
+build_web() {
+  mkdir -p "$DIST"
+  local name; name="dist-$(date +%Y%m%d-%H%M%S)"
+  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$HERE/web:/web" -v "$DIST:/out" -w /web node:22-slim \
+    node_modules/.bin/vite build --outDir "/out/$name" --emptyOutDir --logLevel warn
+  [ -f "$DIST/$name/index.html" ] || { echo "[dev.sh] the build wrote no index.html" >&2; exit 1; }
+  ln -sfn "$name" "$DIST/current.tmp" && mv -T "$DIST/current.tmp" "$DIST/current"
+  find "$DIST" -mindepth 1 -maxdepth 1 -type d -name 'dist-*' ! -name "$name" -exec rm -rf {} +
+}
+
+# The normal web (up): nginx:alpine serving the build, /api proxied to the api (nginx.dev.conf).
+start_static_web() {
+  stop_web
+  # (\r: a checkout with core.autocrlf gives the .conf CRLF endings)
+  sed -e 's/\r$//' -e "s/__PORT__/$WEB_PORT/" -e "s/__API__/$API/" "$HERE/nginx.dev.conf" > "$STATE/nginx.conf"
+  docker run -d --name "$STATIC" --network "$NET" -p "$WEB_PORT:$WEB_PORT" \
+    -v "$STATE/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "$DIST:/srv/web:ro" nginx:alpine >/dev/null
+  timeout 30 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$WEB_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$STATIC"; exit 1; }
+  # through the proxy too (one origin), and the api must see the browser's address, not nginx's: X-Forwarded-For is
+  # believed from this network (TRUSTED_PROXIES); if it is not, every request would count from nginx's address
+  local seen nginx_ip
+  seen="$(curl -sf -H 'X-Demo-User: ray' "http://127.0.0.1:$WEB_PORT/api/v1/me" \
+    | python3 -c 'import json, sys; print((json.load(sys.stdin).get("network") or {}).get("ip") or "")')" \
+    || { docker logs --tail 20 "$STATIC"; exit 1; }
+  nginx_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$STATIC")"
+  [ "$seen" != "$nginx_ip" ] || { echo "[dev.sh] the api sees nginx ($nginx_ip), not the browser: check TRUSTED_PROXIES" >&2; exit 1; }
+  SHOWN="$WEB_PORT"
+}
+
+start_web() {
+  if [ "${1:-}" = "--dev" ]; then start_dev_web; else build_web; start_static_web; fi
+}
+
+# Which web runs now (sync rebuilds that one): --dev when the Vite container is there.
+current_mode() {
+  docker inspect "$WEB" >/dev/null 2>&1 && echo --dev || echo ""
 }
 
 up() {
   down >/dev/null
+  if docker network inspect "$NET" >/dev/null 2>&1; then
+    echo "[dev.sh] network $NET exists and is used by: $(on_network)— stop those first" >&2; exit 1
+  fi
   [ -f "$STATE/pg.pass" ] || od -An -N12 -tx1 /dev/urandom | tr -d ' \n' > "$STATE/pg.pass"
   export POSTGRES_PASSWORD; POSTGRES_PASSWORD="$(cat "$STATE/pg.pass")"
   docker network create "$NET" >/dev/null
-  # DEV ONLY: placeholder zone, and the whole docker network trusted as proxies (Vite forwards the browser's address).
+  # DEV ONLY: placeholder zone, and the whole docker network trusted as proxies (nginx, or Vite with --dev, sets the
+  # browser's address in X-Forwarded-For).
   # Never copy this to production: there TRUSTED_PROXIES names the edge proxy alone, and trusting a whole subnet lets
   # any container on it claim any client address.
   export NETWORK_ZONES="${DEMO_NETWORK_ZONES:-intranet=10.10.0.0/16}" TRUSTED_PROXIES
@@ -69,8 +128,8 @@ up() {
   timeout 300 bash -c "until curl -sf -o /dev/null -H 'X-Demo-User: ray' http://127.0.0.1:$API_PORT/api/v1/me; do sleep 1; done" \
     || { docker logs --tail 40 "$API"; exit 1; }
   sync_base
-  start_web
-  echo "[dev.sh] up: http://$(hostname -I | awk '{print $1}'):$WEB_PORT/"
+  start_web "${1:-}"
+  echo "[dev.sh] up: http://$(hostname -I | awk '{print $1}'):$SHOWN/"
 }
 
 status() {
@@ -78,9 +137,13 @@ status() {
 }
 
 case "${1:-}" in
-  up) up ;;
+  up) up "${2:-}" ;;
   down) down ;;
   status) status ;;
-  sync) sync_base; start_web; echo "[dev.sh] base UI synced, web restarted" ;;
-  *) echo "usage: $0 up|down|status|sync"; exit 2 ;;
+  sync)
+    sync_base
+    if [ "$(current_mode)" = "--dev" ]; then start_dev_web; echo "[dev.sh] base UI synced, Vite restarted"
+    else build_web; docker inspect "$STATIC" >/dev/null 2>&1 || start_static_web
+      echo "[dev.sh] base UI synced, rebuilt and swapped in"; fi ;;
+  *) echo "usage: $0 up [--dev]|down|status|sync"; exit 2 ;;
 esac
