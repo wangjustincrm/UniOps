@@ -74,8 +74,9 @@ export interface UserKey { key: string; label: string | null; direct_grant_id: n
 export interface UserPermissions { user_id: number; user_active: boolean; keys: UserKey[]; history: PermissionGrant[] }
 export interface PermissionGroup { name: string; label: string; permissions: PermissionNode[] }
 /** Where a request comes from, as the server resolved it: its address, the edge's entry point it came in through
- *  (null: none trusted) and the network zones it is in. */
-export interface RequestNetwork { ip: string | null; ingress?: string | null; zones: string[] }
+ *  (null: none trusted) and the network zones it is in. `override`: the server takes a pretended address (a dev
+ *  stack's peer override): only then may a page offer to pick one. */
+export interface RequestNetwork { ip: string | null; ingress?: string | null; zones: string[]; override?: boolean }
 /** GET /me: who is asking and every key that counts for them (BaseApp.me_router); `elsewhere`: the keys they hold
  *  that do not count from this network, with the zones they count from. */
 export interface IdentityMe {

@@ -1,0 +1,98 @@
+// P1.3 §2, §6: the page of a server sign-in. Its clients echo the CSRF token and mark polls as background; a 401 sets
+// the session's state (never a redirect); the screens offer one button to the server's sign-in.
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AppShell } from './shell/AppShell'
+import { createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess,
+  signInHref, signOut, stateAfter401 } from './session/session'
+import { ApiError } from './resource/httpClient'
+
+const reply = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status })
+const COOKIES = 'theme=dark; __Host-csrf=tok%2B1; other=x'
+afterEach(() => vi.restoreAllMocks())
+
+describe('the clients', () => {
+  it('echo the CSRF cookie on every request, send the cookies, and only the background twin says background', async () => {
+    const f = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => reply(200, {}))
+    const { http, background } = createSessionClients('/api/v1', createSessionStore(), { cookies: () => COOKIES, headers: () => ({ 'X-Extra': '1' }) })
+    await http.post('/things', {})
+    await background.get('/mine')
+    const [a, b] = f.mock.calls.map((c) => c[1] as RequestInit)
+    expect(a.credentials).toBe('same-origin')
+    expect(a.headers).toEqual({ 'X-Extra': '1', 'X-CSRF-Token': 'tok+1', 'Content-Type': 'application/json' })  // no kind: interactive
+    expect(b.headers).toEqual({ 'X-Extra': '1', 'X-CSRF-Token': 'tok+1', 'X-Request-Kind': 'background' })
+  })
+
+  it('without the cookie: no token header (the server refuses an unsafe request, not the page)', () => {
+    expect(csrfToken('theme=dark')).toBeNull()
+    expect(csrfToken(COOKIES)).toBe('tok+1')
+  })
+
+  it('a 401 sets the state: inactive from its code; expired after a sign-in; signed out on a first visit', async () => {
+    const inactive = { error: { code: 'auth.user_inactive', message: 'x' } }
+    const gone = { error: { code: 'auth.unauthenticated', message: 'x' } }
+    expect(await stateAfter401(reply(401, inactive), 'signed_in')).toBe('inactive')
+    expect(await stateAfter401(reply(401, gone), 'signed_in')).toBe('expired')
+    expect(await stateAfter401(reply(401, gone), 'unknown')).toBe('signed_out')
+    expect(await stateAfter401(reply(401, gone), 'left')).toBe('left')  // signed out here: it stays that
+    const store = createSessionStore('signed_in')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => reply(401, gone))
+    await expect(createSessionClients('/api', store, { cookies: () => '' }).http.get('/me')).rejects.toBeInstanceOf(ApiError)
+    expect(store.get()).toBe('expired')
+  })
+
+  it('a query never retries a 401 (it would only repeat it); another failure once', () => {
+    expect(retryUnlessSignedOut(0, new ApiError('x', 401, null))).toBe(false)
+    expect(retryUnlessSignedOut(0, new ApiError('x', 500, null))).toBe(true)
+    expect(retryUnlessSignedOut(1, new ApiError('x', 500, null))).toBe(false)
+  })
+
+  it('signing out posts with the token and leaves the page signed out, even when the request fails', async () => {
+    const f = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply(204))
+    const store = createSessionStore('signed_in')
+    await signOut(store, '/auth', () => COOKIES)
+    expect(f).toHaveBeenCalledWith('/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': 'tok+1' } })
+    expect(store.get()).toBe('left')
+    const again = createSessionStore('signed_in')
+    f.mockRejectedValueOnce(new TypeError('offline'))
+    await expect(signOut(again, '/auth', () => COOKIES)).rejects.toThrow('offline')
+    expect(again.get()).toBe('left')
+  })
+})
+
+describe('the screens', () => {
+  const shell = (access: ReturnType<typeof sessionAccess>) =>
+    render(<MemoryRouter><AppShell appName="Demo" appId="t" pages={[]} access={access!} /></MemoryRouter>)
+
+  it('signed out, expired and left offer one link to the sign-in, back to this page; signed in shows none', () => {
+    window.history.replaceState(null, '', '/contacts/7?q=a')
+    for (const [state, title] of [['signed_out', 'Sign in to use Demo.'], ['expired', 'Your session ended. Sign in again.'],
+      ['left', 'You signed out.']] as const) {
+      const { unmount } = shell(sessionAccess(state, { appName: 'Demo' }))
+      expect(screen.getByText(title)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7%3Fq%3Da')
+      unmount()
+    }
+    expect(sessionAccess('signed_in', { appName: 'Demo' })).toBeNull()
+    expect(sessionAccess('unknown', { appName: 'Demo' })).toBeNull()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('inactive: said, with no way to sign in again from here', () => {
+    shell(sessionAccess('inactive', { appName: 'Demo' }))
+    expect(screen.getByText('This account is deactivated.')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('a failed sign-in: the reference to quote and "Try again"; without one, the words alone', () => {
+    const { unmount } = shell(signInFailedAccess('?cid=abc123'))
+    expect(screen.getByText('Sign-in failed.')).toBeInTheDocument()
+    expect(screen.getByText(/quote this reference: abc123/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', signInHref('/'))
+    unmount()
+    shell(signInFailedAccess(''))
+    expect(screen.getByText('We could not sign you in.')).toBeInTheDocument()
+  })
+})
