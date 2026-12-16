@@ -21,11 +21,14 @@ from uniops_base.identity.sign_in import CSRF_COOKIE, SESSION_COOKIE, OidcSignIn
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.fake_idp import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdp
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture (the identity tables, once per module)
-from tests.test_impersonation import INSIDE, NETWORK, ON, Shop, code, seed, uid, widgets
+from uniops_base.network import ZoneResolver
+from tests.test_impersonation import INSIDE, OUTSIDE, ON, Shop, code, peer, seed, uid, widgets
 
 BASE = "https://demo.test"
 P = "/api/v1"
 T0 = datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)
+PROXY = "10.10.9.2"  # placeholder: the edge proxy, the only peer whose X-Forwarded-For is believed
+NETWORK = ZoneResolver.build({"intranet": ["10.10.1.0/24"]}, trusted_proxies=["10.10.9.0/24"], peer_override=peer)
 
 
 def sub(login: str) -> str:
@@ -275,8 +278,16 @@ async def test_deactivation_refuses_the_next_request_and_revokes_every_session(s
                            headers=unsafe(ivy, **{"X-Reason": "left"}))
         assert r.status_code == 200, r.text
         assert await live_sessions(stack, "cal") == 0  # revoked with the deactivation
-        assert (await cal.get(f"{P}/me")).status_code == 401
+        r = await cal.get(f"{P}/me")
+        assert r.status_code == 401 and code(r) == "auth.user_inactive"  # said so: the page shows the inactive page
         assert (await ivy.get(f"{P}/me")).status_code == 200  # admit: someone else
+        async with stack.app.session_factory() as s:  # active again (an administrator): the old cookie is only
+            await s.execute(sa.update(User).where(User.login == "cal").values(active=True))  # signed out
+            await s.commit()
+        r = await cal2.get(f"{P}/me")
+        assert r.status_code == 401 and code(r) == "auth.unauthenticated"
+        await sign_in(stack, cal2, "cal")
+        assert (await cal2.get(f"{P}/me")).status_code == 200  # admit: signed in again
 
 
 async def test_a_session_of_a_person_deactivated_behind_its_back_says_inactive(stack):
@@ -388,3 +399,22 @@ async def test_no_token_code_cookie_or_secret_reaches_the_logs(stack, caplog):
     assert "login_succeeded" in text and "identity_unknown" in text  # the log is there (positive evidence)
     for secret in [CLIENT_SECRET, code_, state, "eyJ", *[c for c in cookies if c]]:
         assert secret not in text, secret[:8]
+
+
+async def test_the_session_keeps_the_address_the_network_resolver_sees(stack):
+    """Behind the edge proxy every socket is the proxy's: the session (and its security events) keep the browser's
+    address from X-Forwarded-For, believed from a trusted proxy only (P1.1b §10)."""
+    async def signed_in_from(headers: dict[str, str]) -> str | None:
+        async with stack.browser() as http:
+            http.headers.update(headers)
+            assert (await sign_in(stack, http, "cal")).status_code == 302
+        async with stack.app.session_factory() as s:
+            return await s.scalar(sa.select(SignInSession.ip).order_by(SignInSession.created_at.desc(),
+                                                                    SignInSession.id_hash).limit(1))
+    # admit: the trusted proxy's X-Forwarded-For is the browser
+    assert await signed_in_from({"X-Test-Peer": PROXY, "X-Forwarded-For": OUTSIDE}) == OUTSIDE
+    async with stack.app.session_factory() as s:
+        await s.execute(sa.delete(SignInSession))
+        await s.commit()
+    # deny: anyone else's X-Forwarded-For is ignored, the peer is the address
+    assert await signed_in_from({"X-Test-Peer": INSIDE, "X-Forwarded-For": OUTSIDE}) == INSIDE

@@ -282,3 +282,38 @@ and its API keys and Bearer (not in P1.3).
      needs the verifier and the client secret, but slice 2 should turn uvicorn's access log off in the demo; the
      base's request log records only the route.
   3. No end-session redirect yet (§3, Q9): slice 3, with the page.
+
+## 13. Slice 2 as built
+
+- **Base**:
+  - The sign-in's client address (the session row, the security events) comes through the network resolver (P1.1b
+    §10): `X-Forwarded-For` only from a trusted proxy, else the peer. Before, it was the socket's address: behind the
+    edge proxy every sign-in came from the proxy.
+  - A session revoked by its person's deactivation answers 401 `auth.user_inactive` while the person stays inactive
+    (probe 3: the page shows the inactive page). Slice 1 answered `auth.unauthenticated` after a deactivation through
+    the service. Once the person is active again, the old cookie is only signed out.
+- **Demo**:
+  - `DEMO_SIGN_IN=oidc`: `OidcSignIn` from `DEMO_OIDC_*`, `DEMO_BASE_URL` and `DEMO_SESSION_*_SECONDS`. `DemoApp.create`
+    mounts `/auth/*` at the root. `DEMO_DEV_IDENTITY=1` (the header) stays for the tests and until slice 3. Neither
+    set: the app refuses to start.
+  - `demo_app/dex.py` (standard library only): a stable Dex `userID` per login and the subject Dex derives from it.
+    dev.sh writes Dex's users from it; the seed binds each person to `(issuer, subject)` once.
+  - dev.sh: `DEMO_SIGN_IN=oidc ./dev.sh up`, **opt-in until slice 3** (the page still sends `X-Demo-User`). It adds a
+    throw-away CA and server certificate (90 days; made again near the end or for a new address), Dex on
+    `:${DEMO_DEX_PORT:-5197}`, nginx on https with `/auth/` proxied to the api, the passwords in `.devstack/users.txt`
+    and the client secret in `.devstack/oidc.secret` (600, in a 700 folder, never printed). The api joins Docker's
+    default bridge to reach the issuer at the host's address. The check: Dex's discovery names the issuer, and
+    `/auth/login` through nginx redirects to it.
+  - No access log of the callback's query: uvicorn runs with `--no-access-log` (a structure test keeps it), and nginx
+    has `access_log off` on `/auth/`.
+- **Tests**: demo `tests/test_sign_in.py`, 8, against the base's fake provider. They cover:
+  - the seed's bindings (once) and the dev header refused in this mode;
+  - probes 1–7 of §10, each refusal beside its admission.
+  - Base `test_sign_in.py` adds the proxied address (trusted proxy and untrusted peer) and the inactive answer after
+    a service deactivation.
+- **Limits**:
+  1. `DEMO_SIGN_IN=oidc ./dev.sh up` was not run whole from the build tree: its fixed container names are the live
+     demo's. `make_tls` and the Dex start ran in an isolated network. The full stack (nginx TLS, the api reaching the
+     issuer through the bridge, a real browser sign-in) is checked where the demo runs, and in slice 3 with the page.
+  2. The page (slice 3) still shows the person picker. In OIDC mode the api refuses its header, so the default stays
+     the dev mode until the page signs in.

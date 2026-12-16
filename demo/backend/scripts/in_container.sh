@@ -14,6 +14,8 @@ if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.pins.sha256" 2>/dev/null)" !=
 fi
 if [ "${1:-}" = "--serve" ]; then
   "$VENV/bin/python" -m demo_app.seed
-  exec "$VENV/bin/python" -m uvicorn demo_app.main:create_app --factory --host 0.0.0.0 --port 8000
+  # --no-access-log (P1.3): uvicorn's access line would carry /auth/callback?code=&state=; the base's request log
+  # records the route only
+  exec "$VENV/bin/python" -m uvicorn demo_app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log
 fi
 exec "$VENV/bin/python" -m pytest "$@"

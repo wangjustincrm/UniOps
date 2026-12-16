@@ -27,10 +27,11 @@ from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
 from uniops_base.clock import clock, utc_now
 from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
-from uniops_base.identity.models import FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
+from uniops_base.identity.models import ExternalIdentity, FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
+from demo_app import dex
 from demo_app.contacts.models import Company, Contact, Region
 from demo_app.db import APPEND_ONLY, DemoBase
 
@@ -177,6 +178,24 @@ async def seed_identity(app) -> None:
         for code, name, parent, roles, members in UNITS:
             await ensure_org_unit(uow.session, code, name, parent=parent, roles=roles, members=members)
         await uow.commit()
+
+
+async def seed_sign_in(app, issuer: str) -> int:
+    """P1.3 slice 2: each seeded person bound to the subject the demo's Dex signs them in as (demo_app.dex), at this
+    issuer. Once per (issuer, subject); never by e-mail. Returns how many were added."""
+    added = 0
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        bound = set((await s.execute(select(ExternalIdentity.subject)
+                                     .where(ExternalIdentity.issuer == issuer))).scalars())
+        people = dict((await s.execute(select(User.login, User.user_id).where(User.login.in_(PEOPLE)))).all())
+        for login in PEOPLE:
+            if dex.subject(login) not in bound and login in people:
+                s.add(ExternalIdentity(user_id=people[login], issuer=issuer, subject=dex.subject(login),
+                                       created_at=utc_now()))
+                added += 1
+        await uow.commit()
+    return added
 
 
 async def seed_companies(app) -> None:
@@ -357,9 +376,9 @@ async def seed_field_access(app) -> bool:
     return True
 
 
-async def seed(url: str) -> int:
+async def seed(url: str, issuer: str | None = None) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
-    contacts only into an empty table."""
+    contacts only into an empty table. With an OIDC issuer (DEMO_OIDC_ISSUER), the people are bound to Dex."""
     from demo_app.main import build
     await create_tables(url)
     app = build(url)
@@ -379,10 +398,12 @@ async def seed(url: str) -> int:
         await seed_reader_export_cap(app)
         await seed_team_rules(app)
         await seed_field_access(app)
+        if issuer:
+            await seed_sign_in(app, issuer)
         return added
     finally:
         await app.engine.dispose()
 
 
 if __name__ == "__main__":
-    print(f"seeded {asyncio.run(seed(os.environ['DEMO_DATABASE_URL']))} contacts")
+    print(f"seeded {asyncio.run(seed(os.environ['DEMO_DATABASE_URL'], os.environ.get('DEMO_OIDC_ISSUER')))} contacts")

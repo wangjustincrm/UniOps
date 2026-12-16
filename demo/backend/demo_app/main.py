@@ -1,6 +1,13 @@
-"""The demo application: its modules listed once; the base builds the rest (uniops_base.app.BaseApp). Who the person
-is comes from the dev sign-in (P1.3: OIDC); what they may do from the base's identity (roles and grants in the
-database).
+"""The demo application: its modules listed once; the base builds the rest (uniops_base.app.BaseApp). What a person
+may do comes from the base's identity (roles and grants in the database); who they are from the sign-in:
+
+- DEMO_SIGN_IN=oidc (P1.3 slice 2): the base's server sign-in through the demo's Dex (uniops_base.identity.sign_in),
+  configured by DEMO_OIDC_ISSUER, DEMO_OIDC_CLIENT_ID, DEMO_OIDC_CLIENT_SECRET (a secret: dev.sh makes it, never
+  printed), DEMO_BASE_URL (the page's https origin), DEMO_OIDC_CA_FILE (dev.sh's throw-away CA) and
+  DEMO_SESSION_IDLE_SECONDS / DEMO_SESSION_ABSOLUTE_SECONDS (1800 / 43200). The /auth/* routes are mounted at the
+  root (DemoApp.create).
+- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), for the tests and until the page signs in
+  (slice 3). Neither set: the app refuses to start.
 
 Network zones (P1.1b §10): NETWORK_ZONES / TRUSTED_PROXIES / EDGE_ADDRESSES from the environment (dev.sh and
 scripts/test.sh set placeholders; nothing real is written here). The identity screens count only from the zone named
@@ -10,12 +17,19 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import timedelta
+from typing import Any
+
+import httpx
+from fastapi import FastAPI
 
 from uniops_base import identity
 from uniops_base.audit_log import audit_log_module
 from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp
+from uniops_base.identity.oidc import OidcClient, OidcSettings
+from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
 
 from demo_app.contacts import MODULE as CONTACTS
@@ -28,16 +42,46 @@ MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
            audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord)]
 
 
-def build(database_url: str | None = None, environ: Mapping[str, str] | None = None) -> BaseApp:
+class DemoApp(BaseApp):
+    """BaseApp with the sign-in's /auth/* routes at the root, when the sign-in is OIDC (slice 1: BaseApp unchanged)."""
+    sign_in: OidcSignIn | None = None
+
+    def create(self) -> FastAPI:
+        api = super().create()
+        if self.sign_in is not None:
+            self.sign_in.mount(api)
+        return api
+
+
+def oidc_sign_in(env: Mapping[str, str], transport: httpx.AsyncBaseTransport | None = None) -> OidcSignIn:
+    base_url = env["DEMO_BASE_URL"].rstrip("/")
+    settings = OidcSettings(issuer=env["DEMO_OIDC_ISSUER"], client_id=env["DEMO_OIDC_CLIENT_ID"],
+                            client_secret=env["DEMO_OIDC_CLIENT_SECRET"], redirect_uri=f"{base_url}/auth/callback",
+                            ca_file=env.get("DEMO_OIDC_CA_FILE") or None)
+    config = SessionConfig(idle=timedelta(seconds=int(env.get("DEMO_SESSION_IDLE_SECONDS") or 1800)),
+                           absolute=timedelta(seconds=int(env.get("DEMO_SESSION_ABSOLUTE_SECONDS") or 43200)))
+    return OidcSignIn(OidcClient(settings, transport=transport), base_url=base_url, config=config)
+
+
+def build(database_url: str | None = None, environ: Mapping[str, str] | None = None, *,
+          oidc_transport: httpx.AsyncBaseTransport | None = None) -> DemoApp:
+    """`oidc_transport`: the tests' in-process provider (base tests/fake_idp.py); a running demo uses the network."""
     env = os.environ if environ is None else environ
-    if env.get("DEMO_DEV_IDENTITY") != "1":
-        raise RuntimeError("phase 1: the demo runs only with its dev sign-in (DEMO_DEV_IDENTITY=1), on a dev machine")
-    sign_in = DevSignIn()
-    network = ZoneResolver.from_env(env, peer_override=demo_client_ip)  # the fake address: dev mode only
-    app = BaseApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
+    oidc = env.get("DEMO_SIGN_IN") == "oidc"
+    if not oidc and env.get("DEMO_DEV_IDENTITY") != "1":
+        raise RuntimeError("the demo signs in through Dex (DEMO_SIGN_IN=oidc) or, on a dev machine, with its dev "
+                           "header (DEMO_DEV_IDENTITY=1)")
+    sign_in: Any = oidc_sign_in(env, oidc_transport) if oidc else DevSignIn()
+    # X-Demo-Client-IP (DEV ONLY, §7 of the note): one browser can still try the intranet and the outside
+    network = ZoneResolver.from_env(env, peer_override=demo_client_ip)
+    app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
                   modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, network=network,
                   environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
-    sign_in.bind(app.session_factory)
+    if oidc:
+        sign_in.bind(app)
+        app.sign_in = sign_in
+    else:
+        sign_in.bind(app.session_factory)
     use_store(SqlAuditingStore(app.session_factory, DemoAuditLog, DemoAuditLogAction))  # the request log, saved
     return app
 

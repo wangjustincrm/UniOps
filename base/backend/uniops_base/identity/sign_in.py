@@ -46,6 +46,7 @@ from uniops_base.clock import clock
 from uniops_base.errors import BusinessError
 from uniops_base.identity.access import principal_by_id
 from uniops_base.identity.oidc import OidcClient, OidcError, Pkce
+from uniops_base.network import network_of
 from uniops_base.security import SecurityEvent
 
 if TYPE_CHECKING:
@@ -121,6 +122,10 @@ def unauthenticated() -> BusinessError:
     return BusinessError("auth.unauthenticated", "sign in", status_code=401)
 
 
+def inactive() -> BusinessError:
+    return BusinessError("auth.user_inactive", "this user is deactivated", status_code=401)
+
+
 def csrf_refused() -> BusinessError:
     return BusinessError("auth.csrf", "the request is not from this application's page", status_code=403)
 
@@ -158,6 +163,10 @@ _LIVE = """FROM identity_sessions s JOIN identity_users u ON u.user_id = s.user_
 WHERE s.id_hash = :h AND s.revoked_at IS NULL AND s.idle_expires_at > :now AND s.absolute_expires_at > :now"""
 _COLUMNS = "s.id_hash, s.user_id, s.csrf_hash, s.idle_expires_at, s.absolute_expires_at, s.impersonation_id, u.active"
 PEEK = text(f"SELECT {_COLUMNS} {_LIVE}")
+# a session ended by its person's deactivation says so while they stay inactive (the page shows the inactive page,
+# not "signed out"); once active again, the old cookie is only signed out
+ENDED_INACTIVE = text("""SELECT 1 FROM identity_sessions s JOIN identity_users u ON u.user_id = s.user_id
+WHERE s.id_hash = :h AND s.revoked_reason = 'user_deactivated' AND NOT u.active""")
 TOUCH = text(f"""UPDATE identity_sessions s SET last_seen_at = :now,
     idle_expires_at = LEAST(:idle_until, s.absolute_expires_at)
 FROM identity_users u WHERE u.user_id = s.user_id AND u.active AND s.id_hash = :h AND s.revoked_at IS NULL
@@ -251,11 +260,14 @@ class OidcSignIn:
         now = clock().now()
         live = await self._peek(cookie, now)  # read first: a refused request never extends the session
         if live is None:
+            async with self.app.engine.connect() as c:
+                if (await c.execute(ENDED_INACTIVE, {"h": digest(cookie)})).first() is not None:
+                    raise inactive()
             raise unauthenticated()
         if not live.active:
             async with self.app.engine.begin() as c:
                 await revoke_sessions(c, live.user_id, "user_deactivated")
-            raise BusinessError("auth.user_inactive", "this user is deactivated", status_code=401)
+            raise inactive()
         self._verify_csrf(request, live)
         if request.headers.get(KIND_HEADER, "").lower() != "background":
             live = await self._extend(live, now)
@@ -275,7 +287,10 @@ class OidcSignIn:
         me = self
 
         def meta(request: Request) -> tuple[str | None, str | None]:
-            return client_ip(request.client.host if request.client else None), request.headers.get("user-agent")
+            # the address as the network resolver sees it (X-Forwarded-For only from a trusted proxy, P1.1b §10),
+            # never the socket's address behind a proxy (every sign-in would come from the proxy)
+            net = network_of(request.scope, me.app.network).ip
+            return client_ip(str(net) if net is not None else None), request.headers.get("user-agent")
 
         async def failed(request: Request, reason: str) -> Response:
             _event("login_failed", ip=meta(request)[0], reason=reason)
