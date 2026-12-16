@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionProvider, ToastProvider } from '@/platform-ui'
 import type { RunRead } from './operationsApi'
@@ -12,12 +12,13 @@ const run: RunRead = {
     truecommerce: { listed: 0, too_new: 0, already_here: 0, not_ours: 0, stored: 0, duplicates: 0, failed: 0, status: 'list_failed' },
   }, outbox: {} },
 }
-const api = vi.hoisted(() => ({ runNow: vi.fn(), list: vi.fn() }))
+const api = vi.hoisted(() => ({ runNow: vi.fn(), list: vi.fn(), meta: vi.fn() }))
 vi.mock('./operationsApi', async (orig) => {
   const real = await orig<typeof import('./operationsApi')>()
   return {
     ...real,
-    runsClient: { ...real.runsClient, list: api.list },
+    // /meta: the real one, unless a test gives its own (the Runs list's table settings)
+    runsClient: { ...real.runsClient, list: api.list, meta: () => (api.meta.getMockImplementation() ? api.meta() : real.runsClient.meta()) },
     logClient: { ...real.logClient, list: vi.fn(async () => ({ items: [], total: 0 })) },
     runNow: api.runNow,
   }
@@ -67,5 +68,31 @@ describe('Runs page', () => {
     fireEvent.click(within(table).getByText('radiant'))
     const report = await within(await screen.findByRole('dialog')).findByRole('table', { name: 'Pass report' })
     expect(within(report).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['radiant2000110ok'])
+  })
+
+  it('follows a RUNNING run however long it runs (its table settings: no quiet limit), then stops', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.meta.mockImplementation(async () => ({ version: 1, searchable: false, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }],
+        table_settings: { schema: 1, live: { in_progress: [{ field: 'status', op: 'eq', value: 'RUNNING' }], every_seconds: 5, stop_after_quiet_minutes: null } } }))
+      api.list.mockResolvedValue({ items: [{ ...run, status: 'RUNNING', finished_at: null }], total: 1 })
+      renderAs(['sales.read'])
+      expect(await screen.findByText('RUNNING', { selector: 'span' })).toBeInTheDocument()
+      await act(async () => { vi.advanceTimersByTime(5_500) })
+      await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThanOrEqual(2))
+      vi.setSystemTime(Date.now() + 2 * 60 * 60_000)                // two hours later, nothing changed: still followed
+      const long = api.list.mock.calls.length
+      await act(async () => { vi.advanceTimersByTime(5_500) })
+      await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(long))
+      api.list.mockResolvedValue({ items: [{ ...run, status: 'SUCCEEDED' }], total: 1 })
+      await act(async () => { vi.advanceTimersByTime(5_500) })
+      await screen.findByText('SUCCEEDED', { selector: 'span' })
+      const done = api.list.mock.calls.length
+      await act(async () => { vi.advanceTimersByTime(30_000) })
+      expect(api.list.mock.calls.length).toBe(done)                  // done: no more polling
+    } finally {
+      api.meta.mockReset()
+      vi.useRealTimers()
+    }
   })
 })

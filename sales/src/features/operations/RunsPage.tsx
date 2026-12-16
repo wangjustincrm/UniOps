@@ -95,7 +95,6 @@ function Runs() {
       searchable={false}
       emptyTitle="No runs yet"
       emptyText={EMPTY_TEXT.runs}
-      refetchInterval={(rows) => (rows.some((r) => r.status === 'RUNNING') ? 3000 : false)}
       renderDetail={(r) => <RunDetail run={r} />}
       toolbar={({ refresh }) => (
         <ActionButton size="sm" permission={RETRY} done={(r) => `Run ${(r as { run_id: number }).run_id} started`} onAction={async () => {
