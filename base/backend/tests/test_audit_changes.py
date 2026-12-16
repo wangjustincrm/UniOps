@@ -19,7 +19,7 @@ from uniops_base import identity
 from uniops_base.actors import SYSTEM_ACTOR, Actor
 from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.audit import AuditRecordMixin
-from uniops_base.audit_log import AUDIT_READ, AUDIT_READ_ALL, AUDIT_REQUESTS_READ, audit_log_module
+from uniops_base.audit_log import AUDIT_EXPORT, AUDIT_READ, AUDIT_READ_ALL, AUDIT_REQUESTS_READ, audit_log_module
 from uniops_base.auditing import NullAuditingStore, use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.authorization import authorize
@@ -129,8 +129,10 @@ ROLES = {
     "writer": ["ac.read", "ac.write"],
     "requests": [AUDIT_REQUESTS_READ],                        # the Requests tab alone
     "requests_reader": [AUDIT_REQUESTS_READ, AUDIT_READ, "ac.read"],
+    "exporter": [AUDIT_READ, AUDIT_EXPORT, "ac.read"],              # as reader, and may export what they see
 }
-LEVELS = [("reader", "secret", "hidden"), ("requests_reader", "secret", "hidden"), ("blind", "name", "hidden")]
+LEVELS = [("reader", "secret", "hidden"), ("requests_reader", "secret", "hidden"), ("blind", "name", "hidden"),
+          ("exporter", "secret", "hidden")]
 
 
 @pytest_asyncio.fixture
@@ -202,8 +204,6 @@ async def test_the_tab_needs_audit_read(app, http):
     for login in ("plain", "requests"):  # deny: a note reader, a request reader
         assert (await http.get(f"{P}/audit-changes", headers=who(login))).status_code == 403, login
     assert (await http.get(f"{P}/audit-changes", headers=who("reader"))).status_code == 200  # admit
-    r = await http.get(f"{P}/audit-changes/export.csv", headers=who("full"))
-    assert r.status_code in (404, 405, 422)  # never exported: no such route ("export.csv" is no change id)
 
 
 async def test_a_reader_sees_the_changes_of_records_they_read_only(app, http):
@@ -229,7 +229,8 @@ async def test_read_all_sees_deleted_records_and_other_tables(app, http):
     assert next(i for i in items if i["action"] == "delete")["record_state"] == "deleted"
     assert next(i for i in items if i["action"] == "delete")["record"] is None  # nothing to open
     tag = next(i for i in items if i["entity"] == "ac_tags")
-    assert (tag["record_type"], tag["record_type_label"], tag["record"]) == (None, "ac_tags", None)
+    assert (tag["record_type"], tag["record_type_label"], tag["record"], tag["record_state"]) == (
+        None, "ac_tags", None, "untyped")
     assert len(items) == 7  # 3 notes made, a line, a tag, Beta changed, Gamma deleted
     identity_rows = [i for i in (await http.get(f"{P}/audit-changes", params={"page_size": 100},
                                                 headers=who("full"))).json()["items"] if i["entity"].startswith("identity_")]
@@ -240,7 +241,7 @@ async def test_read_all_sees_deleted_records_and_other_tables(app, http):
     assert len(items) == 7
     alpha = await note_id(app, "Alpha")
     row = next(i for i in items if i["entity"] == "ac_notes" and i["entity_id"] == str(alpha))
-    assert (row["record_title"], row["record"], row["record_state"]) == (f"#{alpha}", None, "hidden")
+    assert (row["record_title"], row["record"], row["record_state"]) == (f"#{alpha}", None, "no_access")
     body = (await http.get(f"{P}/audit-changes/{row['id']}", headers=who("auditor"))).json()
     assert set(body["after"]) == {"id", "phone"} and body["withheld"] == 2  # Name and Secret left out, counted
 
@@ -298,3 +299,43 @@ async def test_the_requests_detail_shows_the_changes_the_reader_may_see(app, htt
     assert body["changes_hidden"] == 0 and len(body["changes"]) == 1  # admit: the note they read, with its values
     (c,) = body["changes"]
     assert (c["record_title"], c["after"]["name"], "secret" in c["after"], c["withheld"]) == ("Delta", "Delta", False, 1)
+
+
+
+async def test_the_export_needs_its_key_and_gives_the_rows_as_seen(app, http):
+    for login in ("reader", "full"):  # deny: audit.read (and read_all) without audit.export
+        r = await http.get(f"{P}/audit-changes/export.csv", headers=who(login))
+        assert r.status_code == 403, login
+    r = await http.get(f"{P}/audit-changes/export.csv", params={"filter": "action:eq:create"}, headers=who("exporter"))
+    assert r.status_code == 200, r.text  # admit
+    lines = r.text.lstrip("\ufeff").strip().splitlines()  # the file starts with a BOM (Excel reads UTF-8 then)
+    assert lines[0].startswith("Time") and "Record type,Record,Record id,Reason" in lines[0]
+    body = "\n".join(lines[1:])
+    # their rows only (the notes they read and Alpha's line; not Gamma, not the tag, not identity's), named as on the
+    # page; never a value of a change (Secret is hidden from them, and no before / after column exists)
+    assert sorted(line.split(",")[3:6] for line in lines[1:]) == [  # the notes made that they read, and Alpha's line
+        ["create", "Note", "Alpha"], ["create", "Note", "Alpha"], ["create", "Note", "Beta"]]
+    assert "Gamma" not in body and "ac_tags" not in body and "identity" not in body
+    assert "s1" not in body and "made here" not in body and PHONE not in body
+    # the page's visible columns, by the ids its columns carry (Export CSV → Visible columns)
+    r = await http.get(f"{P}/audit-changes/export.csv", headers=who("exporter"),
+                       params={"filter": "action:eq:create", "columns": "at,user_name,action,record_type_label,record_title"})
+    assert r.status_code == 200, r.text
+    lines = r.text.lstrip("\ufeff").strip().splitlines()
+    assert lines[0].split(",")[1:] == ["Who", "Action", "Record type", "Record"]
+    assert sorted(line.split(",")[3:] for line in lines[1:]) == [["Note", "Alpha"], ["Note", "Alpha"], ["Note", "Beta"]]
+    r = await http.get(f"{P}/audit-changes/export.csv", params={"columns": "after"}, headers=who("exporter"))
+    assert r.status_code == 422  # deny: a change's values are no column
+    meta = (await http.get(f"{P}/audit-changes/meta", headers=who("exporter"))).json()
+    assert meta["capabilities"]["export"]["allowed"] is True
+    meta = (await http.get(f"{P}/audit-changes/meta", headers=who("reader"))).json()
+    assert meta["capabilities"]["export"]["allowed"] is False  # the button is offered to whom it works for
+
+
+async def test_an_export_is_always_kept_in_the_request_log(app, http):
+    await http.get(f"{P}/audit-changes", headers=who("exporter"))  # a list read: not kept (a GET)
+    await http.get(f"{P}/audit-changes/export.csv", params={"search": "Alpha"}, headers=who("exporter"))
+    async with app.session_factory() as s:
+        rows = list((await s.execute(sa.select(AlLog).where(AlLog.route.like(f"{P}/audit-changes%")))).scalars())
+    assert [(r.route, r.http_status, r.user_name) for r in rows] == [(f"{P}/audit-changes/export.csv", 200, "Exporter")]
+    assert rows[0].extra["export"] == {"list": "audit-changes", "query": {"search": "Alpha"}}

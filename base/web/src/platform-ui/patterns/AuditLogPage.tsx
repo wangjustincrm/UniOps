@@ -9,6 +9,7 @@ import type { ColumnDef } from '../primitives/DataTable'
 import type { Filter, Page, QuerySpec } from '../resource/querySpec'
 import { createResourceClient, type HttpClient } from '../resource/ResourceClient'
 import { Tabs } from '../primitives/Tabs'
+import './auditHelp'
 import { AuditChangesList, type AuditChangeEntry, type AuditChangeRow } from './AuditChanges'
 import { AuditLogSheet, type AuditLogDetailShape } from './AuditLogSheet'
 import { ListPage, type ListResource } from './ListPage'
@@ -53,7 +54,7 @@ export function createAuditLogClient(http: HttpClient, basePath = '/audit-logs',
   const raw = createResourceClient<AuditLogRow & { id: unknown }, never>(http, basePath)
   const changes = createResourceClient<AuditChangeRow, never>(http, changesPath)
   return {
-    changes: { basePath: changes.basePath, meta: changes.meta, list: changes.list },
+    changes: { basePath: changes.basePath, meta: changes.meta, list: changes.list, exportCsv: changes.exportCsv },
     change: (id) => http.get<AuditChangeEntry>(`${changesPath}/${id}`),
     requests: {
       basePath: raw.basePath,
@@ -124,7 +125,7 @@ function RequestsList({ client }: { client: AuditLogClient }) {
   const filters = quickFilters(dates, kinds, methods, outcome)
   return (
     <>
-      <ListPage<AuditLogRow> key={JSON.stringify(filters)} resource={client.requests} title="Requests" columns={columns}
+      <ListPage<AuditLogRow> key={JSON.stringify(filters)} resource={client.requests} title="Requests" columns={columns} help="audit.requests"
         fixed={filters.length ? filters : undefined} toolbar={() => toolbar} onRowClick={(r) => setOpened(r.uuid)}
         emptyTitle="Nothing recorded yet" />
       <Text as="p" size="xs" tone="soft" className="mt-2">In an open entry, <Kbd>Esc</Kbd> closes it.</Text>

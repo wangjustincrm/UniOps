@@ -79,11 +79,20 @@ async def test_the_changes_tab_follows_the_readers_rows_and_fields(http, demo):
     assert "phone" in entry["after"] and entry["withheld"] == 0
     other_change = next(i["id"] for i in rows if i["entity_id"] == str(other))
     assert (await http.get(f"/audit-changes/{other_change}", headers=as_("ray"))).status_code == 404  # not his row
-    names = {i["entity_id"]: i["record_title"] for i in rows}
-    # audit.read_all without contacts.read: every change, never linked; named (Name is no restricted field)
+    # audit.read_all without contacts.read: every change, never linked, and named by its id (none of the contacts is in
+    # her rows, so their current name is not hers to read)
     rows = await updates("ada")
     assert {(i["record"], i["record_state"], i["record_title"]) for i in rows} == {
-        (None, "hidden", names[str(mine)]), (None, "hidden", names[str(other)])}
+        (None, "no_access", f"#{mine}"), (None, "no_access", f"#{other}")}
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:  # Ray with every change: the other contact is outside his rows
+        uow.session.add(UserPermission(user_ref=ray.id, permission_key="audit.read_all"))
+        await uow.commit()
+    states = {i["entity_id"]: (i["record_state"], i["record"] is not None) for i in await updates("ray")}
+    assert states == {str(mine): ("open", True), str(other): ("not_visible", False)}
+    # the export (Q5): the Auditor's; the administrator may read the changes, not export them
+    assert (await http.get("/audit-changes/export.csv", headers=as_("ava"))).status_code == 403
+    r = await http.get("/audit-changes/export.csv", params={"filter": "action:eq:update"}, headers=as_("ada"))
+    assert r.status_code == 200 and r.text.count("Whitehorse") == 0 and r.text.count("Contact,") == 2
     for login in ("nia", "tom"):  # deny: no audit.read (Tom reads contacts, nothing of the audit log)
         assert (await http.get("/audit-changes", headers=as_(login))).status_code == 403, login
 

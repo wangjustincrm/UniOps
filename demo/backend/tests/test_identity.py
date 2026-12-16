@@ -29,7 +29,7 @@ async def _id(demo, model, column, value) -> int:
         return await s.scalar(sa.select(model.id).where(column == value))
 
 
-NOT_ADMIN = {"identity.users.impersonate", "audit.read_all", "audit.requests.read"}
+NOT_ADMIN = {"identity.users.impersonate", "audit.read_all", "audit.export", "audit.requests.read"}
 
 async def test_me_is_the_seeded_grants(http, demo):
     r = await http.get("/me", headers=as_("ray"))
@@ -83,8 +83,8 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 34  # admin 14, reader 1, impersonator 2,
-        # editor 2, Ontario desk 2, Team lead 1, Regional viewer 1, Auditor 3, Field delegate 8
+                              .where(RolePermission.revoked_at.is_(None))) == 35  # admin 14, reader 1, impersonator 2,
+        # editor 2, Ontario desk 2, Team lead 1, Regional viewer 1, Auditor 4, Field delegate 8
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
 
 

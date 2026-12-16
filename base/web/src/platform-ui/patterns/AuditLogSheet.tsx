@@ -118,7 +118,7 @@ export function AuditLogSheet({ id, load, open, onOpenChange }: {
                   : (
                     <Collapsible key={c.id} title={title}>
                       <EntityChangeDiff change={c} />
-                      {!!c.withheld && <Text as="p" size="xs" tone="soft">{c.withheld === 1 ? '1 field' : `${c.withheld} fields`} you may not see.</Text>}
+                      {!!c.withheld && <Text as="p" size="xs" tone="soft">{c.withheld === 1 ? '1 field' : `${c.withheld} fields`} not shown to you.</Text>}
                     </Collapsible>
                   )
               })}

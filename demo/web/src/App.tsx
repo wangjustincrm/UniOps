@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AuditLogPage, Cluster, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, HelpProvider, PLATFORM_HELP, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, type Me } from './api'
@@ -26,17 +26,21 @@ const auditLog = createAuditLogClient(api)
 const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts' }
 const recordHref = (r: RecordKey) => (RECORD_PAGES[r.type] ? `${RECORD_PAGES[r.type]}/${encodeURIComponent(String(r.key))}` : null)
 
+const AUDIT_HELP_LAYERS = [PLATFORM_HELP, AUDIT_HELP]
+
 /** The audit log with the tabs this person has: Changes (audit.read), Requests (audit.requests.read). A changed
- *  record opens on its own page (only here: the rest of the demo keeps its own record handling). */
+ *  record opens on its own page, and the page has its help (both only here: the rest of the demo is as it was). */
 function AuditLogScreen() {
   const navigate = useNavigate()
   const nav = useMemo<RecordNav>(() => ({
     href: recordHref, open: (r) => { const to = recordHref(r); if (to) navigate(to) }, isOpen: () => false, subscribe: () => () => {},
   }), [navigate])
   return (
-    <RecordNavContext.Provider value={nav}>
-      <AuditLogPage client={auditLog} changes={useCan('audit.read')} requests={useCan('audit.requests.read')} />
-    </RecordNavContext.Provider>
+    <HelpProvider layers={AUDIT_HELP_LAYERS}>
+      <RecordNavContext.Provider value={nav}>
+        <AuditLogPage client={auditLog} changes={useCan('audit.read')} requests={useCan('audit.requests.read')} />
+      </RecordNavContext.Provider>
+    </HelpProvider>
   )
 }
 

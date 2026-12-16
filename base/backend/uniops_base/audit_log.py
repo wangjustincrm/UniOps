@@ -10,15 +10,16 @@ Pro's audit log UI, domain-free: the module gives its tables, the base gives the
   Changed records, Background, Login-as. Never exported (who did what, with parameters).
 - `GET /audit-logs/{id}/detail`: the log, its actions (parameters masked by sensitive.py) and the changes it made
   that the reader may see in the Changes tab (with their values); the others only counted (`changes_hidden`).
-- `GET /audit-changes` (+ meta, suggest): the Changes tab (§3.5 row access). Without `audit.read_all`, a change is
+- `GET /audit-changes` (+ meta, suggest, export.csv): the Changes tab (§3.5 row access). Without `audit.read_all`, a change is
   listed only when the reader holds its record type's read (and its parents') and the record is still visible to them
   (the list's own data scope, as a subquery: paging and totals stay exact); a part's change follows its root
-  (`__part_of__`); a deleted record and a table that is no record type: `audit.read_all` only. Never exported.
+  (`__part_of__`); a deleted record and a table that is no record type: `audit.read_all` only. Its CSV export (§3.7,
+  Q5) needs `audit.export`: the rows as this reader sees them, no before / after, and the export itself always saved.
 - `GET /audit-changes/{id}`: one change with its before / after, as the record's history shows them (§3.6): sensitive
   paths masked, fields hidden from the reader left out and counted (`withheld`).
 - Each change names its record: its type's label, its title (`title=` of the record type; "#<id>" when there is none
   or the reader may not see that field), and the record to link to while the reader may open it (`record`), or
-  `record_state` "deleted" / "hidden".
+  `record_state` (deleted, no_access, not_visible, untyped: said in words on the page).
 - Search reaches Who, Reason and the table only, never a before / after value.
 - Login-as: `impersonator_name` on the row (who acted as `user_name`), a preset and a filter.
 """
@@ -52,6 +53,7 @@ from uniops_base.views import Preset
 AUDIT_READ = "audit.read"
 AUDIT_READ_ALL = "audit.read_all"
 AUDIT_REQUESTS_READ = "audit.requests.read"
+AUDIT_EXPORT = "audit.export"
 KINDS = ("request", "job", "outbox", "intake", "cli")
 
 
@@ -60,8 +62,9 @@ class AuditPermissions(PermissionDefinitionProvider):
         g = ctx.group("audit", "Audit")
         changes = g.add(AUDIT_READ, "View the changes of records you can read", sort=1)
         changes.child(AUDIT_READ_ALL, "View every change, of any record, deleted ones too", sort=2)
+        changes.child(AUDIT_EXPORT, "Export the changes you see (CSV)", sort=3)
         g.add(AUDIT_REQUESTS_READ, "View the request log: who called what, from where, the outcome and the parameters",
-              sort=3)
+              sort=4)
 
 
 class AuditLogRead(BaseModel):
@@ -128,7 +131,9 @@ class ChangeRead(BaseModel):
     record_type_label: str = ""
     record_title: str = ""
     record: RecordKeyRead | None = None  # where to open it: only while the reader may
-    record_state: Literal["open", "deleted", "hidden"] = "hidden"
+    # open: the reader may open it · deleted: it is gone · no_access: the reader may not read its type · not_visible:
+    # they read the type, not this record (outside their rows) · untyped: a table that is no record type
+    record_state: Literal["open", "deleted", "no_access", "not_visible", "untyped"] = "untyped"
 
 
 class ChangeEntry(ChangeRead):
@@ -281,7 +286,10 @@ class Reader:
             cols = [cast(pk, String), model.__mapper__.columns[rt.key_field]]
             if title:
                 cols.append(model.__mapper__.columns[title])
-            found = {r[0]: r[1:] for r in await s.execute(select(*cols).where(cast(pk, String).in_(ids)))} if ids else {}
+            q = select(*cols).where(cast(pk, String).in_(ids))
+            spec = spec_for(s, model)  # the reader's own rows only: named and linked as on the list, never past it
+            q = q.where(spec.where(model)) if spec is not None else q
+            found = {r[0]: r[1:] for r in await s.execute(q)} if ids else {}
             table, gone = model.__tablename__, [i for i in ids if i not in found]
             c = self.change
             deleted = set((await s.execute(select(c.entity_id).where(
@@ -294,10 +302,12 @@ class Reader:
                     got = found[rid]
                     if title and got[1] not in (None, ""):
                         row.record_title = str(mask_change(table, {title: got[1]})[title] if masked else got[1])
-                    row.record_state = "open" if may_open else "hidden"
+                    row.record_state = "open" if may_open else "no_access"
                     row.record = RecordKeyRead(type=key, key=got[0]) if may_open else None
                 elif rid in deleted:
                     row.record_state = "deleted"
+                else:
+                    row.record_state = "not_visible" if may_open else "no_access"
 
 
 async def entries(reader: Reader, rows: list[Any]) -> list[ChangeEntry]:
@@ -386,7 +396,8 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
         search_fields = ("user_name", "impersonator_name", "reason", "entity")
         list_fields = ("id", "at", "user_name", "impersonator_name", "action", "entity", "entity_id", "reason")
         labels = {"at": "Time", "user_name": "Who", "impersonator_name": "Login-as by", "action": "Action",
-                  "entity": "Record type", "entity_id": "Record id", "reason": "Reason"}
+                  "entity": "Table", "entity_id": "Record id", "reason": "Reason", "record_type_label": "Record type",
+                  "record_title": "Record"}
         enums = {"action": ("create", "update", "delete")}
         filterable = {"login_as": FilterRule(change.impersonator_user_id.is_not(None), kind="bool",
                                              cast=lambda v: str(v).lower() == "true")}
@@ -410,8 +421,13 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
         repo_cls = ChangeRepository
         read_schema = ChangeRead
         read_permission = AUDIT_READ
-        # one change with its values is GET /audit-changes/{id} below (ChangeEntry); never handed out in bulk
-        resource = Resource(path="/audit-changes", tags=("audit",), export=False, get=False)
+        # one change with its values is GET /audit-changes/{id} below (ChangeEntry). The export (Q5: audit.export) is the
+        # list as this reader sees it — their rows, the records named as on the page, never a before / after value — and
+        # is itself always kept in the request log, with what was asked
+        resource = Resource(path="/audit-changes", tags=("audit",), get=False, export_permission=AUDIT_EXPORT,
+                            export_audited=True, export_headers="labels",
+                            export_fields=("at", "user_name", "impersonator_name", "action", "record_type_label",
+                                           "record_title", "entity_id", "reason"))
 
         def __init__(self, uow) -> None:
             super().__init__(uow)
@@ -432,6 +448,14 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
         async def suggest(self, field: str, text: str = "") -> list[str]:
             await self._scope()
             return await super().suggest(field, text)
+
+        async def export_csv(self, spec: QuerySpec, columns: list[str] | None = None) -> bytes:
+            await self._scope()
+            from uniops_base.auditing.scope import current_scope
+            if (scope := current_scope()) is not None:  # what was taken: the query, never a value
+                scope.log.extra["export"] = {"list": "audit-changes",
+                                             "query": spec.model_dump(mode="json", exclude_defaults=True)}
+            return await super().export_csv(spec, columns)
 
         async def meta(self) -> dict[str, Any]:
             out = await super().meta()

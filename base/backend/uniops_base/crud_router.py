@@ -140,10 +140,12 @@ def _write_routes(r: APIRouter, service_cls: type[CrudService], UoW: Any) -> Non
 
 
 def _export_route(r: APIRouter, service_cls: type[ReadOnlyService], UoW: Any, Spec: Any) -> None:
-    @r.get("/export.csv")
     async def export(u: UoW, spec: Spec, columns: Annotated[list[str] | None, Depends(export_columns)] = None) -> Response:
         data = await service_cls(u).export_csv(spec, columns)
         return FileResult(data, service_cls.resolved().file_name, media_type="text/csv")
+
+    # Resource.export_audited: who took which rows, always kept (a GET is not saved otherwise)
+    r.get("/export.csv")(audited(export) if service_cls.resolved().export_audited else export)
 
 
 def _file_route(r: APIRouter, service_cls: type[ReadOnlyService], f: RecordFile, UoW: Any, Spec: Any) -> None:

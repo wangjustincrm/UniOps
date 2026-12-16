@@ -221,3 +221,36 @@ Both lists are `ListPage` with saved views, URL state and the existing filter ba
   3. A person holding `audit.requests.read` without `audit.read` has no menu item in the demo (none is seeded).
   4. The live demo needs a fresh volume or a re-seed again: Ada is new, and Ivy's Auditor role must go.
 
+## 8. Slice 3 as built
+
+- **Export (Q5, §3.7)**:
+  - Key `audit.export`, a child of `audit.read`. The demo gives it to the Auditor role only, so the admin may read
+    the changes but not export them.
+  - `GET /audit-changes/export.csv` gives the rows as the reader sees them: their rows, and the records named as on
+    the page. Columns: Time, Who, Login-as by, Action, Record type, Record, Record id, Reason. "Visible columns"
+    writes the page's columns by the same ids. A change's values are never a column (`columns=after` → 422).
+  - `Resource.export_audited` (new, base) marks the export route `@audited`. Every export is kept in the request log,
+    with `extra.export = {list, query}`: what was asked, never a value. The Requests tab stays unexported.
+- **Fix found by the slice's test**: a record's title and link were read without the reader's data scope. With
+  `read_all`, a person got the title and a link for a record outside their rows. The title query now has the same
+  `spec_for` condition as the row condition.
+  - So a reader whose scope holds none of a type's records sees "#id" for it. Ada, who has no `contacts.read`, now sees
+    "#id" where slice 2 showed the contact's name.
+- **Record states in words** (co's nit): `record_state` is now open, deleted, no_access, not_visible or untyped.
+  - A row says "(no access)" or "(not in your records)" beside the name; "Deleted" stays a badge of its own.
+  - The opened change says it in a sentence, e.g. "You cannot open this contact (no access to Contact records)."
+  - A hidden field reads "1 field not shown to you." in both sheets.
+- **Help**: `AUDIT_HELP` (`audit.changes`, `audit.requests`; each body ≤ 320 characters). Each tab's title has its "?"
+  where the app gives the texts. The demo gives `PLATFORM_HELP` + `AUDIT_HELP` around the audit page only.
+- **Tests**:
+  - base: export deny (audit.read, read_all) / admit, rows as seen, visible columns, values refused, the export
+    logged and a list read not;
+  - demo: Ava 403 / Ada 200, Ray `not_visible` with read_all;
+  - base-ui (+3): the words, Export CSV deny / admit, page help.
+- **Limits**:
+  1. An export runs under the export cell of the data rules (`acting(..., "export")`), so a narrower export rule on a
+     record type narrows the audit export too.
+  2. The demo menu still needs `audit.read`.
+  3. The live demo needs a re-seed again for the Auditor's new key (`ensure_role` adds a key to an existing role
+     once, so a restart is enough).
+

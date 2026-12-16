@@ -36,7 +36,9 @@ export interface AuditChangeRow {
   record_title: string
   /** Where to open it: only while the reader may. */
   record: RecordKey | null
-  record_state: 'open' | 'deleted' | 'hidden'
+  /** open · deleted · no_access (the reader may not read its type) · not_visible (they read the type, not this
+   *  record) · untyped (a table that is no record type). */
+  record_state: 'open' | 'deleted' | 'no_access' | 'not_visible' | 'untyped'
 }
 
 /** One change with its values: sensitive ones masked, fields hidden from the reader left out and counted. */
@@ -53,16 +55,33 @@ const ACTIONS = [{ value: 'create', label: 'Created' }, { value: 'update', label
 const ACTION_BADGE: Record<string, 'success' | 'neutral' | 'danger'> = { create: 'success', update: 'neutral', delete: 'danger' }
 const LOGIN_AS = [{ value: 'login_as', label: 'Made through Login-as' }]
 
-/** "N fields you may not see." */
-export const hiddenFields = (n: number) => `${n === 1 ? '1 field' : `${n} fields`} you may not see.`
+/** "1 field not shown to you." */
+export const hiddenFields = (n: number) => `${n === 1 ? '1 field' : `${n} fields`} not shown to you.`
 
-/** The changed record: a link while the reader may open it, else its name, and "Deleted" when it is gone. */
-export function ChangeRecord({ change }: { change: Pick<AuditChangeRow, 'record' | 'record_title' | 'record_state'> }) {
+type Named = Pick<AuditChangeRow, 'record' | 'record_title' | 'record_state' | 'record_type_label'>
+
+/** Why the record is not a link, in a few words for a row (null: it is one, or there is nothing to say). */
+const SHORT: Partial<Record<AuditChangeRow['record_state'], string>> = { no_access: 'no access', not_visible: 'not in your records' }
+
+/** The same in a sentence, for the opened change. */
+export function recordNote(c: Named): string | null {
+  const noun = c.record_type_label.toLowerCase() || 'record'
+  if (c.record_state === 'deleted') return `This ${noun} has been deleted.`
+  if (c.record_state === 'no_access') return `You cannot open this ${noun} (no access to ${c.record_type_label} records).`
+  if (c.record_state === 'not_visible') return `You cannot open this ${noun}: it is not among the ${c.record_type_label} records you may see.`
+  return null
+}
+
+/** The changed record: a link while the reader may open it; else its name, with "Deleted" when it is gone, or a
+ *  short why (the opened change says it in full). */
+export function ChangeRecord({ change }: { change: Named }) {
   if (change.record) return <RefLink record={change.record} readable>{change.record_title}</RefLink>
+  const why = SHORT[change.record_state]
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className="inline-flex flex-wrap items-center gap-1" title={recordNote(change) ?? undefined}>
       <span>{change.record_title}</span>
       {change.record_state === 'deleted' && <Badge variant="neutral">Deleted</Badge>}
+      {why && <Text as="span" size="xs" tone="soft">({why})</Text>}
     </span>
   )
 }
@@ -79,8 +98,9 @@ const columns: ColumnDef<AuditChangeRow, unknown>[] = [
   { accessorKey: 'action', header: 'Action', cell: ({ row: { original: r } }) => (
     <Badge variant={ACTION_BADGE[r.action] ?? 'neutral'}>{ACTIONS.find((a) => a.value === r.action)?.label ?? r.action}</Badge>
   ) },
-  { accessorKey: 'entity', header: 'Record type', cell: ({ row: { original: r } }) => r.record_type_label },
-  { id: 'record', header: 'Record', enableSorting: false, cell: ({ row: { original: r } }) => <ChangeRecord change={r} /> },
+  // ids as the server names the fields, so Export CSV → Visible columns writes the same columns
+  { id: 'record_type_label', header: 'Record type', enableSorting: false, cell: ({ row: { original: r } }) => r.record_type_label },
+  { id: 'record_title', header: 'Record', enableSorting: false, cell: ({ row: { original: r } }) => <ChangeRecord change={r} /> },
   col.text('reason', 'Reason'),
 ]
 
@@ -108,6 +128,7 @@ export function AuditChangeSheet({ id, load, open, onOpenChange }: {
       {q.error != null && <Text tone="danger">Could not load this change.</Text>}
       {c && (
         <div className="flex flex-col gap-3">
+          {recordNote(c) && <Text as="p" size="sm" tone="soft">{recordNote(c)}</Text>}
           <DetailList items={[
             ['Record', <ChangeRecord key="r" change={c} />], ['Record type', c.record_type_label], ['Action', label ?? '—'],
             ['Who', c.user_name], ...(c.impersonator_name ? [['Login-as by', c.impersonator_name] as [string, string]] : []),
@@ -144,7 +165,7 @@ export function AuditChangesList({ resource, load }: {
   const filters = changeFilters(dates, types, actions, only)
   return (
     <>
-      <ListPage<AuditChangeRow> key={JSON.stringify(filters)} resource={resource} title="Changes" columns={columns}
+      <ListPage<AuditChangeRow> key={JSON.stringify(filters)} resource={resource} title="Changes" columns={columns} help="audit.changes"
         fixed={filters.length ? filters : undefined} toolbar={() => toolbar} onRowClick={(r) => setOpened(r.id)}
         emptyTitle="No change you may see" />
       <AuditChangeSheet id={opened} load={load} open={opened !== null} onOpenChange={(o) => { if (!o) setOpened(null) }} />

@@ -57,6 +57,7 @@ class Resource:
     export_permission: str | None = INHERIT  # beside read_permission; None: reading is enough
     export_headers: Literal["fields", "labels"] = INHERIT  # the full export's; "fields" is the shape an import reads back
     export_fields: tuple[str, ...] | None = INHERIT        # the full export's columns; None: the list's fields
+    export_audited: bool = INHERIT           # the export's request is always saved in the audit log (a GET is not)
     computed: Mapping[str, Computed] = INHERIT             # the page's own columns, by column id
     history: bool = INHERIT                  # GET /{id}/audit: what changed, when, by whom and why
     timeline: Any = INHERIT                  # its detail carries a `timeline` (its Activity): what it is read from
@@ -76,6 +77,7 @@ class ResolvedResource:
     export_permission: str | None = None
     export_headers: str = "fields"
     export_fields: tuple[str, ...] | None = None
+    export_audited: bool = False
     computed: Mapping[str, Computed] = field(default_factory=dict)
     history: bool = False
     timeline: Any = None

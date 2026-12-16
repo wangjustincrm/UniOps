@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { AuditLogPage, AuditLogSheet, NoticeScope, PermissionProvider, RecordNavContext, ViewsProvider, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type AuditLogDetailShape, type RecordNav } from './index'
+import { AUDIT_HELP, AuditLogPage, AuditLogSheet, HelpProvider, NoticeScope, PLATFORM_HELP, PermissionProvider, RecordNavContext, ViewsProvider, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type AuditLogDetailShape, type RecordNav } from './index'
 
 // The audit log page (audit-log note slices 1–2: the Changes and Requests tabs) and its entries: the Login-as person
 // on the row and in the entry, the network zones, the changed record linked only while the reader may open it, a
@@ -75,7 +75,7 @@ const CHANGE: AuditChangeRow = { id: 11, at: '2026-12-16T15:00:00Z', user_name: 
 const ROWS: AuditChangeRow[] = [
   CHANGE,
   { ...CHANGE, id: 12, action: 'delete', entity_id: '9', record_title: '#9', record: null, record_state: 'deleted' },
-  { ...CHANGE, id: 13, entity_id: '8', record_title: 'Sami Brooks', record: null, record_state: 'hidden',
+  { ...CHANGE, id: 13, entity_id: '8', record_title: 'Sami Brooks', record: null, record_state: 'no_access',
     impersonator_name: 'Ivy Impersonator', user_name: 'Cal Clerk' },
 ]
 const ENTRY: AuditChangeEntry = { ...CHANGE, before: { city: 'Toronto' }, after: { city: 'Whitehorse' }, withheld: 1 }
@@ -109,7 +109,7 @@ describe('AuditLogPage, Changes tab', () => {
     await waitFor(() => expect(change).toHaveBeenCalledWith(11))
     const sheet = await screen.findByRole('dialog')
     expect(await within(sheet).findByText('Whitehorse')).toBeInTheDocument()
-    expect(within(sheet).getByText('1 field you may not see.')).toBeInTheDocument()
+    expect(within(sheet).getByText('1 field not shown to you.')).toBeInTheDocument()
   })
 
   it('offers the record types the server names, by their labels', async () => {
@@ -117,5 +117,41 @@ describe('AuditLogPage, Changes tab', () => {
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Record type/ })) })
     expect(await screen.findByText('Company')).toBeInTheDocument()
   })
-})
 
+  it('says in plain words why a record is not a link, and keeps "deleted" apart', async () => {
+    const entry = { ...ENTRY, ...ROWS[2], before: null, after: { city: 'Laval' }, withheld: 1 }
+    const { client } = changesClient(vi.fn(async () => entry))
+    wrap(<AuditLogPage client={client} requests={false} />)
+    const row = (await screen.findByText('Sami Brooks')).parentElement!
+    expect(within(row).getByText('(no access)')).toBeInTheDocument()  // the row: a few words
+    expect(within(row).queryByText('Deleted')).toBeNull()
+    expect(within(screen.getByText('#9').parentElement!).queryByText('(no access)')).toBeNull()  // deleted: only that
+    await act(async () => { fireEvent.click(screen.getByText('Sami Brooks')) })
+    const sheet = await screen.findByRole('dialog')
+    expect(await within(sheet).findByText('You cannot open this contact (no access to Contact records).')).toBeInTheDocument()
+    expect(within(sheet).getByText('1 field not shown to you.')).toBeInTheDocument()
+  })
+
+  it('offers Export CSV only to whom the server allows it', async () => {
+    const exportCsv = vi.fn(async () => {})
+    const make = (allowed: boolean) => {
+      const { client } = changesClient()
+      const meta = client.changes.meta
+      return { ...client, changes: { ...client.changes, exportCsv, meta: async () => ({ ...(await meta()), capabilities: { export: { allowed, computed: [] } } }) } } as unknown as AuditLogClient
+    }
+    const { unmount } = wrap(<AuditLogPage client={make(false)} requests={false} />)
+    await screen.findByText('Kai Evans')
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull()  // deny
+    unmount()
+    wrap(<AuditLogPage client={make(true)} requests={false} />)
+    await screen.findByText('Kai Evans')
+    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeInTheDocument()  // admit
+  })
+
+  it('has its page help where the app gives the texts', async () => {
+    wrap(<HelpProvider layers={[PLATFORM_HELP, AUDIT_HELP]}><AuditLogPage client={changesClient().client} /></HelpProvider>)
+    expect(await screen.findByRole('button', { name: 'Help: Changes' })).toBeInTheDocument()
+    expect(AUDIT_HELP['audit.changes'].body.length).toBeLessThanOrEqual(320)  // read on a phone
+    expect(AUDIT_HELP['audit.requests'].body.length).toBeLessThanOrEqual(320)
+  })
+})
