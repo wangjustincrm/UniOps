@@ -37,7 +37,7 @@ From vms-co, with the user's OK on 2026-12-16. Not designed yet: each gets its o
 | Row | Status | Where |
 |---|---|---|
 | (a) Public (anonymous) routes and pages. An explicit public marker per route on ModuleDef. The gate skips the principal but keeps audit and correlation. A per-IP rate limit: a bounded, expiring map; X-Forwarded-For trusted only from `TRUSTED_PROXIES`. The actor is anonymous/system in audit and `created_by`. No personal data in public reads. A base-ui public shell outside AppShell that sends no token. | note r1 | public-routes.md |
-| (b) Notification rules with a scope. The Sales NotificationRule shape: event_type; channel EMAIL / TASK / BOTH; users plus external addresses; test send; history; outbox. An optional scope condition reusing the P1.2 engine (e.g. zone = Laboratory). Dynamic recipients from the record (Host, Host's manager). User text escaped in HTML; no user text in subjects. | queued | (note to come) |
+| (b) Notification rules with a scope. The Sales NotificationRule shape: event_type; channel EMAIL / TASK / BOTH; users plus external addresses; test send; history; outbox. An optional scope condition reusing the P1.2 engine (e.g. zone = Laboratory). Dynamic recipients from the record (Host, Host's manager). User text escaped in HTML; no user text in subjects. | note r1 | notification-rules.md |
 | (c) QR codes. A base-ui QR render (poster, PDF) and a scan helper (reference: `vms/src/components/QrScanner.tsx`). A server one-time token: random, stored as sha256, single-use or expiring. | note r1 | qr-one-time-tokens.md |
 
 ## Later: deferred items and known limits
