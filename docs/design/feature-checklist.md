@@ -60,7 +60,8 @@ From vms-co, with the user's OK on 2026-12-16. Not designed yet: each gets its o
 | A separate delete key per type (Delete counts from the write key) | later (limit) | p1-2 §19 dev. 1 |
 | Unit attributes: tree, text and enum only (no number or date) | later (limit) | p1-2 §21 dev. 3 |
 | Field access: `derived_from` for computed columns; record files and refs gated by level; totals over a hidden money field; custom `Resource.detail` schemas | later | p1-4 §11 limit 5 |
-| Audit log page and request-log reader in the base (none yet; field access will gate them) | later | p1-4 §11 limit 5 |
+| Audit log slice 1: storage (SQL store, append-only triggers), keys, Requests list + detail, base-ui page, demo menu | done | audit-log §6 |
+| Audit log slices 2–3: Changes tab with row and field access; export (Q5) and help | next | audit-log §4 |
 | Uniqueness oracle (`email_taken` reveals a hidden value) | later (accepted limit) | p1-4 §4, §10 Q9 |
 | A record action's dry run says "done" for a record the run then refuses on a field | later (limit) | p1-4 §12 |
 | Gated fields in saved views only mark the view stale (not trimmed outside field access) | later (limit) | p1-4 §12 |

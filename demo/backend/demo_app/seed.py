@@ -22,6 +22,7 @@ from datetime import time, timedelta
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from uniops_base import append_only
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
 from uniops_base.clock import clock, utc_now
@@ -31,7 +32,7 @@ from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
 from demo_app.contacts.models import Company, Contact, Region
-from demo_app.db import DemoBase
+from demo_app.db import APPEND_ONLY, DemoBase
 
 FIRST = ["Ava", "Ben", "Chloe", "Dev", "Elif", "Farah", "Gus", "Hana", "Ivan", "Jules", "Kai", "Lena", "Milo", "Noor",
          "Omar", "Pia", "Quinn", "Rosa", "Sami", "Tara"]
@@ -82,13 +83,14 @@ async def create_tables(url: str) -> None:
         await conn.run_sync(DemoBase.metadata.create_all)
         for statement in UPGRADE:
             await conn.execute(text(statement))
+        await append_only.install(conn, "demo", APPEND_ONLY, "demo_audit_logs")  # audit-log note §3.2
     await engine.dispose()
 
 
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
               "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
               "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
-              "contacts.read", "contacts.manage")
+              "contacts.read", "contacts.manage", "audit.read")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
@@ -102,13 +104,17 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
     # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
     # others — never past what she sees herself
+    # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
+    # are the Auditor's, given to Ivy here (not to the administrator role silently; Ivy already holds Login-as, so
+    # Login-as as Ava stays possible)
+    "auditor": ("Auditor", ("audit.read", "audit.read_all", "audit.requests.read"), False, False),
     "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "identity.users.read",
                                           "identity.users.roles", "identity.users.impersonate", "identity.roles.read",
                                           "identity.data_rules.read", "identity.data_rules.manage"), False, False),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
-    "ivy": ("Ivy Impersonator", ("admin", "impersonator")),
+    "ivy": ("Ivy Impersonator", ("admin", "impersonator", "auditor")),
     "ray": ("Ray Reader", ("contacts_reader",)),
     "nia": ("Nia Nobody", ()),
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)

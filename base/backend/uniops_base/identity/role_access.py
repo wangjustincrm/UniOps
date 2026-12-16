@@ -73,7 +73,9 @@ def app_entities(app: Any) -> list[Entity]:
             repo = getattr(svc, "repo_cls", None)
             if repo is None:
                 continue
-            regs.append(repo.model.__record_registry__)
+            reg = getattr(repo.model, "__record_registry__", None)  # a list over a plain table (the audit log): none
+            if reg is not None:
+                regs.append(reg)
             res = svc.resolved()
             exports[repo.model] = (res.export_permission or svc.read_permission) if res.export else None
     regs += [rt.model.__record_registry__ for rt in rule_types().values()]

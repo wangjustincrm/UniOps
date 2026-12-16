@@ -29,12 +29,15 @@ async def _id(demo, model, column, value) -> int:
         return await s.scalar(sa.select(model.id).where(column == value))
 
 
+NOT_ADMIN = {"identity.users.impersonate", "audit.read_all", "audit.requests.read"}
+
 async def test_me_is_the_seeded_grants(http, demo):
     r = await http.get("/me", headers=as_("ray"))
     assert r.status_code == 200 and r.json()["name"] == "Ray Reader" and r.json()["permissions"] == ["contacts.read"]
     r = await http.get("/me", headers=as_("ava"))
-    # Q9: the administrator holds every key except Login-as (the Impersonator role's alone): may grant any other role
-    assert r.json()["permissions"] == sorted(k for k in demo.permissions.keys() if k != "identity.users.impersonate")
+    # Q9: the administrator holds every key except Login-as (the Impersonator role's alone) and the Auditor's two (the
+    # audit-log note's Q2: every change and the request log are not the administrator's silently)
+    assert r.json()["permissions"] == sorted(k for k in demo.permissions.keys() if k not in NOT_ADMIN)
     assert (await http.get("/me", headers=as_("nia"))).json()["permissions"] == []
 
 
@@ -80,8 +83,8 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 30  # admin 13, reader 1, impersonator 2,
-        # editor 2, Ontario desk 2, Team lead 1, Regional viewer 1, Field delegate 8
+                              .where(RolePermission.revoked_at.is_(None))) == 34  # admin 14, reader 1, impersonator 2,
+        # editor 2, Ontario desk 2, Team lead 1, Regional viewer 1, Auditor 3, Field delegate 8
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
 
 
@@ -113,7 +116,7 @@ async def test_me_shows_the_address_and_where_the_missing_keys_count(http, demo)
     assert "contacts.read" in out["permissions"]
     assert not [k for k in out["permissions"] if k.startswith("identity.")]
     assert out["elsewhere"] and all(v == ["intranet"] for v in out["elsewhere"].values())
-    every_but_login_as = sorted(k for k in demo.permissions.keys() if k != "identity.users.impersonate")  # Q9
+    every_but_login_as = sorted(k for k in demo.permissions.keys() if k not in NOT_ADMIN)  # Q9, audit Q2
     assert sorted(out["permissions"] + list(out["elsewhere"])) == every_but_login_as
     inside = (await http.get("/me", headers=as_("ava"))).json()
     assert inside["network"] == {"ip": INTRANET, "ingress": None, "zones": ["intranet"]} and inside["elsewhere"] == {}

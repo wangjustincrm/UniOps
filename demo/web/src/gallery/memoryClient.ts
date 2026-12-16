@@ -3,7 +3,7 @@
 // nothing goes over the network.
 import {
   createResourceClient, createViewsClient,
-  type ActionOut, type ActionRunBody, type AuditLogDetailShape, type Filter, type ListMeta, type ListCapabilities,
+  type ActionOut, type ActionRunBody, type AuditLogClient, type AuditLogDetailShape, type AuditLogRow, type Filter, type ListMeta, type ListCapabilities,
   type Page, type QuerySpec, type TreeClient, type TreeNode, type FoundNode, type PathPart,
 } from '@uniops/base-ui'
 
@@ -358,6 +358,27 @@ export async function loadAuditLog(id: string): Promise<AuditLogDetailShape> {
       after: { credit_limit: '15000.00', status: 'Active', name: 'Pacific Trading' }, reason: 'Annual credit review',
     }],
   }
+}
+
+// The Requests list of an audit log (AuditLogPage): two saved requests, one made through Login-as; each opens the
+// entry above.
+const AUDIT_ROWS: AuditLogRow[] = [
+  { id: 1, uuid: 'gallery-1', kind: 'request', name: null, correlation_id: '8f2c1e0a-gallery', user_name: 'Dana Clarke',
+    impersonator_name: null, role: 'Finance', client_ip: '10.0.0.24', http_method: 'PUT', route: '/companies/{id}',
+    http_status: 200, execution_time: '2026-12-01T14:32:05Z', execution_duration_ms: 84, error_code: null,
+    has_exception: false, entity_changes: 1 },
+  { id: 2, uuid: 'gallery-2', kind: 'request', name: null, correlation_id: '9a7b3c1d-gallery', user_name: 'Sam Ortiz',
+    impersonator_name: 'Dana Clarke', role: 'Sales', client_ip: '10.0.0.24', http_method: 'POST', route: '/companies',
+    http_status: 403, execution_time: '2026-12-01T15:02:41Z', execution_duration_ms: 9, error_code: 'auth.forbidden',
+    has_exception: false, entity_changes: 0 },
+]
+export const galleryAuditLog: AuditLogClient = {
+  requests: {
+    basePath: '/gallery/audit-logs',
+    meta: async (): Promise<ListMeta> => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }) as unknown as ListMeta,
+    list: async () => { await pause(); return { items: AUDIT_ROWS, total: AUDIT_ROWS.length } },
+  },
+  detail: loadAuditLog,
 }
 
 // ── a tree (TreeView, TreePicker, TreePage) ──────────────────────────────────

@@ -13,7 +13,11 @@ export interface AuditLogDetailShape {
   name?: string | null
   correlation_id: string
   user_name?: string | null
+  /** Login-as: the real person who acted as `user_name`. */
+  impersonator_name?: string | null
   role?: string | null
+  /** The network zones of `client_ip`, as the server resolved them. */
+  network_zones?: string[] | null
   client_ip?: string | null
   browser_info?: string | null
   http_method?: string | null
@@ -26,9 +30,11 @@ export interface AuditLogDetailShape {
   exceptions?: string | null
   actions: { id: number; service_name: string; method_name: string; parameters?: unknown; execution_time: string }[]
   changes: EntityChangeShape[]
+  /** Changes of this request the reader may not see (counted, never named). */
+  changes_hidden?: number
 }
 export interface EntityChangeShape {
-  id: number; at: string; user_name: string; action: string; entity: string; entity_id?: string | null
+  id: number; at: string; user_name?: string; action: string; entity: string; entity_id?: string | null
   before?: Record<string, unknown> | null; after?: Record<string, unknown> | null; reason?: string | null
 }
 
@@ -57,7 +63,12 @@ export function EntityChangeDiff({ change }: { change: EntityChangeShape }) {
   )
 }
 
-/** One audit log in a sheet (≈ ABP Pro's detail: Overall / Actions / Changes). `load` fetches it by its id. */
+/** Who did it: the person, and the real person behind a Login-as. */
+export const auditWho = (d: Pick<AuditLogDetailShape, 'user_name' | 'impersonator_name'>) =>
+  d.impersonator_name ? `${d.impersonator_name} acting as ${d.user_name ?? 'someone'}` : d.user_name ?? 'system'
+
+/** One audit log in a sheet (≈ ABP Pro's detail: Overall / Actions / Changes). `load` fetches it by its id. A change
+ *  without values (named only) is a line; changes the reader may not see are counted (`changes_hidden`). */
 export function AuditLogSheet({ id, load, open, onOpenChange }: {
   id: string | null; load: (id: string) => Promise<AuditLogDetailShape>; open: boolean; onOpenChange: (open: boolean) => void
 }) {
@@ -66,7 +77,7 @@ export function AuditLogSheet({ id, load, open, onOpenChange }: {
   const title = d ? (d.kind === 'request' ? `${d.http_method ?? ''} ${d.route ?? d.url ?? ''}` : `${d.kind}: ${d.name ?? ''}`) : 'Audit log'
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={title} size="lg"
-      description={d ? `${formatDateTime(d.execution_time)} · ${d.user_name ?? 'system'} · correlation ${d.correlation_id}` : undefined}>
+      description={d ? `${formatDateTime(d.execution_time)} · ${auditWho(d)} · correlation ${d.correlation_id}` : undefined}>
       {q.isLoading && <Text tone="soft">Loading…</Text>}
       {q.error != null && <Text tone="danger">Could not load this audit log.</Text>}
       {d && (
@@ -74,9 +85,12 @@ export function AuditLogSheet({ id, load, open, onOpenChange }: {
           { value: 'overall', label: 'Overall', content: (
             <div className="flex flex-col gap-3">
               <DetailList items={[
-                ['Kind', d.kind], ['User', d.user_name ?? '—'], ['Role', d.role ?? '—'], ['Method', d.http_method ?? '—'],
+                ['Kind', d.kind], ['User', d.user_name ?? '—'],
+                ...(d.impersonator_name ? [['Login-as by', d.impersonator_name] as [string, string]] : []),
+                ['Role', d.role ?? '—'], ['Method', d.http_method ?? '—'],
                 ['Route', d.route ?? '—'], ['URL', d.url ?? '—'], ['Status', d.http_status != null ? String(d.http_status) : '—'],
                 ['Duration', d.execution_duration_ms != null ? `${d.execution_duration_ms} ms` : '—'], ['Client IP', d.client_ip ?? '—'],
+                ['Network zones', d.network_zones?.length ? d.network_zones.join(', ') : '—'],
                 ['Browser', d.browser_info ?? '—'], ['Error', d.error_code ?? '—'], ['Correlation id', d.correlation_id],
               ]} />
               {d.exceptions && <Collapsible title="Exception" defaultOpen><Pre>{d.exceptions}</Pre></Collapsible>}
@@ -90,14 +104,20 @@ export function AuditLogSheet({ id, load, open, onOpenChange }: {
               ))}
             </div>
           ) },
-          { value: 'changes', label: 'Entity changes', count: d.changes.length, content: (
+          { value: 'changes', label: 'Entity changes', count: d.changes.length + (d.changes_hidden ?? 0), content: (
             <div className="flex flex-col gap-2">
-              {d.changes.length === 0 && <Text tone="soft">No record changed.</Text>}
-              {d.changes.map((c) => (
-                <Collapsible key={c.id} title={`${c.entity} ${c.entity_id ?? ''} · ${c.action}${c.reason ? ` — ${c.reason}` : ''}`}>
-                  <EntityChangeDiff change={c} />
-                </Collapsible>
-              ))}
+              {d.changes.length === 0 && !d.changes_hidden && <Text tone="soft">No record changed.</Text>}
+              {d.changes.map((c) => {
+                const title = `${c.entity} ${c.entity_id ?? ''} · ${c.action}${c.reason ? ` — ${c.reason}` : ''}`
+                return c.before === undefined && c.after === undefined
+                  ? <Text key={c.id} as="p" size="sm">{title}</Text>
+                  : <Collapsible key={c.id} title={title}><EntityChangeDiff change={c} /></Collapsible>
+              })}
+              {!!d.changes_hidden && (
+                <Text as="p" size="sm" tone="soft">
+                  {d.changes_hidden === 1 ? '1 change' : `${d.changes_hidden} changes`} you may not see.
+                </Text>
+              )}
             </div>
           ) },
         ]} />

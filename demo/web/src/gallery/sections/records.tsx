@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
-  AuditLogSheet, Badge, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, PermissionProvider, QueryState, RecordActionBar,
+  AuditLogPage, AuditLogSheet, Badge, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, PermissionProvider, QueryState, RecordActionBar,
   RecordActionDialog, RecordContainerContext, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
-import { CITIES, COMPANY_STATUSES, companiesClient, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
+import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
 // change the same 60 companies in memory, so a change made in one sample shows in the others.
@@ -204,7 +204,7 @@ export const records: GallerySection = {
     + 'its history. Here they run on 60 companies in memory; search, filter, open a row, edit and save.',
   // RowActionMenu: the ⋯ menu in the ListPage sample's last column (it only draws inside a list, which hosts its actions).
   shows: ['ListPage', 'RowActionMenu', 'CrudPage', 'CrudRecord', 'CrudEditForm', 'RecordSheet', 'RecordActionBar', 'RecordActionDialog', 'RecordHistory',
-    'AuditLogSheet'],
+    'AuditLogSheet', 'AuditLogPage'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -236,6 +236,9 @@ export const records: GallerySection = {
           </Sample>
           <Sample name="AuditLogSheet" use="One audit log in a sheet: the request, the service actions, the entity changes">
             <AuditLogSample />
+          </Sample>
+          <Sample name="AuditLogPage" use="The request log: who did what, when, the outcome; a Login-as row says who acted; a row opens its entry">
+            <AuditLogPage client={galleryAuditLog} />
           </Sample>
         </Stack>
       </ViewsProvider>

@@ -12,15 +12,20 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from uniops_base import identity
+from uniops_base.audit_log import audit_log_module
+from uniops_base.auditing import use_store
+from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp
 from uniops_base.network import ZoneResolver
 
 from demo_app.contacts import MODULE as CONTACTS
-from demo_app.db import AuditRecord
+from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction
 from demo_app.dev_identity import DevSignIn, demo_client_ip
 
 # identity administered only from the intranet (a module floor: every identity key)
-MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS]
+MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
+           # the audit log's lists (Requests tab, slice 1) over the demo's own tables
+           audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord)]
 
 
 def build(database_url: str | None = None, environ: Mapping[str, str] | None = None) -> BaseApp:
@@ -33,6 +38,7 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
                   modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, network=network,
                   environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     sign_in.bind(app.session_factory)
+    use_store(SqlAuditingStore(app.session_factory, DemoAuditLog, DemoAuditLogAction))  # the request log, saved
     return app
 
 

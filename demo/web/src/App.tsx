@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, Cluster, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, AuditLogPage, Cluster, createAuditLogClient, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, type Me } from './api'
@@ -20,6 +20,8 @@ const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({ onSuccess: () => queryClient.invalidateQueries(), onError: ended }),
 })
 
+const auditLog = createAuditLogClient(api)
+
 /** Users, with Login-as: once started, the app acts as the person from their own Home ("/" lands on the first page
  *  they may open: ux §7 M3), not from the administrator's screen they no longer may hold. */
 function UsersScreen() {
@@ -37,6 +39,8 @@ const PAGES: ShellPage[] = [
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersScreen />, section: 'Administration', record: 'id' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
+  // The request log (audit-log note slice 1): the Auditor's (audit.requests.read), never exported
+  { path: '/audit-log', label: 'Audit log', icon: 'ScrollText', permission: 'audit.requests.read', element: <AuditLogPage client={auditLog} />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators
   // only (UX round 4 L3); the key is the one the Roles screen needs.
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', permission: 'identity.roles.read', element: <Gallery />, section: 'Base UI' },

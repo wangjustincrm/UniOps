@@ -157,3 +157,29 @@ Both lists are `ListPage` with saved views, URL state and the existing filter ba
 - **Q5 Export**: `audit.export`, Changes only, as seen / no export at all (Sales).
 - **Q6 GET requests**: not saved, as in Sales and ABP / saved for some routes (`forced`), named by the module.
 - **Q7 Retention**: keep everything; no purge in the base (append-only) / a purge job via break-glass.
+
+## 6. Slice 1 as built
+
+- **Base backend**:
+  - `auditing/sql_store.py`: `SqlAuditingStore` writes the log in its own session, with Login-as and network zones;
+    action parameters are masked.
+  - `append_only.py`: `install(conn, prefix, tables, log_table)` makes `<prefix>_refuse_change()` and
+    `<prefix>_break_glass(reason, who)`. Break-glass needs both arguments, writes a `cli` row named `break-glass`, and
+    lasts one transaction.
+  - `audit_log.py`: the three keys, the Requests list (`/audit-logs`, no export, no single-row GET) and
+    `/audit-logs/{id}/detail`. The detail names changes (entity, id, action, time) only with `audit.read_all`;
+    otherwise `changes_hidden` counts them. Values of changes never come in slice 1.
+  - `identity/role_access.py`: a service model without `__record_registry__` is skipped (it was a 500).
+- **Base web**: `AuditLogPage` + `createAuditLogClient` (the Requests list, filters When / Kind / Method / Outcome,
+  a "Login-as by" badge, a row opens `AuditLogSheet`); the sheet shows Login-as, network zones and hidden changes.
+- **Demo**: tables `demo_audit_logs` / `demo_audit_log_actions` with append-only triggers on them and on
+  `demo_audit`; menu item Administration → Audit log (`audit.requests.read`); gallery sample.
+  - Role Auditor (`audit.read`, `audit.read_all`, `audit.requests.read`) is given to **Ivy**, not Ava: Ivy logs in as
+    Ava, and Login-as must not reach keys Ivy lacks. Admin gets `audit.read` only.
+- **Tests**: base `tests/test_audit_log.py` (5), demo `tests/test_audit_log.py` (4); each key's deny beside its admit.
+- **Limits**:
+  1. Masking of action parameters is the existing `mask_parameters`; not tested again here.
+  2. The live demo needs a fresh volume or a re-seed: new tables and triggers, and `ensure_user` does not add the
+     Auditor role to an existing Ivy.
+  3. Changes tab, values and row / field access: slice 2.
+
