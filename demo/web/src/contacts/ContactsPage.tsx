@@ -22,6 +22,8 @@ const fields: FieldSpec[] = [
   { name: 'city', label: 'City' },
   { name: 'active', label: 'Active', type: 'checkbox' },
 ]
+/** The contact fields a role may hide or lock (the backend's access_fields): offered in "why". */
+const ACCESS_FIELDS = fields.filter((f) => ['phone', 'email', 'company', 'city'].includes(f.name))
 const columns: ColumnDef<ContactRead, unknown>[] = [
   col.text('name', 'Name'),
   col.text('email', 'Email'),
@@ -55,6 +57,7 @@ export default function ContactsPage() {
         hint: "Why a person can or can't see, edit or export it", onSelect: () => setExplain(r) }]}
     />
     {explain && <ExplainDialog client={identity} recordType="contacts.contact" recordId={explain.id} recordName={explain.name}
+      fields={ACCESS_FIELDS}
       onOpenChange={(o) => { if (!o) setExplain(null) }} />}
     </>
   )

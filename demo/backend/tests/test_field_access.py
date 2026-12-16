@@ -240,3 +240,76 @@ async def test_eve_is_told_why_she_cannot_create_a_contact(http, demo):
     r = await http.post("/contacts", json={"name": "N", "email": "n@example.com"}, headers=as_("eve"))
     assert r.status_code == 403 and code(r) == "field_access.denied"
     assert (await http.get("/contacts/meta", headers=as_("ava"))).json()["capabilities"]["create"]["allowed"] is True
+
+
+# ── slice 3: the explainer's values (§4.7), conditions on hidden fields (§4.9), probes 17–18 ───────────────────────
+TORONTO = {"field": "city", "op": "eq", "value": "Toronto"}
+
+
+async def _set_level(http, demo, role: str, name: str, level: str | None):
+    rid = await _role(demo, role)
+    version = (await http.get(f"/identity/roles/{rid}/access", headers=as_("ava"))).json()["version"]
+    # Ivy: the Field delegate role carries Login-as, which only she holds besides Fay (R3)
+    r = await http.patch(f"/identity/roles/{rid}/access", headers=as_("ivy"), json={
+        "reason": "test", "base_version": version, "fields": [{"record_type": T, "field": name, "level": level}]})
+    assert r.status_code == 200, r.text
+
+
+async def test_probe_17_the_explainer_shows_values_only_where_the_asker_sees_them(http, demo):
+    lead = await _role(demo, "team_lead")
+    r = await http.put(f"/identity/roles/{lead}/data-rules/{T}/read", headers=as_("ava"),
+                       json={"mode": "conditions", "condition": TORONTO, "reason": "test"})
+    assert r.status_code == 200, r.text
+    await _set_level(http, demo, "field_delegate", "city", "hidden")
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:
+        cid, city = (await uow.session.execute(sa.select(Contact.id, Contact.city).where(
+            Contact.city != "Toronto").order_by(Contact.id).limit(1))).one()
+    body = {"user_id": (await _user(demo, "max")).id, "record_type": T, "record_id": cid}
+    assert (await http.post("/identity/data-rules/explain", json=body, headers=as_("ray"))).status_code == 403  # P1.2
+    fay = await http.post("/identity/data-rules/explain", json=body, headers=as_("fay"))
+    assert fay.status_code == 200, fay.text
+    assert "a value you cannot see" in str(fay.json()) and f'"{city}"' not in str(fay.json())   # deny
+    ava = (await http.post("/identity/data-rules/explain", json=body, headers=as_("ava"))).json()
+    assert f'is "{city}"' in str(ava) and "a value you cannot see" not in str(ava)                 # admit
+
+
+async def test_a_condition_on_a_field_hidden_for_you_is_not_offered_nor_stored(http, demo):
+    await _set_level(http, demo, "field_delegate", "city", "hidden")
+    types = (await http.get("/identity/data-rules/types", headers=as_("fay"))).json()
+    names = [f["name"] for t in types if t["key"] == T for f in t["fields"]]
+    assert "city" not in names and "owner_id" in names                                          # deny: not offered
+    ava = [f["name"] for t in (await http.get("/identity/data-rules/types", headers=as_("ava"))).json()
+           if t["key"] == T for f in t["fields"]]
+    assert "city" in ava                                                                        # admit
+    lead = await _role(demo, "team_lead")
+    cell = {"mode": "conditions", "condition": TORONTO, "reason": "test"}
+    r = await http.put(f"/identity/roles/{lead}/data-rules/{T}/read", json=cell, headers=as_("fay"))
+    assert r.status_code == 422 and code(r) == "data_rule.invalid" and "a field you cannot see" in r.text  # deny
+    r = await http.post("/identity/data-rules/preview", headers=as_("fay"), json={
+        "owner": "role", "owner_id": lead, "record_type": T, "mode": "conditions", "condition": TORONTO})
+    assert r.status_code == 422 and "a field you cannot see" in r.text                          # nor a count
+    r = await http.put(f"/identity/roles/{lead}/data-rules/{T}/read", json=cell, headers=as_("ava"))
+    assert r.status_code == 200, r.text                                                         # admit
+
+
+async def test_why_cant_ray_see_phone(http, demo):
+    c = await _rays_contact(http)
+    body = {"user_id": (await _user(demo, "ray")).id, "record_type": T, "record_id": c["id"], "field": "phone"}
+    f = (await http.post("/identity/data-rules/explain", json=body, headers=as_("ava"))).json()["field"]
+    assert f["level"] == "hidden" and f["summary"] == "Ray Reader does not see Phone."
+    assert f["sources"] == [{"name": "Contacts reader", "key": "read", "level": "hidden", "counts_here": True,
+                             "role_zone": None}]
+    body["user_id"] = (await _user(demo, "ava")).id
+    f = (await http.post("/identity/data-rules/explain", json=body, headers=as_("ava"))).json()["field"]
+    assert f["level"] == "editable"
+
+
+async def test_probe_18_the_role_and_the_person_say_phone_is_hidden_and_where_from(http, demo):
+    reader = await _role(demo, "contacts_reader")
+    read = (await http.get(f"/identity/roles/{reader}/access", headers=as_("ava"))).json()
+    ent = next(e for m in read["modules"] for e in m["entities"] if e["record_type"] == T)
+    assert {f["name"]: f["level"] for f in ent["fields"]}["phone"] == "hidden"
+    ray = (await http.get(f"/identity/users/{(await _user(demo, 'ray')).id}/access", headers=as_("ava"))).json()
+    ent = next(e for m in ray["modules"] for e in m["entities"] if e["record_type"] == T)
+    phone = next(f for f in ent["fields"] if f["name"] == "phone")
+    assert phone["level"] == "hidden" and phone["sources"][0]["role_label"] == "Contacts reader"
