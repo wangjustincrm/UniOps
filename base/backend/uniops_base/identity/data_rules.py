@@ -608,7 +608,10 @@ class DataRuleService(Service):
         people: list[dict[str, Any]] | None = None
         for key, rt in sorted(rule_types().items()):
             fields = []
+            unseen = unseen_fields(self.s, rt)  # P1.4 §4.9: the builder does not offer a field hidden for you
             for name, rf in fields_of(rt).items():
+                if name in unseen:
+                    continue
                 choices: list[dict[str, Any]] = [{"value": c, "label": lbl} for c, lbl in rf.choices]
                 if rf.kind == "tree":
                     choices = await self._tree_choices(rt, rf)
@@ -749,6 +752,7 @@ class DataRuleService(Service):
                 if problems:
                     raise _invalid([{**x, "path": f"blocks.{i}" + (f".{x['path']}" if x["path"] else "")}
                                     for x in problems])
+                refuse_unseen(self.s, rt, cond, f"blocks.{i}")
             elif cond is not None:
                 raise BusinessError("data_rule.invalid", f"{mode}: no condition", status_code=422)
             zones = b.get("zones")
@@ -821,15 +825,17 @@ class DataRuleService(Service):
                                 **b))
 
     @requires(DATA_RULES_READ)
-    async def explain(self, user_id: int, record_type: str, record_id: int, action: str = "read") -> dict[str, Any]:
+    async def explain(self, user_id: int, record_type: str, record_id: int, action: str = "read",
+                      field: str | None = None) -> dict[str, Any]:
         """Why a person sees a row, or not (§10): per source that gives the action's key — the key and where it comes
         from, whether it counts from here, each block (its window or zone, and the first part of its condition the
         row fails, with the person's values: "Organization unit is under My organization units (East): this contact's
         organization unit is Toronto"). Needs `identity.users.read`; the person's keys ⊆ yours
         (`data_rule.explain_escalation`, Q7); and you must see the row yourself (else the one 404). Their rows are
         judged from your network. `sees` is the data filter's own answer (read_state), the reasons the same
-        compiler's, node by node."""
-        return await explain(self, user_id, record_type, record_id, action)
+        compiler's, node by node. `field` (P1.4 §4.7): also why they see that field of it as they do — each source's
+        level and whether it counts from here."""
+        return await explain(self, user_id, record_type, record_id, action, field)
 
     @requires(DATA_RULES_READ)
     async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any,
@@ -850,6 +856,7 @@ class DataRuleService(Service):
             problems = validate(condition, fields_of(rt))
             if problems:
                 raise _invalid(problems)
+            refuse_unseen(self.s, rt, condition)
         state = self._state()
         if kind == "org_unit":
             sources = [owner.id]
@@ -905,6 +912,52 @@ class DataRuleService(Service):
                 "within": None if action == "read" else "theirs" if within is not None else "yours"}
 
 
+# ── field access (P1.4 §4.7, §4.9): what the asker cannot see ───────────────────
+def unseen_fields(session: Any, rt: RecordType, *, whole: bool = False) -> set[str]:
+    """The rule fields of `rt` naming a field hidden for the acting person (`whole`: or not seen whole — masked too),
+    a related record's field through its own type's levels. None for the system or where no type declares any."""
+    from uniops_base.field_access import access_fields_of
+    from uniops_base.identity.field_access import _mine, my_level
+    checked, plans = _mine(session)
+    if not checked:
+        return set()
+    out = set()
+    for name, rf in fields_of(rt).items():
+        owner, col = rt, name
+        if rf.through is not None:
+            owner, col = related_type(rt, rf.through.target), rf.through.column_of(name)
+        if owner is None or "fields" not in owner.capabilities or col not in access_fields_of(owner):
+            continue
+        lv = my_level(plans, owner.key, col)
+        if lv == "hidden" or (whole and lv == "masked"):
+            out.add(name)
+    return out
+
+
+def fields_named(condition: Any) -> set[str]:
+    """Every field a condition names."""
+    out: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("field"), str):
+                out.add(node["field"])
+            for k in ("all", "any"):
+                for child in node.get(k) or []:
+                    walk(child)
+            if "not" in node:
+                walk(node["not"])
+    walk(condition)
+    return out
+
+
+def refuse_unseen(session: Any, rt: RecordType, condition: Any, path: str = "") -> None:
+    """§4.9: a condition on a field hidden for you is not stored nor previewed (its count would tell the value)."""
+    bad = sorted(fields_named(condition) & unseen_fields(session, rt))
+    if bad:
+        raise _invalid([{"path": path, "problem": f"{fields_of(rt)[n].label}: a field you cannot see"} for n in bad])
+
+
 # ── the explainer (§10): why a person sees a row, or not ─────────────────────
 class _Words:
     """Values in words for the explainer: a tree's node names, people's names, a variable with its bound values."""
@@ -912,6 +965,7 @@ class _Words:
     def __init__(self, session: Any, rt: RecordType, b: Bindings) -> None:
         self.s, self.rt, self.b = session, rt, b
         self.names: dict[tuple[str, Any], str] = {}
+        self.unseen = unseen_fields(session, rt, whole=True)  # P1.4 §4.7: the asker's, never shown
 
     async def _names(self, rf: RuleField, values: Iterable[Any]) -> list[str]:
         values = list(values)
@@ -953,6 +1007,8 @@ class _Words:
         return (await self._names(rf, [_literal(rf, v)]))[0]
 
     async def row_value(self, name: str, rf: RuleField, row: Any) -> str:
+        if name in self.unseen:
+            return "a value you cannot see"
         if rf.through is not None:
             target = related_type(self.rt, rf.through.target)
             fk = getattr(row, rf.through.fk)
@@ -995,7 +1051,8 @@ def _block_state(b: DataRule, zones: frozenset[str]) -> str | None:
     return None
 
 
-async def explain(svc: Any, user_id: int, record_type: str, record_id: int, action: str) -> dict[str, Any]:
+async def explain(svc: Any, user_id: int, record_type: str, record_id: int, action: str,
+                  field: str | None = None) -> dict[str, Any]:
     """§10, see DataRuleService.explain."""
     rt = svc._type(record_type)
     if action not in ACTIONS:
@@ -1019,6 +1076,8 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
     out = {"person": person.display_name, "user_id": person.id, "record_type": record_type, "record_label": label,
            "record_id": record_id, "action": action, "key": akey, "key_label": svc._label(akey), "sees": sees,
            "network": sorted(g.zones), "sources": []}
+    if field is not None:
+        out["field"] = await explain_field(svc, person, rt, field, g.zones)
     missing = [k for k in dict.fromkeys([rt.read, akey]) if k and not g.held_keys.get(k, False)]
     if missing:
         out["summary"] = (f"{person.display_name} does not {verb} this {label.lower()}: the permission "
@@ -1084,6 +1143,27 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
     else:
         out["summary"] = f"{who_not}. " + (reasons[0] if reasons else "")
     return out
+
+
+async def explain_field(svc: Any, person: Any, rt: RecordType, name: str, zones: frozenset[str]) -> dict[str, Any]:
+    """Why a person sees field `name` of type `rt` as they do (P1.4 §4.7): their level from here, and per source of
+    the read or the write key the level it gives and whether it counts from here."""
+    from uniops_base.field_access import LEVEL_WORDS, access_fields_of
+    from uniops_base.identity.field_access import person_fields
+    if "fields" not in rt.capabilities or name not in access_fields_of(rt):
+        raise BusinessError("field_access.invalid", f"{name!r} is not an access field of {rt.label}",
+                            {"record_type": rt.key, "field": name}, status_code=422)
+    f = next(x for x in (await person_fields(svc.s, person.user_id, zones))[rt.key] if x["name"] == name)
+    sources = []
+    for s in f["sources"]:
+        who = "given directly" if s["kind"] == "direct" else s["role_label"] + (
+            f" (through {s['org_unit_name']})" if s["kind"] == "org_unit" else "")
+        sources.append({"name": who, "key": s["key"], "level": s["level"], "counts_here": s["counts_here"],
+                        "role_zone": s["role_zone"]})
+    words = {"hidden": "does not see", "masked": "sees only masked", "read_only": "sees but may not change",
+             "editable": "sees and may change"}[f["level"]]
+    return {"name": name, "label": f["label"], "level": f["level"], "level_words": LEVEL_WORDS[f["level"]],
+            "summary": f"{person.display_name} {words} {f['label']}.", "sources": sources}
 
 
 VERB_WORDS = {"read": "see", "write": "edit", "delete": "delete", "export": "export"}

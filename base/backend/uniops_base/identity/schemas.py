@@ -324,6 +324,7 @@ class DataExplain(BaseModel):
     record_type: str = Field(max_length=100)
     record_id: int
     action: Literal["read", "write", "delete", "export"] = "read"
+    field: str | None = Field(default=None, max_length=100)  # P1.4: also why they see this field as they do
 
 
 # ── the role screen's one matrix (role-management-ux.md) ──

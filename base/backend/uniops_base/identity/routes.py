@@ -218,7 +218,7 @@ def data_rules_router(app: Any) -> Router:
 
     @r.post("/data-rules/explain")
     async def explain_data_rule(data: DataExplain, u: Any = Depends(get_uow)):  # noqa: B008
-        return await svc(u).explain(data.user_id, data.record_type, data.record_id, data.action)
+        return await svc(u).explain(data.user_id, data.record_type, data.record_id, data.action, data.field)
 
     return r
 
