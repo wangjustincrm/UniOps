@@ -295,7 +295,8 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     <div className="flex flex-col gap-4">
       {props.title && <PageHeader title={props.title} help={props.help}
         helpSections={[{ title: 'Using lists', ids: listTools({ search: props.searchable ?? true, panel: hasPanel, views: !!view.tableProps.picker, export: canExport, select: selection.lead.length > 0,
-          links: (meta?.fields ?? []).some((f) => f.ref && meta?.refs?.[f.ref.type]?.readable), scope: !!scope }) }]} />}
+          links: (meta?.fields ?? []).some((f) => f.ref && meta?.refs?.[f.ref.type]?.readable), scope: !!scope,
+          tableSettings: !!view.tableProps.picker?.tableSettings }) }]} />}
       {props.notice}
       <QueryTable<T>
         ariaLabel={props.title}

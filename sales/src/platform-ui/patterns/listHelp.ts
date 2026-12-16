@@ -18,6 +18,8 @@ export const PLATFORM_HELP: Record<string, HelpEntry> = {
   'list.columnSearch': { title: "A column's search", body: "A header's arrow menu → Search: that field alone, at its column (All fields… opens the whole search). A column made of several fields (e.g. a status made of a payment and a delivery) searches each of them: its search opens with a field to choose, and each search's chip names its field. A click on a Search chip edits it in the same way. A searched column's header shows a small filter mark.",
     buttons: ['Search', 'All fields…'] },
   'list.views': { title: 'Views', body: 'The View button (after Search and its filters) switches between saved filters and columns. System views come with the page; My views are yours.' },
+  'list.tableSettings': { title: 'Table settings', body: "For whoever manages the configuration: at the foot of the View list, This table → Table settings… sets how this list behaves for everyone. Which rows are in progress (e.g. an invoice Queued to send): while such rows are on screen the list reads itself again every few seconds, and the status row says \"N in progress · refreshing\". When nothing has changed for the minutes set, it stops and says \"Still in progress\": Refresh starts it again. Saved by whom and when is shown; Reset to default goes back to the list's own settings. Others see a change when they reload the page.",
+    buttons: ['Table settings…', 'Reset to default'] },
   'list.defaultView': { title: 'Default view', body: 'In the View list, a view of yours → Set as default: the page opens on it.', buttons: ['Set as default'] },
   'list.saveView': { title: 'Save a view', body: 'Change filters, sort or columns, then Save view (keeps it) or Save as a new view. Reset to the saved view drops your changes.',
     buttons: ['Save view', 'Save as a new view', 'Reset to the saved view'] },
@@ -53,12 +55,14 @@ export const PLATFORM_HELP: Record<string, HelpEntry> = {
 }
 
 /** The tools a list has, in the order "Using lists" explains them. */
-export function listTools(has: { search: boolean; panel: boolean; views: boolean; export: boolean; select?: boolean; links?: boolean; scope?: boolean }): string[] {
+export function listTools(has: { search: boolean; panel: boolean; views: boolean; export: boolean; select?: boolean; links?: boolean; scope?: boolean
+  tableSettings?: boolean }): string[] {
   return [
     ...(has.scope ? ['list.scope'] : []),
     ...(has.search ? ['list.search'] : []),
     ...(has.panel ? ['list.statusFind', 'list.searchPanel', 'list.columnSearch'] : []),
     ...(has.views ? ['list.views', 'list.defaultView', 'list.saveView'] : []),
+    ...(has.views && has.tableSettings ? ['list.tableSettings'] : []),
     ...(has.select ? ['list.select'] : []),
     'list.columns', 'list.sortGroup',
     ...(has.links ? ['list.links'] : []),

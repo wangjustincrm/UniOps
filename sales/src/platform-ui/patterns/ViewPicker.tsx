@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ChevronDown, CopyPlus, MoreHorizontal, RotateCcw, Save, Star } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, MoreHorizontal, RotateCcw, Save, Settings2, Star } from 'lucide-react'
 import { Dialog } from '../primitives/Dialog'
 import { DropdownMenu } from '../primitives/DropdownMenu'
 import { IconButton } from '../primitives/IconButton'
@@ -10,13 +10,15 @@ import { cn } from '../lib/cn'
 import { errorText } from '../resource/businessError'
 import { ConfirmAction } from './ConfirmAction'
 import { useNotices } from './notices'
+import { TableSettingsDialog } from './TableSettingsDialog'
 import type { CurrentView, ViewPickerModel } from './views'
 
 const ERRORS = { 'view.name_taken': 'You already have a view with that name.' }
 
 /** The view picker right after a list's Search and filters (design §13.19; the user, 2026-11-27): system views and
  *  my views; a dot when the list differs from the chosen view (ViewActions then offers
- *  Save / Save as new / Reset); per view of mine: Rename, Set as default, Delete. */
+ *  Save / Save as new / Reset); per view of mine: Rename, Set as default, Delete. At its foot, "This table": the
+ *  list's Table settings (for everyone), where this person may change them. */
 export function ViewPicker({ model }: { model: ViewPickerModel }) {
   // What a view action did, in the list's status row (a name the server refuses stays at its field).
   const notices = useNotices()
@@ -32,6 +34,7 @@ export function ViewPicker({ model }: { model: ViewPickerModel }) {
   const [open, setOpen] = useState(false)
   const [naming, setNaming] = useState<{ title: string; initial: string; done: (name: string) => Promise<void> } | null>(null)
   const [deleting, setDeleting] = useState<{ id: number; name: string } | null>(null)
+  const [settings, setSettings] = useState(false)
   const { current, dirty } = model
   const isCurrent = (v: CurrentView) => current?.kind === v.kind &&
     (v.kind === 'system' ? current.kind === 'system' && current.key === v.key : current.kind === 'mine' && current.id === v.id)
@@ -86,7 +89,19 @@ export function ViewPicker({ model }: { model: ViewPickerModel }) {
             )
           })}
         </Section>
+        {model.tableSettings && (
+          <Section title="This table">
+            <li>
+              <button type="button" data-help="list.tableSettings" onClick={() => { setOpen(false); setSettings(true) }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-50">
+                <Settings2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                <span className="truncate">Table settings…</span>
+              </button>
+            </li>
+          </Section>
+        )}
       </Popover>
+      {model.tableSettings && <TableSettingsDialog target={model.tableSettings} open={settings} onOpenChange={setSettings} />}
       {naming && <NameDialog {...naming} onClose={() => setNaming(null)} />}
       <ConfirmAction
         open={deleting !== null}

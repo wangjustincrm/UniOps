@@ -72,6 +72,8 @@ describe('Send on the selected invoices', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send (3)' }))
     await waitFor(() => expect(action).toHaveBeenLastCalledWith('send', { ids: { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5 }, input: {} }))
     const said = await screen.findByText(/2 queued to send · 2 skipped · 1 failed/)
+    // the selection is cleared after it ran: the "Selected records" bar is gone, the list's own toolbar is back
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected records' })).toBeNull())
     expect(said).toHaveTextContent('IN-5: changed since you selected it')                  // one per invoice: the failed one named
     expect(said).toHaveTextContent('IN-1: an 810 file to TrueCommerce')
     expect(said).toHaveTextContent('IN-2: an email to ap@sobeys.example')
