@@ -28,6 +28,7 @@ import { RefLink } from './RefLink'
 import { filterText } from './listView'
 import { Filter as FilterIcon } from 'lucide-react'
 import { specFromSorting } from './sorting'
+import { searchHint } from './fieldAccess'
 
 export interface QueryTableProps<T> {
   /** The table's accessible name. */
@@ -587,6 +588,7 @@ function QueryTableView<T>({
         ) : undefined}
         search={searchable ? {
           value: spec.search ?? '',
+          hint: searchHint(meta),
           onSubmit: (v) => change({ ...spec, page: 1, search: v || undefined }),
         } : undefined}
         afterSearch={(panelFields.length > 0 || picker) ? (

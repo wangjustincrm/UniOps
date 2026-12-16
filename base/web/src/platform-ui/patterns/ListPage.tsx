@@ -26,6 +26,7 @@ import { ExportMenu } from './ExportMenu'
 import { actionIcon } from '../primitives/actionIcons'
 import { RecordSheetHostContext, type RecordSheetHost, type RecordSheetSize } from './recordSheetHost'
 import { useListView } from './views'
+import { withoutHiddenColumns } from './fieldAccess'
 import type { ResourceClient } from '../resource/ResourceClient'
 import { ActionHostContext, type ActionHost, type RecordAction } from './recordActions'
 import { useRowSelection } from './useRowSelection'
@@ -139,6 +140,9 @@ export interface ListCreate<T> {
   /** The sheet's title (default: the label). */
   title?: string
   className?: string
+  /** Why this person cannot create one here though they hold the permission (the server's /meta says): the button
+   *  stays, greyed, with the reason (DisabledReason) — never hidden silently. */
+  disabledReason?: string | null
   render: (done: (created?: T) => void, cancel: () => void) => ReactNode
 }
 
@@ -239,7 +243,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   }), [resource, props.recordName, meta, scope])
   const selection = useRowSelection({ actions: props.actions as RecordAction<T & { version: number }>[] | undefined,
     rows: rows as (T & { version: number })[], spec, total: list.data?.total ?? 0, host: actionHost as ActionHost<T & { version: number }> })
-  const ownColumns = [...(selection.lead as ColumnDef<T, unknown>[]), ...columns,
+  const ownColumns = [...(selection.lead as ColumnDef<T, unknown>[]), ...withoutHiddenColumns(columns, meta),
     ...(selection.menuColumn ? [selection.menuColumn as ColumnDef<T, unknown>] : [])]
   const allColumns: ColumnDef<T, unknown>[] = rowActions
     ? [...ownColumns, {
@@ -267,7 +271,8 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
       <TourMark help="list.refresh" slot="list.refresh" className="inline-flex"><RefreshControl state={refresh} /></TourMark>
       {canExport && <ExportMenu columns={exportCols} run={(columns) => resource.exportCsv!(spec, columns)} notices={notices} errorMessages={props.errorMessages} icon={props.exportIcon} />}
       {props.toolbar?.(ctx)}
-      {create && <ActionButton size="sm" permission={create.permission} onAction={() => setCreating(true)}>{actionIcon('create', create.icon)}{create.label}</ActionButton>}
+      {create && <ActionButton size="sm" permission={create.permission} disabled={!!create.disabledReason}
+        disabledReason={create.disabledReason ?? undefined} onAction={() => setCreating(true)}>{actionIcon('create', create.icon)}{create.label}</ActionButton>}
     </>
   )
 

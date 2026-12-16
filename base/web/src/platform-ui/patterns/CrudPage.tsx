@@ -24,6 +24,7 @@ import { RecordContainerContext, type RecordKey } from './recordNav'
 import { Badge, Button } from '../primitives/shell'
 import { Callout } from '../primitives/Callout'
 import { useLookup } from './useRecord'
+import { withFieldLevels } from './fieldAccess'
 
 interface Row {
   id: number
@@ -90,6 +91,9 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
   const { client, writePermission } = props
   const { create, update, deactivate, refresh } = useCrudResource(client)
   const canWrite = useCan(writePermission)
+  const meta = useListMeta(client).data
+  // Field access (P1.4): a required field this person may not set means no New for them — said on the button.
+  const createRefused = meta?.capabilities?.create?.allowed === false ? meta.capabilities.create.reason : null
   const [preview, setPreview] = useState<{ file: File; report: ImportReport } | null>(null)
   // The list's status row: import and export say there what they did.
   const [notices] = useState(createNoticeStore)
@@ -132,11 +136,12 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
       )}
       create={{
         label: 'New', permission: writePermission, title: `New ${singular}`, icon: props.createIcon,
+        disabledReason: createRefused,
         render: (done, cancel) => (
           <SchemaForm
             key="new"
             schema={props.createSchema}
-            fields={props.fields}
+            fields={withFieldLevels(props.fields, meta?.field_access)}
             defaultValues={props.emptyValues}
             errorMessages={props.errorMessages}
             fieldLabels={props.fieldLabels}
@@ -212,7 +217,8 @@ export function CrudRecord<T extends Row, TCreate, TUpdate>({ row, close, props 
  *  the same fields, rules and save as the list's sheet; `done` after a save or Cancel. */
 export function CrudEditForm<T extends Row, TCreate, TUpdate>({ row, props, done }: { row: T; props: CrudPageProps<T, TCreate, TUpdate>; done: () => void }) {
   const { update } = useCrudResource(props.client)
-  const fields = (props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
+  const levels = useListMeta(props.client).data?.field_access
+  const fields = withFieldLevels((props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f)), levels)
   return (
     <SchemaForm schema={props.updateSchema} fields={fields} defaultValues={props.toFormValues(row)} version={row.version ?? undefined}
       changesOnly errorMessages={props.errorMessages} fieldLabels={props.fieldLabels} onCancel={done} done="Saved"
@@ -254,8 +260,9 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
 }) {
   const [confirm, setConfirm] = useState(false)
   const inTab = useContext(RecordContainerContext) !== null  // its own tab: no Cancel that would close it
-  const kept = useListMeta(props.client).data?.capabilities?.history
-  const fields = (props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
+  const meta = useListMeta(props.client).data
+  const kept = meta?.capabilities?.history
+  const ownFields = (props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
   const singular = props.singular ?? props.title
   const deactivateLabel = props.deactivateLabel ?? 'Deactivate'
   // What the server says this person may do to this row (its data rules too): read-only with the reason, before any
@@ -265,6 +272,8 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const writeDenied = allowed.data?.write.allowed === false ? allowed.data.write.reason ?? 'You may not change this record.' : null
   const removeDenied = allowed.data?.remove?.allowed === false ? allowed.data.remove.reason ?? 'You may not remove this record.' : null
   const readOnly = !canWrite || !!writeDenied
+  // Field access (P1.4): the record's own answer, else the list's (the levels are the person's, per type)
+  const fields = withFieldLevels(ownFields, allowed.data?.fields ?? meta?.field_access, !readOnly)
   const details: RecordTab = {
     id: 'details', label: 'Details', render: () => (
       <>

@@ -1,5 +1,5 @@
 import { toSearchParams, type Page, type QuerySpec } from './querySpec'
-import type { ListMeta } from './listMeta'
+import type { FieldLevel, ListMeta } from './listMeta'
 
 /** What the business API client provides. Paths are relative to its base. */
 export interface HttpClient {
@@ -51,8 +51,9 @@ export interface AuditEntry {
 
 /** One verb on one record: allowed, or the code and reason it is not (e.g. data_rule.write_denied). */
 export interface Allowance { allowed: boolean; code: string | null; reason: string | null }
-/** `write`: change it; `remove`: deactivate (only on a record that can be deactivated). */
-export interface RecordAllowed { write: Allowance; remove?: Allowance }
+/** `write`: change it; `remove`: deactivate (only on a record that can be deactivated); `fields`: the fields below
+ *  editable for this person (field access, P1.4), absent when there are none. */
+export interface RecordAllowed { write: Allowance; remove?: Allowance; fields?: Record<string, FieldLevel> }
 
 export interface ResourceClient<TRead, TCreate, TUpdate> {
   basePath: string

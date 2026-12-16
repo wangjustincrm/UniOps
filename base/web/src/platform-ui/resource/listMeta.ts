@@ -32,7 +32,15 @@ export interface FieldMeta {
   ref?: { type: string; key: string }
   /** Filed under a tree (type "tree"): the tree's record type key; its client is registered (treeClient.ts). */
   tree?: string
+  /** False: this person may see it but not change it (field access, P1.4), with why. */
+  editable?: boolean
+  reason?: string | null
 }
+
+/** A field's level for this person (field access, P1.4), when below editable: hidden (left out everywhere), masked
+ *  (its mask, never an input, only "is" / "is one of"), read-only (shown as text, with why). */
+export type FieldLevelName = 'hidden' | 'masked' | 'read_only'
+export interface FieldLevel { level: FieldLevelName; reason: string | null }
 
 /** A system view: declared with the list on the server, not editable. */
 export interface SystemView {
@@ -61,6 +69,10 @@ export interface ListMeta {
   /** Personal values its answers carry masked (platform/sensitive.py): their path ("email", "ship_to.phone"), kind,
    *  and whether this person may reveal them (the eye, `ResourceClient.reveal`). */
   sensitive?: { path: string; kind: string; revealable: boolean }[]
+  /** The declared fields below editable for this person (P1.4): absent, every field is editable as before. */
+  field_access?: Record<string, FieldLevel>
+  /** What the search box looks in (never a hidden field): its hint. */
+  search_fields?: string[]
 }
 
 export interface ListCapabilities {
@@ -74,6 +86,8 @@ export interface ListCapabilities {
   /** What a record (or the list as it is filtered) gives as a file. */
   files?: { path: string; media_type: string; over: 'record' | 'list'; allowed?: boolean }[]
   actions: { id: string; allowed: boolean; label?: string; bulk?: boolean; reason?: string; confirm?: string | null; sends?: string | null }[]
+  /** Whether this person may create one, and why not (P1.4: a required field they may not set). Absent: no create. */
+  create?: { allowed: boolean; reason: string | null }
 }
 
 /** What a page and its server disagree on about column ids (2026-11-10): the system views' ids that

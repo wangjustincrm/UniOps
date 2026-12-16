@@ -24,6 +24,8 @@ import { zodResolver } from './zodResolver'
 import { ActionBar } from '../primitives/Layout'
 import { cn } from '../lib/cn'
 import { formatDate, formatDateTime } from '../primitives/format'
+import { DisabledReason } from '../help'
+import { Lock } from 'lucide-react'
 
 // Each type has its control: select → Select, checkbox → Checkbox, number →
 // NumberInput, date → DateInput ("YYYY-MM-DD", a string), textarea →
@@ -50,6 +52,9 @@ export interface FieldSpec {
   placeholder?: string
   /** Shown but not editable (e.g. a code that is immutable after creation). */
   readOnly?: boolean
+  /** With `readOnly`: why this person may not change it (field access: it names the role), behind a lock beside the
+   *  value (DisabledReason: hover, focus or tap). */
+  readOnlyReason?: string
   /** The titled group it is in (in the order the groups first appear). */
   section?: string
   /** In the collapsed "Advanced" group of its section (it opens by itself on an error). */
@@ -345,6 +350,19 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
           control = <Input {...common} type="email" placeholder={f.placeholder} {...form.register(f.name)} />
         } else {
           control = <Input {...common} placeholder={f.placeholder} {...form.register(f.name)} />
+        }
+        if (common.disabled && f.readOnlyReason) {
+          control = (
+            <div className="flex items-start gap-1">
+              <div className="min-w-0 flex-1">{control}</div>
+              <DisabledReason hint title="Read only" reason={f.readOnlyReason}>
+                <button type="button" aria-label={`${f.label}: why read only`}
+                  className="mt-2 inline-flex shrink-0 items-center rounded p-0.5 text-neutral-600 hover:bg-neutral-100">
+                  <Lock aria-hidden className="h-4 w-4" />
+                </button>
+              </DisabledReason>
+            </div>
+          )
         }
         return (
           <FormField key={f.name} label={f.label} htmlFor={id} required={f.required} hint={typeof f.hint === 'function' ? f.hint(values) : f.hint} error={typeof err === 'string' ? err : undefined}>

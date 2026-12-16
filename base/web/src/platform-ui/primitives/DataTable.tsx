@@ -104,7 +104,8 @@ export interface DataTableProps<T> {
    *  becomes a drop target. A drop on a header moves the column; a drop elsewhere is that target's. */
   onColumnDrag?: (id: string | null) => void
   /** A controlled search box, applied on Enter. */
-  search?: { value: string; onSubmit: (value: string) => void }
+  /** `hint`: the box's placeholder (what it looks in); default "Search…". */
+  search?: { value: string; onSubmit: (value: string) => void; hint?: string }
   /** Controls placed after the search box (e.g. filters), and actions on the right. */
   filters?: ReactNode
   toolbar?: ReactNode
@@ -445,7 +446,7 @@ export function DataTable<T>({
               ref={searchStop.attach}
               data-help="list.search"
               aria-label="Search"
-              placeholder="Search…"
+              placeholder={search.hint ?? 'Search…'}
               value={searchDraft}
               className="min-w-0 flex-1 basis-40 sm:max-w-xs"
               onChange={(e) => setSearchDraft(e.target.value)}
