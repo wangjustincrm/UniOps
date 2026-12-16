@@ -16,6 +16,7 @@ from uniops_base.identity.schemas import (
     GrantRole,
     Impersonate,
     ImpersonationEnded,
+    ImpersonationMine,
     ImpersonationRead,
     ImpersonationStarted,
     JoinOrgUnit,
@@ -171,6 +172,10 @@ def impersonation_router(app: Any) -> Router:
     @r.post("/impersonation/end", response_model=ImpersonationEnded)
     async def end_impersonation(u: Any = Depends(get_uow)):  # noqa: B008
         return await ImpersonationService(u, app).end()
+
+    @r.get("/impersonation/mine", response_model=ImpersonationMine | None)
+    async def my_impersonation(u: Any = Depends(get_uow)):  # noqa: B008
+        return await ImpersonationService(u, app).mine()
 
     @r.get("/impersonations", response_model=list[ImpersonationRead])
     async def impersonations(limit: int = 100, u: Any = Depends(get_uow)):  # noqa: B008

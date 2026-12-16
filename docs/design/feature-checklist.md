@@ -49,7 +49,7 @@ From vms-co, with the user's OK on 2026-12-16. Not designed yet: each gets its o
 | Filters over the matrix (search, only given, only conditional, locked, changed) | later | ux §7 (§3.3) |
 | The narrow layout's polish (cards below 900 px, not tuned) | later | ux §7 |
 | First UX review: M1 (role pickers mark what you can't give; refusals inline), M2 (a reason on every access change), M4 (unit screen: inherited roles and scopes, "+ Add unit", first level open, labelled badge, history heading), M5 (row actions with text; "Permissions" → "Access"), M6 (a person's default tab is Access; direct keys behind "Advanced"), M7 (per-key zone vs the role's zone), M9 (a role's Members tab; the holders API exists), M9b (a Roles column on Users), L2 (value suggestions, a more clickable chip), L5 (a role's key from its name), H1 (roles through units on a person's Roles tab) | later | ux §7 |
-| Login-as: H5 (the banner on every tab, "End that session"), M3 (where Login-as lands) | later | ux §7 |
+| Login-as: H5 (the banner on every tab, "End that session"), M3 (where Login-as lands) | done | ux §7 |
 | Second UX review: M4, M7, L1, L2, L3, L6, L8, L9 | later | ux §7 |
 | L1: per-record sharing exceptions | later | p1-2 §12 |
 | L3: masked-but-visible rows; with it, field levels per row block (P1.4 Q3) | later | p1-2 §12; p1-4 §10 Q3 |

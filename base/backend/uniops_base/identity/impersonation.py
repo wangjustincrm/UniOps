@@ -12,6 +12,8 @@
   target, with the real person on the actor (`Actor.impersonator_*`): the audit trail and the audit log carry both.
 - During a session every identity write is refused, another Login-as included (R12, `impersonation.identity_write`);
   writes elsewhere run as the target (Q3). `POST /identity/impersonation/end` ("Back to my account") ends it (`back`).
+- `GET /identity/impersonation/mine`: the caller's live session, also from a request that does not carry it (another
+  browser tab: its banner says so and can end it, ux §7 H5); no session id in it.
 
 Base has no SecurityEvent store yet: start and end are logged as security events on the `uniops_base.identity.security`
 logger (WARNING), beside the session row.
@@ -171,7 +173,23 @@ class ImpersonationService(Service):
         self.s.add(row)
         await self.s.flush()
         _event("impersonation_started", row)
-        return {"session_id": row.id, "expires_at": row.expires_at, "target_name": row.target_name}
+        return {"session_id": row.id, "expires_at": row.expires_at, "target_name": row.target_name,
+                "target_id": target.id}
+
+    async def mine(self) -> dict[str, Any] | None:
+        """The caller's live session, from any request: one that carries it (acting as the target) or not (another
+        browser tab of the real person, ux §7 H5). No key, like `end`: anyone may know they are acting as someone."""
+        actor: Actor = self.uow.actor
+        real = actor.impersonator_id or actor.user_id
+        if real is None:
+            return None
+        rows = await self._live(real)
+        if not rows:
+            return None
+        row = max(rows, key=lambda r: r.started_at)
+        target_id = await self.s.scalar(select(User.id).where(User.user_id == row.target_user_id))
+        return {"target_id": target_id, "target_name": row.target_name, "started_at": row.started_at,
+                "expires_at": row.expires_at}
 
     async def end(self) -> dict[str, Any]:
         """"Back to my account": ends the caller's session(s). No key: anyone may stop acting as someone else."""

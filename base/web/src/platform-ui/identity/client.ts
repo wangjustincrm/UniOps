@@ -86,7 +86,15 @@ export interface IdentityMe {
 }
 export interface Impersonator { user_id: string; name: string; session_id: string; expires_at: string }
 /** A Login-as session as started: send `session_id` in X-Impersonation on every request until it ends. */
-export interface ImpersonationStarted { session_id: string; expires_at: string; target_name: string }
+export interface ImpersonationStarted {
+  session_id: string; expires_at: string; target_name: string
+  /** The person's record (Users): where "End this session" returns (ux §7 M3). */
+  target_id: number
+}
+/** The query key of client.myImpersonation: the banner and the Users page share it (one request, one answer). */
+export const IMPERSONATION_MINE_KEY = ['identity', 'impersonation', 'mine'] as const
+/** The caller's live Login-as session, asked from any tab (one that does not hold it too): no session id in it. */
+export interface ImpersonationMine { target_id: number; target_name: string; started_at: string; expires_at: string }
 export interface ImpersonationRead {
   id: string; actor_user_id: string; actor_name: string; target_user_id: string; target_name: string; reason: string
   started_at: string; expires_at: string; ended_at: string | null; end_cause: string | null
@@ -340,6 +348,8 @@ export function createIdentityClient(http: IdentityHttp) {
     impersonate: (id: number, reason: string) => http.post<ImpersonationStarted>(`/identity/users/${id}/impersonate`, { reason }),
     /** "Back to my account": ends the caller's Login-as session. */
     endImpersonation: () => http.post<{ ended: number }>('/identity/impersonation/end'),
+    /** The caller's live Login-as session wherever it runs (null: none) — no key; for every tab's banner (ux §7 H5). */
+    myImpersonation: () => http.get<ImpersonationMine | null>('/identity/impersonation/mine'),
     impersonations: () => http.get<ImpersonationRead[]>('/identity/impersonations'),
     /** Data access (P1.2): the opted-in entities, their rule fields, operators, variables and choices. */
     dataRuleTypes: () => http.get<DataRuleType[]>('/identity/data-rules/types'),
@@ -375,9 +385,9 @@ export type IdentityClient = ReturnType<typeof createIdentityClient>
 export const IDENTITY_ERRORS: Record<string, string> = {
   'impersonation.self': 'You cannot log in as yourself.',
   'impersonation.escalation': 'This person holds permissions you do not hold, so you cannot log in as them: {keys}.',
-  'impersonation.nested': 'You are already logged in as someone: go back to your account first.',
+  'impersonation.nested': 'You are already logged in as someone, maybe in another tab: end that session first (the bar at the top).',
   'impersonation.reason_required': 'Say why you log in as this person.',
-  'impersonation.identity_write': 'While logged in as someone, users, roles and units are not changed: go back to your account first.',
+  'impersonation.identity_write': 'While logged in as someone, users, roles and units are not changed: end the Login-as session first.',
   'impersonation.ended': 'The Login-as session has ended: you are yourself again.',
   'user.inactive': 'This person is deactivated.',
   'user.login_taken': 'A user with this login already exists.',

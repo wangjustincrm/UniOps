@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { ImpersonationBanner, NoticeScope, PermissionProvider, type IdentityClient } from './index'
+import { ImpersonationBanner, NoticeScope, PermissionProvider, UsersPage, ViewsProvider, type IdentityClient } from './index'
 import { GrantHistory } from './identity/GrantHistory'
 import { LoginAsDialog } from './identity/LoginAsDialog'
 import { TreePage } from './patterns/TreePage'
@@ -18,19 +18,46 @@ function wrap(ui: React.ReactNode, can: (k: string) => boolean = () => true) {
 const IMP = { user_id: 'u-ivy', name: 'Ivy Impersonator', session_id: 's-1', expires_at: '2026-12-15T15:30:00Z' }
 
 describe('ImpersonationBanner', () => {
-  it('says who you act as, by whom, until when, and cannot be dismissed; Back ends it', async () => {
+  it('in the tab holding the session: who you act as, who you really are, when it ends; End this session ends it', async () => {
     const onEnd = vi.fn(async () => {})
     wrap(<ImpersonationBanner me={{ name: 'Nia Nobody', impersonator: IMP }} onEnd={onEnd} />)
-    const band = screen.getByRole('status')
-    expect(band).toHaveTextContent(/You are signed in as Nia Nobody \(by Ivy Impersonator\) · ends /)
-    expect(screen.queryByRole('button', { name: /close|dismiss/i })).toBeNull()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back to my account' })) })
+    const band = screen.getByRole('region', { name: 'Login-as session' })
+    expect(screen.getByRole('status')).toHaveTextContent(/You are acting as Nia Nobody\. You are really Ivy Impersonator\. Ends at /)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'End this session' })) })
+    expect(onEnd).toHaveBeenCalledOnce()
+    expect(band).toBeInTheDocument()  // it goes only when the app forgets the session
+  })
+  it('cannot be dismissed while the session lives: no close control, Escape leaves it, a re-render keeps it', () => {
+    const onEnd = vi.fn()
+    const { rerender } = wrap(<ImpersonationBanner me={{ name: 'Nia Nobody', impersonator: IMP }} onEnd={onEnd} />)
+    expect(screen.queryByRole('button', { name: /close|dismiss|hide/i })).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Login-as session' })).getAllByRole('button')).toHaveLength(1)  // only the way out
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'End this session' }), { key: 'Escape' })
+    rerender(<QueryClientProvider client={new QueryClient()}><PermissionProvider can={() => true}><NoticeScope>
+      <ImpersonationBanner me={{ name: 'Nia Nobody', impersonator: IMP }} onEnd={onEnd} />
+    </NoticeScope></PermissionProvider></QueryClientProvider>)
+    expect(screen.getByRole('region', { name: 'Login-as session' })).toBeInTheDocument()
+    expect(onEnd).not.toHaveBeenCalled()  // Escape does not end it either
+  })
+  it('in another tab of the same person: says a session runs elsewhere, as whom, and End that session ends it', async () => {
+    const onEnd = vi.fn(async () => {})
+    wrap(<ImpersonationBanner me={{ name: 'Ivy Impersonator', impersonator: null }}
+      elsewhere={{ target_name: 'Cal Clerk', expires_at: '2026-12-15T15:30:00Z' }} onEnd={onEnd} />)
+    expect(screen.getByRole('status')).toHaveTextContent(/You are logged in as Cal Clerk in another tab until .+\. This tab acts as you \(Ivy Impersonator\)\./)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'End that session' })) })
     expect(onEnd).toHaveBeenCalledOnce()
   })
-  it('is nothing while you are yourself', () => {
-    wrap(<ImpersonationBanner me={{ name: 'Ivy Impersonator', impersonator: null }} onEnd={vi.fn()} />)
-    expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Back to my account' })).toBeNull()
+  it('the tab holding the session speaks of itself, not of "another tab"', () => {
+    wrap(<ImpersonationBanner me={{ name: 'Nia Nobody', impersonator: IMP }}
+      elsewhere={{ target_name: 'Nia Nobody', expires_at: IMP.expires_at }} onEnd={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'End this session' })).toBeInTheDocument()
+    expect(screen.queryByText(/another tab/)).toBeNull()
+  })
+  it('is nothing while no session lives', () => {
+    wrap(<ImpersonationBanner me={{ name: 'Ivy Impersonator', impersonator: null }} elsewhere={null} onEnd={vi.fn()} />)
+    expect(screen.queryByRole('region', { name: 'Login-as session' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /End (this|that) session/ })).toBeNull()
   })
 })
 
@@ -107,5 +134,32 @@ describe('TreePage "To review"', () => {
     wrap(<TreePage title="Places" client={tree(true)} kinds={{ unit: { icon: 'U', label: 'Unit' } }} canWrite />)
     const button = await screen.findByRole('button', { name: 'To review' })
     expect(button).toHaveAttribute('title', expect.stringMatching(/the nodes made automatically/))
+  })
+})
+
+describe('UsersPage: a Login-as session in another tab (ux §7 H5)', () => {
+  const nia = { id: 7, user_id: 'u-nia', login: 'nia', display_name: 'Nia Nobody', email: null, active: true, version: 1 }
+  function renderUsers(mine: unknown) {
+    const users = { basePath: '/identity/users', exportPath: () => '',
+      list: async () => ({ items: [nia], total: 1 }),
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }) }
+    const client = { users, me: async () => ({ user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: [], impersonator: null }),
+      myImpersonation: async () => mine } as unknown as IdentityClient
+    const views = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ViewsProvider client={views}><PermissionProvider can={() => true}><NoticeScope>
+        <UsersPage client={client} onLoginAs={vi.fn()} />
+      </NoticeScope></PermissionProvider></ViewsProvider></QueryClientProvider>)
+  }
+  it('refuses Log in as on the row and says where the way out is', async () => {
+    renderUsers({ target_id: 8, target_name: 'Cal Clerk', started_at: '2026-12-15T15:00:00Z', expires_at: '2026-12-15T15:30:00Z' })
+    await screen.findByText('Nia Nobody')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Log in as' })).toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByRole('button', { name: 'Log in as' })).toHaveAccessibleDescription(/End your Login-as session first \(the bar at the top\)/)
+  })
+  it('offers it while no session lives', async () => {
+    renderUsers(null)
+    await screen.findByText('Nia Nobody')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Log in as' })).not.toHaveAttribute('aria-disabled', 'true'))
   })
 })

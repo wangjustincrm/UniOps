@@ -263,6 +263,16 @@ class ImpersonationStarted(BaseModel):
     session_id: uuid.UUID
     expires_at: datetime
     target_name: str
+    target_id: int  # the person's record (Users), where "Back to my account" returns (ux §7 M3)
+
+
+class ImpersonationMine(BaseModel):
+    """The caller's own live Login-as session, wherever it runs (another browser tab: ux §7 H5). No session id: a tab
+    that does not hold the session may end it, not take it over."""
+    target_id: int
+    target_name: str
+    started_at: datetime
+    expires_at: datetime
 
 
 class ImpersonationEnded(BaseModel):

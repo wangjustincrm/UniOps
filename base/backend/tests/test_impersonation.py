@@ -290,3 +290,48 @@ async def test_the_sessions_log_needs_the_key(http, app):
     r = await http.get(f"{P}/identity/impersonations", headers=who("ivy"))
     assert r.status_code == 200 and r.json()[0]["reason"] == "checking Cal's screen"
     assert r.json()[0]["target_name"] == "Cal Clerk" and r.json()[0]["ended_at"] is None
+
+
+async def test_every_tab_of_the_real_person_learns_of_the_live_session_and_no_one_else(http, app):
+    """ux §7 H5: a tab that does not carry the session (no header) still learns of it, to say so and end it. M3: the
+    start names the person's record (`target_id`), where "Back to my account" returns."""
+    mine = f"{P}/identity/impersonation/mine"
+    r = await http.get(mine, headers=who("ivy"))
+    assert r.status_code == 200 and r.json() is None  # no session yet: nothing
+    started = (await start(http, app, "ivy", "cal")).json()
+    assert started["target_id"] == await uid(app, "cal") and started["target_name"] == "Cal Clerk"
+    other_tab = (await http.get(mine, headers=who("ivy"))).json()  # admit: the real person, without the header
+    assert (other_tab["target_name"], other_tab["target_id"]) == ("Cal Clerk", started["target_id"])
+    assert other_tab["expires_at"] == started["expires_at"] and "session_id" not in other_tab  # end it, not take it
+    this_tab = (await http.get(mine, headers=who("ivy", started["session_id"]))).json()
+    assert this_tab["target_id"] == started["target_id"]  # admit: the tab that carries it too
+    for someone_else in ("ava", "cal"):  # deny: another administrator, and the target, see no session of Ivy's
+        assert (await http.get(mine, headers=who(someone_else))).json() is None
+    r = await http.post(f"{P}/identity/impersonation/end", headers=who("ivy"))  # "End that session", from the other tab
+    assert r.status_code == 200 and r.json() == {"ended": 1}
+    assert (await http.get(mine, headers=who("ivy"))).json() is None
+    r = await http.get(f"{P}/me", headers=who("ivy", started["session_id"]))  # the tab that held it: ended
+    assert r.status_code == 409 and code(r) == "impersonation.ended" and r.json()["error"]["details"]["cause"] == "back"
+
+
+async def test_an_expired_session_is_not_reported(http, app):
+    at = FixedClock(datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc))
+    use_clock(at)
+    try:
+        sid = (await start(http, app, "ivy", "cal")).json()["session_id"]
+        at.advance(timedelta(minutes=29))
+        assert (await http.get(f"{P}/identity/impersonation/mine", headers=who("ivy"))).json() is not None  # admit
+        at.advance(timedelta(minutes=1))
+        assert (await http.get(f"{P}/identity/impersonation/mine", headers=who("ivy"))).json() is None  # deny
+        r = await http.get(f"{P}/me", headers=who("ivy", sid))  # the tab that held it: closed as expired, as before
+        assert r.status_code == 409 and r.json()["error"]["details"]["cause"] == "expired"
+    finally:
+        use_clock(None)
+
+
+async def test_mine_is_a_read_so_it_works_during_the_session_and_r12_still_holds(http, app):
+    sid = (await start(http, app, "ivy", "ava")).json()["session_id"]
+    assert (await http.get(f"{P}/identity/impersonation/mine", headers=who("ivy", sid))).status_code == 200
+    r = await http.patch(f"{P}/identity/users/{await uid(app, 'nia')}/permissions", json={"add": ["shop.read"]},
+                         headers=who("ivy", sid))
+    assert r.status_code == 403 and code(r) == "impersonation.identity_write"  # R12 unchanged beside it

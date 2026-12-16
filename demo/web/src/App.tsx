@@ -1,12 +1,12 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, Cluster, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, Cluster, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useState } from 'react'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
 import { Gallery } from './gallery/Gallery'
-import { currentImpersonation, currentNetwork, currentPerson, keepImpersonation, NETWORKS, PEOPLE, pickNetwork, pickPerson, SESSION_EVENT, type DemoNetwork, type Login } from './devIdentity'
+import { currentImpersonation, currentNetwork, currentPerson, impersonationTarget, keepImpersonation, NETWORKS, PEOPLE, pickNetwork, pickPerson, SESSION_EVENT, type DemoNetwork, type Login } from './devIdentity'
 
 // A Login-as session the server ended (Back elsewhere, expired, rights changed): forget it; the app reads everything
 // again as the real person and the banner goes.
@@ -20,13 +20,21 @@ const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({ onSuccess: () => queryClient.invalidateQueries(), onError: ended }),
 })
 
+/** Users, with Login-as: once started, the app acts as the person from their own Home ("/" lands on the first page
+ *  they may open: ux §7 M3), not from the administrator's screen they no longer may hold. */
+function UsersScreen() {
+  const navigate = useNavigate()
+  return <UsersPage client={identity} onLoginAs={(s) => { keepImpersonation(s.session_id, s.target_id); navigate('/') }} />
+}
+
 /** The demo's pages, declared once: the shell builds the menu, the routes and the tabs from them. */
 const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
   // record: the open contact is in the address (/contacts/42): a reload or a link opens it (UX round 4 M2)
   { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records', record: 'id' },
   // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
-  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} onLoginAs={(s) => keepImpersonation(s.session_id)} />, section: 'Administration' },
+  // record: /users/7 opens that person (where "End this session" returns, ux §7 M3)
+  { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersScreen />, section: 'Administration', record: 'id' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators
@@ -70,12 +78,24 @@ function Shell({ person, onPick, network, onNetwork }: {
     : me.isPending ? { status: 'loading' }
       : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
         : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) }
-  // "Back to my account": the session ends on the server, then is forgotten here (also when the server says it already
-  // has: a 409 impersonation.ended).
-  const back = async () => { try { await identity.endImpersonation() } finally { keepImpersonation(null) } }
+  // A Login-as session of this person's, in this tab or another (ux §7 H5): every tab's banner says so and can end it.
+  // Asked again every 30 s and on returning to the tab, so a session ended or expired elsewhere leaves this one too
+  // (the tab holding it gets 409 impersonation.ended, and forgets it).
+  const navigate = useNavigate()
+  const mine = useQuery({ queryKey: IMPERSONATION_MINE_KEY, queryFn: identity.myImpersonation, enabled: person !== null,
+    refetchInterval: 30_000, refetchOnWindowFocus: 'always' })
+  // "End this / that session": it ends on the server, is forgotten here (also when the server says it already has: a
+  // 409 impersonation.ended), and the administrator is back on that person's record in Users (ux §7 M3).
+  const end = async () => {
+    const target = impersonationTarget() ?? mine.data?.target_id ?? null
+    try { await identity.endImpersonation() } finally {
+      keepImpersonation(null)
+      if (target) navigate(`/users/${target}`)
+    }
+  }
   return (
     <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
-      banner={<ImpersonationBanner me={me.data} onEnd={back} />}
+      banner={<ImpersonationBanner me={me.data} elsewhere={mine.data} onEnd={end} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: [where, me.data.permissions.join(', ')].filter(Boolean).join(' — ') } : undefined}
       noAccessHint={<>Pick another person or network: {header}</>} />
   )

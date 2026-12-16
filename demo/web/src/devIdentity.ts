@@ -24,17 +24,24 @@ export function pickPerson(login: Login): void {
   keepImpersonation(null)  // a session is the person's who started it
 }
 
-// Login-as (P1.1b slice 4): the live session's id, sent in X-Impersonation until it ends. Per browser tab
-// (sessionStorage). Started, ended (Back, or the server's "ended" answer): SESSION_EVENT, on which the app reads
-// everything again (App.tsx).
+// Login-as (P1.1b slice 4): the live session's id, sent in X-Impersonation until it ends, and the person's Users id
+// (where "End this session" returns: ux §7 M3). Per browser tab (sessionStorage). Started, ended (End, or the server's
+// "ended" answer): SESSION_EVENT, on which the app reads everything again (App.tsx).
 const IMP_KEY = 'demo-impersonation'
+const IMP_TARGET_KEY = 'demo-impersonation-target'
 export const SESSION_EVENT = 'demo-impersonation'
 export function currentImpersonation(): string | null {
   return sessionStorage.getItem(IMP_KEY)
 }
-export function keepImpersonation(id: string | null): void {
+export function impersonationTarget(): number | null {
+  const id = Number(sessionStorage.getItem(IMP_TARGET_KEY))
+  return Number.isInteger(id) && id > 0 ? id : null
+}
+export function keepImpersonation(id: string | null, targetId?: number): void {
   if (id) sessionStorage.setItem(IMP_KEY, id)
   else sessionStorage.removeItem(IMP_KEY)
+  if (id && targetId) sessionStorage.setItem(IMP_TARGET_KEY, String(targetId))
+  else sessionStorage.removeItem(IMP_TARGET_KEY)
   window.dispatchEvent(new Event(SESSION_EVENT))
 }
 
