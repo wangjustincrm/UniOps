@@ -286,3 +286,12 @@ async def test_the_request_log_records_the_resolved_address_and_zones_never_the_
     # the forged header: not believed, and kept with the request as a security event
     assert await call("203.0.113.9", "10.10.1.5") == {"ip": "203.0.113.9", "zones": [], "ignored": ["x-forwarded-for"]}
     assert await call("10.10.50.65", "10.10.1.5") == {"ip": "10.10.1.5", "zones": ["intranet"], "ignored": None}
+
+
+def test_the_network_says_whether_a_peer_override_is_configured():
+    """A page offers to pretend an address only where the server would honour it (a dev stack)."""
+    scope = {"client": ("10.10.1.5", 1), "headers": []}
+    plain = ZoneResolver.build({"intranet": ["10.10.1.0/24"]})
+    assert plain.resolve(scope).as_dict()["override"] is False  # deny: none configured
+    dev = ZoneResolver.build({"intranet": ["10.10.1.0/24"]}, peer_override=lambda sc: None)
+    assert dev.resolve(scope).as_dict()["override"] is True  # admit: configured (even when it names no address)

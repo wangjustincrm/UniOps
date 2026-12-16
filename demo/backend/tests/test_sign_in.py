@@ -202,6 +202,7 @@ async def test_the_demo_client_ip_header_is_ignored_with_the_sign_in_unless_said
         await sign_in(stack, http, "ava")
         r = await http.get(f"{P}/identity/users", headers={"X-Demo-Client-IP": INTRANET})
         assert r.status_code == 403  # deny: the header names no zone
+        assert (await http.get(f"{P}/me")).json()["network"]["override"] is False  # and the page offers no picker
     async with stack.app.session_factory() as s:
         assert set((await s.execute(sa.select(SignInSession.ip))).scalars()) == {OUTSIDE}  # nor the kept address
     app = build(URL, {**environ(), "DEMO_FAKE_CLIENT_IP": "1"}, oidc_transport=stack.idp.transport())
@@ -211,5 +212,6 @@ async def test_the_demo_client_ip_header_is_ignored_with_the_sign_in_unless_said
             http.headers["X-Demo-Client-IP"] = INTRANET
             await sign_in(stack, http, "ava")
             assert (await http.get(f"{P}/identity/users")).status_code == 200  # admit: said so (a dev machine)
+            assert (await http.get(f"{P}/me")).json()["network"]["override"] is True  # the page's picker works
     finally:
         await app.engine.dispose()

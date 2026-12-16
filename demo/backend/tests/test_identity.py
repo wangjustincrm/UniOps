@@ -112,14 +112,14 @@ async def test_the_identity_screens_count_only_from_the_intranet_and_the_refusal
 
 async def test_me_shows_the_address_and_where_the_missing_keys_count(http, demo):
     out = (await http.get("/me", headers=as_("ava", OUTSIDE))).json()
-    assert out["network"] == {"ip": OUTSIDE, "ingress": None, "zones": []}
+    assert out["network"] == {"ip": OUTSIDE, "ingress": None, "zones": [], "override": True}
     assert "contacts.read" in out["permissions"]
     assert not [k for k in out["permissions"] if k.startswith("identity.")]
     assert out["elsewhere"] and all(v == ["intranet"] for v in out["elsewhere"].values())
     every_but_login_as = sorted(k for k in demo.permissions.keys() if k not in NOT_ADMIN)  # Q9, audit Q2
     assert sorted(out["permissions"] + list(out["elsewhere"])) == every_but_login_as
     inside = (await http.get("/me", headers=as_("ava"))).json()
-    assert inside["network"] == {"ip": INTRANET, "ingress": None, "zones": ["intranet"]} and inside["elsewhere"] == {}
+    assert inside["network"] == {"ip": INTRANET, "ingress": None, "zones": ["intranet"], "override": True} and inside["elsewhere"] == {}
 
 
 async def test_without_network_zones_nobody_administers_and_the_start_says_so(http, caplog):

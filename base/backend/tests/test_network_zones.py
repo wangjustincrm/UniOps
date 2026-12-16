@@ -123,10 +123,10 @@ async def user_id(app, login: str) -> int:
 async def test_a_zoned_role_counts_only_from_its_zone_and_me_says_where_it_would(http):
     inside = await me(http, "cal", INSIDE)
     assert inside["permissions"] == ["shop.operate", "shop.read"]
-    assert inside["network"] == {"ip": INSIDE, "ingress": None, "zones": ["intranet"]} and inside["elsewhere"] == {}
+    assert inside["network"] == {"ip": INSIDE, "ingress": None, "zones": ["intranet"], "override": True} and inside["elsewhere"] == {}
     outside = await me(http, "cal", OUTSIDE)
     assert outside["permissions"] == []
-    assert outside["network"] == {"ip": OUTSIDE, "ingress": None, "zones": []}
+    assert outside["network"] == {"ip": OUTSIDE, "ingress": None, "zones": [], "override": True}
     assert outside["elsewhere"] == {"shop.operate": ["intranet"], "shop.read": ["intranet"]}
     assert (await me(http, "cal", VPN))["permissions"] == []  # another zone: not the role's
 
@@ -286,7 +286,7 @@ async def test_with_no_zones_configured_the_zoned_keys_are_held_by_nobody_and_th
                                base_url="http://t") as c:
             r = await c.get(f"{P}/me", headers=who("ava", INSIDE))
             assert r.status_code == 200, r.text
-            assert r.json()["network"] == {"ip": INSIDE, "ingress": None, "zones": []}
+            assert r.json()["network"] == {"ip": INSIDE, "ingress": None, "zones": [], "override": True}
             held = r.json()["permissions"]
             assert "shop.read" in held  # an unzoned key: as before
             assert not [k for k in held if k.startswith(("vault.", "identity."))]  # zoned: fail closed

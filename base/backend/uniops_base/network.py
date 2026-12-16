@@ -45,15 +45,17 @@ _log = logging.getLogger("uniops_base.network")
 @dataclass(frozen=True)
 class RequestNetwork:
     """Where one request comes from: the client's address (None: unknown), the edge's entry point (None: none
-    trusted), the zones that match, and the forwarding headers ignored because an untrusted peer sent them."""
+    trusted), the zones that match, the forwarding headers ignored because an untrusted peer sent them, and whether
+    the resolver takes the peer from a `peer_override` (DEV ONLY: a page may then offer to pretend an address)."""
     ip: IP | None
     zones: frozenset[str]
     ingress: str | None = None
     ignored: tuple[str, ...] = ()
+    override: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {"ip": str(self.ip) if self.ip is not None else None, "ingress": self.ingress,
-                "zones": sorted(self.zones)}
+                "zones": sorted(self.zones), "override": self.override}
 
 
 NO_NETWORK = RequestNetwork(None, frozenset())
@@ -250,7 +252,7 @@ class ZoneResolver:
             if ignored:
                 _log.warning("network: %s from an untrusted peer %s ignored (a security event)",
                              ", ".join(ignored), ip)
-            return RequestNetwork(ip, self.zones_of(ip), None, ignored)
+            return RequestNetwork(ip, self.zones_of(ip), None, ignored, self.peer_override is not None)
         hops = [h.strip() for v in forwarded for h in v.split(",") if h.strip()]
         if hops:
             chosen: IP | None = None
@@ -265,7 +267,7 @@ class ZoneResolver:
             ip = chosen
         values = [x.strip() for v in stamped for x in v.split(",") if x.strip()]
         ingress = values[0] if len(values) == 1 else None  # none, or given twice (an edge that appends): unknown
-        return RequestNetwork(ip, self.zones_of(ip, ingress), ingress)
+        return RequestNetwork(ip, self.zones_of(ip, ingress), ingress, override=self.peer_override is not None)
 
 
 def _headers(scope: Any, name: bytes) -> list[str]:
